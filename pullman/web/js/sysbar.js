@@ -298,7 +298,7 @@ function takeRepoNeeds() {
 function goingOn(repo) {
   const open = (STATE.pulls || []).filter(p => !p.state || p.state === "OPEN");
   const todos = STATE.todos || [];
-  const items = needItems(open, todos).map(i => (repo ? { ...i, repo, html: needRow({ ...i, repo }) } : i));
+  const items = needItems(open, todos, coordItems()).map(i => (repo ? { ...i, repo, html: needRow({ ...i, repo }) } : i));
   const working = [
     ...todos.filter(todo => workState(todo).tone === "run")
       .map(todo => ({ todo, need: { kind: "working", ask: workFacts(todo).said || "" } })),
@@ -313,7 +313,7 @@ function goingOn(repo) {
    land while they are swapped. */
 function goingOnIn(name, { state, workflow }) {
   const kept = [STATE, WFLOW, WORK_ATTENTION, WORK_ERRORS, WORK_LOST, WORK_FOLDED, WORK_WAITS, WORK_CARDS,
-    WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK];
+    WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK, COORD_ANSWERED];
   try {
     // The ages keep this page's clock, since the other repo's snapshot can be older or lack one.
     STATE = { ...state, now: kept[0].now };
@@ -321,10 +321,11 @@ function goingOnIn(name, { state, workflow }) {
     // Every card of the repo counts as drawn, since its own page is not here to say which are.
     FOLD_HOSTS = new Set((state.pulls || []).map(p => String(p.number)));
     ENDING_WORK = new Map();
+    COORD_ANSWERED = new Map();
     return goingOn(name);
   } finally {
     [STATE, WFLOW, WORK_ATTENTION, WORK_ERRORS, WORK_LOST, WORK_FOLDED, WORK_WAITS, WORK_CARDS,
-      WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK] = kept;
+      WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK, COORD_ANSWERED] = kept;
   }
 }
 

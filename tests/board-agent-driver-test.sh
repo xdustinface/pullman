@@ -2418,6 +2418,8 @@ stub = Stub()
 httpd.drivers.add("rocket-pr-3", stub)
 if card("3").get("attention") or card("3").get("choosing"):
     raise SystemExit("a working session waits on a person")
+if card("3").get("working") is not True or "working" in card("2"):
+    raise SystemExit("only the session at work must say so: " + repr((card("3"), card("2"))))
 work = Stub()
 work.now = "waiting_approval"
 httpd.drivers.add(sessions.session_name("1a2b3c4d5e6f", sessions.WORK_KIND), work)

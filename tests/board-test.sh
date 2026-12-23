@@ -5273,7 +5273,7 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
 OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "switch true this=true all=false" "under a host Needs you has a switch, on this repo by default"
 expect_bar "noted ?fixture=1&hosted=1&needs=all" "every repo, once picked, is noted in the page's address, which a reload keeps"
-expect_bar "sections acme/rocket:3 cursors:1:nord acme-web:1:umber" \
+expect_bar "sections acme/rocket:6 cursors:1:nord acme-web:1:umber" \
     "every repo's asks sit in a section per repo, this one first, then the longest waiting, each dot in its repo's palette"
 expect_bar "waiting cursors:1:nord acme-web:1:umber" "and so they do while GitHub has not answered yet"
 expect_bar "own 1" "and this repo's section says so"

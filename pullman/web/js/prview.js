@@ -303,7 +303,7 @@ function applyWorkflow(body, askedAt) {
   // The deck first: where a card sits matters more than the header chip.
   renderMergeQueue();
   renderPRView();
-  if (STATE) { renderAccounts(); renderSettings(); }
+  if (STATE) { renderCoordinator(); renderAccounts(); renderSettings(); }
 }
 
 /* Takes the live session kinds by pull request from an answer asked for at `askedAt`, so the

@@ -97,6 +97,9 @@ stopped = "API Error: Can't reach the API server (ENOTFOUND)"
 print("erred", coordinator.classify(pull(1, pr_run={"running": True}), "dev", now, error=stopped))
 print("erred-digest", coordinator.digest([pull(1), pull(2)], "dev", now, errors={"2": stopped}))
 print("asks", line(pr_run={"stop": "needs-input", "questions": ["Widen it?"]}))
+for stop in ("needs-input", "needs-approval", "not-converging"):
+    current, stale = (line(pr_run={"stop": stop, "stale": flag}) for flag in (False, True))
+    print("unasked", stop, coordinator.UNASKED in current, stale == current + coordinator.UNASKED)
 print("red", line(pr_run={"stop": "base-broken"}))
 print("blocked", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, verdict="blocked"))
 print("blocked-ci", line(pr_run={"stop": "gate-blocked", "verdict": "READY", "gate_kind": "ci"}, verdict="unverified"))
@@ -151,6 +154,9 @@ expect "erred #1 @abcdef123 its session stopped on an API error the board gave u
 expect "erred-digest {'1': '#1 @abcdef123 not converged yet', '2': \"#2 @abcdef123 its session stopped on an API error the board gave up retrying: API Error: Can't reach the API server (ENOTFOUND)\"}" \
 	"and only the pull request whose session it stopped gets that line"
 expect "asks #1 @abcdef123 converge asks: Widen it?" "a converge's question is carried in its line"
+for stop in needs-input needs-approval not-converging; do
+	expect "unasked $stop False True" "a stale $stop stop says the board no longer asks about it"
+done
 expect "red #1 @abcdef123 converge waits on a red dev: the board restarts it once fixed" "a converge waiting on dev is left to the board"
 expect "blocked #1 @abcdef123 converge READY but its gate is blocked (blocked): re-gate it" "a blocked gate asks for a re-gate"
 expect "blocked-ci #1 @abcdef123 converge READY but its CI could not run: re-run its CI" "a blocked CI gate asks for its CI, not a local re-gate"
@@ -276,7 +282,7 @@ console.log("card", text(needs));
 COORD_TAB = coordKey(c.report.needs_you[1]);
 console.log("second", text(coordNeeds(c)).includes("Not about one pull request Start #12"));
 COORD_TAB = null;
-COORD_ANSWERED.set(coordKey(c.report.needs_you[0]), "Yes");
+COORD_ANSWERED.set(coordKey(c.report.needs_you[0]), { text: "Yes", after: 0 });
 console.log("next", text(coordNeeds(c)).startsWith("Needs you 1 ✓ #6 2 General Not about one pull request"));
 COORD_TAB = coordKey(c.report.needs_you[0]);
 console.log("answered", text(coordNeeds(c)).includes("✓ You answered: Yes"), coordNeeds(c).includes('data-coact="answer"'));
@@ -284,7 +290,8 @@ COORD_TAB = null;
 const twin = { report: { needs_you: [{ pr: 7, question: c.report.needs_you[0].question, options: [] }, ...c.report.needs_you] } };
 console.log("twin", text(coordNeeds(twin)).startsWith("Needs you 2 "));
 c.report.needs_you = c.report.needs_you.slice(1);
-console.log("alone", coordNeeds(c).includes('class="tabs"'), COORD_ANSWERED.size);
+console.log("alone", coordNeeds(c).includes('class="tabs"'));
+console.log("elsewhere", text(coordNeeds({ report: { needs_you: [{ pr: 6, question: "Fix it?", options: ["Yes"], answered: "Yes" }] } })).endsWith("All answered #6 Six Fix it? ✓ You answered: Yes"));
 console.log("answer", JSON.stringify(coordAnswerText({ pr: 8, question: "Fix it first?" }, "Yes", true)));
 console.log("plain-answer", JSON.stringify(coordAnswerText({ pr: null, question: "Start #12?" }, "Leave it", false)));
 console.log("titles", [{ kind: "pass", woke: ["#7 @abcdef123 conflicts"] }, { kind: "pass", woke: ["a", "b"] }, { kind: "heartbeat", woke: [] },
@@ -326,7 +333,8 @@ expect "second true" "a click on a tab opens its question"
 expect "next true" "an answered question stops counting as waiting, and the next one opens"
 expect "answered true false" "and its tab shows the answer it was given"
 expect "twin true" "the same question about another pull request still waits"
-expect "alone false 0" "a single question has no tabs, and an answer is forgotten once the coordinator drops its question"
+expect "alone false" "a single question has no tabs"
+expect "elsewhere true" "an answer sent from another page shows as given"
 expect 'answer "Answer to your question on #8: \"Fix it first?\"\nMy answer: Yes\nKeep this as a standing ruling."' "an answer carries its question, and a kept one asks for a standing ruling"
 expect 'plain-answer "Answer to your question: \"Start #12?\"\nMy answer: Leave it"' "and one about no pull request says so by naming none"
 expect "titles #7 conflicts | 2 changes | Routine check | hi | Answered: Yes | Started | Logged" "each pass is titled by what started it, and an answer by the answer alone"
@@ -429,6 +437,149 @@ grep -qF '<div class="composefield"><textarea id="cv-msg"' "$PKG/web/js/coordina
 expect "dialog none none" "nothing is picked or sent while a dialog is open"
 expect "behind none none" "or while another view is in front"
 expect "terminal none" "or while the terminal shows instead of the briefing"
+
+# The answer's way to `coordinator.tell`: the page's request, then the board's route.
+JS="$WORK/coord-tell.js"
+cat >"$JS" <<'PAGEJS'
+toast = () => {};
+let asked = null;
+fetch = async (url, options) => { asked = [url.replace(API, ""), JSON.parse(options.body)]; return { ok: true, json: async () => ({ ok: true }) }; };
+(async () => {
+  const told = await tellCoordinator("x", { pr: 7, question: "Widen it?", text: "Yes" });
+  console.log("posted", told, JSON.stringify(asked));
+})();
+PAGEJS
+OUT=$(page_js "$JS" 2>&1)
+expect 'posted true ["coordinator/message",{"text":"x","answer":{"pr":7,"question":"Widen it?","text":"Yes"}}]' "the page posts the answer beside the message"
+
+OUT=$(py <<'PY'
+from types import SimpleNamespace
+from pullman import coordinator, server
+told, replies = [], []
+coordinator.tell = lambda text, answer=None: told.append((text, answer)) or "sent"
+payload = {"text": "x", "answer": {"pr": 7, "question": "Widen it?", "text": "Yes"}}
+server.BoardHandler._coordinator_message(SimpleNamespace(_reply=replies.append), payload)
+print("routed", told == [("x", payload["answer"])], replies)
+PY
+)
+expect "routed True ['sent']" "and the board hands both to the coordinator"
+
+JS="$WORK/coord-asks.js"
+cat >"$JS" <<'PAGEJS'
+STATE = makeFixture(false);
+FETCHED_AT = Date.now() / 1000;
+const repeat = { pr: 405, question: "Keep the redirect?", options: ["Yes"], from_session: true };
+const own = { pr: 405, question: "Split #405?", options: ["Yes", "No"], from_session: false };
+const general = { pr: null, question: "Swap is full. Stop <b>Docker</b>?", options: ["Yes"], from_session: false };
+STATE.coordinator = { report: { needs_you: [own, repeat, general] } };
+STATE.todos = [];
+const asks = { converge: { stop: "needs-input", questions: ["Keep the redirect?"] }, choosing: { session: "converge", kind: "question", text: "Keep the redirect?" } };
+const flows = { asks, answered: { ...asks, choosing: null, converge_session: "running" }, reviewing: { review: "running" },
+  "main at work": { working: true }, "hosted converge": { converge: { running: true, stage: "converge" } },
+  "ready to merge": { review: "ready", gate: "passed" }, gone: {} };
+for (const [name, flow] of Object.entries(flows)) {
+  WFLOW = { 405: flow };
+  console.log(name, coordShown(coordState()).map(n => n.question.split("?")[0]).join(", "));
+}
+WFLOW = { 405: asks };
+renderCoordinator();
+console.log("count", el("coord-count").textContent);
+const tabs = coordNeeds(coordState());
+console.log("tabs", [...tabs.matchAll(/data-coact="tab" data-q="(\d)"><span class="mk">(\d)/g)].map(m => `${m[2]}->${m[1]}`).join(" "));
+renderMergeQueue();
+const column = () => el("b-needs").innerHTML;
+const rows = () => [...column().matchAll(/data-need-coord="([^"]*)"/g)].map(m => m[1]).join(" & ") || "none";
+console.log("rows", rows(), "|", (column().match(/data-need-pr="405"/g) || []).length, column().includes("<b>Docker"));
+console.log("title", column().includes('<span class="nm">Coordinator</span>'));
+el("mqq").value = "settings"; renderMergeQueue();
+console.log("search", rows());
+el("mqq").value = ""; renderMergeQueue();
+console.log("elsewhere", needRow({ ...coordItems()[0], repo: "cursors" }).includes(`data-other-repo="cursors" data-other-view="work=${sessionNames().coordinator}"`));
+STATE.coordinator.report.needs_you = [{ ...own, pr: 99999 }];
+console.log("off the board", needRow(coordItems()[0]).includes('<span class="nm">Pull request <span class="num">#99999</span></span>'));
+STATE.coordinator.report.needs_you = [own, repeat, general];
+(async () => {
+  let sent = null;
+  tellCoordinator = async (text, answer) => { sent = answer; return true; };
+  await answerCoordinator(0, "Yes");
+  console.log("sent", JSON.stringify(sent));
+  console.log("answered", rows(), el("coord-count").textContent);
+  const other = { ...STATE, pulls: [], coordinator: { report: { needs_you: [own, { ...general, answered: "Yes" }] } } };
+  console.log("other repo", goingOnIn("cursors", { state: other, workflow: {} }).items.map(i => i.need.coord).join(" & "), COORD_ANSWERED.size);
+  STATE.content_version = "v1";
+  refreshWorkflow = () => {};
+  let meanwhile = null;
+  for (const status of [200, 304]) {
+    fetchWithin = async () => {
+      if (meanwhile) await meanwhile();
+      return { ok: status === 200, status, headers: { get: () => "tag" }, json: async () => STATE };
+    };
+    await pollOnce();
+    meanwhile = () => answerCoordinator(0, "Yes");
+    await pollOnce();
+    const sending = `${el("coord-count").textContent} ${rows().includes(coordKey(own))}`;
+    meanwhile = null;
+    await pollOnce();
+    console.log("let go", status, sending, "|", el("coord-count").textContent, rows().includes(coordKey(own)));
+  }
+  STATE.coordinator.report.needs_you = [{ ...own, answered: "Yes" }, general];
+  renderCoordinator();
+  const held = el("coord-count").textContent;
+  STATE.coordinator.report.needs_you = [own, general];
+  renderCoordinator();
+  console.log("expired", held, el("coord-count").textContent);
+  let opened = 0;
+  openCoordinator = () => { opened += 1; };
+  const row = { dataset: { needCoord: coordKey(general) } };
+  const target = { dataset: {}, closest: sel => (sel === "[data-need-coord]" ? row : null) };
+  document.listeners.click.find(fn => String(fn).includes("needCoord"))({ target });
+  console.log("click", opened, COORD_TAB === coordKey(general));
+
+  STATE.coordinator.report.needs_you = [own, repeat, general];
+  for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
+  el("askdim").hidden = true; el("pairdim").hidden = true;
+  const moved = [];
+  openCoordAsk = i => moved.push(i);
+  const card = { dataset: { q: "0" } };
+  el("pv-coord").querySelector = sel => (sel === ".cvask" ? card : null);
+  const press = key => coordKeydown({ key, target: { dataset: {}, closest: () => null }, preventDefault() {} });
+  press("ArrowRight");
+  card.dataset.q = "2";
+  press("ArrowLeft");
+  console.log("arrows", moved.join(" "));
+
+  renderMergeQueue = renderPRView = renderAccounts = renderSettings = () => {};
+  const counts = [{}, asks].map(flow => {
+    applyWorkflow({ workflow: { 405: flow } }, null);
+    return el("coord-count").textContent;
+  });
+  console.log("polled", counts.join(" "));
+})();
+PAGEJS
+OUT=$(page_js "$JS" 2>&1)
+expect "asks Split #405, Swap is full. Stop <b>Docker</b>" "a question the pull request's session asks itself is not asked twice, while another on the same pull request stays"
+expect "answered Split #405, Swap is full. Stop <b>Docker</b>" "nor while the session works on the answer"
+expect "reviewing Split #405, Swap is full. Stop <b>Docker</b>" "or its review runs"
+expect "main at work Split #405, Swap is full. Stop <b>Docker</b>" "or any other of its sessions works"
+expect "hosted converge Split #405, Swap is full. Stop <b>Docker</b>" "or a converge runs quietly in its main session"
+expect "ready to merge Split #405, Keep the redirect, Swap is full. Stop <b>Docker</b>" "a pull request ready to merge asks nothing itself, so its question shows"
+expect "gone Split #405, Keep the redirect, Swap is full. Stop <b>Docker</b>" "and so does one whose session no longer asks"
+expect "count 2" "the Coordinator tab counts only what it asks itself"
+expect "tabs 1->0 2->2" "each tab keeps its question's place in the report, so an answer goes to the right one"
+expect "rows 405|Split #405? & null|Swap is full. Stop &lt;b&gt;Docker&lt;/b&gt;? | 1 false" "Needs you lists the coordinator's own questions, escaped, beside the session's own ask"
+expect "title true" "and one about no pull request is titled as the coordinator's"
+expect "search 405|Split #405?" "a search leaves out the questions about no pull request"
+expect "off the board true" "a question about a pull request no longer on the board still has a title"
+expect "elsewhere true" "another repo's question opens that repo's coordinator"
+expect "answered null|Swap is full. Stop &lt;b&gt;Docker&lt;/b&gt;? 1" "an answered question leaves the column and the count at once"
+expect 'sent {"pr":405,"question":"Split #405?","text":"Yes"}' "the answer goes to the board with the question it answers, for the other pages"
+expect "other repo 405|Split #405? 1" "an answer given here hides no other repo's question, and one given on that repo's page does"
+expect "expired 1 2" "an answer the board carried and then let go of waits again on the page that sent it"
+expect "let go 200 1 false | 2 true" "a poll issued before the send keeps the question answered, and the next one without the answer brings it back"
+expect "let go 304 1 false | 2 true" "also when that poll finds the snapshot unchanged"
+expect "click 1 true" "a row opens the coordinator on its question"
+expect "arrows 2 0" "the arrow keys step over a hidden question"
+expect "polled 3 2" "and the count follows what the pull request's session asks at each poll"
 
 JS="$WORK/coord-open.js"
 cat >"$JS" <<'PAGEJS'
@@ -999,16 +1150,16 @@ expect "died-large spawn 3 restart 1" "and starts fresh on one a pass would repl
 
 echo "== its report =="
 OUT=$(py <<'PY'
-import json, pathlib, sys
-from pullman import coordinator, state
+import json, pathlib, sys, time
+from pullman import conversations, coordinator, sessions, state, workflow
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-report")
 print("none", coordinator.read_report())
 coordinator.directory().mkdir(parents=True, exist_ok=True)
 (coordinator.directory() / coordinator.REPORT).write_text(json.dumps({
     "at": 5, "merge_ready": [8002, "x", True, 7990], "merge_order": [7990, 8002],
-    "needs_you": [{"pr": 8011, "question": "Widen it?", "options": ["Yes", " ", 3, "No", "c", "d", "e"]},
-                  {"question": "Lane cap?", "options": "Yes"}, {"pr": 1}, "junk"],
+    "needs_you": [{"pr": 8011, "question": "Widen it?", "options": ["Yes", " ", 3, "No", "c", "d", "e"], "from_session": True},
+                  {"question": "Lane cap?", "options": "Yes", "from_session": "no"}, {"pr": 1}, "junk"],
     "notes": {"8002": "Goes first.", "x": "junk", "7990": 4, "8011": " "},
     "summary": 3}))
 r = coordinator.read_report()
@@ -1016,13 +1167,92 @@ filtered = coordinator.read_report({7990})
 assert filtered["merge_ready"] == [7990] and filtered["merge_order"] == [7990], filtered
 print("report", r["at"], r["merge_ready"], r["merge_order"], r["needs_you"], repr(r["summary"]))
 print("notes", r["notes"])
+from pullman.actions import common
+class Engine:
+    lands = True
+    def exists(self, name): return True
+    def exited(self, name): return False
+    def screen(self, name): return "────\n❯\n────\n  ⏵⏵ bypass permissions on"
+    def silent_for(self, name): return 600.0
+    def send_prompt(self, name, text, prefix=""): return self.lands
+def answer(lands=True, **given):
+    engine = Engine(); engine.lands = lands
+    try:
+        coordinator.tell(f"My answer: {given.get('text')}", engine=engine, answer=given)
+    except common.ActionError as exc:
+        return exc.status
+def answered():
+    return [n.get("answered") for n in coordinator.read_report()["needs_you"]]
+def ask(*needs):
+    (coordinator.directory() / coordinator.REPORT).write_text(json.dumps({"needs_you": needs}))
+one, two = {"pr": 7, "question": "Widen it?"}, {"pr": None, "question": "Widen it?"}
+ask(one, two)
+print("lost", answer(lands=False, **one, text="Yes"), answer(**one), answer(pr="7", question="Widen it?", text="Yes"), answered())
+answer(**one, text=" Yes ")
+print("answered", answered(), answered())
+ask(two)
+coordinator.read_report()
+ask(one, two)
+print("asked again", answered(), coordinator._answers())
+
+# An answer holds its question back until the turn that read it ended, or it was lost.
+OLD, NEW = (f"{n}0000000-0000-4000-8000-000000000000" for n in "89")
+typed = lambda text: {"type": "user", "message": {"content": text}}
+said = lambda text, stop="end_turn": {"type": "assistant", "message": {"content": [{"type": "text", "text": text}], "stop_reason": stop}}
+def write(*rows):
+    path = conversations.PROJECTS_DIR / "-checkout" / f"{OLD}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+def started(at):
+    memory = coordinator.load()
+    coordinator.remember_pass(memory, at, "start")
+    coordinator.store(memory)
+talks = lambda cid: workflow.set_claude_id(sessions.COORD_ID, sessions.COORD_KIND, cid)
+ask(one)
+talks(OLD)
+started(time.time() - 60)
+answer(**one, text="Why?")
+write(typed("A pass"), said("Pass done."))
+unread = answered()
+write(typed("A pass"), said("Pass done."), typed("My answer: Why?"), said("looking", "tool_use"))
+print("unread", unread, "reading", answered())
+write(typed("A pass"), said("Pass done."), typed("My answer: Why?"), said("Because it is wide."))
+print("read", answered(), coordinator._answers())
+failed = {**said("API Error: 500", "stop_sequence"), "isApiErrorMessage": True}
+stopped = typed([{"type": "text", "text": "[Request interrupted by user for tool use]"}])
+for text, last in ("Later", typed("Next pass")), ("Soon", said("")), ("Never", failed), ("Stop", stopped):
+    answer(**one, text=text)
+    rows = [typed(f"My answer: {text}"), said("", "tool_use")]
+    write(*rows)
+    held = answered()
+    write(*rows, last)
+    print("wordless", held, answered())
+answer(**one, text="Maybe")
+held = answered()
+talks(NEW)
+print("replaced", held, answered())
+answer(**one, text="No")
+held = answered()
+started(time.time() + 1)
+print("restarted", held, answered())
 (coordinator.directory() / coordinator.REPORT).write_text("[1, 2]")
 print("not-a-report", coordinator.read_report())
 PY
 )
 expect "none None" "no report yet reads as none"
-expect "report 5.0 [8002, 7990] [7990, 8002] [{'pr': 8011, 'question': 'Widen it?', 'options': ['Yes', 'No', 'c', 'd']}, {'pr': None, 'question': 'Lane cap?', 'options': []}] ''" "a report keeps only fields of the right shape, and at most four answers to a question"
+expect "report 5.0 [8002, 7990] [7990, 8002] [{'pr': 8011, 'question': 'Widen it?', 'options': ['Yes', 'No', 'c', 'd'], 'from_session': True}, {'pr': None, 'question': 'Lane cap?', 'options': [], 'from_session': False}] ''" "a report keeps only fields of the right shape, and at most four answers to a question"
 expect "notes {'8002': 'Goes first.'}" "and a note only for a pull request number that says something"
+expect "lost 502 400 400 [None, None]" "an answer that never landed, or names no question or text, is not recorded"
+expect "answered ['Yes', None] ['Yes', None]" "an answer shows on its question for every page, and not on the same words about something else"
+expect "asked again [None, None] []" "and is forgotten once the report drops the question, so one asked again waits"
+expect "unread ['Why?'] reading ['Why?']" "an answer holds while the coordinator has not read it, or its turn still runs"
+expect "read [None] []" "a question kept after the turn that read its answer waits again"
+expect "wordless ['Later'] [None]" "also when that turn ended without words"
+expect "wordless ['Soon'] [None]" "before anything else is typed"
+expect "wordless ['Never'] [None]" "or when an API error ended it"
+expect "wordless ['Stop'] [None]" "or the reader interrupted it"
+expect "replaced ['Maybe'] [None]" "so does one whose answer went to a conversation since replaced"
+expect "restarted ['No'] [None]" "or was sent before the session started again"
 expect "not-a-report None" "and a file that is not one is no report"
 
 # The session name depends on the board, so the first message gives it.

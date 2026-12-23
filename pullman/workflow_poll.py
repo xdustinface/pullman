@@ -427,6 +427,8 @@ def poll(server) -> dict:
     busy: set[str] = set()
     printing: set[str] = set()
     work: dict[str, str] = {}
+    # What each pull request's sessions of any kind do, as `session_state` says.
+    states: dict[str, set[str]] = {}
     printed_before = server.printed_last
     by_pr = {str(p.get("number")): p for p in pulls}
     watch = server.attention
@@ -502,11 +504,12 @@ def poll(server) -> dict:
             printing.add(sess.name)
             if sess.name in printed_before:
                 busy.add(pr)
+        state_now = session_state(ended[sess.name], quiet, waiting[sess.name] is not None)
+        states.setdefault(pr, set()).add(state_now)
         if sess.kind == sessions.WORK_KIND:
-            work[pr] = session_state(ended[sess.name], quiet, waiting[sess.name] is not None)
+            work[pr] = state_now
             continue
         if sess.kind == "converge":
-            state_now = session_state(ended[sess.name], quiet, waiting[sess.name] is not None)
             if state_now == "idle" and (by_pr[pr].get("pr_run") or {}).get("running"):
                 try:
                     cid = workflow.claude_id(pr, "converge")
@@ -545,8 +548,9 @@ def poll(server) -> dict:
         and any(by_pr[pr].get("state", "OPEN") != "OPEN" for pr in folded.get(s.pr, []))
     ]
     attention_by_pr, pr_choosing = pr_waits(live_sessions, folded, by_pr, waiting, asks)
+    at_work = {pr for pr, found in states.items() if "running" in found}
     snapshot = workflow.snapshot(
-        pulls, live, converge, idle, work, attention_by_pr, pr_choosing, errors
+        pulls, live, converge, idle, work, attention_by_pr, pr_choosing, errors, at_work
     )
     server.board.stopped_on_error = {
         pr: error["text"] for pr, error in errors.items() if error["needs_you"]

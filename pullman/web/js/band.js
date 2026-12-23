@@ -107,7 +107,7 @@ function coordLine(c, now) {
   if (!c) return null;
   const sup = c.supervisor || {};
   const report = c.report || {};
-  const needs = report.needs_you || [];
+  const needs = coordWaiting(c);
   const ready = report.merge_ready || [];
   const machine = (sup.machine || {}).problems || [];
   const held = sup.held || [];
@@ -142,7 +142,7 @@ function renderCoordinator() {
   const line = coordLine(STATE && STATE.coordinator, now());
   node.hidden = !line;
   if (!line) return;
-  const count = (STATE.coordinator.report?.needs_you || []).length;
+  const count = coordWaiting(STATE.coordinator).length;
   el("coord-count").textContent = count || (line.tone ? "!" : "");
   node.title = line.text + "\n" + line.title;
   node.setAttribute("aria-label", line.text);

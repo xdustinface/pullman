@@ -58,6 +58,8 @@ REPORT = "report.json"
 LOG = "actions.log"
 # What the operator sent the session from the board, one JSON object per line.
 MESSAGES = "messages.jsonl"
+# The operator's answers that hold back a question the report still asks, as a JSON list.
+ANSWERS = "answers.json"
 # How many recent passes the board keeps and shows, and how much of the log it reads for them.
 PASS_HISTORY = 20
 LOG_TAIL_BYTES = 64 * 1024
@@ -69,6 +71,8 @@ _send_lock = threading.Lock()
 # Held around every read-modify-write of `RECORD`, so the supervisor and a start from the
 # board never overwrite each other's changes.
 _record_lock = threading.Lock()
+# Held around every read-modify-write of `ANSWERS`.
+_answers_lock = threading.Lock()
 # Said on every pass while `[coordinator] merge` is on, so switching it off holds
 # the next pass back even in a conversation that was told it was on.
 MERGING = "Merging is on for this pass (see Merging in your brief)."
@@ -77,6 +81,14 @@ MERGING = "Merging is on for this pass (see Merging in your brief)."
 REPORT_FIELDS = (
     "In the report, every `needs_you` entry, also one kept from an earlier pass, has "
     '`"options": ["...", "..."]`: two to four short answers, the one you recommend first. '
+    "Leave out what the board shows itself: a menu, question dialog or permission prompt open in "
+    "a pull request's own session, an API error that stopped it, and its converge stopped on a "
+    "question, a spent cycle budget or a contested blocker. Put what helps to answer one in that "
+    "pull request's note. The board does not ask about any other converge stop, so ask here "
+    "when one needs the operator. The board does not show a question a "
+    "session wrote in its reply before ending its turn, so pass that one on. "
+    "The board stops asking for a converge once `.pr_run.stale` is true, so ask that yourself. "
+    'A question you pass on for a session has `"from_session": true`. '
     '`"notes": {"<pr>": "..."}` says in one plain sentence per pull request in scope why a '
     "merge-ready one sits where it does in the order, or what another one waits on. "
     "Each question names what to decide in one short sentence ending in a question mark, "
@@ -105,6 +117,8 @@ HELD = " converge READY but held"
 WAITING = " converge READY but waiting"
 PASSIVE = (" converging", ": the board restarts it once fixed", WAITING)
 MERGE_READY = " merge-ready"
+# Ends the line of a stop the page no longer lists in Needs you, as `prNeed` skips a stale run.
+UNASKED = " (the run is out of date, so the board no longer asks)"
 
 
 def passive(line: str) -> bool:
@@ -221,13 +235,14 @@ def classify(
         return f"{tag}{MERGE_READY}"
     if stop == "base-broken":
         return f"{tag} converge waits on a red {trunk}: the board restarts it once fixed"
+    unasked = UNASKED if run.get("stale") else ""
     if stop == "needs-input":
         question = (run.get("questions") or ["a decision"])[0]
-        return f"{tag} converge asks: {question}"
+        return f"{tag} converge asks: {question}{unasked}"
     if stop == "needs-approval":
-        return f"{tag} converge spent its cycle budget short of ready"
+        return f"{tag} converge spent its cycle budget short of ready{unasked}"
     if stop == "not-converging":
-        return f"{tag} converge is contested: a blocker came back unchanged"
+        return f"{tag} converge is contested: a blocker came back unchanged{unasked}"
     if stop == "gate-blocked" and run.get("gate_kind") == "ci":
         return f"{tag} converge READY but its CI could not run: re-run its CI"
     if stop == "gate-blocked":
@@ -339,6 +354,79 @@ def store(record: dict) -> None:
         write_json(path, record)
 
 
+def _answers() -> list[dict]:
+    """The operator's answers as `{pr, question, text, at, cid}`, as `tell` stored them."""
+    try:
+        held = json.loads((directory() / ANSWERS).read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [a for a in held if isinstance(a, dict)] if isinstance(held, list) else []
+
+
+def _store_answers(answers: list[dict]) -> None:
+    with contextlib.suppress(OSError):
+        write_json(directory() / ANSWERS, answers)
+
+
+def _asked(entry: dict) -> tuple:
+    """What tells a question apart. The same wording can be asked about two pull requests."""
+    return entry.get("pr"), entry.get("question")
+
+
+def _checked_answer(raw: object) -> dict:
+    """The question a message answers and the answer, as the page sent them."""
+    answer = raw if isinstance(raw, dict) else {}
+    pr, question, text = (answer.get(key) for key in ("pr", "question", "text"))
+    valid_pr = pr is None or (isinstance(pr, int) and not isinstance(pr, bool))
+    if not (valid_pr and isinstance(question, str) and isinstance(text, str) and text.strip()):
+        raise common.ActionError("answer must hold a question, its pull request and a text")
+    return {"pr": pr, "question": question, "text": text.strip()}
+
+
+def _unsettled(answers: list[dict]) -> list[dict]:
+    """The answers the coordinator may still act on.
+
+    One is settled once the turn that read it ended. One is lost once the session started
+    again or moved to another conversation. This reads transcripts, so call it only with
+    answers held.
+    """
+    starts = [p["at"] for p in load().get("passes") or [] if p["kind"] == "start"]
+    started = max(starts, default=0.0)
+    try:
+        current = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
+    except UnreadableState:
+        current = None
+    live = [
+        a
+        for a in answers
+        if (a.get("at") or 0.0) > started and (not current or a.get("cid") in (None, current))
+    ]
+    if not live:
+        return []
+    ended = {m["at"] for m in _with_replies(_messages()) if m.get("ended")}
+    return [a for a in live if a["at"] not in ended]
+
+
+def _with_answers(needs: list[dict]) -> list[dict]:
+    """The questions, each one the operator answered with that answer as `answered`.
+
+    An answer is forgotten once its question is gone, so the same one asked again later waits.
+    A question kept after its answer was read or lost waits again too.
+    """
+    asked = [_asked(need) for need in needs]
+    with _answers_lock:
+        held = _answers()
+        kept = [a for a in held if _asked(a) in asked]
+        kept = _unsettled(kept) if kept else kept
+        if len(kept) != len(held):
+            _store_answers(kept)
+    given = {_asked(a): a.get("text") for a in kept}
+    return [
+        {**need, "answered": given[key]} if given.get(key) else need
+        for need, key in zip(needs, asked, strict=True)
+    ]
+
+
 def read_report(ready: set[int] | None = None) -> dict | None:
     """What the session last reported, kept to the shape the page draws.
 
@@ -377,6 +465,7 @@ def read_report(ready: set[int] | None = None) -> dict | None:
                     "pr": pr if isinstance(pr, int) and not isinstance(pr, bool) else None,
                     "question": entry["question"],
                     "options": words(entry.get("options"))[:MAX_OPTIONS],
+                    "from_session": entry.get("from_session") is True,
                 }
             )
     notes = raw.get("notes")
@@ -386,7 +475,7 @@ def read_report(ready: set[int] | None = None) -> dict | None:
         "at": float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else None,
         "merge_ready": numbers("merge_ready"),
         "merge_order": numbers("merge_order"),
-        "needs_you": needs,
+        "needs_you": _with_answers(needs),
         "notes": {
             str(pr): note
             for pr, note in (notes.items() if isinstance(notes, dict) else ())
@@ -474,8 +563,9 @@ def _typed_lines(text: str) -> str:
 def _reply(said: list[tuple[str, str]], start: int, text: str) -> tuple[str | None, int]:
     """Finds the operator's message `text` in `said` from `start` on.
 
-    Returns what the session said at the end of the turn that read it, or None, and where
-    to look for the next message. Claude can join waiting messages into one, so `text` also
+    Returns what the session said at the end of the turn that read it, and where to look for
+    the next message. The first is "" when that turn ended without words, and None when it
+    still runs or `text` was not found. Claude can join waiting messages into one, so `text` also
     matches as whole lines of a longer one. That one is searched again for the next message,
     unless `text` is its last part.
     """
@@ -486,12 +576,14 @@ def _reply(said: list[tuple[str, str]], start: int, text: str) -> tuple[str | No
         if typed == wanted or (typed and f"\n{wanted}\n" in f"\n{typed}\n"):
             reports = (t for r, t in said[i + 1 :] if r == conversation_digest.REPORT)
             last = typed == wanted or typed.endswith(f"\n{wanted}")
-            return next(reports, None) or None, i + last
+            return next(reports, None), i + last
     return None, start
 
 
 def _with_replies(messages: list[dict]) -> list[dict]:
     """Returns the operator's messages, oldest first, each with the `reply` it got, if any.
+
+    `ended` is set once the turn that read the message ended, also when it said nothing.
 
     A message is looked for in the conversation `tell` recorded with it. One recorded
     without a conversation is looked for in those the board still knows. Messages the
@@ -515,7 +607,9 @@ def _with_replies(messages: list[dict]) -> list[dict]:
                     said[cid] = conversation_digest.exchange(cid, ended_only=True)
             reply, reached[cid] = _reply(said[cid], reached.get(cid, 0), message["woke"][0])
             if reply is not None:
-                entry["reply"] = reply
+                entry["ended"] = True
+                if reply:
+                    entry["reply"] = reply
                 break
         out.append(entry)
     return out
@@ -529,7 +623,7 @@ def read_log() -> list[dict]:
     recorded share one entry, with what started them unknown. A message also has the
     session's `reply` to it, once the turn that read it has ended.
     """
-    messages = _with_replies(_messages())
+    messages = [{k: v for k, v in m.items() if k != "ended"} for m in _with_replies(_messages())]
     starts = sorted([*(load().get("passes") or []), *messages], key=lambda p: p["at"])
     passes = [{**p, "lines": []} for p in starts]
     loose: dict | None = None
@@ -569,11 +663,20 @@ def open_session(repo_root: Path, prompt: str, **options: object) -> common.Acti
     return result
 
 
-def tell(text: str, engine: object | None = None, now: float | None = None) -> common.ActionResult:
-    """Types the operator's message into the coordinator, and records it for the board's view."""
+def tell(
+    text: str,
+    engine: object | None = None,
+    now: float | None = None,
+    answer: object = None,
+) -> common.ActionResult:
+    """Types the operator's message into the coordinator, and records it for the board's view.
+
+    `answer` is the `{pr, question, text}` of a message that answers one of its questions.
+    """
     text = text.strip()
     if not text:
         raise common.ActionError("nothing to send")
+    given = None if answer is None else _checked_answer(answer)
     engine = engine if engine is not None else backends.current()
     name = sessions.fixed_name(sessions.COORD_KIND)
     if account_moves.is_moving(name):
@@ -599,6 +702,11 @@ def tell(text: str, engine: object | None = None, now: float | None = None) -> c
         with contextlib.suppress(UnreadableState):
             entry["cid"] = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
         path.write_text("".join(f"{row}\n" for row in [*kept, json.dumps(entry)]), "utf-8")
+        if given:
+            given.update(at=entry["at"], cid=entry.get("cid"))
+            with _answers_lock:
+                others = [a for a in _answers() if _asked(a) != _asked(given)]
+                _store_answers([*others, given])
     return common.ActionResult(True, 0, "sent to the coordinator", [])
 
 

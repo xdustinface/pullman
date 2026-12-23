@@ -1093,7 +1093,7 @@ in <code>{path}</code>.</p></main>
 
     def _coordinator_message(self, payload: dict) -> None:
         """Types the operator's words into the coordinator session."""
-        self._reply(coordinator.tell(str(payload.get("text") or "")))
+        self._reply(coordinator.tell(str(payload.get("text") or ""), answer=payload.get("answer")))
 
     def _sessions_list(self, query: dict) -> None:
         """Lists live sessions in either view, optionally for one pull request."""

@@ -1086,7 +1086,7 @@ let POLL_SEQ = 0;
 // The newest poll whose answer the page took.
 let POLL_TAKEN = 0;
 
-/* Lets go of every removal and pick the board confirmed before poll `seq` was issued. */
+/* Lets go of every removal, pick and answer the board confirmed before poll `seq` was issued. */
 function settleConfirmed(seq) {
   for (const [key, held] of BOARD_SETTING_HELD) {
     if (held.after !== null && seq > held.after) BOARD_SETTING_HELD.delete(key);
@@ -1095,6 +1095,12 @@ function settleConfirmed(seq) {
     for (const [key, after] of removals) {
       if (after !== null && seq > after) removals.delete(key);
     }
+  }
+  for (const [key, { after }] of COORD_ANSWERED) {
+    if (seq <= after) continue;
+    COORD_ANSWERED.delete(key);
+    // The question can wait again although the snapshot is unchanged, so the board must be redrawn.
+    CONTENT_VERSION = null;
   }
 }
 
