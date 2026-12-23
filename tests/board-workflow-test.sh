@@ -1919,13 +1919,21 @@ project.mkdir()
 state = Path.home() / '.claude.json'
 print('unlisted server', m.agent_under(rows, 30)[1])
 state.write_text(json.dumps({'mcpServers': {'db': {'command': 'bash', 'args': ['-c', 'run-db | tee log']}, 'web': {'type': 'http'}},
-                             'projects': {str(project): {}, '/gone': None}}))
+                             'projects': {'/gone': None}}))
+print('unlisted account server', m.agent_under(rows, 30)[1])
+from pullman.accounts import store
+account = store.new_home('claude')
+store.save(account)
+(account.home / '.claude.json').write_text(json.dumps({'projects': {str(project): {}}}))
 c, busy = m.agent_under(rows, 1); print('quiet', c['pid'], busy)
 c, busy = m.agent_under(rows, 10); print('busy', c['pid'], busy)
 c, busy = m.agent_under(rows, 20); print('none', c, busy)
 c, busy = m.agent_under(rows, 30); print('helpers', c['pid'], busy)
 c, busy = m.agent_under(rows, 40); print('shell', c['pid'], busy)
+(project / '.mcp.json').write_text('[' * 200000)
+print('unreadable servers', m.agent_under(rows, 30)[1])
 state.unlink()
+store.drop(account); store.delete_home(account)
 print('model', *(m.flag_of(c, '--model') for c in (rows[1]['command'], 'claude --model=sonnet', 'claude')), m.flag_of('claude --effort max', '--effort'))
 ")
 expect "empty False" "an empty input box is not a draft"
@@ -1940,6 +1948,8 @@ expect "quiet 2 False" "a Claude with nothing under it is at rest"
 expect "busy 11 True" "a Claude with a build running under it is not, and is found by its path too"
 expect "none None False" "a shell with no Claude in it is recognised as such"
 expect "helpers 31 False" "a language server, an MCP server, even one a shell runs, caffeinate or Claude's own git watcher under a Claude is not work, or the session would never move"
+expect "unlisted account server True" "and so does one only an added account's session would know"
+expect "unreadable servers True" "a server list that cannot be read names no server"
 expect "unlisted server True" "while one started with a shell command that Claude's config does not name counts as work"
 expect "shell 41 True" "a background shell beside an MCP server and the git watcher is work, even one that names the watcher"
 expect "model opus sonnet None max" "the model and effort a running Claude was launched with are carried over"
