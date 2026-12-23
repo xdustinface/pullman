@@ -2166,8 +2166,8 @@ agent_driver.save_meta('$SAVED_NAME', {**agent_driver.load_meta('$SAVED_NAME'), 
         SHOT=$(body -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
             --data-binary "@$WORK/shot.png" "$URL/api/drop?name=$NAME" | sed -n 's/.*"path": *"\([^"]*\)".*/\1/p')
         OUT=$(curl -s -D - -o "$WORK/shot.back" -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=$SHOT" "$URL/api/drop" | tr -d '\r')
-        if cmp -s "$WORK/shot.png" "$WORK/shot.back" && echo "$OUT" | grep -qix "content-type: $TYPE" \
-            && [ "$(echo "$OUT" | grep -ic '^cache-control:')" = "1" ] && echo "$OUT" | grep -qi '^cache-control: private.*immutable'; then
+        if cmp -s "$WORK/shot.png" "$WORK/shot.back" && printf '%s\n' "$OUT" | contains -ix "content-type: $TYPE" \
+            && [ "$(echo "$OUT" | grep -ic '^cache-control:')" = "1" ] && printf '%s\n' "$OUT" | contains -i '^cache-control: private.*immutable'; then
             pass "a stored picture is served back as $TYPE, for the browser to keep"
         else
             fail "the stored picture $NAME was not served: $OUT"
