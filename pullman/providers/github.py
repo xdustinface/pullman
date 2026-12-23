@@ -92,6 +92,8 @@ IN_QUALIFIER = re.compile(r"(?:^|\s)in:\S", re.IGNORECASE)
 # A pull request number or a commit SHA. GitHub finds neither with `in:title`. A SHA needs a
 # digit here, so that a word such as `defaced` stays a word.
 PULL_ID = re.compile(r"#?\d+|(?=[a-f]*\d)[0-9a-f]{7,40}", re.IGNORECASE)
+# Search syntax around the words: operators (only in capitals), grouping and quotes.
+SEARCH_SYNTAX = re.compile(r'[(),"]|\b(?:AND|OR|NOT)\b')
 # The files of one pull request with the viewer's Viewed state. The patches come
 # from REST, since GraphQL has none.
 FILES_QUERY = """
@@ -1838,7 +1840,7 @@ def pull_query(repo: str, filters: dict[str, str]) -> str:
         raise ValueError(f"the search stays in {repo}: {text}")
     if text:
         parts.append(text)
-        words = QUALIFIER.sub(" ", text).split()
+        words = SEARCH_SYNTAX.sub(" ", QUALIFIER.sub(" ", text)).split()
         by_id = bool(words) and all(PULL_ID.fullmatch(word) for word in words)
         # GitHub also searches descriptions and comments, where a common word is in every one.
         if not by_id and not IN_QUALIFIER.search(text):
