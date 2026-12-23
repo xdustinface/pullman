@@ -7133,6 +7133,17 @@ const field = (value, { shown = true, drafts = false, chip = null } = {}) => ({ 
     lost[id] = isWriting();
     delete el(id).files;
   }
+  const answerBox = dataset => [Object.assign(field("", { shown: false }), { files, dataset })];
+  boxes = answerBox({ coown: "1", keep: coordKey(coordinator.report.needs_you[1]) });
+  lost.coordinator = isWriting();
+  boxes = answerBox({ coown: "0", keep: coordKey(need) });
+  lost.answered = isWriting();
+  boxes = answerBox({ agown: "r1", keep: "r1:0" });
+  lost["agent answered"] = isWriting();
+  AGENT_VIEW.asks = {};
+  AGENT_VIEW.m = agentFold([request]);
+  lost.agent = isWriting();
+  boxes = [];
   console.log("hidden failed file", JSON.stringify(lost), isWriting());
   el("start-text").value = "start with the tests";
   // A closed view leaves its markup in the page.
@@ -7164,7 +7175,7 @@ expect_bar "hidden message 0" "nor one with a message to the coordinator behind 
 expect_bar "hidden start card 0" "nor one with a first message on a start card behind another tab"
 expect_bar "hidden pv-backlog 0 false true" "nor one with a backlog prompt behind another tab or in a closed drawer, unless it is unchanged"
 expect_bar "hidden agv-upnext 0 false false" "nor one with an edited Up next prompt behind another tab, unless nothing is up next"
-expect_bar 'hidden failed file {"tab":true,"todo-prompt":true,"agv-in":true,"cv-msg":true} false' "nor one with a file that did not arrive in a box out of sight or in the agent composer"
+expect_bar 'hidden failed file {"tab":true,"todo-prompt":true,"agv-in":true,"cv-msg":true,"coordinator":true,"answered":false,"agent answered":false,"agent":true} false' "nor one with a file that did not arrive in a box out of sight or in the agent composer, unless its question is answered"
 expect_bar "done 1 1" "it reloads once when the writing is done, even if the board has nothing new to say"
 
 section "the repo tabs stay above every view, in an order of the reader's own"
