@@ -2548,7 +2548,7 @@ while (cycle < budget) {
     }
 
     if (fixes.length) {
-      const repeats = fixes.filter((f) => botFixed.has(f.title) && !f.newCase)
+      const repeats = fixes.filter((f) => botFixed.has(f.title) && !f.newCase && !f.decided)
       if (repeats.length > 0) {
         stop = 'not-converging'
         // The questions stay out of `needsInput`, because this stop is not resumed with answers.
