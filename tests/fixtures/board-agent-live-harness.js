@@ -984,10 +984,11 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   storeElsewhere("");
   hear();
   check("an open box empties when another tab sends its reply", !ASK_TAB.field.value, ASK_TAB.field.value);
-  const sendFromPopup = (text, reply) => {
+  const sendFromPopup = (text, reply, model = "sonnet") => {
     QUICK_ASK.show(ask, [question]);
     QUICK_ASK.field.value = text;
-    QUICK_ASK.field.oninput();
+    QUICK_ASK.select.value = model;
+    QUICK_ASK.select.onchange();
     QUICK_ASK.sendButton.disabled = false;
     answer = reply;
     return QUICK_ASK.send();
@@ -1005,6 +1006,13 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
     await replying;
     check(`a reply ${what}`, under === "From the popup" && ASK_TAB.field.value === left, [under, ASK_TAB.field.value]);
   }
+  keepAskDraft(ask);
+  ASK_TAB.show(ask, [question]);
+  await openQuickAsk();
+  await sendFromPopup("On another model", { ...taken, body: { ...taken.body, questions: [{ ...question, model: "opus" }] } }, "opus");
+  closeQuickAsk();
+  check("a model sent from the popup reaches the box under it", posts.some(([, sent]) => sent.text === "On another model" && sent.model === "opus")
+    && pickedModel(ASK_TAB) === "opus" && !ASK_TAB.field.value, [pickedModel(ASK_TAB), ASK_TAB.field.value]);
   answer = taken;
   storeElsewhere("Emptied here");
   ASK_TAB.show(ask, [question]);

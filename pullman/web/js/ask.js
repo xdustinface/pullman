@@ -439,6 +439,9 @@ class AskPane {
         // Writing a box that remembers its caret would take the focus from the one in use.
         pane.field.caret = null;
         pane.clearSent(text);
+        // The conversation runs on the model just sent.
+        pane.questions = questions;
+        pane.pickModel(pane.wantedModel());
       }
       if (!this.mounted || this.key !== key) return;
       if (this.quick && !this.session) this.show(session, questions);
