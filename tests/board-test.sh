@@ -6837,9 +6837,12 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   const sending = isWriting();
   reply(409, { error: "zmx is not installed" });
   await refused;
-  const offered = isWriting();
+  const offered = isWriting(), stored = JSON.stringify(composeDraft()), dismissable = !el("toast-dismiss").hidden;
+  el("toast-dismiss").click();
+  console.log("dismissed", dismissable, el("toast").hidden, JSON.stringify(composeDraft()) === stored, isWriting());
+  offerPrompt({ id: null, repo: null, text: "offered again", cmd: "", model: null, effort: null, category: null }, "no");
   toast("something else");
-  console.log("reload held", sending, offered, isWriting());
+  console.log("reload held", sending, offered, isWriting(), el("toast-dismiss").hidden);
   for (const file of ["", " /tmp/c.png"]) {
     await todoAction("open");
     type("sent elsewhere");
@@ -6909,7 +6912,8 @@ expect_bar "emptied - /pr - - |" "an emptied prompt leaves no draft"
 expect_bar "before the first snapshot - /pr - - early" "a sheet opened before the first snapshot gets its draft with it"
 expect_bar "another tab newer elsewhere / newer elsewhere" "a newer draft from another tab replaces the text left in the closed sheet"
 expect_bar "landed late newest elsewhere / newest elsewhere / newest elsewhere" "and a file landing in that text does not replace the draft"
-expect_bar "reload held true true false" "a reload waits while a prompt is being sent and while its toast offers it back"
+expect_bar "reload held true true false true" "a reload waits while a prompt is being sent and while its toast offers it back"
+expect_bar "dismissed true true true false" "dismissing that offer leaves the draft alone and lets the page reload"
 expect_bar "removed elsewhere - null" "a prompt another tab sent or emptied does not come back from the closed sheet"
 expect_bar "removed elsewhere /tmp/c.png - null" "nor when a file lands in it afterwards"
 expect_bar "sent here unsent elsewhere / unsent elsewhere" "sending a prompt leaves the draft another tab stored meanwhile, and the next open shows it"

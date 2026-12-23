@@ -7,7 +7,8 @@ let toastTimer = null;
 let undoFn = null;
 let TOAST_STAYS = false;
 
-// It shows for `seconds`. `Infinity` keeps it until its button is pressed or another toast replaces it.
+// It shows for `seconds`. `Infinity` keeps it until one of its buttons is pressed or another toast
+// replaces it.
 function toast(text, undo, bad, label, seconds = 6) {
   el("toast-text").textContent = text;
   el("toast").hidden = false;
@@ -15,17 +16,22 @@ function toast(text, undo, bad, label, seconds = 6) {
   undoFn = undo || null;
   el("toast-undo").textContent = label || "Undo";
   el("toast-undo").style.display = undo ? "" : "none";
-  clearTimeout(toastTimer);
   TOAST_STAYS = seconds === Infinity;
+  el("toast-dismiss").hidden = !TOAST_STAYS;
+  clearTimeout(toastTimer);
   if (!TOAST_STAYS) toastTimer = setTimeout(() => { el("toast").hidden = true; }, seconds * 1000);
 }
-el("toast-undo").addEventListener("click", () => {
-  const fn = undoFn;
+function hideToast() {
   el("toast").hidden = true;
   undoFn = null;
   TOAST_STAYS = false;
+}
+el("toast-undo").addEventListener("click", () => {
+  const fn = undoFn;
+  hideToast();
   if (fn) fn();
 });
+el("toast-dismiss").addEventListener("click", hideToast);
 
 /* The page's own confirm and prompt. A desktop shell's web view may not draw the
    native ones, and Tauri's on macOS answers every confirm with false unseen. */
