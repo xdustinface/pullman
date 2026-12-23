@@ -2,11 +2,11 @@
 
 ## Does Pullman send anything anywhere?
 
-No. Pullman talks to GitHub only through your own `gh`, and to nothing else. It has no telemetry and no account. The commands your config names, and the agents in your sessions, do whatever they do.
+No. It has no telemetry and no account of its own. Pullman talks to GitHub through your own `gh`, the page loads avatars and pictures from GitHub, and the downloaded desktop app asks GitHub whether there is a newer version. The commands your config names, and the agents in your sessions, do whatever they do.
 
 ## Do I need Claude Code to use it?
 
-No. Without zmx and Claude Code, the board still shows the merge queue, worktrees, build lanes and every other panel you configure. Only the session buttons refuse. zmx alone is needed only for the terminal view: the agent view runs sessions without it. Codex works as a session agent too, once it is installed, though Chat, the coordinator and the trunk lead always run Claude.
+No. Without zmx and Claude Code, the board still shows the merge queue, worktrees, build lanes and every other panel you configure. Only the session buttons refuse. zmx alone is needed only for the terminal view: the agent view runs sessions without it. Codex and Google Antigravity run sessions too, though Chat, the coordinator and the trunk lead always run Claude. The README lists [what works with which agent](../README.md#agents).
 
 ## Does it work without GitHub?
 
@@ -28,7 +28,7 @@ Review is not the same as ready to merge. A draft, a stacked pull request, a con
 
 ## What happens to my sessions when I stop the board?
 
-Nothing. zmx holds them, so they keep running. The next board for the same `name` finds them again, and its terminal attaches to the same screen.
+Claude and Codex keep running, in the terminal and in the agent view. The next board for the same `name` finds them again and shows the same conversation. Google Antigravity stops with the board. Its conversation is saved, and opening the card continues it.
 
 ## Can I run two boards?
 
