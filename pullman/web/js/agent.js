@@ -151,9 +151,10 @@ function agentFold(events, sent) {
     let t = m.turns.find(x => x.id === id);
     if (!t) {
       // `before` is the plan's limits as the turn started, so its line can say what it used.
-      // `beat` is when the agent last did something, and `retry` since when it cannot reach its service.
+      // `beat` is when the agent last did something, `retry` since when it cannot reach its service,
+      // and `writing` the reply it is on.
       t = { id, n: m.turns.length + 1, at, end: null, status: "running", prompt: null, items: [],
-        notes: [], cost: null, before: m.limits, limits: null, error: null, beat: at, retry: null };
+        notes: [], cost: null, before: m.limits, limits: null, error: null, beat: at, retry: null, writing: null };
       m.turns.push(t);
     }
     return t;
@@ -161,7 +162,7 @@ function agentFold(events, sent) {
   for (const ev of events) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
     if (m.held.length && ev.turn != null && !ev.backfill) claim(t);
-    if (t && agentBeats(ev)) Object.assign(t, { beat: ev.at, retry: null });
+    if (t && agentBeats(ev)) Object.assign(t, { beat: ev.at, retry: null, writing: null });
     if (ev.type === "state") {
       // Notices still held when another start begins came from a start that served no turn.
       if (ev.state === "starting" && m.held.length) { (t ? t.items : m.notes).push(...m.held); m.held = []; }
@@ -195,8 +196,11 @@ function agentFold(events, sent) {
       if (!it) { it = msgs[ev.item] = { t: "msg", id: ev.item, text: "", at: ev.at }; t.items.push(it); }
       it.text += ev.text;
       it.live = true;
+      t.writing = it;
     } else if (ev.type === "message" && t && ev.role === "user") {
       const it = Object.assign({ t: "user", id: ev.item, at: ev.at }, agentSentBy(ev));
+      // Words sent to the agent cut its reply off. A background task's notice does not.
+      if (!it.task) t.writing = null;
       // The first words of a turn are its prompt. Any later ones steered it. A notice can come
       // before the prompt, since Claude retries a failing request before it echoes the words.
       if (standsIn(t) || !t.prompt && t.items.every(i => i.t === "note")) t.prompt = it;
@@ -265,7 +269,7 @@ function agentFold(events, sent) {
       // One logged while the process is down or starting comes from starting it again, so `held`
       // keeps it for the turn that start serves.
       const note = { t: "note", id: `note:${ev.seq}`, at: ev.at, level: ev.level, text: ev.text };
-      if (t && t.retry == null && AGENT_RETRY.test(ev.text)) t.retry = ev.at;
+      if (t && AGENT_RETRY.test(ev.text)) Object.assign(t, { retry: t.retry ?? ev.at, writing: null });
       (!t ? m.notes : m.state === "exited" || m.state === "starting" ? m.held : t.items).push(note);
     }
   }
@@ -406,9 +410,7 @@ function agentTaskWords(tasks) {
 function agentStep(t, m) {
   const items = t ? t.items : [];
   if (t && t.retry != null) return { word: "trying again", at: t.retry };
-  // A reply cut off mid-stream stays live, so only the newest item counts.
-  const last = items.findLast(i => i.t !== "note");
-  if (last && last.t === "msg" && last.live) return { word: "writing", at: last.at };
+  if (t && t.writing) return { word: "writing", at: t.writing.at };
   // Codex logs no end for a command it moved to the background until that command is over.
   const running = items.filter(i => i.t === "tool" && agentToolRunning(i, m) && !agentInBackground(i, m));
   if (!running.length) return { word: "thinking", at: t ? t.beat : null };
