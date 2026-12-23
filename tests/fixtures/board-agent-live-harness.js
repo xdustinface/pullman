@@ -179,21 +179,21 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   agentSubmit("refused again");
   el("agv-in").value = "new draft";
   await later(5);
-  check("a refused message goes after newer typing", el("agv-in").value === "new draft\n\nrefused again", el("agv-in").value);
+  check("a refused message goes ahead of newer typing", el("agv-in").value === "refused again\n\nnew draft", el("agv-in").value);
   AGENT_VIEW.m.state = "idle";
   agentSubmit("refused beside the skill list");
   el("agv-in").value = "$re";
   agentRenderSkills();
   const offered = !el("agv-skills").hidden;
   await later(5);
-  check("a refused message closes the skill list it lands under", offered && el("agv-skills").hidden
-    && el("agv-in").value === "$re\n\nrefused beside the skill list", [offered, el("agv-skills").hidden, el("agv-in").value]);
+  check("a refused message closes the skill list it lands above", offered && el("agv-skills").hidden
+    && el("agv-in").value === "refused beside the skill list\n\n$re", [offered, el("agv-skills").hidden, el("agv-in").value]);
   AGENT_VIEW.m.state = "idle";
   agentSubmit("refused while browsing");
   el("agv-in").value = "an older message";
   AGENT_VIEW.recall = { draft: "my draft", at: 0 };
   await later(5);
-  const returned = "my draft\n\nrefused while browsing";
+  const returned = "refused while browsing\n\nmy draft";
   check("a refused message keeps the draft set aside while browsing",
     el("agv-in").value === returned && agentDrafts()[AGENT_VIEW.session] === returned, [el("agv-in").value, agentDrafts()]);
   check("a refused message ends the browsing through sent messages", AGENT_VIEW.recall === null, AGENT_VIEW.recall);
@@ -202,7 +202,7 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   agentSubmit("first refused");
   agentSubmit("second refused");
   await later(5);
-  check("two refused messages both return", el("agv-in").value === "first refused\n\nsecond refused", el("agv-in").value);
+  check("two refused messages both return", el("agv-in").value === "second refused\n\nfirst refused", el("agv-in").value);
   el("agv-in").value = "";
   agentKeepDraft();
   const asked = AGENT_VIEW;
@@ -212,7 +212,7 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   check("a message refused after a view switch is kept as its session's draft",
     agentDrafts()["rocket-pr-7"] === "asked before leaving" && !el("agv-in").value, [agentDrafts(), el("agv-in").value]);
   agentGiveBack("rocket-pr-7", "and another");
-  check("a second refusal adds to that draft", agentDrafts()["rocket-pr-7"] === "asked before leaving\n\nand another", agentDrafts());
+  check("a second refusal adds to that draft", agentDrafts()["rocket-pr-7"] === "and another\n\nasked before leaving", agentDrafts());
   AGENT_VIEW = asked;
   el("agv-in").value = "";
   agentKeepDraft();

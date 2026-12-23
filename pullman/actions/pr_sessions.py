@@ -438,6 +438,21 @@ def _launch_lock(name: str) -> threading.Lock:
     return _launch_locks.setdefault(name, threading.Lock())
 
 
+def _not_resumable(pr: str, kind: str, wanted_cid: str | None) -> ActionError:
+    """Returns the refusal for a conversation that cannot be brought back."""
+    # A waiting Codex launch is newer than the recorded conversation.
+    waiting = not wanted_cid and workflow.codex_launch(pr, kind)
+    cid = None if waiting else wanted_cid or workflow.claude_id(pr, kind)
+    ran_in = conversation_cwd(cid, existing_only=False) if cid else None
+    if ran_in and not ran_in.is_dir():
+        return ActionError(
+            f"the worktree of #{pr}'s conversation is gone, so it cannot continue. "
+            "Start a new session from its card",
+            409,
+        )
+    return PermanentRefusal("there is no saved conversation to bring back", 409)
+
+
 def session_action(
     repo_root: Path,
     payload: dict,
@@ -516,17 +531,7 @@ def session_action(
     if action in REOPEN_ACTIONS and not resumable_conversation(
         pr, spec["kind"], where, home, wanted_cid
     ):
-        # A waiting Codex launch is newer than the recorded conversation.
-        waiting = not wanted_cid and workflow.codex_launch(pr, spec["kind"])
-        cid = None if waiting else wanted_cid or workflow.claude_id(pr, spec["kind"])
-        ran_in = conversation_cwd(cid, existing_only=False) if cid else None
-        if ran_in and not ran_in.is_dir():
-            raise ActionError(
-                f"the worktree of #{pr}'s conversation is gone, so it cannot continue. "
-                "Start a new session from its card",
-                409,
-            )
-        raise PermanentRefusal("there is no saved conversation to bring back", 409)
+        raise _not_resumable(pr, spec["kind"], wanted_cid)
     if spec.get("needs_worktree") and not (cwd and cwd.is_dir()):
         raise PermanentRefusal(
             "converge needs the branch's worktree and this pull request has none — "
@@ -544,7 +549,8 @@ def session_action(
         driven = opens_in_driver(name, replacing, engine, drivers, require_driver=portable)
         if not driven:
             refuse_without_terminals(engine)
-        # A terminal session whose process ended does not count. `ensure` relaunches it on the picks.
+        # A terminal session whose process ended does not count. `ensure` relaunches it on the
+        # picks.
         running = not replacing and (
             drivers.running(name) is not None
             if driven
