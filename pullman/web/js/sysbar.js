@@ -947,7 +947,13 @@ async function openRepo(name, hash = "", pick = null) {
       // The main window shows it, so this one keeps its own repo.
       // It may have closed, or moved on to a newer choice, while a stopped board started.
       const target = mainWindow();
-      if (!target) { window.open(url("this"), "_blank"); return; }
+      if (!target) {
+        // A browser blocks a new tab once the click is too long ago, so a fresh click opens it.
+        if (!window.open(url("this"), "_blank")) {
+          toast(`The browser blocked the new tab for ${name}`, () => openRepo(name, choice.hash), true, "Open");
+        }
+        return;
+      }
       // An open page reads its hash only when it loads, so it is told the view directly.
       if (choice.hash && windowShows(target, name)) target.openViewForHash(choice.hash);
       else if (target === main && windowPath(target) !== mainPath) return;

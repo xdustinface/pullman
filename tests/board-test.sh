@@ -4777,7 +4777,8 @@ else
 fi
 
 OUT=$(page_js - --search 'b/rocket/?window=pinned' 2>&1 <<'JS'
-window.open = url => console.log("new tab", url);
+let blocked = false;
+window.open = url => { console.log(blocked ? "blocked" : "new tab", url); return blocked ? null : {}; };
 readBoards = async () => { HOST_BOARDS[0].running = true; };
 (async () => {
   const during = {
@@ -4792,14 +4793,26 @@ readBoards = async () => { HOST_BOARDS[0].running = true; };
     await openRepo("slow", "issues");
     console.log(what, main.location.href || "untouched");
   }
+  console.log("no message", el("toast-text").textContent || "-");
+  HOST_BOARDS = [{ name: "slow", running: false }];
+  blocked = true;
+  await openRepo("slow", "issues");
+  console.log(el("toast-text").textContent, "|", el("toast-undo").textContent);
+  blocked = false;
+  el("toast-undo").click();
+  clearTimeout(toastTimer);
 })();
 JS
 )
 if [ "$OUT" = 'waits /b/slow/#issues
 moves untouched
 new tab /b/slow/#issues
-closes untouched' ]; then
-    pass "a slow start for an older main page yields to a tab opened there and outlives its window"
+closes untouched
+no message -
+blocked /b/slow/#issues
+The browser blocked the new tab for slow | Open
+new tab /b/slow/#issues' ]; then
+    pass "a slow start for an older main page yields to a tab opened there, outlives its window and offers a blocked tab again"
 else
     fail "slow start for an older main page: $OUT"
 fi
