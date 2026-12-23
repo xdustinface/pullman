@@ -44,6 +44,7 @@ from .agent_driver import (
     check_level,
     checked_session,
     code_changed,
+    copy_unsaved_meta,
     counted_change,
     drain,
     end_child,
@@ -1726,13 +1727,16 @@ class ClaudeDriver:
     def set_model(self, model: str | None) -> None:
         check_model(model)
         self._call("set_model", model=model)
+        self._read_unsaved()
 
     def set_effort(self, effort: str | None) -> None:
         self._call("set_effort", effort=effort)
+        self._read_unsaved()
 
     def set_mode(self, mode: dict) -> None:
         check_mode(mode)
         self._call("set_mode", mode=mode)
+        self._read_unsaved()
 
     def models(self) -> list[dict]:
         if self._sock is not None:
@@ -1908,7 +1912,19 @@ class ClaudeDriver:
             return False
         self._info = info
         self.conversation = info.get("conversation")
+        self._copy_unsaved(info)
         return True
+
+    def _read_unsaved(self) -> None:
+        """Copies the settings the host could not save, so the board does not read the old ones."""
+        # The host already took the setting, so a failure here must not read as a refusal.
+        with contextlib.suppress(AgentError):
+            self._copy_unsaved(self._call("info"))
+
+    def _copy_unsaved(self, info: dict) -> None:
+        # A host on older code sends no `unsaved`.
+        if unsaved := info.get("unsaved"):
+            copy_unsaved_meta(self.session, *unsaved)
 
     def _call(self, command: str, on_reply=None, **args):
         """Sends `command` to the host and returns its answer. A refusal raises `AgentError`."""

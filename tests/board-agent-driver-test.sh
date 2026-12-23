@@ -2476,6 +2476,54 @@ codex.detach()
 session.stop()
 print("ok")'
 
+probe "the board reads what was picked for a Claude session on a full disk, also after it restarts" '
+from pullman.drivers import Drivers
+name = "rocket-pr-83"
+board = Drivers()
+driver = ClaudeDriver(name, **fake("interrupt"))
+driver.open(WORK, mode={"permission_mode": "bypassPermissions"})
+board.add(name, driver)
+path = agent_driver.meta_path(name)
+before = path.read_text()
+picks = {"model": "sonnet", "effort": "high", "mode": {"permission_mode": "plan"}}
+def check(when, board):
+    meta, shown = agent_driver.load_meta(name), board.describe(name)
+    if {key: meta.get(key) for key in picks} != picks or {key: shown.get(key) for key in picks} != picks:
+        raise SystemExit(when + " the board reads " + repr((meta, shown)))
+    if not meta.get("model_picked") or not meta.get("effort_picked"):
+        raise SystemExit(when + " the picks do not read as picked: " + repr(meta))
+# A folder nobody can write stands in for the full disk, as the Claude host is another process.
+path.parent.chmod(0o500)
+try:
+    for key, value in picks.items():
+        board.command(name, {"command": "set_" + key, key: value})
+        if agent_driver.load_meta(name).get(key) != value:
+            raise SystemExit("a picked " + key + " reads as " + repr(agent_driver.load_meta(name)))
+    check("on a full disk", board)
+    # A restarted board has no copies, and gets them from the host.
+    driver.detach()
+    agent_driver._copied_meta.clear()
+    if agent_driver.load_meta(name) != json.loads(before):
+        raise SystemExit("the disk was not full")
+    driver = ClaudeDriver.rejoin(name)
+    board = Drivers()
+    board.add(name, driver)
+    check("after a restart", board)
+    if path.read_text() != before:
+        raise SystemExit("the disk took the settings")
+finally:
+    path.parent.chmod(0o700)
+end = time.time() + 60
+while path.read_text() == before and time.time() < end:
+    time.sleep(0.02)
+check("once saved", board)
+# The copy ends with the file it stood in for.
+board.command(name, {"command": "set_mode", "mode": {"permission_mode": "default"}})
+if agent_driver.load_meta(name) != json.loads(path.read_text()) or board.describe(name)["mode"] != {"permission_mode": "default"}:
+    raise SystemExit("an old copy hides " + path.read_text())
+driver.stop()
+print("ok")'
+
 probe "a log that holds too much drops finished pieces first, then other pieces, then the oldest events, and says how many were lost" '
 from unittest.mock import patch
 log = agent_driver.EventLog(home / "overfull.ndjson")

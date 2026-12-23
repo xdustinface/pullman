@@ -383,6 +383,8 @@ HELD_RETRY = 5.0
 # The settings the disk has not taken yet, by session, each with the `file_stamp` of the file they
 # replace. Once that file changes or goes, they are outdated.
 _unsaved_meta: dict[str, tuple[str, dict]] = {}
+# The same from a Claude host, which alone writes them, so an older copy never replaces newer ones.
+_copied_meta: dict[str, tuple[str, dict]] = {}
 _unsaved_meta_lock = threading.Lock()
 
 
@@ -417,7 +419,7 @@ def _save_meta_later(session: str) -> None:
 
 def _save_unsaved_meta(session: str) -> None:
     with _unsaved_meta_lock:
-        meta = _kept_meta(session)
+        meta = _kept_meta(session, _unsaved_meta)
         if meta is not None:
             try:
                 write_json(meta_path(session), meta, pretty=True)
@@ -427,16 +429,31 @@ def _save_unsaved_meta(session: str) -> None:
         _unsaved_meta.pop(session, None)
 
 
-def _kept_meta(session: str) -> dict | None:
-    """Returns the settings still to be written. The caller holds `_unsaved_meta_lock`."""
-    stamp, meta = _unsaved_meta.get(session, ("", None))
+def _kept_meta(session: str, kept: dict[str, tuple[str, dict]]) -> dict | None:
+    """Returns the settings in `kept` still to be written. The caller holds `_unsaved_meta_lock`."""
+    stamp, meta = kept.get(session, ("", None))
     return meta if file_stamp(meta_path(session)) == stamp else None
+
+
+def unsaved_meta(session: str) -> tuple[str, dict] | None:
+    """Returns the settings this process still has to write and the `file_stamp` of the file they
+    replace, or None when that file is current."""
+    with _unsaved_meta_lock:
+        if _kept_meta(session, _unsaved_meta) is None:
+            return None
+        return _unsaved_meta[session]
+
+
+def copy_unsaved_meta(session: str, stamp: str, meta: dict) -> None:
+    """Lets `load_meta` return what `unsaved_meta` gave in the session's Claude host."""
+    with _unsaved_meta_lock:
+        _copied_meta[session] = stamp, meta
 
 
 def load_meta(session: str) -> dict:
     """Returns what `save_meta` recorded, or an empty dict for a session never opened."""
     with _unsaved_meta_lock:
-        kept = _kept_meta(session)
+        kept = _kept_meta(session, _unsaved_meta) or _kept_meta(session, _copied_meta)
     if kept is not None:
         return copy.deepcopy(kept)
     try:

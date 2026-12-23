@@ -37,6 +37,7 @@ from .agent_driver import (
     hold_lock,
     lock_path,
     socket_path,
+    unsaved_meta,
 )
 from .claude_driver import (
     CLAUDE_ARGV,
@@ -172,6 +173,7 @@ class Host:
             "code": self.code,
             "commands": list(PAGE_COMMANDS),
             "home": str(restart.home()),
+            "unsaved": unsaved_meta(session.session),
         }
 
     def _accept(self) -> None:
