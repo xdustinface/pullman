@@ -578,7 +578,11 @@ function restoreCompose() {
     return;
   }
   // The text was stored and its draft is gone, so another tab sent or emptied this prompt.
-  if (STATE && !draft && text && text === COMPOSE_SYNCED) el("todo-prompt").value = "";
+  if (STATE && !draft && text && text === COMPOSE_SYNCED) {
+    el("todo-prompt").value = "";
+    // The next prompt must not go to the repo or model picked for that one.
+    pickComposeRepo(null);
+  }
   renderCompose();
   keepComposeDraft();
 }

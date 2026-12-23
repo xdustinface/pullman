@@ -6900,8 +6900,13 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   const uploading = await hear();
   delete box.files;
   console.log("open sheet", heard, "/", uploading, "/", await hear());
+  if (HOSTED) { await readRepo("acme-web"); await todoAction("repo", "acme-web"); }
+  el("todo-model").value = "opus";
+  el("todo-category").value = "c1";
+  await todoAction("cmdclear");
+  const picks = sheet();
   sendElsewhere();
-  console.log("open and sent elsewhere", await hear(), composeDraft());
+  console.log("open and sent elsewhere", picks, "/", await hear(), composeDraft(), `${sheet()}|`);
   storeElsewhere("kept elsewhere");
   el("compose").dispatchEvent({ type: "change" });
   console.log("picked in an empty sheet", composeDraft().text);
@@ -6980,7 +6985,7 @@ expect_bar "removed elsewhere - null" "a prompt another tab sent or emptied does
 expect_bar "removed elsewhere /tmp/c.png - null" "nor when a file lands in it afterwards"
 expect_bar "sent here unsent elsewhere / unsent elsewhere" "sending a prompt leaves the draft another tab stored meanwhile, and the next open shows it"
 expect_bar "open sheet open elsewhere / open elsewhere / later elsewhere" "an open sheet shows the draft another tab stores, but not while a file is on its way into it"
-expect_bar "open and sent elsewhere - null" "and empties when the other tab sends it"
+expect_bar "open and sent elsewhere acme-web  opus c1 later elsewhere / - null - /pr - - |" "and empties when the other tab sends it, with its repo, command, model and category"
 expect_bar "picked in an empty sheet kept elsewhere" "a pick in an empty sheet leaves the draft another tab stored"
 expect_bar "open for another repo acme-web kept elsewhere" "a draft for another repo is shown once that repo is read"
 expect_bar "both changed newest here" "text not stored yet is not replaced by another tab's draft"
