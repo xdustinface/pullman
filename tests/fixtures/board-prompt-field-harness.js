@@ -497,8 +497,8 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   await openPicture(PHOTO);
   check("the viewer opens on the picture, with each other one of the session beside it",
     box.open && shows("IMG_8440.HEIC") && PICTURE.list.join() === [SHOT, PHOTO].join(), PICTURE.list);
-  const press = key => {
-    const ev = { key, target: {}, kept: true, preventDefault() { ev.stopped = true; }, stopPropagation() { ev.kept = false; } };
+  const press = (key, held = {}) => {
+    const ev = { key, ...held, target: {}, kept: true, preventDefault() { ev.stopped = true; }, stopPropagation() { ev.kept = false; } };
     document.listeners.keydown.forEach(fn => { if (ev.kept) fn(ev); });
     return ev;
   };
@@ -597,6 +597,11 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   answer({ ok: true, status: 206, text: async () => "start" });
   await turn();
   check("a long text shows its start and says so", asks[1] === "bytes=0-999999" && parts[".picstage"].innerHTML.includes("start") && parts[".piccap"].innerHTML.includes("only the first 1.0 MB"), parts[".piccap"].innerHTML);
+  const taken = ["shiftKey", "altKey", "ctrlKey", "metaKey"].filter(held => {
+    const ev = press("ArrowRight", { [held]: true });
+    return PICTURE.path !== "/s/a.txt" || ev.stopped || ev.kept;
+  });
+  check("an arrow key with a modifier is left to the text's selection, and never reaches the board", !taken.length, taken);
   const plain = openPicture("/s/Makefile", null, files);
   answer({ ok: true, status: 206, text: async () => "all: <b>" });
   await plain;

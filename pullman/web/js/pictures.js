@@ -224,8 +224,9 @@ window.addEventListener("resize", () => { if (el("picview").open) layPicture(); 
 document.addEventListener("keydown", ev => {
   if (!el("picview").open) return;
   ev.stopPropagation();
-  // A video seeks with them.
-  const step = ev.target.tagName !== "VIDEO" && { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
+  // A video seeks with them, and with a modifier they select text.
+  const held = ev.shiftKey || ev.altKey || ev.ctrlKey || ev.metaKey;
+  const step = ev.target.tagName !== "VIDEO" && !held && { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
   if (ev.key === "Escape" || shortcutIs("close", ev)) closePicture();
   else if (step && !PICTURE.zoomed) stepPicture(step);
   else if (ev.key === " " && PICTURE.source.both(PICTURE.path)) flipPicture(PICTURE.side === "after" ? "before" : "after");
