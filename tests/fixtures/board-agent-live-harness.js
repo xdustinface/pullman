@@ -1026,6 +1026,24 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   closeQuickAsk();
   check("a model sent from the popup reaches the box under it", posts.some(([, sent]) => sent.text === "On another model" && sent.model === "opus")
     && pickedModel(ASK_TAB) === "opus" && !ASK_TAB.field.value, [pickedModel(ASK_TAB), ASK_TAB.field.value]);
+  // Another tab's reply shows only in the next list of questions.
+  const listWith = async model => {
+    answer = { ...taken, body: { ...listed, questions: [{ ...question, model }] } };
+    await ASK_TAB.refresh();
+    return ASK_TAB.select.value;
+  };
+  check("a model another tab replied with is selected here too", await listWith("haiku") === "haiku", ASK_TAB.select.value);
+  ASK_TAB.select.value = "opus";
+  ASK_TAB.select.onchange();
+  check("unless one was picked here", await listWith("sonnet") === "opus", ASK_TAB.select.value);
+  ASK_DRAFTS.clear();
+  ASK_SYNCED.clear();
+  answer = { ...taken, body: { ...listed, questions: [{ ...question, model: "haiku" }] } };
+  const early = ASK_TAB.refresh();
+  ASK_TAB.questions = [{ ...question, model: "sonnet" }];
+  ASK_TAB.pickModel("sonnet");
+  await early;
+  check("and a list asked for before a reply was sent here does not bring the old model back", ASK_TAB.select.value === "sonnet", ASK_TAB.select.value);
   answer = taken;
   storeElsewhere("Emptied here");
   ASK_TAB.show(ask, [question]);

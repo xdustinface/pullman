@@ -265,10 +265,10 @@ class AskPane {
     return picked ?? (this.session ? "" : personalValues()["job_chat-question"] || "");
   }
 
-  /* Puts a changed Chat default into a question not sent yet. An unchanged list stays as it is,
-     since redrawing would close it while open. */
-  followDefault() {
-    if (!this.session && !this.sending && this.select.value !== this.wantedModel()) this.pickModel(this.wantedModel());
+  /* Selects `wantedModel` once it changed. An unchanged list stays as it is, since redrawing would
+     close it while open. */
+  followModel() {
+    if (!this.sending && this.select.value !== this.wantedModel()) this.pickModel(this.wantedModel());
   }
 
   /* Writes `text` and the files `chips` names in the box. `held` is what the box last held. */
@@ -348,11 +348,15 @@ class AskPane {
 
   async refresh() {
     const id = ++this.searchId;
-    const query = this.search.value;
+    const query = this.search.value, before = this.questions;
     try {
       const { questions } = await askRequest("list", { query });
       if (!this.mounted || id !== this.searchId) return;
-      if (!query) this.questions = questions;
+      // A reply sent since then brought a newer list, with the model it was sent with.
+      if (!query && this.questions === before) {
+        this.questions = questions;
+        this.followModel();
+      }
       this.drawList(questions);
     } catch (err) {
       if (this.mounted && id === this.searchId) this.notice.textContent = err.message;
@@ -527,7 +531,7 @@ class AskPane {
 }
 
 function followChatDefault() {
-  for (const pane of [ASK_TAB, QUICK_ASK]) pane?.followDefault();
+  for (const pane of [ASK_TAB, QUICK_ASK]) pane?.followModel();
 }
 
 function mountAskTab(session, questions, chips) {
