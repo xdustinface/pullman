@@ -18,11 +18,11 @@ The screens are the app's own HTML and CSS rather than pictures, so they stay sh
 uv run scripts/record-website.py
 ```
 
-Add names to record only those, such as `review diff`. When the app's styles changed, all screens are recorded. The sample repositories, sessions and pull requests are made up and live in `demo/`. The recorder freezes each screen into `public/screens.pack` and takes the pictures in `public/media/wall` and the link preview `public/media/preview.png`.
+Add names to record only those, such as `review diff`. When the app's styles changed, all screens are recorded. The sample repositories and sessions live in `demo/`. They are made up, except for the pull requests of Pullman itself. Give a made-up repository the owner `you`, or one that nobody has on GitHub. The recorder freezes each screen into `public/screens.pack` and takes the pictures in `public/media/wall` and the link preview `public/media/preview.png`.
 
 The pack is gzipped JSON, so a new recording changes one binary file instead of thousands of lines. `gunzip -c website/public/screens.pack | python3 -m json.tool` shows what is inside. The website test checks that it holds every screen the page names, and nothing that runs or loads.
 
-The screens `branches`, `file`, `line` and `blame` come from the design of the Branches tab, which the app does not have yet. The recorder leaves them as they are and adds the tab to the other screens. Record them like the rest once the tab is there.
+The screens `branches`, `file`, `line` and `blame` come from the design of the Branches tab, which the app does not have yet. The recorder changes only the repositories at their top, and adds the tab to the other screens. Record them like the rest once the tab is there.
 
 ## Publishing
 

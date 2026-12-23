@@ -11,18 +11,18 @@ const LEVELS = ["Every repo", "One repo", "One pull request", "One session", "On
 const LETTER_WIDTHS = [125, 112, 94, 78, 62];
 
 const TILES = [
-  { board: "rocket", name: "acme/rocket", at: [0, 0] },
-  { board: "docs", name: "acme/docs", at: [-1560, 0] },
+  { board: "rocket", name: "mintkite/rocket", at: [0, 0] },
+  { board: "pullman", name: "xdustinface/pullman", at: [-1560, 0], phone: [0, 1020] },
   { board: "pixel-garden", name: "you/pixel-garden", at: [-1560, 1020] },
-  { board: "billing", name: "acme/billing", at: [0, 1020] },
-  { board: "mobile", name: "acme/mobile", at: [1560, -1380], phone: [1560, 0] },
-  { board: "site", name: "acme/site", at: [1560, -360], phone: [1560, 1020] },
-  { board: "infra", name: "acme/infra", at: [1560, 660], phone: [1560, 2040] },
+  { board: "billing", name: "mintkite/billing", at: [0, 1020], phone: [-1560, 0] },
+  { board: "birds", name: "tinwren/birds", at: [1560, -1380], phone: [1560, 0] },
+  { board: "shop", name: "oatandrye/shop", at: [1560, -360], phone: [1560, 1020] },
+  { board: "homelab", name: "you/homelab", at: [1560, 660], phone: [1560, 2040] },
   { board: "pixel-garden", name: "", at: [1560, 1680], phone: [1560, 3060] },
-  { board: "mobile-session", name: "", at: [-1560, 2040], phone: [0, 2040] },
-  { board: "docs", name: "", at: [0, 2040], phone: [0, 3060] },
+  { board: "birds-session", name: "", at: [-1560, 2040], phone: [0, 2040] },
+  { board: "pullman", name: "", at: [0, 2040], phone: [0, 3060] },
 ];
-const BRIGHT = ["rocket", "site"]; // The boards with a day picture.
+const BRIGHT = ["rocket", "shop"]; // The boards with a day picture.
 
 // Where the camera stops. It stays for `hold` and takes `move` to the next stop, both in hundredths of
 // the window's height. `view` is its place on the screen, and `phone` the one in a narrow, upright window. `say`

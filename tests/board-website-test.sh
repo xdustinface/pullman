@@ -107,7 +107,7 @@ class Screen(HTMLParser):
         for key, value in attrs:
             assert not key.startswith("on"), (tag, key)
             assert key not in ("action", "data", "formaction", "ping", "poster", "src", "srcset", "xlink:href"), (tag, key)
-            assert key != "href" or value.startswith(("#", "https://github.com/acme/")), value
+            assert key != "href" or value.startswith(("#", "https://github.com/mintkite/")), value
             assert key != "style" or "url(" not in value, value
 
     handle_startendtag = handle_starttag

@@ -1,7 +1,8 @@
 "use strict";
 
-// The repositories in the website's screens, all made up. `scripts/record-website.py` adds this file
-// to the app's page before `boot.js`, and `?repo=` picks the one the page shows.
+// The repositories in the website's screens. They are made up, except Pullman's own, whose pull requests
+// are real. `scripts/record-website.py` adds this file to the app's page before `boot.js`, and `?repo=`
+// picks the one the page shows.
 
 const M = n => n * 60;
 const H = n => n * 3600;
@@ -36,14 +37,14 @@ const wantsToRun = (text, reason, ago) => ({
 });
 
 const pull = (number, title, branch, additions, deletions, more = {}) =>
-  ({ number, title, branch, additions, deletions, author: "dev", ago: H(5), labels: [], ...more });
+  ({ number, title, branch, additions, deletions, ago: H(5), labels: [], ...more });
 const task = (id, title, category, more = {}) => ({ id, title, category, pulls: [], ...more });
 const said = (text, ago, [agent, model, effort]) =>
   ({ said: text, at: AGO(ago), agent, model, effort, context: 61000, subagents: 0, turns: 3, files: 5 });
 
 const DEMO_REPOS = {
   rocket: {
-    owner: "acme", palette: "pullman", categories: ["Search", "Billing", "Public API", "Docs"],
+    owner: "mintkite", palette: "pullman", categories: ["Search", "Billing", "Public API", "Docs"],
     merged: { 371: "refactor(billing): split the invoice query", 366: "docs: publish the changelog as a page" },
     pulls: [
       pull(412, "feat(api): paginate the search endpoint", "feat/api-search-pagination", 63, 7,
@@ -77,63 +78,66 @@ const DEMO_REPOS = {
       task("s7", "Let the invoice PDF follow dark mode", "Billing", { issues: [386] }),
     ],
   },
-  mobile: {
-    owner: "acme", palette: "heather", categories: ["Scanner", "Offline", "Widgets"], merged: { 179: "fix: open on the last screen" },
+  pullman: {
+    owner: "xdustinface", viewer: "xdustinface", palette: "nord", categories: ["Boards", "Sessions", "Website"],
     pulls: [
-      pull(188, "feat(scan): read a receipt from the camera", "feat/receipt-camera", 640, 71, { labels: ["ios"], run: READY }),
-      pull(191, "fix(sync): keep edits made on a plane", "fix/offline-edits", 142, 30, { labels: ["android", "ios"], checks: "running", run: cycling(1) }),
-      pull(185, "feat(widget): unpaid invoices on the home screen", "feat/unpaid-widget", 410, 18, { labels: ["ios"], active: true, run: asks("Should the widget list drafts too?", M(12)) }),
+      pull(446, "feat: launch Pullman's website", "feat/pullman-website-concepts", 2614, 1,
+        { active: true, ago: M(11), run: asks("Which of the six designs should I build?", M(44)) }),
+      pull(524, "feat: give background work its own line", "feat/background-work-line", 125, 52, { checks: "running", ago: M(19), run: cycling(1) }),
+      pull(517, "feat: open another repo's links in its board", "feat/open-links-in-other-boards", 161, 13, { ago: M(52), run: READY }),
+      pull(523, "fix: show a pull request's branches on hover", "fix/pr-hover-branches", 32, 13, { ago: H(2), run: READY }),
+      pull(515, "feat: list the coordinator's questions in Needs you", "feat/coordinator-asks-in-needs-you", 504, 83, { run: cycling(2) }),
+      pull(495, "feat: keep agent deliverables in per-session artifact folders", "feat/session-artifact-folders", 812, 127, { ago: H(8), run: READY }),
+    ],
+    tasks: [
+      task("u1", "A homepage people want to scroll", "Website", { stage: "build", branch: "feat/pullman-website-concepts", pulls: [446],
+        says: said("Six designs are ready to click through.", M(44), OPUS) }),
+      task("u2", "Open another repo's links in its board", "Boards", { stage: "review", branch: "feat/open-links-in-other-boards", pulls: [517],
+        says: said("A link to another repo now opens that repo's tab.", M(52), OPUS) }),
+      task("u3", "Give background work its own line", "Sessions", { stage: "review", branch: "feat/background-work-line", pulls: [524],
+        says: said("The line is in. Trying it with two agents at once.", M(2), LUNA) }),
+      task("u4", "One Devices list for the whole machine", "Boards", { issues: [423] }),
+    ],
+  },
+  birds: {
+    owner: "tinwren", palette: "heather", categories: ["Listening", "Offline", "Widgets"], merged: { 179: "fix: open on the last screen" },
+    pulls: [
+      pull(188, "feat(listen): name a bird from its song", "feat/name-a-bird", 640, 71, { labels: ["ios"], run: READY }),
+      pull(191, "fix(sync): keep sightings made off the grid", "fix/offline-sightings", 142, 30, { labels: ["android", "ios"], checks: "running", run: cycling(1) }),
+      pull(185, "feat(widget): today's birds on the home screen", "feat/todays-birds", 410, 18, { labels: ["ios"], active: true, run: asks("Should the widget show yesterday's birds too?", M(12)) }),
       pull(183, "chore: bump the Kotlin compiler", "chore/kotlin", 8, 8, { labels: ["android"], author: "erin" }),
     ],
     tasks: [
-      task("m1", "Read totals from a photo of a receipt", "Scanner", { stage: "review", branch: "feat/receipt-camera", pulls: [188],
-        says: said("Reads the total on 47 of 50 sample receipts. The three misses are faded ink.", M(6), LUNA) }),
-      task("m2", "Keep edits made without a connection", "Offline", { stage: "review", branch: "fix/offline-edits", pulls: [191],
-        says: said("Edits queue up and go out in order once the phone is back.", M(3), OPUS) }),
-      task("m3", "Unpaid invoices on the home screen", "Widgets", { stage: "build", branch: "feat/unpaid-widget",
+      task("m1", "Name a bird from its song", "Listening", { stage: "review", branch: "feat/name-a-bird", pulls: [188],
+        says: said("Names 47 of 50 sample recordings. The three misses are windy days.", M(6), LUNA) }),
+      task("m2", "Keep sightings made without a signal", "Offline", { stage: "review", branch: "fix/offline-sightings", pulls: [191],
+        says: said("Sightings queue up and go out in order once the phone is back.", M(3), OPUS) }),
+      task("m3", "Today's birds on the home screen", "Widgets", { stage: "build", branch: "feat/todays-birds",
         says: said("The medium size is done. Laying out the small one.", M(1), NEON) }),
-      task("m4", "Haptics when a scan lands", "Scanner"),
+      task("m4", "A soft buzz when it knows the bird", "Listening"),
       task("m5", "Faster first launch", "Offline", { started: D(3), stage: "merged", branch: "perf/launch", pulls: [179],
         says: said("Merged. Cold start went from 2.1 s to 0.8 s.", D(1), OPUS) }),
     ],
   },
-  site: {
-    owner: "acme", palette: "umber", categories: ["Pricing", "Checkout", "Blog"],
+  shop: {
+    owner: "oatandrye", palette: "umber", categories: ["Orders", "Checkout", "Bread"],
     pulls: [
-      pull(207, "feat: the new pricing grid", "feat/pricing-grid", 240, 96, { labels: ["design"], run: READY }),
-      pull(209, "fix: keep filters after a refresh", "fix/filter-cache", 64, 12, { checks: "running", run: cycling(3) }),
+      pull(207, "feat: order bread for the weekend", "feat/weekend-orders", 240, 96, { labels: ["design"], run: READY }),
+      pull(209, "fix: keep the basket after a refresh", "fix/basket", 64, 12, { checks: "running", run: cycling(3) }),
       pull(204, "chore: update the checkout copy", "chore/checkout-copy", 12, 12, { active: true, run: asks("Should the button say Pay now, or Place order?", M(31)) }),
     ],
     tasks: [
-      task("w1", "Move pricing to the new grid", "Pricing", { stage: "review", branch: "feat/pricing-grid", pulls: [207],
-        says: said("Holds up from 320 px to a wall display.", M(12), OPUS) }),
+      task("w1", "Order bread for the weekend", "Orders", { stage: "review", branch: "feat/weekend-orders", pulls: [207],
+        says: said("Pick a day, pick a loaf, done. Three taps on a phone.", M(12), OPUS) }),
       task("w2", "Send receipts from the new template", "Checkout", { stage: "build", branch: "feat/receipts",
         says: said("The template renders. Checking the totals against three old receipts.", M(1), LUNA) }),
-      task("w3", "Write up the search rewrite", "Blog", { stage: "build", branch: "docs/search-post",
-        says: said("A first draft is in. Pulling the numbers from acme/rocket#412.", M(2), SONNET) }),
-      task("w4", "Annual plans on the pricing page", "Pricing"),
-    ],
-  },
-  docs: {
-    owner: "acme", palette: "nord", categories: ["Guides", "Reference"],
-    pulls: [
-      pull(61, "docs: explain the search cursor", "docs/search-cursor", 86, 4, { run: READY }),
-      pull(63, "docs: a page for rate limits", "docs/rate-limits", 120, 0, { checks: "running", run: cycling(1) }),
-      pull(58, "fix: broken links in the API guide", "fix/api-links", 9, 9, { author: "carol" }),
-      pull(57, "docs: how to export invoices", "docs/export", 77, 3, { active: true, run: asks("Show the CSV steps before the PDF ones?", M(44)) }),
-    ],
-    tasks: [
-      task("d1", "Explain the search cursor", "Reference", { stage: "review", branch: "docs/search-cursor", pulls: [61],
-        says: said("Every sample on the page runs against the real API.", M(8), SONNET) }),
-      task("d2", "A page for rate limits", "Reference", { stage: "review", branch: "docs/rate-limits", pulls: [63],
-        says: said("Three headers, one table, two examples.", M(2), SONNET) }),
-      task("d3", "First steps, for people who never used an API", "Guides", { stage: "build", branch: "docs/first-steps",
-        says: said("Cut it from nine steps to four.", M(1), NEON) }),
-      task("d4", "Record the export walkthrough", "Guides"),
+      task("w3", "Show what is still warm", "Bread", { stage: "build", branch: "feat/still-warm",
+        says: said("The list updates when a tray leaves the oven.", M(2), SONNET) }),
+      task("w4", "Gift cards", "Checkout"),
     ],
   },
   billing: {
-    owner: "acme", palette: "lagoon", categories: ["Invoices", "Payments"],
+    owner: "mintkite", palette: "lagoon", categories: ["Invoices", "Payments"],
     pulls: [
       pull(332, "feat: charge in the customer's own currency", "feat/currency", 520, 88, { run: READY }),
       pull(335, "fix: never send a reminder twice", "fix/reminders", 71, 19, { checks: "running", run: cycling(2) }),
@@ -149,19 +153,19 @@ const DEMO_REPOS = {
       task("b4", "Late fees, off by default", "Invoices"),
     ],
   },
-  infra: {
-    owner: "acme", palette: "midnight", categories: ["Deploys", "Costs"],
+  homelab: {
+    owner: "you", palette: "midnight", categories: ["House", "Backups"],
     pulls: [
-      pull(94, "feat: roll back with one command", "feat/rollback", 210, 40, { run: READY }),
-      pull(96, "chore: smaller build images", "chore/images", 33, 120, { checks: "running", run: cycling(1) }),
+      pull(31, "feat: dim the lights when a film starts", "feat/film-lights", 210, 40, { run: READY }),
+      pull(33, "fix: back up the photos every night", "fix/photo-backup", 33, 120, { checks: "running", run: cycling(1) }),
     ],
     tasks: [
-      task("i1", "Roll back with one command", "Deploys", { stage: "review", branch: "feat/rollback", pulls: [94],
-        says: said("Rolled staging back and forward again, twice.", M(9), LUNA) }),
-      task("i2", "Halve the build image", "Costs", { stage: "review", branch: "chore/images", pulls: [96],
-        says: said("Down from 1.4 GB to 610 MB.", M(3), SONNET) }),
-      task("i3", "Preview deploys for every branch", "Deploys", { stage: "build", branch: "feat/previews",
-        says: said("Each branch gets an address. Writing the clean-up.", M(1), OPUS) }),
+      task("i1", "Dim the lights when a film starts", "House", { stage: "review", branch: "feat/film-lights", pulls: [31],
+        says: said("The living room follows. The lamp by the door takes its time.", M(9), LUNA) }),
+      task("i2", "Back up the photos every night", "Backups", { stage: "review", branch: "fix/photo-backup", pulls: [33],
+        says: said("A night's backup went from 1.4 GB to 610 MB.", M(3), SONNET) }),
+      task("i3", "A dashboard for the old tablet", "House", { stage: "build", branch: "feat/tablet",
+        says: said("It shows the weather and which bin goes out.", M(1), OPUS) }),
     ],
   },
   "pixel-garden": {
@@ -204,10 +208,12 @@ const demoChecks = (running, number) => ["Format", "Clippy", "Unit tests", "Inte
     started: state === "queued" ? null : start, completed: state === "passed" ? start + 60 + i * 41 : null };
 });
 
-function demoPull(repo, { run, active, ago, behind = 0, checks = "passed", ...p }) {
-  const own = p.author === "dev";
+const viewer = repo => DEMO_REPOS[repo].viewer || "dev";
+
+function demoPull(repo, { run, active, author = viewer(repo), ago, behind = 0, checks = "passed", ...p }) {
+  const own = author === viewer(repo);
   const gated = own && checks === "passed";
-  return { ...p, checks, base: "main", url: "#", draft: false, updated_ts: AGO(ago), mergeable: "MERGEABLE", behind_trunk: behind,
+  return { ...p, author, checks, base: "main", url: "#", draft: false, updated_ts: AGO(ago), mergeable: "MERGEABLE", behind_trunk: behind,
     worktree: own ? `/Users/dev/src/${repo}/.claude/worktrees/${p.branch.split("/")[1]}` : null,
     head_sha: (p.number * 7919 + 0xa1b2c3d).toString(16).padStart(8, "4").repeat(5),
     verdict: gated ? "verified" : own ? "unverified" : "no_worktree",
@@ -312,17 +318,17 @@ function demoState(repo, state) {
       features: {}, pulls: demoPulls(name), todos: demoTasks(name) },
     workflow: demoFlow(name),
   }]));
-  demoPullList(state, pulls);
+  demoPullList(state, pulls, viewer(repo));
   if (rocket) demoPullViews(state);
   return state;
 }
 
 // The Pull requests tab, with the open ones and how many there are of each kind.
 const LABEL_COLOURS = { web: "3b82d0", backend: "4fb3bf", ios: "8b63d9", android: "3fa66b", design: "e0792a" };
-function demoPullList(state, pulls) {
+function demoPullList(state, pulls, me) {
   const rows = pulls.map(p => ({
     number: p.number, title: p.title, author: p.author, state: "open", draft: false, bot: false, pull: true, url: "#", conflict: false,
-    review: p.review || "REVIEW_REQUIRED", asks: p.author !== "dev", checks: p.checks === "running" ? "pending" : "success",
+    review: p.review || "REVIEW_REQUIRED", asks: p.author !== me, checks: p.checks === "running" ? "pending" : "success",
     labels: p.labels.map(name => ({ name, color: LABEL_COLOURS[name] })), updated: new Date(p.updated_ts * 1000).toISOString(), closed: "",
     comments: p.number === 412 ? 8 : p.number % 7, additions: p.additions, deletions: p.deletions, base: "main", head: p.branch,
     reviewers: p.review === "APPROVED" ? [{ author: "alice", state: "APPROVED", bot: false }] : [],
@@ -333,13 +339,13 @@ function demoPullList(state, pulls) {
   const people = [...new Set(rows.map(r => r.author))];
   const labels = [...new Map(rows.flatMap(r => r.labels).map(label => [label.name, label])).values()];
   const latest = Math.max(...rows.map(r => r.number));
-  state.review_pulls = pulls.filter(p => p.author !== "dev");
+  state.review_pulls = pulls.filter(p => p.author !== me);
   state.pull_list = () => ({ ok: true, total: rows.length, page: 1, pages: 1, results: rows });
-  state.pull_counts = () => ({ ok: true, viewer: "dev", people: people.map(value => ({ value, bot: false })), labels, avatars: {}, counts: {
+  state.pull_counts = () => ({ ok: true, viewer: me, people: people.map(value => ({ value, bot: false })), labels, avatars: {}, counts: {
     state: { open: rows.length, merged: Math.round(latest * 0.6), closed: Math.round(latest * 0.04) },
     review: count({ asks_you: r => r.asks, required: r => r.review === "REVIEW_REQUIRED", changes: () => false, approved: r => r.review === "APPROVED" }),
     checks: count({ passed: r => r.checks === "success", failed: () => false, running: r => r.checks === "pending" }),
-    author: { ...each(people, (r, name) => r.author === name), ...count({ "@me": r => r.author === "dev", "-@me": r => r.author !== "dev" }) },
+    author: { ...each(people, (r, name) => r.author === name), ...count({ "@me": r => r.author === me, "-@me": r => r.author !== me }) },
     label: each(labels.map(label => label.name), (r, name) => r.labels.some(label => label.name === name)), draft: {},
   } });
 }
@@ -425,7 +431,7 @@ document.addEventListener("load", event => {
 }, true);
 
 const appConnection = connection;
-connection = (ok, message, tone) => appConnection(ok, "up to date", tone);
+connection = (ok, message, tone) => appConnection(ok, "live", tone);
 
 // Sessions come from `sessions.js`, in either view.
 const appMountTerminal = mountTerminal;

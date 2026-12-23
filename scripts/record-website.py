@@ -33,7 +33,8 @@ QUERY = (
     "to_review,gate_verdicts,work_prefix,accounts"
 )
 # The app has no Branches tab yet. Its screens, `branches`, `file`, `line` and `blame`, come from
-# the `branches-files` design round and stay as they are in the pack.
+# the `branches-files` design round. They stay as they are in the pack, except for the repos on top.
+REPO_BAR = re.compile(r'<div class="sysbar".*?(?=<div class="band">)', re.DOTALL)
 BRANCHES_TAB = (
     '<button role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v12M18 9a3 3 0 '
     '100-6 3 3 0 000 6M6 21a3 3 0 100-6 3 3 0 000 6M18 9a9 9 0 01-9 9"/></svg>'
@@ -79,15 +80,15 @@ SCREENS = {
 # The boards seen from afar, as pictures.
 WALL = {
     "rocket": SCREENS["stage"],
-    "docs": Screen("&repo=docs", ('[data-board-tab="pulls"]',)),
+    "pullman": Screen("&repo=pullman", ('[data-board-tab="pulls"]',)),
     "pixel-garden": Screen("&repo=pixel-garden", (TASKS,)),
     "billing": Screen("&repo=billing"),
-    "mobile": Screen("&repo=mobile", (TASKS,)),
-    "site": Screen("&repo=site"),
-    "infra": Screen("&repo=infra"),
-    "mobile-session": Screen("&repo=mobile#work=mobile-work-m1"),
+    "birds": Screen("&repo=birds", (TASKS,)),
+    "shop": Screen("&repo=shop"),
+    "homelab": Screen("&repo=homelab"),
+    "birds-session": Screen("&repo=birds#work=birds-work-m1"),
 }
-BRIGHT = ("rocket", "site")
+BRIGHT = ("rocket", "shop")
 
 
 def app_page(folder: Path) -> str:
@@ -158,6 +159,9 @@ def record_screens(browser: Browser, address: str, names: list[str]) -> None:
         page = open_screen(browser, address, SCREENS[name], "day", 1)
         pack["screens"][name] = page.evaluate("freezePage()")
         page.close()
+    repos = REPO_BAR.search(pack["screens"]["queue"])[0]
+    for name in pack["screens"].keys() - SCREENS.keys():
+        pack["screens"][name] = REPO_BAR.sub(lambda _: repos, pack["screens"][name])
     pack["styles"][0] = styles
     text = json.dumps(pack, ensure_ascii=False, sort_keys=True)
     PACK.write_bytes(gzip.compress(text.encode(), 9, mtime=0))
