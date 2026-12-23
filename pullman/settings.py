@@ -434,7 +434,7 @@ def _valid_pick(key: str, value: object) -> bool:
         return bool(re.fullmatch(r"#[0-9a-fA-F]{6}", value))
     if key.startswith("job_"):
         job = key[4:]
-        if job == "work" and value == agents.NEON:
+        if job in ("work", "converge") and value == agents.NEON:
             return True
         return clean_model(value) == value and (
             job in JOBS or job in CLAUDE_JOBS and agents.of_model(value) == agents.CLAUDE

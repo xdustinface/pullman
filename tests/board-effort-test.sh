@@ -381,6 +381,10 @@ for bad in ({"job_coordinator":"codex"},{"job_review":agents.NEON},{"job_work":"
     except ActionError:
         continue
     raise AssertionError(bad)
+for job in ("work", "converge"):
+    pick("repo", **{f"job_{job}": agents.NEON})
+    same(settings.job_model(job), agents.NEON, "Neon for " + job)
+pick("repo", job_work="sonnet", job_converge=None)
 pick("repo",palette=None,job_review=None)
 same((settings.palette(),settings.job_model("review")),("lagoon","codex"),"reset")
 state.adopt(home / "other")

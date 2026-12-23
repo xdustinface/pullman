@@ -401,6 +401,17 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   await savePersonal({ job_converge: "haiku" });
   check("and a pick wins over it", jobDefault("converge").join() === "haiku,This repo", jobDefault("converge"));
   await savePersonal({ job_converge: null });
+  STATE.settings = { ...unconfigured, models: [...boardModels(),
+    { id: "antigravity:neon", label: "Gemini 4 Neon", agent: "antigravity", work_only: true }] };
+  const [pickedJob, pickedProvider] = [SETTINGS_JOB, SETTINGS_PROVIDER];
+  for (const [job, offered] of [["work", true], ["converge", true], ["review", false]]) {
+    [SETTINGS_JOB, SETTINGS_PROVIDER] = [job, "antigravity"];
+    renderSettings();
+    check(`${job} ${offered ? "offers" : "does not offer"} Gemini 4 Neon`,
+      pane().includes('data-job-model="antigravity:neon"') === offered
+        && pane().includes("Google requires Agent view") === offered, pane());
+  }
+  [SETTINGS_JOB, SETTINGS_PROVIDER] = [pickedJob, pickedProvider];
   STATE.settings = unconfigured;
   const found = query => {
     el("settings-search").value = query;

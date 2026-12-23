@@ -191,7 +191,8 @@ function modelsPane() {
   const job = SETTINGS_JOB, key = "job_" + job;
   const selected = personalLayers()[PERSONAL_SCOPE][key];
   const [current] = jobDefault(job, PERSONAL_SCOPE);
-  const choices = boardModels().filter(m => (!m.work_only || job === "work") && (!claudeJob(job) || m.agent === "claude"));
+  const google = ["work", "converge"].includes(job);
+  const choices = boardModels().filter(m => (!m.work_only || google) && (!claudeJob(job) || m.agent === "claude"));
   const providers = [...new Set(choices.map(m => m.agent))];
   const vendor = SETTINGS_PROVIDER || modelAgent(current, boardModels(), "");
   const active = providers.includes(vendor) ? vendor : providers[0];
@@ -210,7 +211,7 @@ function modelsPane() {
     <h3>Model</h3><button data-inherit="${key}" aria-pressed="${!selected}">${PERSONAL_SCOPE === "repo" ? "Inherit default" : "Automatic"}</button>
     ${choices.filter(m=>m.agent===active).map(m=>`<button data-job-model="${esc(m.id)}" aria-pressed="${selected === m.id}">${esc(m.label)}</button>`).join("")}
     ${selected && !choices.some(m=>m.id===selected) ? `<p>${esc(modelName(selected))} is unavailable here.</p>` : ""}
-    <p>${claudeJob(job) ? "This job currently requires Claude." : job === "work" ? "Google requires Agent view and a linked account." : "Providers installed on this machine."}</p></aside></div>`;
+    <p>${claudeJob(job) ? "This job currently requires Claude." : google ? "Google requires Agent view and a linked account." : "Providers installed on this machine."}</p></aside></div>`;
 }
 
 /* Sets one text size, or goes back to the native ones for null. The stylesheet scales each
