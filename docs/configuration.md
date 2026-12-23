@@ -190,7 +190,14 @@ Pull requests waiting on your review, in the main panel's To review tab. Needs `
 | `command` | required | A command, as a list of arguments, that prints a JSON list such as `[{"number": 412, "why": "approved, self-reviewed"}]`. `why` is optional |
 | `ttl` | `300` | Seconds between runs |
 
-The command runs in the main checkout. With `[github] author` set, each listed pull request is read on its own, so the list can show other people's work. [`examples/review-self-reviewed.py`](../examples/review-self-reviewed.py) is one such command.
+The command runs in the main checkout. With `[github] author` set, each listed pull request is read on its own, so the list can show other people's work.
+
+What makes a pull request ready is the repo's own rule, so it belongs in this command. When a bot or a workflow labels the ones that need a person, ask for that label:
+
+```toml
+[review]
+command = ["gh", "pr", "list", "--repo", "owner/name", "--label", "ready-for-review", "--search", "draft:false -author:@me", "--limit", "50", "--json", "number"]
+```
 
 ## `[worktrees]`
 

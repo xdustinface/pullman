@@ -183,9 +183,9 @@ check_noise_seconds = 5.0
 #   [{"number": 123, "why": "approved by manki-review, self-reviewed"}]
 # With `[github] author` set, each of those pull requests is read on its own, so
 # the list shows other people's work too. Needs [github].
-# `examples/review-self-reviewed.py` in Pullman's repository is one such command.
+# This one asks for a label. A script of your own works too.
 # [review]
-# command = ["python3", "scripts/needs-my-review.py"]
+# command = ["gh", "pr", "list", "--repo", "owner/name", "--label", "ready-for-review", "--search", "draft:false -author:@me", "--limit", "50", "--json", "number"]
 # ttl     = 300
 
 # ---------------------------------------------------------------------------
