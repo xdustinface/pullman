@@ -604,6 +604,7 @@ class Board:
                             "check": st.check,
                             "waiting_label": st.waiting_label,
                             "done_label": st.done_label,
+                            "in_verdict": st.in_verdict,
                             "buttons": list(st.buttons),
                         }
                         for st in (self.cfg.github.steps if self.cfg.github else ())

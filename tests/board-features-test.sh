@@ -701,7 +701,7 @@ expect 'waiting button loaded | refused: button selfreview has when = "waiting",
 	"a waiting-only button that no step names would never show, so it is refused, unless the board reads no GitHub"
 expect "unreported {}" "a check not reported yet has no state"
 expect "no steps None" "and a board without steps reads none"
-expect "snapshot [{'name': 'Self-review', 'check': 'PR Hygiene', 'waiting_label': 'waiting-self-review', 'done_label': 'ready-for-human', 'buttons': ['selfreview']}]" \
+expect "snapshot [{'name': 'Self-review', 'check': 'PR Hygiene', 'waiting_label': 'waiting-self-review', 'done_label': 'ready-for-human', 'in_verdict': True, 'buttons': ['selfreview']}]" \
 	"the snapshot sends the steps to the page"
 
 if have node "the steps cannot be drawn"; then
@@ -2252,6 +2252,15 @@ const keptSteps = STATE.project.steps;
 STATE.project.steps = [{ name: "Hygiene", check: "H" }];
 STATE.pulls = [pull(10, { check_list: checks("running"), step_checks: { H: "failed" } })];
 console.log("failed", workPRStatus({ number: 10, state: "open" }).join(":"));
+STATE.project.steps = [{ name: "Self-review", check: "H", waiting_label: "waits", in_verdict: false }];
+const keptGate = STATE.features.gate_verdicts;
+STATE.features.gate_verdicts = false;
+console.log("held out", [{ verdict: "checks_passed" }, { verdict: "checks_running", check_list: [] }, { verdict: "checks_waiting", labels: ["waits"] }]
+  .map(extra => {
+    STATE.pulls = [pull(11, { step_checks: { H: "pending" }, ...extra })];
+    return workPRStatus({ number: 11, state: "open" }).join(":");
+  }).join("|"));
+STATE.features.gate_verdicts = keptGate;
 STATE.project.steps = keptSteps;
 STATE.pulls = keptPulls;
 const gh = STATE.panels.github;
@@ -2318,6 +2327,8 @@ JS
 	expect "status idle:Draft|bad:Conflicts, needs a rebase|bad:2 checks failing|warn:Changes requested|run:Checks running|idle:Waiting for review|ok:Ready to merge|warn:Merge: stacked|idle:Gate: not run|ok:Ready to merge|idle:Open" \
 		"an open pull request's status is its first problem, else its review, else any unfinished step but missing checks, else ready, and one the board has not read is just open"
 	expect "failed bad:Hygiene: failed" "a failed step of the repo's own outranks running checks"
+	expect "held out ok:Ready to merge|idle:Self-review: pending|warn:Self-review: your turn" \
+		"a held-out step without its waiting label holds up nothing once the checks passed, but still shows while they have not"
 	expect "older false" "a board server without the stages draws the cards without them"
 	expect "alone true true" "and without the Needs you column as well"
 	expect "land true true false false" "a pull request ready to merge is the first group of Needs you, and still counts as landable"

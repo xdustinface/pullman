@@ -331,7 +331,7 @@ function ownStep(pr, own) {
     : ["idle", "not yet", `${own.check} has not reported on the head commit`];
   const press = tone === "ok" ? null : (own.buttons || [])
     .map(id => prActions().find(a => a.custom && a.id === id)).find(b => b && b.run && buttonFits(b, pr));
-  return { key: `own-${own.name}`, label: own.name, tone, word,
+  return { key: `own-${own.name}`, label: own.name, tone, word, heldOut: own.in_verdict === false,
     detail: press ? `${detail}. Click to run ${press.label}` : detail, run: press ? press.id : null };
 }
 

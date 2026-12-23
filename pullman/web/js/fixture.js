@@ -91,7 +91,7 @@ function makeFixture(calm) {
       { id: "selfreviewed", label: "Self-reviewed", hint: "", run: "gh pr comment {pr} --body \"/self-reviewed {head}\"",
         when: "waiting", confirm: "Post /self-reviewed for {head} on #{pr}?" }]);
       project.steps = [{ name: "Self-review", check: "PR Hygiene", waiting_label: "waiting-self-review",
-        done_label: "ready-for-human", buttons: ["selfreview", "selfreviewed"] }];
+        done_label: "ready-for-human", in_verdict: false, buttons: ["selfreview", "selfreviewed"] }];
       project.viewer = "dev";
       const hygiene = { 412: ["passed", "ready-for-human"], 409: ["pending", "waiting-self-review"],
         403: ["pending", "waiting-self-review"], 407: ["pending", null] };

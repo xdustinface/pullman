@@ -70,8 +70,9 @@ function workPRStatus(p) {
   const open = steps.find(s => s.tone === "warn") || steps.find(s => s.tone === "run");
   if (open) return [open.tone, `${open.label}: ${open.word}`];
   if (review.tone === "idle") return ["idle", "Waiting for review"];
-  // A repo without checks has none to wait on.
-  const idle = steps.find(s => s.tone !== "ok" && !(s === checks && s.word === "none"));
+  // A repo without checks has none to wait on, and a passed verdict does not wait on a held-out step.
+  const idle = steps.find(s => s.tone !== "ok" && !(s === checks && s.word === "none")
+    && !(s.heldOut && pr.verdict === "checks_passed"));
   if (idle) return ["idle", `${idle.label}: ${idle.word}`];
   return ["ok", "Ready to merge"];
 }
