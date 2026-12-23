@@ -139,17 +139,18 @@ assert not child.interrupt_children(set()) and not child._running
 
 # Commands left running are cleaned once per pause, and an empty list is not read again until
 # Codex reports something from the thread.
-child.thread = "main"
+child.thread, child.timeout = "main", 1
 child._children, child._running = {"sub":("call","turn")}, {"gone":{}}
 left = {"main":1, "sub":1}
 refusals = {}
-def terminals(method, params):
+def terminals(method, params, deadline=None):
     calls.append((method.rpartition("/")[2],params["threadId"]))
     if calls[-1][0] in refusals:
         raise AgentError(refusals[calls[-1][0]])
     if params["threadId"] == "gone":
         raise AgentError("thread not found: gone")
-    return {"data":[{}] * left[params["threadId"]]}
+    row = {"itemId":"item", "processId":"1", "command":"make"}
+    return {"data":[row] * left[params["threadId"]]}
 child._request = terminals
 stopping, calls = set(), []
 assert child.stop_commands(stopping) and child.stop_commands(stopping)
@@ -184,8 +185,10 @@ for method in ("list","clean"):
     child._commandless.discard("main")
     assert not child.stop_commands(set())
     assert left_running(child)
-# A thread that is gone runs nothing.
 refusals = {}
+# A subagent's command counts, and a thread that is gone runs nothing.
+left.update(main=0,sub=1)
+assert child.background_commands("sub") == 1 and left_running(child)
 left.update(main=0,sub=0)
 assert "gone" in child._running and not left_running(child)
 
