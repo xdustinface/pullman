@@ -11,7 +11,7 @@ This guide takes you from nothing to a running board for one repo. The examples 
 
 For coding agent sessions, install the agent you want to use.
 
-- **[zmx](https://github.com/neurosnap/zmx)** on your `PATH`. It holds each session in a terminal, so a session outlives the board and the browser tab. Only the terminal view needs it: the agent view, under Session view in Settings, runs sessions without zmx.
+- **[zmx](https://github.com/neurosnap/zmx)** on your `PATH`, for the terminal view, the coordinator and the trunk lead. It holds each session in a terminal, so a session outlives the board and the browser tab. The agent view, under **Session view** in Settings, runs sessions without it.
 - **[Claude Code](https://docs.anthropic.com/en/docs/claude-code)** or **[Codex](https://github.com/openai/codex)**, installed and signed in. Choose the model for a session on the board. Sessions run on an account you add to Pullman in Settings, Accounts, or with `pullman accounts add claude` or `add codex`, never on the login your terminal has. A subscription works, and so does [paying by API usage](configuration.md#accounts).
 - **[Google Antigravity](configuration.md#google-antigravity)** for Gemini 4 Neon on task cards. Link your personal subscription in **Settings → Accounts**.
 
@@ -99,7 +99,7 @@ The token is new on every launch, so the cookie stops working when the board res
 export PULLMAN_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
 ```
 
-Stop the board with `Ctrl+C`. Your sessions keep running in zmx, and the next board picks them up.
+Stop the board with `Ctrl+C`. [Claude and Codex sessions keep running](faq.md#what-happens-to-my-sessions-when-i-stop-the-board), and the next board picks them up.
 
 ### Command line options
 
@@ -327,6 +327,6 @@ The pop-out button on a repo's bar opens that repo in a window of its own, which
 
 **The merge queue is empty or shows an error.** Run `gh pr list --repo mintkite/rocket` yourself. If that fails, log in with `gh auth login`. The board shows the last good reading with its age while `gh` fails.
 
-**A session button does nothing.** Check that `zmx` and `claude` are on the `PATH` of the shell you started the board from.
+**A session button does nothing.** Check that the agent, such as `claude` or `codex`, is on the `PATH` of the shell you started the board from. The terminal view also needs `zmx` there.
 
 **The page says it has no cookie.** The board restarted with a new token. Open the URL it printed last, or set `PULLMAN_TOKEN`.

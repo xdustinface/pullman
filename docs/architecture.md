@@ -1,6 +1,6 @@
 # Architecture
 
-Pullman is one Python process per repo. It reads the state of your repo and your machine through providers, joins their readings into one snapshot, and serves that snapshot and a page to your browser over loopback. Sessions run in zmx, outside the process, so they survive the board.
+Pullman is one Python process per repo. It reads the state of your repo and your machine through providers, joins their readings into one snapshot, and serves that snapshot and a page to your browser over loopback. Most sessions run outside the process, so they [survive the board](faq.md#what-happens-to-my-sessions-when-i-stop-the-board).
 
 ```mermaid
 flowchart LR
@@ -60,7 +60,7 @@ With `?fixture=1`, or opened straight from disk, the page loads `web/js/fixture.
 
 ## Sessions
 
-A session is a Claude Code or Codex process that [zmx](https://github.com/neurosnap/zmx) holds. zmx keeps one small daemon per session behind a plain byte pipe, so a session keeps running when the board stops or the browser tab closes.
+In the agent view, the board runs an agent through [a driver](agent-driver.md). In the terminal view, a session is a Claude Code or Codex process that [zmx](https://github.com/neurosnap/zmx) holds. zmx keeps one small daemon per session behind a plain byte pipe, so a session keeps running when the board stops or the browser tab closes.
 
 Sessions are named after the board:
 
