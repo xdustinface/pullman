@@ -452,7 +452,7 @@ def controls():
     host.saved = {"args": args, "stop": "needs-approval", "tree": "same"}
     with patch("pullman.converge.tree_hash", return_value="same"):
         refused(host, {"approvedCycles": 2}, "Reply to its report")
-        for by_board in (converge.REPORTED + " The board", account_mover.REASK_PROMPT):
+        for by_board in (converge.REPORTED + " The board", *account_mover.BOARD_PROMPTS):
             parent._emit("message", role="user", text=by_board)
             refused(host, {"approvedCycles": 2}, "Reply to its report")
         parent._emit("message", role="user", text="Yes, two more")

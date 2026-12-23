@@ -495,7 +495,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
     def answered(self):
         """Whether the user wrote, or answered a question card, since the last run reported."""
         # `account_mover` imports the drivers, which import this module.
-        from .account_mover import CARRY_ON, REASK_PROMPT
+        from .account_mover import BOARD_PROMPTS
 
         said, questions = False, set()
         for event in self.parent.log.read():
@@ -506,7 +506,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 text = event["text"]
                 if text.startswith(REPORTED):
                     said = False
-                elif CARRY_ON not in text and REASK_PROMPT not in text:
+                elif not any(own in text for own in BOARD_PROMPTS):
                     said = True
             elif kind == "approval.request" and event.get("kind") == "question":
                 questions.add(event["request"])

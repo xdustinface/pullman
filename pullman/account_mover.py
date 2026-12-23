@@ -59,6 +59,8 @@ RESUMED_PROMPT = (
     "turn left off and continue the existing task. Do not repeat completed actions. "
     "Keep all existing approval requirements and ask again if a decision is pending."
 )
+# A message holding one of these comes from the board, not from the user.
+BOARD_PROMPTS = (CARRY_ON, REASK_PROMPT, RESUMED_PROMPT)
 
 
 def advance_account_move(
