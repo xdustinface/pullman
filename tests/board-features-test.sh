@@ -746,7 +746,7 @@ expect "no labels False" "a gate with no labels gives no verdict to show"
 expect "off None" "[gate] enabled = false turns the gate off"
 expect "absent None" "a board with worktrees but no gate requires no labels"
 expect "dropped keys ('t',)" "a config still setting the dropped copy_command and verify_command loads and ignores them"
-expect "moved gate_dir is now [gate] dir, gates is now [gate] labels" \
+expect "moved gates is now [gate] labels, gate_dir is now [gate] dir" \
 	"a gate key still under [worktrees] is refused with where it moved, rather than the gate silently going"
 [ "$(printf '%s\n' "$OUT" | grep -c '^refused$')" = 4 ] && pass "a [gate] value of the wrong kind is refused" || fail "gate refusals: $OUT"
 

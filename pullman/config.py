@@ -825,7 +825,8 @@ def _combine(base: list, over: list, identity: str, exclusive: dict[str, str]) -
 class _Noted(dict):
     """A table that notes every key looked up in it, so the parser itself says which it knows.
 
-    `known` maps a table's path to those keys. The entries of a list share one path.
+    `known` maps a table's path to those keys. The entries of a list share one path. Iterating
+    a table notes nothing, so the parser finds keys it only refuses that way.
     """
 
     def __init__(self, table: dict, known: dict, path: tuple[str, ...] = ()):
@@ -1588,7 +1589,9 @@ def _worktrees(table: object, source: Path | None) -> WorktreeConfig | None:
     if not isinstance(table, dict):
         raise ConfigError("[worktrees] must be a table")
     moved = [
-        f"{key} is now [gate] {new}" for key, new in _WORKTREE_GATE_KEYS.items() if key in table
+        f"{key} is now [gate] {_WORKTREE_GATE_KEYS[key]}"
+        for key in table
+        if key in _WORKTREE_GATE_KEYS
     ]
     if moved:
         raise ConfigError(f"{source or '<config>'} [worktrees]: " + ", ".join(moved))
@@ -1657,7 +1660,7 @@ def _appruns(table: object, repo_root: Path, name: str) -> AppRunConfig | None:
         return None
     if not isinstance(table, dict):
         raise ConfigError("[appruns] must be a table")
-    moved = [key for key in ("platforms", "labels", "preferred") if key in table]
+    moved = [key for key in table if key in ("platforms", "labels", "preferred")]
     if moved:
         raise ConfigError(
             f"[appruns] {', '.join(moved)} moved into [appruns.lanes.<id>], one table per "
@@ -1859,7 +1862,7 @@ def _processes(table: object) -> ProcessConfig | None:
         daemons = tuple(daemon_patterns)
     else:
         raise ConfigError("[processes] daemon_patterns must be a list of strings")
-    moved = [key for key in ("studio_app_marker", "xcode_app_marker") if key in table]
+    moved = [key for key in table if key in ("studio_app_marker", "xcode_app_marker")]
     if moved:
         raise ConfigError(
             f"[processes] {' and '.join(moved)} moved to [[processes.interactive_apps]], "

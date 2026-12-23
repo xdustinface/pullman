@@ -392,6 +392,7 @@ prot = 1
 verdit = "none"
 
 [worktrees]
+gate = "unit"
 
 [[pools]]
 name = "build"
@@ -426,6 +427,7 @@ assert check["detail"].split(". ") == [
     "[[pools]] resrve (did you mean reserve?), [[pools]] wholly_unlike, "
     "[[appruns.lanes.phone.devices]] nmae (did you mean name?)",
     f"Unused keys in {overlay}: prot (did you mean port?), [github] verdit (did you mean verdict?), "
+    "[worktrees] gate, "
     "[[pools]] totla (did you mean total?), [[actions.buttons]] audti (did you mean audit?), "
     "[[appruns.lanes.phone.devices]] pixle (did you mean pixel?), [[appruns.lanes.phone.devices]] gone",
     f"Unused keys in {machine}: [[pools]] enabled, [desktop] onyl (did you mean only?), "
