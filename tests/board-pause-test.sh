@@ -777,7 +777,7 @@ try:
     # A session the pause interrupted reads as waiting only when it also asks something, and a
     # finished pull request stays on its card.
     merged = {"8":{"number":8,"title":"Eight","state":"MERGED"}}
-    for turns, state, waits in ((set(),"idle",True),({task,name},"idle",False),({task,name},"waiting_input",True)):
+    for turns, status, waits in ((set(),"idle",True),({task,name},"idle",False),({task,name},"waiting_input",True)):
         with patch("pullman.workflow_poll.poll", side_effect=AssertionError), \
              patch.object(httpd,"last_state",{}), \
              patch.object(httpd,"last_workflow",{}), \
@@ -785,10 +785,10 @@ try:
              patch.object(board,"work_cards",return_value=cards), \
              patch.object(board,"finished_prs",return_value=merged) as finished, \
              patch.object(labels,"pull_requests",return_value=["8"]), \
-             patch.object(httpd.drivers,"facts",return_value={n:(state,90.0) for n in (task,name)}):
+             patch.object(httpd.drivers,"facts",return_value={n:(status,90.0) for n in (task,name)}):
             cold = call("workflow")
-        assert ("card1" in cold["work_attention"]) == ("card1" in cold["work_waits"]) == waits, (state,cold)
-        assert bool((cold["workflow"].get("2") or {}).get("attention")) == waits, (state,cold)
+        assert ("card1" in cold["work_attention"]) == ("card1" in cold["work_waits"]) == waits, (status,cold)
+        assert bool((cold["workflow"].get("2") or {}).get("attention")) == waits, (status,cold)
         assert finished.call_args.args[0] == {"8"}, finished.call_args
         assert cold["work_cards"]["card1"]["prs"] == [{"number":8,"title":"Eight","state":"merged"}], cold
     # A board restarted while paused reads what its cards opened from the last scan on disk.
