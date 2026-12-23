@@ -2384,6 +2384,21 @@ with patch.object(pathlib.Path, "open", filling):
         raise SystemExit("history lacks what is held: " + repr(log.read()))
 if [e["text"] for e in agent_driver.read_events(log.path)] != ["before"]:
     raise SystemExit("a part of a line stayed")
+# A session opened again before the retry numbers on after the events its last log still holds.
+agent_driver.HELD_RETRY = 0.3
+name = "rocket-reopened"
+first = agent_driver.EventLog(agent_driver.log_path(name))
+first.append(name, "state", {"state": "idle"})
+with patch.object(first, "_keep", side_effect=full):
+    first.append(name, "notice", {"text": "held"}, hold=True)
+    first.append(name, "state", {"state": "exited"}, hold=True)
+agent_driver.settle_exited(name)
+second = agent_driver.EventLog(first.path)
+second.append(name, "state", {"state": "starting"})
+time.sleep(0.6)
+second.append(name, "state", {"state": "idle"})
+if [(e["seq"], e.get("state") or e["text"]) for e in agent_driver.read_events(first.path)] != [(1, "idle"), (2, "held"), (3, "exited"), (4, "starting"), (5, "idle")]:
+    raise SystemExit("a session opened again logged " + first.path.read_text())
 agent_driver.HELD_RETRY = 0.05
 log.append("s", "notice", {"text": "after"})
 if [e["text"] for e in agent_driver.read_events(log.path)] != ["before", "one", "two", "after"] or log.read() != agent_driver.read_events(log.path):

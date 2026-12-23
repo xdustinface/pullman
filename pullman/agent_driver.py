@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -394,33 +395,51 @@ HELD_EVENTS = 10_000
 HELD_RETRY = 5.0
 
 
+class _LogState:
+    """What the `EventLog` objects of one path share. `lock` guards the rest and the file."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        # The highest number given to an event, held ones included.
+        self.seq = 0
+        self.held: collections.deque[dict] = collections.deque(maxlen=HELD_EVENTS)
+        self.retry: threading.Timer | None = None
+
+
+# The state of each open log by its resolved path. A pending retry keeps it while events are held.
+_log_states: weakref.WeakValueDictionary[Path, _LogState] = weakref.WeakValueDictionary()
+_log_states_lock = threading.Lock()
+
+
 class EventLog:
     """An append-only NDJSON file of one session's events, each numbered by `seq`.
 
     Opening an existing log continues its numbering, so a restarted board appends after the
     history it replays. A line cut short by a crash is skipped on read and never extended.
+    Every `EventLog` a process opens on one path numbers and holds its events together, so a
+    session opened again never reuses the numbers of events still held.
     """
-
-    _retry: threading.Timer | None = None
 
     def __init__(self, path: Path):
         self.path = Path(path)
-        self._lock = threading.Lock()
-        self._held: collections.deque[dict] = collections.deque(maxlen=HELD_EVENTS)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.seq = 0
-        torn = False
-        try:
-            raw = self.path.read_bytes()
-        except FileNotFoundError:
-            raw = b""
-        if raw and not raw.endswith(b"\n"):
-            torn = True
-        for event in _parse_events(raw):
-            self.seq = max(self.seq, event["seq"])
-        if torn:
-            with self.path.open("ab") as out:
-                out.write(b"\n")
+        with _log_states_lock:
+            self._shared = _log_states.setdefault(self.path.resolve(), _LogState())
+        with self._shared.lock:
+            try:
+                raw = self.path.read_bytes()
+            except FileNotFoundError:
+                raw = b""
+            # A Claude host in another process may have written the file since the last open.
+            for event in _parse_events(raw):
+                self._shared.seq = max(self._shared.seq, event["seq"])
+            if raw and not raw.endswith(b"\n"):
+                with self.path.open("ab") as out:
+                    out.write(b"\n")
+
+    @property
+    def seq(self) -> int:
+        return self._shared.seq
 
     def append(self, session: str, kind: str, fields: dict, *, hold: bool = False) -> dict:
         """Numbers, stamps and writes one event, then returns it.
@@ -429,36 +448,38 @@ class EventLog:
         time it happened. With `hold`, an event the disk does not take is written later,
         in order, instead of raising `OSError`.
         """
-        with self._lock:
-            self.seq += 1
-            event = {"seq": self.seq, "at": round(time.time(), 3), "session": session}
+        shared = self._shared
+        with shared.lock:
+            shared.seq += 1
+            event = {"seq": shared.seq, "at": round(time.time(), 3), "session": session}
             event["type"] = kind
             event.update(fields)
-            self._held.append(event)
+            shared.held.append(event)
             try:
                 self._write_held()
             except OSError:
                 if not hold:
-                    self._held.pop()
+                    shared.held.pop()
                     raise
                 self._retry_later()
             return event
 
     def _write_held(self) -> None:
-        while self._held:
-            self._keep(self._held[0])
-            self._held.popleft()
+        held = self._shared.held
+        while held:
+            self._keep(held[0])
+            held.popleft()
 
     def _retry_later(self) -> None:
         """Tries the held events again after `HELD_RETRY`. The caller holds the lock."""
-        if self._retry is None:
-            self._retry = threading.Timer(HELD_RETRY, self._try_again)
-            self._retry.daemon = True
-            self._retry.start()
+        if self._shared.retry is None:
+            self._shared.retry = threading.Timer(HELD_RETRY, self._try_again)
+            self._shared.retry.daemon = True
+            self._shared.retry.start()
 
     def _try_again(self) -> None:
-        with self._lock:
-            self._retry = None
+        with self._shared.lock:
+            self._shared.retry = None
             try:
                 self._write_held()
             except OSError:
@@ -477,8 +498,8 @@ class EventLog:
                 raise
 
     def read(self, after: int = 0) -> list[dict]:
-        with self._lock:
-            held = list(self._held)
+        with self._shared.lock:
+            held = list(self._shared.held)
         events = read_events(self.path, after)
         last = events[-1]["seq"] if events else after
         return events + [event for event in held if event["seq"] > last]
@@ -489,10 +510,10 @@ class LogCopy(EventLog):
 
     def __init__(self, path: Path):
         self.path = Path(path)
-        self._lock = threading.Lock()
-        self._held = collections.deque()
+        # Never the state other logs of the path share, since their events go to the file.
+        self._shared = _LogState()
         self._events = read_events(self.path)
-        self.seq = max((event["seq"] for event in self._events), default=0)
+        self._shared.seq = max((event["seq"] for event in self._events), default=0)
 
     def _keep(self, event: dict) -> None:
         self._events.append(event)
@@ -671,10 +692,11 @@ def settle_exited(session: str, reason: str | None = None, wait: float = 0.0) ->
     if held is None:
         return
     with held:
-        last = last_state(read_events(log_path(session)))
+        log = EventLog(log_path(session))
+        # Read with its held events, so an `exited` the disk has not taken is not logged twice.
+        last = last_state(log.read())
         if last is None or (last == "exited" and not reason):
             return
-        log = EventLog(log_path(session))
         if reason:
             log.append(session, "notice", {"level": "error", "text": reason})
         if last != "exited":
