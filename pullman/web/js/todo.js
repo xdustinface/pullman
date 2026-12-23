@@ -587,6 +587,7 @@ function restoreCompose() {
   if (unfinishedFiles(box) || (composeFileAlone() && text.trim() && text !== COMPOSE_SYNCED)) {
     if (COMPOSE_FILE_DRAFT) fillCompose({ ...COMPOSE_FILE_DRAFT, text });
     else renderCompose();
+    offerOtherDraft();
     keepComposeDraft();
     return;
   }
@@ -604,6 +605,12 @@ function restoreCompose() {
   }
   renderCompose();
   keepComposeDraft();
+}
+
+/* Offers the draft another tab stored, which a box that keeps its file does not show. */
+function offerOtherDraft() {
+  const draft = composeDraft();
+  if (draft && draft.text !== COMPOSE_SYNCED) offerPrompt(draft, "Another tab has a newer unsent task prompt. This one still holds a file");
 }
 
 /* The other repo the draft goes to while it is not read yet, or null. */
@@ -629,14 +636,15 @@ async function openCompose() {
 }
 
 /* Shows in the open sheet the draft another tab stored, or empties it when that tab sent the
-   prompt. Newer text in the sheet stays, and so does a file still on its way into it. */
+   prompt. Newer text in the sheet stays. So does a file that is not in its text yet, and the
+   other draft is offered then. */
 async function refreshCompose() {
-  const synced = () => STATE && !TODO_EDITING && !el("compose").hidden
-    && !el("todo-prompt").files?.("sending").length && el("todo-prompt").value === (COMPOSE_SYNCED || "");
-  if (!synced()) return;
-  const repo = unreadDraftRepo();
+  const box = el("todo-prompt"), open = () => STATE && !TODO_EDITING && !el("compose").hidden;
+  const synced = () => open() && !unfinishedFiles(box) && box.value === (COMPOSE_SYNCED || "");
+  const repo = synced() && unreadDraftRepo();
   if (repo) await readRepo(repo);
   if (synced()) restoreCompose();
+  else if (open() && unfinishedFiles(box)) offerOtherDraft();
 }
 
 // Only a change made by another tab is heard here.

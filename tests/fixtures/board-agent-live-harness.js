@@ -937,13 +937,25 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   ASK_TAB.sending = true;
   hear();
   ASK_TAB.sending = false;
-  ASK_TAB.field.files = () => [{}];
-  hear();
+  const holding = wanted => state => (state === wanted ? [{}] : []);
+  for (const state of ["sending", "failed"]) {
+    ASK_TAB.field.files = holding(state);
+    hear();
+  }
   delete ASK_TAB.field.files;
-  check("but not while it sends or a file is on its way", ASK_TAB.field.value === "Open elsewhere", ASK_TAB.field.value);
+  check("but not while it sends, or while a file is on its way or did not arrive", ASK_TAB.field.value === "Open elsewhere", ASK_TAB.field.value);
   ASK_TAB.field.value = "Newer here";
   hear();
   check("nor over text not stored yet", ASK_TAB.field.value === "Newer here", ASK_TAB.field.value);
+  ASK_TAB.show(ask, [question]);
+  ASK_TAB.field.files = holding("failed");
+  await openQuickAsk();
+  QUICK_ASK.show(ask, [question]);
+  QUICK_ASK.field.value = "Typed in the popup";
+  QUICK_ASK.field.oninput();
+  closeQuickAsk();
+  delete ASK_TAB.field.files;
+  check("closing the popup leaves a box with a file that did not arrive", ASK_TAB.field.value === "Later elsewhere", ASK_TAB.field.value);
   ASK_TAB.show(ask, [question]);
   await openQuickAsk();
   QUICK_ASK.show(ask, [question]);

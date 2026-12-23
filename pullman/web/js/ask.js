@@ -279,10 +279,10 @@ class AskPane {
   }
 
   /* Shows the draft another tab stored, or empties the box when that tab sent it. Newer text in
-     the box stays, and so does a file still on its way into it. */
+     the box stays, and so does a file that is not in its text yet. */
   refreshDraft() {
     const shown = this.field.value;
-    if (this.sending || this.field.files?.("sending").length) return;
+    if (this.sending || unfinishedFiles(this.field)) return;
     const synced = ASK_SYNCED.get(repoKey(this.key)), draft = askDraft(this.key);
     if (shown !== (synced?.text || "")) return;
     if (shown !== (draft?.text || "") || (draft && draft.model !== synced?.model)) this.fillDraft();
@@ -479,7 +479,7 @@ function closeQuickAsk() {
   if (ASK_TAB) {
     // Not the stored draft, which another tab may have replaced while this box was open.
     const { text, model } = ASK_SYNCED.get(repoKey(ASK_TAB.key)) || { text: "" };
-    if (!ASK_TAB.field.files?.("sending").length && ASK_TAB.field.value !== text) ASK_TAB.field.value = text;
+    if (!unfinishedFiles(ASK_TAB.field) && ASK_TAB.field.value !== text) ASK_TAB.field.value = text;
     if (model !== undefined) ASK_TAB.pickModel(model);
     if (FIXTURE) ASK_TAB.update(agentFold(askFixtureEvents(ASK_TAB.key)));
     ASK_TAB.refresh();
