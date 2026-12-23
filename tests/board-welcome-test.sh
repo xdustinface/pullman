@@ -620,4 +620,51 @@ else
     fail "an unfinished checkout was left in place"
 fi
 rm "$GH_STATE/stuck"
+
+section "asking GitHub again"
+if python3 - <<'PY'; then
+import os
+from pathlib import Path
+from pullman import repo_setup
+
+gh = Path(os.environ["GH_STATE"])
+work = []
+repo_setup.background = work.append
+
+
+def settle():
+    while work:
+        work.pop(0)()
+
+
+def offered():
+    offer = adder.offer()
+    return offer["github"]["state"], offer["repos"]["state"]
+
+
+(gh / "login").unlink()
+adder = repo_setup.RepoAdder(Path.home(), "rocket")
+offered()
+settle()
+assert offered()[0] == "out", offered()
+adder.github({"op": "refresh"})
+assert offered()[0] == "loading", "the old answer is offered right after asking again"
+settle()
+repo_setup.OFFER_SECONDS = -1
+assert offered()[0] == "loading", "an old answer without a list is offered as if it were new"
+(gh / "login").write_text("sam")
+settle()
+assert offered() == ("ok", "ready"), "a good list is taken away while it is read again"
+(gh / "repos").rename(gh / "repos.away")
+settle()
+repo_setup.OFFER_SECONDS = 60
+assert offered() == ("ok", "failed"), offered()
+repo_setup.OFFER_SECONDS = -1
+assert offered()[0] == "loading", "an old failure is offered as if it were new"
+(gh / "repos.away").rename(gh / "repos")
+PY
+    pass "says it is loading at once, and keeps a good list meanwhile"
+else
+    fail "asking again offers the old answer"
+fi
 finish

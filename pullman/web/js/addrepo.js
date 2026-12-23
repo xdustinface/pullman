@@ -138,6 +138,8 @@ function addListHTML() {
 function offerProblem() {
   if (ADD_ERROR || !ADD_OFFER) return ADD_ERROR;
   const { github, repos } = ADD_OFFER;
+  // The list keeps its old error until it is read again.
+  if (github.state === "loading") return "";
   if (github.state === "missing") return "GitHub's repos are not listed, since its command line tool gh is not installed.";
   if (github.state === "out") return "GitHub's repos are not listed, since gh is not signed in. Run gh auth login in a terminal.";
   const why = github.error || repos.error;

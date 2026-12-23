@@ -181,6 +181,9 @@ class RepoSetup:
                 login.cancel()
             return done("stopped the login")
         if op == "refresh":
+            # Before the reading starts, so a page that asks next waits for its answer.
+            with self._lock:
+                self._github = {"state": LOADING}
             background(self.read_github)
             return done("asking GitHub again")
         if op != "login":
@@ -345,6 +348,9 @@ class RepoAdder(RepoSetup):
             stale = self._read_at is None or now - self._read_at > OFFER_SECONDS
             if stale:
                 self._read_at = now
+                # A good list stays on the page while it is read again.
+                if self._github["state"] != github_login.OK or self._repos["state"] == FAILED:
+                    self._github = {"state": LOADING}
         if stale:
             background(self.read_github)
             background(self.read_checkouts)
