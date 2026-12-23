@@ -414,13 +414,22 @@ document.addEventListener("copy", ev => {
   ev.clipboardData.setData("text/plain", diffText(cells.map(c => selectedLine(c, parts))));
 });
 
+let PRESSING = false; // the primary button is down, so a selection that starts now is a drag or a click
+
 document.addEventListener("pointerdown", ev => {
+  if (ev.button) return;
+  PRESSING = true;
   // Shift extends the selection, which stays on the side where it began.
-  if (ev.button || ev.shiftKey) return;
+  if (ev.shiftKey) return;
   const quoted = ev.target.closest(".pvexcerpt");
   const code = quoted || (ev.target.closest(".pvdiff") && !ev.target.closest(".pvtrow"));
   if (code) document.documentElement.dataset.diffSide = quoted ? "quote" : diffSide(ev.target);
   else delete document.documentElement.dataset.diffSide;
+});
+for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, () => { PRESSING = false; });
+// Select All and a right click may select anything, whatever was clicked before.
+document.addEventListener("selectstart", () => {
+  if (!PRESSING) delete document.documentElement.dataset.diffSide;
 });
 
 /* How many comments sit on file `f`, the pending ones too, as an icon and a count. */
