@@ -85,15 +85,17 @@ PULL_FILTER_DEFAULTS = {"state": "open", "sort": "updated"}
 AUTHOR = re.compile(r"-?(?:@me|app/[A-Za-z0-9-]+|[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})(?:\[bot\])?)")
 # A qualifier in search text that would add another repository's pull requests to the results.
 OTHER_REPOS = re.compile(r"(?:^|[\s(])(?:repo|org|user):", re.IGNORECASE)
-# A qualifier in search text, such as `is:merged` or `label:"needs work"`.
-QUALIFIER = re.compile(r'(?:^|(?<=[\s(]))-?[\w-]+:(?:"[^"]*"|[^\s"])+')
+# A qualifier in search text, such as `is:merged`, `label:"needs work"` or `NOT is:draft`.
+QUALIFIER = re.compile(r'(?:^|(?<=[\s(]))(?:NOT\s+)?-?[\w-]+:(?:"[^"]*"|[^\s"])+')
 # A qualifier that says where to look, such as `in:body`.
 IN_QUALIFIER = re.compile(r"(?:^|[\s(])in:\S", re.IGNORECASE)
 # A pull request number or a commit SHA. GitHub finds neither with `in:title`. A SHA needs a
 # digit here, so that a word such as `defaced` stays a word.
 PULL_ID = re.compile(r"#?\d+|(?=[a-f]*\d)[0-9a-f]{7,40}", re.IGNORECASE)
-# Search syntax around words: a leading minus, operators (only in capitals), grouping and quotes.
-SEARCH_SYNTAX = re.compile(r'(?<![^\s(])-|[(),"]|\b(?:AND|OR|NOT)\b')
+# What is not a word to look for: an excluded term, operators (only in capitals), grouping, quotes.
+SEARCH_SYNTAX = re.compile(
+    r'(?:(?<![^\s(])-|\bNOT\b\s*)(?:"[^"]*"|[^\s()"]*)|[(),"]|\b(?:AND|OR)\b'
+)
 # The files of one pull request with the viewer's Viewed state. The patches come
 # from REST, since GraphQL has none.
 FILES_QUERY = """
