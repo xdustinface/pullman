@@ -259,7 +259,7 @@ async function setBoardSetting(key, value, render, { said, undo, extra, quiet, o
   if (ok) {
     held.after = POLL_SEQ;
     if (!quiet) toast(said || message,
-      previous === value ? null : undo || (() => setBoardSetting(key, previous, render)));
+      previous === value && own === undefined ? null : undo || (() => setBoardSetting(key, previous, render)));
   } else {
     // A newer pick stays on screen. Otherwise the last confirmed value comes back.
     if (BOARD_SETTING_HELD.get(key) === held) {

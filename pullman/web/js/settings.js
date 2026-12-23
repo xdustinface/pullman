@@ -689,7 +689,8 @@ function settingsAction(act) {
     if (SETTINGS_SECTION === "appearance" && ["mode", "palette", "labels", "density"].includes(key) && boardSetting("personal")) {
       return savePersonal({ [key]: value });
     }
-    if (value === settingsNow()[key] && key !== "mode") return;
+    const current = settingAt(key).name === "palette" ? ownPalette(key) : settingsNow()[key];
+    if (value === current && key !== "mode") return;
     pickSetting(key, value);
   } else if (what === "prompts-off" && SETTINGS_FOLD) setPrompts(SETTINGS_FOLD.key, "off");
   else if (what === "cancel") { SETTINGS_FOLD = null; renderSettings(); }

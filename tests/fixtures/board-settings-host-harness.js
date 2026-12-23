@@ -116,6 +116,14 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
     saved() === '[["/b/cursors/api/settings",{"personal":{"palette":"umber"},"scope":"repo"}]]', cursors());
   await act("reset", { key: "cursors/palette" });
   check("Reset makes the repo follow All repos again", saved() === inherits && follows(), cursors());
+  await pick("cursors/palette", "nord");
+  check("picking the inherited theme makes it the repo's own",
+    saved() === '[["/b/cursors/api/settings",{"palette":"nord"}]]' && cursors().personal.repo.palette === "nord", cursors());
+  await pick("cursors/palette", "nord");
+  check("and picking it again saves nothing", !posted.length, posted);
+  toasts.at(-1).undo();
+  await settle();
+  check("its Undo makes the repo follow All repos again", saved() === inherits && follows(), cursors());
 
   const layers = { page: STATE.settings.personal, cursors: cursors().personal };
   const accents = colour => ({ accent_day: colour, accent_night: colour });
