@@ -161,6 +161,7 @@ def add(
     auto_title: object = None,
     category: str | None = None,
     effort: object = None,
+    title: object = None,
 ) -> dict:
     items = load()
     item = {
@@ -171,7 +172,7 @@ def add(
         "plain": bool(plain),
         "model": _clean_pick(model),
         "effort": _clean_pick(effort),
-        "title": None,
+        "title": _clean_title(title),
         # Haiku's name for the card, or its issue's title, shown until the person types a `title`.
         "auto_title": _clean_title(auto_title),
         "pinned": False,

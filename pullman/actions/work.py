@@ -97,6 +97,7 @@ def todo_action(
                 **picks,
                 issues=payload.get("issues"),
                 auto_title=payload.get("title"),
+                title=payload.get("name"),
                 category=_category(payload),
             )
         if queue:

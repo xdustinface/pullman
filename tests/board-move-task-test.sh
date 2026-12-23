@@ -94,11 +94,13 @@ repo = pathlib.Path(".")
 titles = []
 work.titles.request = lambda item: titles.append(item["id"])
 work.categories.request = lambda item: None
-res, session = work.todo_action(repo, {"action": "add", "prompt": "add repos", "title": "Add repos",
+res, session = work.todo_action(repo, {"action": "add", "prompt": "add repos", "title": "Add repos", "name": "Mine",
                                        "queue": given["queue"], "held": given["held"]})
 made = res.command[0]
 data = backlog.load(f"work-{made}")
 print("made", [i["prompt"] for i in data["items"]], data["held"], session, todos.load()[0]["auto_title"], titles)
+edited = todos.edit(made, "add more repos", False, None)
+print("edited", edited["title"], edited["auto_title"])
 replies = []
 handler = types.SimpleNamespace(
     server=types.SimpleNamespace(drivers=None, board=types.SimpleNamespace(
@@ -137,6 +139,7 @@ expect "trunk [False, False, True, False]" "a card on the trunk or a trunk patte
 expect "queue ['then the docs', 'then the site'] True" "the queued prompts come along in order, held as they were"
 expect "unknown no saved prompt with that id" "a card that is gone is refused"
 expect "made ['then the docs', 'then the site'] True None Add repos []" "the new card takes the queue and the title, and is not named again"
+expect "edited Mine None" "a name typed for it stays when its prompt is edited"
 expect "reply [2, 0]" "the reply says how many queued prompts it saved"
 expect "shape refused 0" "a queue that is no list makes no card"
 expect "blank refused 0" "nor does a blank prompt in it"
@@ -284,8 +287,8 @@ expect "bare true The new session starts without the earlier conversation, since
     "a Gemini card says its conversation does not come along, and one without a command gets none"
 expect "saved handover@/ add@/b/shop/ remove@/ Moved to shop true" "Save makes the card there, then removes the one here"
 expect "started handover@/ add@/b/shop/ remove@/ start@/b/shop/ Moved to shop and started" "Start waits until the old session has ended"
-expect 'add {"prompt":"build it\n\nNOTE","plain":false,"model":null,"effort":null,"category":null,"action":"add","title":"Mine","queue":["next"],"held":true}' \
-    "the new card gets the prompt with the note, the title and the queue"
+expect 'add {"prompt":"build it\n\nNOTE","plain":false,"model":null,"effort":null,"category":null,"action":"add","title":"Build","name":"Mine","queue":["next"],"held":true}' \
+    "the new card gets the prompt with the note, both titles and the queue"
 expect 'remove {"action":"remove","id":"run","end":true,"moved_to":"shop"} start n1' "the old card ends its session and says where it went"
 expect "refused handover@/ add@/b/shop/ Not moved, shop: that board is paused false build it false" "a board that refuses leaves the old card alone and the sheet open"
 expect "silent handover@/ add@/b/shop/ shop did not answer, so the task stays here. Look there before you move it again false" "so does one that does not answer"
