@@ -2851,6 +2851,7 @@ class Stub:
     def send(self, text): self.sent.append(text)
     def steer(self, text): self.sent.append(text)
     def background_commands(self): return 0
+    def runs_subagents(self): return False
 # 1 terminal. 2 driver cut off. 3 driver working. 4 Codex driver cut off. 5 driver with a
 # background build under its host. 6 driver on a pinned card.
 board = Drivers()

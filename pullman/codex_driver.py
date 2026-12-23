@@ -1312,6 +1312,24 @@ class CodexDriver(Emitter):
             if len(missed) > PUBLICATION_LIMIT:
                 self._unread = self._publications[-1]["seq"]
 
+    def runs_subagents(self) -> bool:
+        """Whether a subagent still works, such as one that outlived the turn that started it.
+
+        Codex is asked about each, since nothing reports the end of a collab tool's subagent.
+        """
+        with self._meta_lock:
+            recorded = list(self._running)
+        for child in recorded:
+            try:
+                latest = self._latest_turn(child)
+            except AgentError as exc:
+                if any(word in str(exc) for word in THREAD_GONE):
+                    continue
+                raise
+            if (latest or {}).get("status") == "inProgress":
+                return True
+        return False
+
     def history(self, after: int = 0) -> list[dict]:
         return self.log.read(after)
 

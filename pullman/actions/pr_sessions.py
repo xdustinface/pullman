@@ -203,14 +203,15 @@ def busy_reason(pr: str, kind: str, engine: object, driver) -> str | None:
 
 
 def left_running(driver) -> bool:
-    """Whether a Codex driver session at rest left commands running, which a move would end.
+    """Whether a Codex driver session at rest left commands or subagents running, which a move
+    would end.
 
     Also when Codex does not say, since a build would be lost without a word.
     """
     if driver.state() in BUSY_STATES:
         return False
     try:
-        return driver.background_commands() > 0
+        return driver.background_commands() > 0 or driver.runs_subagents()
     except AgentError:
         return True
 
