@@ -12,6 +12,7 @@ import functools
 import threading
 import time
 import uuid
+import weakref
 from collections.abc import Callable
 from pathlib import Path
 
@@ -57,6 +58,8 @@ CHECK_MODES = {agents.CLAUDE: check_claude_mode, agents.CODEX: check_codex_mode}
 ASK_CHARS = 200
 # How long a failed start waits for its Claude host to exit, so the board may log the failure.
 FAILED_START_WAIT = 2.0
+# How old, in seconds, what Codex said about its commands may be before it is asked again.
+LEFT_RUNNING_SECONDS = 5.0
 # Claude's tools that wake its session later. Unless told to save it, Claude keeps the timer in
 # its own process.
 TIMER_TOOLS = ("CronCreate", "ScheduleWakeup")
@@ -201,6 +204,12 @@ class Drivers:
         self._followed: dict[str, Followed] = {}
         # The saved sessions `reattach_all` has not tried yet.
         self._rejoining: set[str] = set()
+        # When each idle Codex driver was last asked for commands left running, and the answer.
+        self._left: weakref.WeakKeyDictionary[CodexDriver, tuple[float, bool]] = (
+            weakref.WeakKeyDictionary()
+        )
+        # The drivers being asked now.
+        self._asking: set[CodexDriver] = set()
         # Called with each event a session logs, after its readers are woken.
         self.observers: list[Callable[[str, dict], None]] = []
 
@@ -329,13 +338,13 @@ class Drivers:
 
         That is one that starts or is joined again, and an agent that runs as the board's own
         child while it has a turn, a Codex subagent or a Codex background command running.
-        Every other agent outlives the board.
+        Every other agent outlives the board. Never waits for Codex.
         """
         with self._changed:
             if self._rejoining:
                 return True
-            held = list(self._drivers.values())
-        for driver in held:
+            held = list(self._drivers.items())
+        for session, driver in held:
             state = driver.state()
             if state == "starting":
                 return True
@@ -347,9 +356,36 @@ class Drivers:
                 continue
             if state in BUSY_STATES:
                 return True
-            if isinstance(own, CodexDriver) and (own.runs_subagents() or left_running(own)):
+            if isinstance(own, CodexDriver) and (
+                own.runs_subagents() or self._last_left_running(session, own)
+            ):
                 return True
         return False
+
+    def _last_left_running(self, session: str, driver: CodexDriver) -> bool:
+        """Returns the last answer of `left_running`, and asks again in a thread once it is old.
+
+        True without an answer from after the session's last event, since a turn can have left a
+        command running.
+        """
+        with self._changed:
+            asked, left = self._left.get(driver, (0.0, True))
+            if asked < self._last.get(session, 0.0):
+                asked, left = 0.0, True
+            if time.time() - asked < LEFT_RUNNING_SECONDS or driver in self._asking:
+                return left
+            self._asking.add(driver)
+        threading.Thread(target=self._ask_left_running, args=(driver,), daemon=True).start()
+        return left
+
+    def _ask_left_running(self, driver: CodexDriver) -> None:
+        asked, left = time.time(), True
+        try:
+            left = left_running(driver)
+        finally:
+            with self._changed:
+                self._left[driver] = (asked, left)
+                self._asking.discard(driver)
 
     def hosts_converge(self) -> bool:
         """Whether the board itself runs a Converge. A restart ends that run for good."""
