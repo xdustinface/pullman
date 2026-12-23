@@ -443,6 +443,10 @@ fetchWithin = async url => {
   STATE.project.steps = [{ name: "Self-review", check: "PR Hygiene" }];
   check("but not before the repo's own steps are done", stands({ review: "APPROVED" }, null).slice(0, 2),
     ["idle", "Reviewed, self-review not yet"]);
+  STATE.project.steps = [{ name: "Self-review", check: "PR Hygiene", waiting_label: "waits", in_verdict: false }];
+  const heldOut = verdict => stands({ review: "APPROVED", verdict, step_checks: { "PR Hygiene": "pending" } }, null).slice(0, 2);
+  check("a held-out step is not waited on once the checks passed", heldOut("checks_passed"), ["ok", "Ready to merge"]);
+  check("but is under any other verdict", heldOut("checks_running"), ["idle", "Reviewed, self-review pending"]);
   STATE.project.steps = [];
   STATE.features.gate_verdicts = true;
 
