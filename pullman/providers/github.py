@@ -86,9 +86,9 @@ AUTHOR = re.compile(r"-?(?:@me|app/[A-Za-z0-9-]+|[A-Za-z0-9](?:[A-Za-z0-9_-]{0,3
 # A qualifier in search text that would add another repository's pull requests to the results.
 OTHER_REPOS = re.compile(r"(?:^|\s)(?:repo|org|user):", re.IGNORECASE)
 # A qualifier in search text, such as `is:merged` or `label:"needs work"`.
-QUALIFIER = re.compile(r'(?:^|(?<=\s))-?[\w-]+:(?:"[^"]*"|\S+)')
+QUALIFIER = re.compile(r'(?:^|(?<=[\s(]))-?[\w-]+:(?:"[^"]*"|[^\s"])+')
 # A qualifier that says where to look, such as `in:body`.
-IN_QUALIFIER = re.compile(r"(?:^|\s)in:\S", re.IGNORECASE)
+IN_QUALIFIER = re.compile(r"(?:^|[\s(])in:\S", re.IGNORECASE)
 # A pull request number or a commit SHA. GitHub finds neither with `in:title`. A SHA needs a
 # digit here, so that a word such as `defaced` stays a word.
 PULL_ID = re.compile(r"#?\d+|(?=[a-f]*\d)[0-9a-f]{7,40}", re.IGNORECASE)
