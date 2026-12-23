@@ -4095,7 +4095,11 @@ button.step { cursor: pointer; } button.step:hover { background: var(--surf3); }
 
 /* Personal appearance, including live samples. A chosen text size is a scale on each surface's
    own size, set by `applyTextSize`, so a smaller step never enlarges a surface. */
-:root[data-density=compact] :is(.prcard,.gonecard,.workcard) { padding: 7px 9px; margin-bottom: 5px; }
+:root[data-density=compact] :is(.prcard,.gonecard) { margin-bottom: 5px; }
+:root[data-density=compact] .prcard { --cx: 9px; --cb: 7px; padding-top: 7px; }
+:root[data-density=compact] .wcol > .list { gap: 5px; }
+:root[data-density=compact] .wc { gap: 5px; padding: 7px 9px; }
+:root[data-density=compact] .wrow { padding: 6px 9px; }
 :root[data-density=compact] .prcard .foot { margin-top: 5px; }
 :root[data-labels=themed] [data-tone=ok] { --label-tone: var(--ok); }
 :root[data-labels=themed] [data-tone=accent] { --label-tone: var(--accent); }
