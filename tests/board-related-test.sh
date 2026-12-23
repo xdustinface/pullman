@@ -461,12 +461,34 @@ assert(menu.hidden);
   assert((await peek("/s/a.md")).includes(FILE_EMPTY));
   look.look = async () => ({ gone: FILE_UNREAD });
   assert((await peek("/s/a.md")).includes(FILE_UNREAD));
+  // It sits left of the panel when it fits there, else above the row. A click on it opens the file.
+  const popup = el("filepeek"), panel = RELATED, opened = [];
+  let at;
+  const rowOf = file => {
+    const row = { dataset: { file }, isConnected: true, matches: () => false, click: () => opened.push(row.dataset.file),
+      getBoundingClientRect: () => at, closest: sel => (sel.includes("#pv-related") ? row : null) };
+    return row;
+  };
+  const row = rowOf("/s/a.md");
+  Object.assign(popup, { offsetWidth: 440, offsetHeight: 200, hidden: true });
+  Object.assign(PEEK, { node: row, path: row.dataset.file });
+  for (const [box, left, top] of [[{ left: 1000, top: 300, bottom: 320 }, "552px", "300px"],
+    [{ left: 1000, top: 800, bottom: 820 }, "552px", "690px"], [{ left: 300, top: 300, bottom: 320 }, "300px", "92px"]]) {
+    at = box;
+    await showPeek(row);
+    assert.deepEqual([popup.hidden, popup.style.left, popup.style.top], [false, left, top]);
+  }
+  popup.dispatchEvent({ type: "click", target: { closest: sel => (sel === "[data-chipact]" ? { dataset: { chipact: "open" } } : null) } });
+  assert.deepEqual(opened, ["/s/a.md"]);
+  PRVIEW = "415";
+  hidePRView();
+  assert(popup.hidden && PEEK.node === null);
+  RELATED = panel;
   // It opens once the pointer rests on the row, and closes on a click.
   const timers = [], shown = [];
   setTimeout = fn => timers.push(fn);
   clearTimeout = () => { timers.length = 0; };
   showPeek = node => shown.push(node.dataset.file);
-  const row = { dataset: { file: "/s/a.md" }, isConnected: true, matches: () => false, closest: sel => (sel.includes("#pv-related") ? row : null) };
   const fire = type => document.listeners[type].forEach(fn => fn({ type, target: row }));
   fire("mouseover");
   const early = timers[0];
@@ -480,7 +502,6 @@ assert(menu.hidden);
   click("pv-related", "none", {});
   assert.equal(PEEK.node, null);
   // A redraw closes it when the row is gone or has another file.
-  const panel = RELATED;
   for (const [stays, change] of [[true, () => {}], [false, () => { row.dataset.file = "/s/b.txt"; }],
     [false, () => { row.isConnected = false; }], [false, () => { RELATED = null; }]]) {
     fire("mouseover");
