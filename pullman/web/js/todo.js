@@ -580,12 +580,15 @@ function composeSkills(agent = composeAgent(), state = composeState()) {
   return ((state && state.skills) || {})[agent] || [];
 }
 
+// A prompt's first word written as a command, which a path such as /etc/hosts is not.
+const COMMAND_WORD_RE = /^[/$]([\w:-]+)(?:\s+|$)/;
+
 /* A saved card's command and the text after it. A plain card starts with a command only
    when its first word is one the agent listed, so a path is never read as one. */
 function composeSplit(item) {
   const prefix = workPrefixCommand();
   if (!item.plain) return [prefix, item.prompt];
-  const m = /^[/$]([\w:-]+)(?:\s+|$)/.exec(item.prompt);
+  const m = COMMAND_WORD_RE.exec(item.prompt);
   const known = m && (composeSkills().some(s => s.name === m[1]) || composeCall(m[0].trim()) === composeCall(prefix));
   return known ? [`/${m[1]}`, item.prompt.slice(m[0].length)] : ["", item.prompt];
 }

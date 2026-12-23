@@ -7,8 +7,8 @@
    to the board that started it, so the new card's session is told where to read them. */
 
 /* Set while the compose sheet moves the card it edits. `cmd` is a command the card has of its own,
-   or null for one that follows each repo's work prefix. `state` is the picked repo's snapshot, used
-   while that repo restarts and is not read. */
+   "" for one that runs as written, or null for one that follows each repo's work prefix. `state` is
+   the picked repo's snapshot, used while that repo restarts and is not read. */
 let TODO_MOVING = null;
 
 /* Whether a move is being sent. The Start shortcut ignores disabled buttons, so a second press is
@@ -36,7 +36,9 @@ function openMoveSheet(id) {
   // Without a work prefix every card runs as written, so its text can start with a command of its own.
   const [cmd, text] = composeSplit(workPrefixCommand() ? item : { ...item, plain: true });
   TODO_EDITING = id;
-  TODO_MOVING = { cmd: cmd === workPrefixCommand() ? null : cmd };
+  // A command the board never listed stays in the text, and the other repo's prefix must not go before it.
+  const follows = cmd === workPrefixCommand() && (cmd || !COMMAND_WORD_RE.test(text));
+  TODO_MOVING = { cmd: follows ? null : cmd };
   el("compose-head").textContent = "Move to repo";
   el("todo-prompt").value = text;
   el("compose").hidden = false;

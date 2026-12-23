@@ -171,6 +171,8 @@ STATE.todos = [
   { id: "run", prompt: "build it", title: "Mine", auto_title: "Build", plain: false, session: "rocket-work-run", running: true },
   { id: "own", prompt: "/review the cart", plain: true, session: "rocket-work-own" },
   { id: "cmd", prompt: "/review the cart", plain: false },
+  { id: "raw", prompt: "/deploy the cart", plain: false },
+  { id: "path", prompt: "/etc/hosts is wrong", plain: false },
   { id: "bare", prompt: "just look", plain: true, session: "rocket-work-bare" },
   { id: "lost", prompt: "look again", plain: true, session: "rocket-work-lost" },
   { id: "prd", prompt: "has a pr", plain: false, session: "rocket-work-prd" },
@@ -243,10 +245,16 @@ const go = async (id, kind, failing = {}) => {
   await todoAction("repo", "cursors");
   console.log("picked", COMPOSE_REPO, el("todo-cmd-name").textContent);
   STATE.project.work_prefix = "";
-  for (const id of ["cmd", "new"]) {
+  for (const id of ["cmd", "new", "path"]) {
     await todoAction("move", id);
     console.log("unprefixed", el("todo-cmd-name").textContent, el("todo-prompt").value);
   }
+  await todoAction("move", "raw");
+  console.log("unlisted", el("todo-cmd").hidden, el("todo-prompt").value);
+  along = { note: "" };
+  await go("raw", "add");
+  console.log("unlisted add", sent.last.add.prompt, sent.last.add.plain);
+  along = {};
   STATE.project.work_prefix = prefix;
   await todoAction("move", "bare");
   console.log("bare", el("todo-cmd").hidden, note());
@@ -322,6 +330,9 @@ expect "own /review the cart The new session is told to read the earlier convers
 expect "picked cursors /review" "also when another repo is picked"
 expect "unprefixed /review the cart" "a card of a repo without a work prefix keeps its command too"
 expect "unprefixed /create do it" "and one without a command takes the other repo's"
+expect "unprefixed /create /etc/hosts is wrong" "a path at its start is no command"
+expect "unlisted true /deploy the cart" "a command the board never listed gets no prefix in front"
+expect "unlisted add /deploy the cart true" "and the new card runs it as written"
 expect "bare true The new session starts without the earlier conversation, since a Gemini one can't be read. Its branch and files stay where they are." \
     "a Gemini card says its conversation does not come along, and one without a command gets none"
 expect "lost The new session starts without the earlier conversation, since its file was not found. Its branch and files stay where they are." \
