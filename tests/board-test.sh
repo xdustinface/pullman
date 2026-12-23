@@ -7014,13 +7014,14 @@ const ask = async () => {
 let boxes = [], looked = "", tabBoxes = [];
 document.querySelectorAll = wanted => {
   if (wanted.includes("[data-upedit]")) {
-    return tabBoxes.filter(box => wanted.includes(`#${box.pane}:not([hidden]) ${box.as}`) && !el(box.pane).hidden);
+    return tabBoxes.filter(box => wanted.includes(`#${box.pane} ${box.as}`)
+      || (wanted.includes(`#${box.pane}:not([hidden]) ${box.as}`) && !el(box.pane).hidden));
   }
   if (!wanted.includes("prompt-field")) return [];
   looked = wanted;
   return boxes;
 };
-const field = (value, { shown = true, drafts = false } = {}) => ({ value, getClientRects: () => (shown ? [1] : []),
+const field = (value, { shown = true, drafts = false, chip = null } = {}) => ({ value, querySelector: () => chip, getClientRects: () => (shown ? [1] : []),
   matches: () => drafts, closest: () => null });
 (async () => {
   console.log("first", await ask());
@@ -7028,6 +7029,8 @@ const field = (value, { shown = true, drafts = false } = {}) => ({ value, getCli
   boxes = [field("half a thought")];
   console.log("written", await ask());
   console.log("answers", ["input[data-agown]", "input[data-coown]", "#acct-code"].every(box => looked.split(", ").includes(box)));
+  boxes = [field("", { chip: {} })];
+  console.log("failed file", await ask());
   boxes = [];
   const typed = document.listeners.input || [];
   typed.forEach(fn => fn({ type: "input", target: field("") }));
@@ -7101,6 +7104,7 @@ JS
 )
 expect_bar "first 0" "the first snapshot reloads nothing"
 expect_bar "written 0" "a page with text in an open form does not reload under it"
+expect_bar "failed file 0" "nor under a file that did not arrive"
 expect_bar "answers true" "which counts an own answer to an agent or the coordinator, and a sign-in code"
 expect_bar "heard true" "typing anywhere on the page is noticed"
 expect_bar "typing 0" "nor one typed in a moment ago"
@@ -7114,8 +7118,8 @@ expect_bar "agent tab 0" "nor one with an own answer to an agent on a question t
 expect_bar "coordinator tab 0" "nor one with such an answer to the coordinator"
 expect_bar "hidden message 0" "nor one with a message to the coordinator behind its terminal"
 expect_bar "hidden start card 0" "nor one with a first message on a start card behind another tab"
-expect_bar "hidden pv-backlog 0 false false" "nor one with a backlog prompt behind another tab, unless it is unchanged or its drawer is closed"
-expect_bar "hidden agv-upnext 0 false false" "nor one with an edited Up next prompt, by the same rules"
+expect_bar "hidden pv-backlog 0 false true" "nor one with a backlog prompt behind another tab or in a closed drawer, unless it is unchanged"
+expect_bar "hidden agv-upnext 0 false false" "nor one with an edited Up next prompt behind another tab, unless nothing is up next"
 expect_bar "done 1 1" "it reloads once when the writing is done, even if the board has nothing new to say"
 
 section "the repo tabs stay above every view, in an order of the reader's own"
