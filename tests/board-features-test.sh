@@ -278,6 +278,9 @@ print("provider twice", told("[[providers]]\nname = \"disk\"\n[[providers]]\nnam
 build = "[[pools]]\nname = \"build\"\n"
 print("dropped twice", told(build + "total = 6\n" + build + off), "|", told(build + off + build + "total = 6\n"))
 print("new twice", told("[[github.steps]]\nname = \"Mine\"\ncheck = \"m\"\n[[github.steps]]\nname = \"Mine\"\n" + off))
+pool = build + "kind = \"slots\"\ndir = \"s\"\ntotal = 4\n"
+for change in ("total = 6\n", off):
+    print("live namesake", [(p.name, p.total) for p in loaded(pool + off + pool, build + change).pools])
 disk = "[[providers]]\nname = \"disk\"\ncommand = [\"df\"]\n"
 print("project twice", error(disk + disk, "") == f"{project}: [[providers]] names two providers the same")
 print("both kinds", told("[[actions.buttons]]\nid = \"ship\"\ncommand = \"/ship\"\nrun = \"ship\"\n"))
@@ -326,6 +329,8 @@ expect "device twice [[appruns.lanes.phone.devices]] names 'b' twice" "nor a dev
 expect "provider twice [[providers]] names 'disk' twice" "nor a provider"
 expect "dropped twice [[pools]] names 'build' twice | [[pools]] names 'build' twice" "in either order, also when one is switched off"
 expect "new twice [[github.steps]] names 'Mine' twice" "nor an entry the project lacks"
+expect "live namesake [('build', 6)]" "a personal entry reaches the project's live entry, not a switched-off one of its name"
+expect "live namesake []" "and drops it"
 expect "project twice True" "and the project file cannot name a provider twice"
 expect "both kinds [actions]: button ship needs either a command or a run, not both" "nor give a button both a command and a run"
 expect "broken entry [[pools]] #3 (mine): a slots pool needs total >= 1" "an error in an added entry names it and the personal file"

@@ -833,16 +833,21 @@ def _list_key(path: tuple[str, ...]) -> str:
 def _combine(base: list, over: list, identity: str, exclusive: dict[str, str]) -> list:
     """Returns `base` with each entry of `over` merged into its namesake, or appended.
 
-    A key set in `over` drops the one `exclusive` maps it to from the namesake.
+    A key set in `over` drops the one `exclusive` maps it to from the namesake. When `base` has
+    both a live and a switched-off entry of a name, the live one is the namesake.
     """
     merged = list(base)
     names = [_named(entry, identity) for entry in base]
+    live = [
+        None if isinstance(entry, dict) and entry.get("enabled") is False else name
+        for entry, name in zip(base, names, strict=True)
+    ]
     for entry in over:
         name = _named(entry, identity)
         if name is None or name not in names:
             merged.append(entry)
             continue
-        at = names.index(name)
+        at = (live if name in live else names).index(name)
         replaced = {other for key, other in exclusive.items() if entry.get(key)}
         merged[at] = _merge({k: v for k, v in base[at].items() if k not in replaced}, entry)
     return merged
