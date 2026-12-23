@@ -366,6 +366,7 @@ transcript.parent.mkdir(parents=True)
 workflow.set_claude_id("13", "main", "cid-13")
 said = json.dumps({"type": "assistant", "message": {"model": "claude-opus-5-5"}})
 for job, text, card, want in (("haiku", "{}", None, "haiku"), ("haiku", "{}", "sonnet", "sonnet"),
+        ("haiku", "{}", "codex", "haiku"), ("haiku", "{}", agents.NEON, "haiku"),
         ("haiku", said, None, "claude-opus-5-5"), ("codex", "{}", None, "opus")):
     pick("repo", job_main=job)
     transcript.write_text(text)
