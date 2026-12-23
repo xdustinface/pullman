@@ -2993,7 +2993,7 @@ if codex is None or codex.state() != "idle" or codex.transport != "proxy" or req
     raise SystemExit("did not resume the Codex thread through the daemon")
 # The records name no artifacts folder, as ones an older board saved.
 saved_in = str(pathlib.Path(os.environ["AGENT_STATE"]).resolve() / "artifacts/rocket-pr-4")
-if ["/work/rocket", saved_in] not in [p.get("runtimeWorkspaceRoots") for p in asked("thread/resume")]:
+if [str(WORK), saved_in] not in [p.get("runtimeWorkspaceRoots") for p in asked("thread/resume")]:
     raise SystemExit("the rejoined thread cannot write to its folder: " + repr(asked("thread/resume")))
 if agent_driver.load_meta("rocket-pr-4").get("folder") != saved_in:
     raise SystemExit("the next restart would lose the folder: " + repr(agent_driver.load_meta("rocket-pr-4")))
