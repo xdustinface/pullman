@@ -138,6 +138,7 @@ for ends, status in ((AntigravityDriver.stop, "interrupted"), (lambda d: d._proc
             wait(d, "waiting_approval")
         ends(d)
         wait(d, "exited")
+        d._reader.join(5)
         turns = [e["status"] for e in d.history() if e["type"] == "turn.end"]
         assert turns == [status] * prompted and d.history()[-1].get("state") == "exited", d.history()
 
