@@ -790,7 +790,9 @@ function agentAnswerRow(it, spec, full, meta = "", below = "") {
 /* The row that ends the running turn `t`: what the agent is on and for how long. The agents log
    nothing while they think or write a command, so without it the rail reads as finished. */
 function agentNowRow(t, m) {
-  if (t !== agentCurrent(m) || t.status !== "running" || m.state !== "working" || agentPending(m).length) return "";
+  // A message just sent stands in for its turn before the agent reports that it works.
+  const sent = m.state === "idle" && !!t.prompt && t.prompt.id === "sent";
+  if (t !== agentCurrent(m) || t.status !== "running" || (m.state !== "working" && !sent) || agentPending(m).length) return "";
   const { word, at } = agentStep(t, m);
   return agentRow("sub now", "", null, `<div class="agnow">${checkGlyph("running")}<span>${agentCap(word)}</span>${at != null ? ageSpan(at, "", true) : ""}</div>`);
 }

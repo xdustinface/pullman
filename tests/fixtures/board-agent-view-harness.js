@@ -1492,7 +1492,10 @@ agentSubmit("  /fixup now ");
 check("a message to an idle agent starts a turn", JSON.stringify(sent.pop()) === '{"command":"send","text":"/fixup now"}');
 check("the sent message shows as the prompt before the turn starts",
   v.m.turns.length === 2 && text(open()).includes("now") && !text(open()).includes("No prompt recorded"), open());
+const nowRows = () => open().split('class="agrow sub now"').length - 1;
+check("the agent reads as thinking under it at once", nowRows() === 1 && /Thinking \d+s$/.test(text(open())), text(open()));
 agentEvents([E("turn.start", { turn: "s1" }), E("state", { state: "working" })]);
+check("and in one row once its turn runs", nowRows() === 1 && text(open()).includes("Thinking"), text(open()));
 check("the turn the message started shows it until Claude echoes it",
   v.m.turns.length === 2 && v.m.turns[1].id === "s1" && v.m.turns[1].prompt.text === "/fixup now", v.m.turns);
 agentEvents([E("message", { turn: "s1", item: "us1", role: "user", text: "/fixup now" })]);
