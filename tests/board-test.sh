@@ -7391,6 +7391,12 @@ const field = (value, { shown = true, drafts = false, chip = null } = {}) => ({ 
     lost[id] = isWriting();
     delete el(id).files;
   }
+  ASK_TAB = { field: { files } };
+  lost.chat = isWriting();
+  ASK_TAB = null;
+  QUICK_ASK = { field: { files } };
+  lost["quick chat"] = isWriting();
+  QUICK_ASK = null;
   const answerBox = dataset => [Object.assign(field("", { shown: false }), { files, dataset })];
   boxes = answerBox({ coown: "1", keep: coordKey(coordinator.report.needs_you[1]) });
   lost.coordinator = isWriting();
@@ -7473,7 +7479,7 @@ expect_bar "hidden message 0" "nor one with a message to the coordinator behind 
 expect_bar "hidden start card 0" "nor one with a first message on a start card behind another tab"
 expect_bar "hidden pv-backlog 0 false true" "nor one with a backlog prompt behind another tab or in a closed drawer, unless it is unchanged"
 expect_bar "hidden agv-upnext 0 false false" "nor one with an edited Up next prompt behind another tab, unless nothing is up next"
-expect_bar 'hidden failed file {"tab":true,"todo-prompt":true,"agv-in":true,"cv-msg":true,"coordinator":true,"answered":false,"agent answered":false,"agent":true} false' "nor one with a file that did not arrive in a box out of sight or in the agent composer, unless its question is answered"
+expect_bar 'hidden failed file {"tab":true,"todo-prompt":true,"agv-in":true,"cv-msg":true,"chat":true,"quick chat":true,"coordinator":true,"answered":false,"agent answered":false,"agent":true} false' "nor one with a file that did not arrive in a box out of sight or in the agent composer, unless its question is answered"
 expect_bar "landed in Chat true false" "nor one with a file that landed in Chat beside another tab's draft, until it is sent"
 expect_bar "draft in composer false true true false" "nor one with a message to an agent whose stored draft another tab replaced or removed"
 expect_bar "draft in review false true true false" "nor one with such a review comment"
