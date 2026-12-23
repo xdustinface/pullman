@@ -2,7 +2,6 @@
 name: pr
 description: Take a request to an open pull request. Plan it, ask only when the plan carries a real decision, build it in its own worktree, push, open the pull request and hand it to the Pullman board to converge. Reviews, builds and gates nothing itself.
 argument-hint: "[--base <branch>] [--branch <name>] [--draft] <what the pull request should do>"
-disable-model-invocation: true
 ---
 
 # Open a pull request
@@ -24,6 +23,8 @@ Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, rule files
 - `--draft`: open the pull request as a draft.
 
 If `$ARGUMENTS` holds no task, ask what the pull request should do before going on.
+
+**A request that is only a question gets an answer, not a pull request.** When the user asks how something works, why it behaves as it does or what you would recommend, and asks for no change, read what you need and answer. Create no branch, no worktree and no pull request, and stamp nothing. When the answer points to a change worth making, say so and offer it. When a request holds both a question and a change, answer the question and carry on with the change.
 
 ## Keep the board informed
 

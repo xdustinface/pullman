@@ -2,7 +2,6 @@
 name: check
 description: Review a pull request for merge readiness. Is it clean, does it reuse existing code, is it free of duplication, and does it follow the specs it relies on? Ends with a verdict line the Pullman board reads.
 argument-hint: "<pr-number>"
-disable-model-invocation: true
 ---
 
 # Check
@@ -33,7 +32,7 @@ If the user's request itself asks for a build ("check 123 and run the tests"), t
 
 The pull request shows only what was pushed. If the branch's worktree holds commits the remote lacks, the review would grade a stale diff.
 
-1. Read the pull request: `gh pr view <pr> --json number,title,url,headRefName,baseRefName,isDraft,mergeable,mergeStateStatus`. Keep `isDraft` for the end.
+1. Read the pull request: `gh pr view <pr> --json number,title,url,author,isCrossRepository,headRefName,baseRefName,isDraft,mergeable,mergeStateStatus`. Keep `isDraft` for the end. The pull request is **outside** when `isCrossRepository` is true, or when its author is not the user you are signed in as (`gh api user --jq .login`). Never push to an outside pull request's branch or rebase it. For one, skip the rest of this step.
 2. Find the branch's worktree (`git worktree list`), run `git fetch origin`, then compare: `git -C <worktree> rev-list --left-right --count origin/<headRefName>...HEAD`. The right number counts commits that exist only locally.
 3. If it is `0`, go to step 2.
 4. Otherwise read those commits first: `git log --oneline`, `git show --stat` and the diff.
@@ -47,7 +46,10 @@ The pull request shows only what was pushed. If the branch's worktree holds comm
 A review of a conflicting branch is wasted, because the diff changes once it is rebased.
 
 1. Read `mergeable` from step 1 again after any push. GitHub computes it in the background, so `UNKNOWN` means wait a few seconds and ask again, up to three times.
-2. If it is `CONFLICTING`, or `mergeStateStatus` is `DIRTY`, do not review. Say the branch conflicts with `<baseRefName>` and stop. Tell the user to run `/pullman:rebase <baseRefName> <headRefName>`, which resolves conflicts carefully and has the result verified by an independent agent, and then `/pullman:check <pr>` again.
+2. If it is `CONFLICTING`, or `mergeStateStatus` is `DIRTY`, do not review it as it is.
+   - **An outside pull request**: say that the branch conflicts with `<baseRefName>` and that its author has to rebase it, then stop.
+   - **Any other**: say that the branch conflicts and that you rebase it first. Run the `/pullman:rebase` skill in this session with the arguments `<baseRefName> <headRefName>`. It resolves conflicts carefully, asks when it is unsure, and has an independent agent verify the result. Do not hand it to a subagent, since it starts its own verifying agent.
+3. Go on to the review only when that skill reported `VERIFIED CLEAN`, pushed the branch, and `mergeable` now reads `MERGEABLE`. If it stopped, found problems or did not push, show the user what it reported and stop. Reviewing the old diff would be wasted.
 
 ## Step 3: Review
 
@@ -83,7 +85,7 @@ PR #<number>: <title>
 
 The Pullman board reads the verdict from the screen, so print the verdict line exactly as shown: `**Verdict:**`, then the words in upper case. Never print the verdict words in upper case anywhere else in the review, and always print the `**Verification:**` line.
 
-If step 1 pushed anything, say so in one line under the `**Verification:**` line, for example `Pushed 2 commits the pull request had not seen. The review covers them.`
+If step 1 pushed anything, say so in one line under the `**Verification:**` line, for example `Pushed 2 commits the pull request had not seen. The review covers them.` If step 2 rebased the branch, add a line with the conflict rating from that report, for example `Rebased onto main first, conflict rating low. The review covers the rebased branch.`
 
 Then the findings, under these headings:
 

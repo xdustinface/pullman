@@ -2,7 +2,6 @@
 name: fix
 description: Address the findings of a code review from earlier in this conversation. One agent fixes them one at a time in the right worktree, checks each fix, commits it and pushes.
 argument-hint: "[all | 1,3,4]"
-disable-model-invocation: true
 ---
 
 # Fix

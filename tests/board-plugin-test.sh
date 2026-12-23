@@ -184,6 +184,12 @@ for skill in "$ROOT"/plugin/skills/*/; do
         pass "$name reads its own" || fail "$name never reads its extra rules"
 done
 
+section "an agent may start every skill but the merge"
+
+TYPED=$(cd "$ROOT/plugin/skills" && grep -l '^disable-model-invocation: true$' ./*/SKILL.md)
+[ "$TYPED" = "./merge/SKILL.md" ] && pass "only merge waits for the user" ||
+    fail "skills that wait for the user: $TYPED"
+
 section "and the checks catch a broken plugin"
 
 # A copy with one defect of each kind, so a check that never fires cannot pass.

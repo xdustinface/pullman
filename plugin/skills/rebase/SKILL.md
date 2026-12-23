@@ -2,7 +2,6 @@
 name: rebase
 description: Rebase a branch onto its base branch, resolve merge conflicts carefully or ask when unsure, push with a lease, and have an independent agent verify that nothing was lost.
 argument-hint: "[base-branch] [feature-branch] [--upstream <commit>]"
-disable-model-invocation: true
 ---
 
 # Rebase
@@ -52,6 +51,14 @@ Then check the checkout:
 
 - `git -C <WORKDIR> status --porcelain` must be empty. If it is not, stop and tell the user. Never stash or discard their work.
 - If a rebase is already in progress there, stop and ask whether to continue it, abort it or do something else. Never resolve someone else's rebase on your own.
+
+- No other run may be working on the branch. Read the board's run record, `<WORKDIR>/.pr-runs/<FEATURE with every / replaced by __>.json`, or the file of the same name in `<WORKDIR>/.converge-runs/` when only that exists. The run is still going when `stop` is null and `owner_pid` is a live process (`kill -0 <owner_pid>`). If it is, and `owner_pid` is not this session's own process (`$PPID` in a shell command), stop and ask before rebasing. A rebase under a live run rewrites the commits its agents are building on and voids what it reviewed so far. Continue only once the user stopped that run or says to go on.
+
+Set `EARLIER_RUN` from the same record, for the report:
+
+- `none`: there is no record.
+- `ready`: `stop` is `ready`, or the run ended in its `gate` phase, which starts only after the review passed.
+- `unfinished`: anything else, including a record that cannot be read. Never take a missing field as `ready`.
 
 Run every later git command as `git -C <WORKDIR> …`.
 
@@ -182,10 +189,12 @@ Say what the rating rests on and what was not checked. A `medium` interaction ju
 
 ### Does an earlier review still hold?
 
-When the branch was already reviewed and approved before this rebase (an approving review on its pull request, or the user says so), answer from the rating:
+The branch had passed a review before this rebase when `EARLIER_RUN` is `ready`, when its pull request has an approving review, or when the user says so. Then answer from the rating:
 
 - `none` or `low`: the review still holds. The verifier showed the branch's own patches unchanged. The tree is new, so any gate or test run recorded for the old tree must run again. Name that as the next step.
 - `medium`: a new review when the interaction reaches production code. When it is confined to tests and the targeted test passed, running the tests again is enough. Say which case applied.
 - `high`: a new review, always. The resolution is code no reviewer has read.
+
+When `EARLIER_RUN` is `unfinished`, no review of the branch was completed, so the line is `needs a new review` whatever the rating, and the next step is to converge the rebased branch.
 
 Never soften a `high` to avoid recommending a review, and never inflate a `low` to look careful. Whether to spend the review is the user's decision, and this answer exists so they make it on accurate information.

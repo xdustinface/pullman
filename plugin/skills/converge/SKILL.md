@@ -2,7 +2,6 @@
 name: converge
 description: Review and fix a pull request's branch until the verdict is READY and the gate is green. Runs as a background workflow in the pull request's own board session, 5 cycles before it asks to continue.
 argument-hint: "[pull request number]"
-disable-model-invocation: true
 ---
 
 # Converge
