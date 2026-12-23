@@ -534,10 +534,10 @@ let COMPOSE_FILE_DRAFT = null;
 const composeFileAlone = () => !!COMPOSE_FILE_DRAFT && !COMPOSE_FILE_DRAFT.text.trim();
 
 /* Whether the box holds a file that is stored nowhere else: one that has not arrived, or one that
-   landed alone beside a draft another tab stored. */
+   landed in the shut sheet beside a draft another tab stored. */
 function composeHoldsFile() {
   const box = el("todo-prompt"), text = box.value;
-  return unfinishedFiles(box) || (composeFileAlone() && !!text.trim() && text !== COMPOSE_SYNCED);
+  return unfinishedFiles(box) || (!!COMPOSE_FILE_DRAFT && !!text.trim() && text !== COMPOSE_SYNCED);
 }
 
 function composeDraft() {
@@ -1012,7 +1012,8 @@ el("todo-prompt").addEventListener("input", () => {
     if (!draft) storeComposeDraft({ ...COMPOSE_FILE_DRAFT, text: el("todo-prompt").value });
   }
   // Another tab replaced or removed this prompt's draft, so the next open must not store it again.
-  else if (COMPOSE_SYNCED) COMPOSE_SYNCED = el("todo-prompt").value;
+  // Beside a replacement, a file that landed here is stored nowhere else, so the box stays unsynced.
+  else if (COMPOSE_SYNCED && !(draft && COMPOSE_FILE_DRAFT)) COMPOSE_SYNCED = el("todo-prompt").value;
 });
 el("compose").addEventListener("change", keepComposeDraft);
 el("todo-model").addEventListener("change", () => {
