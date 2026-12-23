@@ -1147,8 +1147,8 @@ prompt-field [data-caret="before"]::after { left: -3px; }
 .picstage.zoomed { place-items: safe center; padding: 0; overflow: auto; }
 .picstage.zoomed img { border-radius: 0; cursor: grab; }
 .picstage.zoomed img:active { cursor: grabbing; }
-.picstage > p, .picnone p { margin: 0; color: var(--mut); }
-.picnone { display: grid; gap: 8px; text-align: center; overflow-wrap: anywhere; }
+.picstage > p, .picnone p { margin: 0; color: var(--mut); overflow-wrap: anywhere; }
+.picnone { display: grid; gap: 8px; text-align: center; }
 .picview:not([data-kind="image"]) [data-pic="zoom"] { display: none; }
 video.picfile { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 12px; }
 .picfile.sheet { position: absolute; top: 68px; left: 50%; box-sizing: border-box; width: min(1100px, 100% - 152px); height: calc(100% - 172px); margin: 0; transform: translateX(-50%);

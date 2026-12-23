@@ -639,6 +639,12 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   PICTURE.size = null;
   zoomPicture();
   check("a picture that cannot be drawn does not zoom, so the arrow keys keep working", !PICTURE.zoomed);
+  globalThis.Image = class { set src(v) { setTimeout(() => this.onerror(), 0); } };
+  await openPicture(PHOTO);
+  check("the viewer says when the browser cannot show a picture", parts[".picstage"].innerHTML.includes("cannot show this picture"), parts[".picstage"].innerHTML);
+  fileLook = async () => null;
+  await openPicture(PHOTO);
+  check("and shows the path of one the board said nothing about", parts[".picstage"].innerHTML === `<p class="mono">${esc(PHOTO)}</p>`, parts[".picstage"].innerHTML);
 
   // --- the other kinds of file ---
   const body = (path, loaded = null, look = { size: 5, path }) => viewerBody(viewerKind(path), "/f?a&b", path, look, loaded);
