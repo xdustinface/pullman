@@ -28,7 +28,7 @@ Review is not the same as ready to merge. A draft, a stacked pull request, a con
 
 ## What happens to my sessions when I stop the board?
 
-Claude and Codex keep running, in the terminal and in the agent view. The next board for the same `name` finds them again and shows the same conversation. Google Antigravity stops with the board. Its conversation is saved, and opening the card continues it.
+Claude and Codex keep running, in the terminal and in the agent view. The next board for the same `name` finds them again and shows the same conversation. Google Antigravity stops with the board. Its conversation is saved, and opening the card continues it. A Converge on Codex or Antigravity stops with the board too, so check the worktree and start it again.
 
 ## Can I run two boards?
 
