@@ -22,6 +22,8 @@ from . import prruns, run
 # `git status --porcelain` prefixes an untracked path with this.
 UNTRACKED = "??"
 MEMO_LIMIT = 512
+# The verdicts that say what a gate found on a tree. Any other leaves that open.
+SETTLED = ("mutated", "failed", "verified")
 CLEAN_WORKERS = 8
 # Bounds what a gate's own words can put on a card.
 REASON_MAX = 200
@@ -344,8 +346,21 @@ class WorktreeProvider:
                 behind_commits=distance,
             )
 
-        # A push after a full pass leaves a newer partial record, which must not hide that pass.
-        art = max(exact, key=lambda c: (not self._partial(label, c), str(c.get("end_ts") or "")))
+        # A newer record that settles nothing, such as a push's partial pass or a blocked
+        # rerun, must not hide an older real result.
+        exact.sort(key=lambda c: str(c.get("end_ts") or ""), reverse=True)
+        newest_run = None
+        for art in exact:
+            judged = self._judge_artifact(path, label, art, tree_hash, head)
+            if judged.verdict in SETTLED:
+                return judged
+            newest_run = newest_run or judged
+        return newest_run
+
+    def _judge_artifact(
+        self, path: str, label: str, art: dict, tree_hash: str, head: str | None
+    ) -> GateRun:
+        """Returns the verdict of one artifact recorded for the tree `tree_hash`."""
         hooks = tuple(str(h) for h in art.get("skipped_hooks") or ())
         common = {
             "label": label,
