@@ -2029,8 +2029,8 @@ console.log('\n79. After a fix the run waits for the new review, and a thread ba
   check('waited again after the fix', labels.includes('bot:wait:2'), labels.join(','))
   check('only the first wait stamps', !/--phase review/.test(promptAt(calls, 'bot:wait:2')))
   check('stopped not-converging', result.stop === 'not-converging', 'stop=' + result.stop)
-  check('the first judge is told of no earlier fix', !/already pushed a fix/.test(promptAt(calls, 'bot:judge:1')))
-  check('the second is told which thread came back', /already pushed a fix for these, and each came back: thread:T1\./.test(promptAt(calls, 'bot:judge:2')))
+  check('the first judge is told of no earlier fix', !/already acted on these/.test(promptAt(calls, 'bot:judge:1')))
+  check('the second is told which thread came back', /already acted on these, and each is open again: thread:T1\./.test(promptAt(calls, 'bot:judge:2')))
 }
 
 console.log('\n79b. A new case raised in a thread already fixed is fixed too, and the same complaint still stops')
@@ -2076,6 +2076,49 @@ console.log('\n79b. A new case raised in a thread already fixed is fixed too, an
     JSON.stringify(same.result.pending)
   )
   check('with no question to resume with', same.result.needsInput.length === 0, JSON.stringify(same.result.needsInput))
+}
+
+console.log('\n79c. In a thread the user decided, only a new case is work, and it never reuses the earlier answer')
+{
+  const FIRST = 'manki-review thread T1'
+  const SECOND = 'manki-review thread case 2 T1'
+  const decidedThread = (second, decisions = {}) => {
+    let n = 0
+    return run({
+      args: { ...BOT_ARGS, decisions: { [FIRST]: 'Keep the order', ...decisions } },
+      answer: botAnswer(
+        [
+          { state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] },
+          { state: 'approved', head: 'a2', draft: false, items: [THREAD_BOT] },
+          { state: 'approved', head: 'a3', draft: false, items: [] },
+        ],
+        {
+          'bot:judge:': () => ({ items: [{ key: 'thread:T1', rationale: 'r', ...(n++ ? second : { verdict: 'ask', summary: 'tab then pop-out' }) }] }),
+          'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
+          'gate:': GREEN,
+        }
+      ),
+    })
+  }
+  const owed = (r) => (r.result.pending || []).some((p) => p.startsWith('answer '))
+
+  const fresh = await decidedThread({ verdict: 'fix', summary: 'pop-out then tab', newCase: true })
+  const secondFix = promptAt(fresh.calls, 'fix:review:2')
+  check('a new case reaches the second fixer', secondFix.includes(SECOND) && /pop-out then tab/.test(secondFix), secondFix)
+  check('without the answer to the earlier case', !/Keep the order/.test(secondFix))
+  check('and is not also owed a reply', fresh.result.stop === 'ready' && !owed(fresh), 'stop=' + fresh.result.stop)
+
+  const same = await decidedThread({ verdict: 'fix', summary: 'still wrong', newCase: false })
+  check('the same complaint does not stop the run', same.result.stop === 'ready', 'stop=' + same.result.stop)
+  check('reaches no second fixer', !same.labels.includes('fix:review:2'), same.labels.join())
+  check('and stays owed a reply', owed(same), JSON.stringify(same.result.pending))
+  check('the judge is told what the user decided', /already decided these[^\n]*\n- thread:T1: tab then pop-out/.test(promptAt(same.calls, 'bot:judge:2')))
+
+  const asks = { verdict: 'ask', summary: 'pop-out then tab', newCase: true }
+  const asked = await decidedThread(asks)
+  check('a new case judged ask is a question of its own', asked.result.stop === 'needs-input' && asked.result.needsInput[0].finding === SECOND, asked.result.stop + ' ' + JSON.stringify(asked.result.needsInput))
+  const answered = await decidedThread(asks, { [SECOND]: 'Swap them' })
+  check('and its answer reaches the fixer on a resume', answered.result.stop === 'ready' && promptAt(answered.calls, 'fix:review:2').includes(SECOND + ' => Swap them'), 'stop=' + answered.result.stop)
 }
 
 console.log('\n80. A fix that was not pushed stops, since the bot cannot review it')
