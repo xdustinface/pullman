@@ -98,6 +98,9 @@ Everything the board must not lose sits in one directory, `~/.local/state/pullma
 | `drops/` | Files dropped or pasted into a prompt or a session's terminal, removed again after a while |
 | `settings.json` | Settings changed on the page, such as permission prompts, the theme, what the Tasks tab shows and its categories. Also the [shared settings](configuration.md#settings-every-repo-shares) while no host has run on the machine |
 | `account-*.json` | Account switches in progress |
+| `paused` | Exists while this repo is paused. Pause all has its own `paused` file in `.host` under the state root |
+| `pause.json` | What a pause interrupted and Resume has to continue: agent turns, stopped terminal processes and queue countdowns. Removed once everything resumed |
+| `paused-filing.json` | The cards whose automatic category waits for Resume |
 | `skills-*.json` | The commands and skills each agent last listed, offered by the New task dialog. Kept here rather than in the temp directory so the list survives a reboot |
 | `claude-efforts.json` | The effort levels each Claude model takes and the one it runs at by itself, as the installed Claude told them. The board asks again after an update or a change of the `[claude]` `command` or of Claude's account or settings, and once the answer is a day old |
 | `zmx-size.json` | The terminal size the browser last reported |
