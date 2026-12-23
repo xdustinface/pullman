@@ -403,6 +403,8 @@ for (const agent of Object.keys(AGENT_SPECS)) {
   step("nor is what that command prints", "Thinking 15s", E("tool.output", { turn: "w", item: "b1", text: "a\n", at: ago(14) }));
   step("which does not end a retry either", "Trying again 14s", E("notice", { level: "warning", text: "Reconnecting... 1/5", at: ago(14) }),
     E("tool.output", { turn: "w", item: "b1", text: "b\n", at: ago(13) }));
+  step("nor does your answer to a subagent", "Trying again 14s", E("approval.request", { turn: "w", request: "rx", item: "x1", parent: "s1", kind: "command", title: "ls", choices: ["accept"], at: ago(13) }),
+    E("approval.resolved", { request: "rx", decision: "accept", at: ago(12) }));
   const beside = { turn: "w", item: "d1", kind: "agent", title: "scan", detached: true };
   step("a subagent working beside it is not what it is on", "Thinking 14s", E("tool.start", { ...beside, at: ago(14) }));
   step("a command started beside that subagent has its own time", "Running 13s", E("tool.start", { ...make, item: "b2", at: ago(13) }));
