@@ -299,6 +299,7 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
             home=restart.home(),
             launch_home=restart.launch_home(),
             repo=board.cfg.github.repo if board.cfg.github else None,
+            config=config.named_path(args.config),
         )
     except state.AlreadyRunning as exc:
         print(f"pullman: {exc.explain()}", file=sys.stderr)

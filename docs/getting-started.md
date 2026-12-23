@@ -319,7 +319,9 @@ The pop-out button on a repo's bar opens that repo in a window of its own, which
 
 ## Troubleshooting
 
-**`no board config found`.** The file that `--config` or `PULLMAN_CONFIG` names does not exist, you ran a command such as `--dump-state` that cannot open the setup, or something other than a terminal or the desktop app started Pullman. Pullman lists every path it tried. Run `pullman setup`, or create `.pullman.toml` in the checkout.
+**`no board config found`.** You ran a command such as `--dump-state` that cannot open the setup, or something other than a terminal or the desktop app started Pullman. Pullman lists every path it tried. Run `pullman setup`, or create `.pullman.toml` in the checkout.
+
+**`the config --config or PULLMAN_CONFIG names does not exist`.** Pullman was pointed at a file that is not there. Correct the path the message shows, or leave the option and the variable out to use the repo's own config.
 
 **`port 8839 is not available`.** Another board or program has the port you chose with `--port` or `port`. Pass `--port` with another number, or `--port 0`. A port the board derived itself never stops it: it moves on to the next free one.
 

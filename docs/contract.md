@@ -163,6 +163,7 @@ A running board holds an exclusive `flock` on `board.lock` in its state director
 | `home` | string | The folder holding the `pullman` package the board runs, as an absolute resolved path. `pullman restart --from` changes it |
 | `launch_home` | string | The folder holding the `pullman` package the board was launched with, as an absolute resolved path. `pullman restart --from` leaves it, except that the repo's main checkout becomes the new launch code. Absent for a board running an older Pullman |
 | `repo` | string | The repo's `org/repo` on GitHub. Absent for a board without `[github]` |
+| `config` | string | The config file `--config` or `PULLMAN_CONFIG` named when the board started, as an absolute path. Absent for a board that found its config from the repo, and for one running an older Pullman |
 
 The lock decides whether a board runs, not the pid, since a pid left by a crash can be reused. To check, open the file and try a non-blocking exclusive `flock`. If it fails, a board holds it and the file's content is current. If it succeeds, no board runs: release it and ignore the content. A board that restarts in place lets go of the lock for a moment, so ask again for a few seconds before you act on a missing board. `pullman locate --json` makes this check once and does not wait.
 
@@ -328,7 +329,7 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
 }
 ```
 
-`root` is the main checkout. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. `converge.model` is the Converge model picked in Settings, else the one from `[converge] model`, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`, and null when none is set. Inside a session, `state_dir` and the Settings picks come from the board `PULLMAN_STATE_DIR` names, when it is running for this repo and neither `--config` nor `--state-dir` is given. `converge.push` is `each-fix` or `ready`, from `[converge] push`, and `each-fix` without the table. `converge.territories` is the list from `[converge] territories`, empty when unset. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
+`root` is the main checkout. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. `converge.model` is the Converge model picked in Settings, else the one from `[converge] model`, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`, and null when none is set. Inside a session, `state_dir` and the Settings picks come from the board `PULLMAN_STATE_DIR` names, when it is running for this repo and neither `--config` nor `--state-dir` is given. The config is then the `config` in that board's [`board.lock`](#boardlock), when it has one. `converge.push` is `each-fix` or `ready`, from `[converge] push`, and `each-fix` without the table. `converge.territories` is the list from `[converge] territories`, empty when unset. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
 
 | Exit | Meaning |
 |------|---------|
@@ -337,7 +338,7 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
 
 ### `pullman merge-check`
 
-Run `pullman merge-check --repo OWNER/REPO --pr NUMBER --head FULL_SHA --json` from the trusted checkout. It reads the [merge requirements](configuration.md#merge-requirements) and the live GitHub state without changing the PR. With `--json`, a completed check prints a result like this.
+Run `pullman merge-check --repo OWNER/REPO --pr NUMBER --head FULL_SHA --json` from the trusted checkout. It reads the [merge requirements](configuration.md#merge-requirements), from the config `pullman context` reads, and the live GitHub state without changing the PR. With `--json`, a completed check prints a result like this.
 
 ```json
 {

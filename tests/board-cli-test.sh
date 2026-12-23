@@ -1050,7 +1050,7 @@ httpd = http.server.HTTPServer(("127.0.0.1", 0), Board, bind_and_activate=False)
 httpd.server_bind()
 port = httpd.server_port
 url = f"http://127.0.0.1:{port}/?t=tok{port}"
-state.hold(state_dir, "req", root, url=None if url_after else url)
+state.hold(state_dir, "req", root, url=None if url_after else url, config=os.environ.get("HELD_CONFIG"))
 if url_after:
     threading.Timer(url_after, state.note_url, [url]).start()
 (state_dir / "port").write_text(str(port))
@@ -1172,6 +1172,22 @@ PULLMAN_STATE_DIR="$T/other-state" req
     fail "PULLMAN_STATE_DIR of another repo: $rc $out"
 ctx_in "$T/other-state" && printf '%s\n' "$out" | contains -x "state_dir: $PULLMAN_STATE_ROOT/req" &&
     pass "and so does context" || fail "context from another repo's board: $out"
+
+# A board started with `--config`, for a repo that holds no config a session could find.
+NAMED="$T/named-repo"
+make_repo "$NAMED" "" ""
+mkdir -p "$T/named-state"
+printf 'name = "req"\nrepo_root = "%s"\n[github]\nrepo = "acme/named"\n[gate]\nrun = "just named"\n' "$NAMED" >"$T/named.toml"
+HELD_CONFIG="$T/named.toml" fake_board "$T/named-state" "$NAMED"
+in_named() { out="$(cd "$NAMED" && PULLMAN_STATE_DIR="$1" pullman "${@:2}" 2>&1)"; }
+in_named "$T/named-state" context && printf '%s\n' "$out" | contains -x "gate.run: just named" &&
+    pass "context reads the config the session's board was started with" || fail "context with a named config: $out"
+in_named "$T/named-state" merge-check --repo acme/other --pr 7 --head "$(printf 'a%.0s' {1..40})"
+printf '%s' "$out" | contains "does not match --repo" &&
+    pass "and so does merge-check" || fail "merge-check with a named config: $out"
+in_named "$T/no-such-dir" context
+[ $? = 2 ] && printf '%s' "$out" | contains "no board config found" &&
+    pass "without that board there is no config to read" || fail "context without the board: $out"
 
 for s in req-pr-7-converge other-pr-7-converge; do
     ZMX_SESSION="$s" req

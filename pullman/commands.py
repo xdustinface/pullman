@@ -604,7 +604,7 @@ def _converge_check(cfg: config.BoardConfig) -> dict:
 
 def check_merge(args: argparse.Namespace) -> int:
     try:
-        cfg = config.load(args.config)
+        cfg = config.load(args.config or _session_config(args))
     except config.ConfigError as exc:
         _say(str(exc))
         return 2
@@ -638,7 +638,7 @@ def check_merge(args: argparse.Namespace) -> int:
 
 def context(args: argparse.Namespace) -> int:
     try:
-        cfg = config.load(args.config)
+        cfg = config.load(args.config or _session_config(args))
     except config.ConfigError as exc:
         _say(str(exc))
         return 2
@@ -994,6 +994,19 @@ def _session_board(
     if held is None or held.get("root") != str(todos.main_checkout(root).resolve()):
         return None
     return Path(env_dir), held
+
+
+def _session_config(args: argparse.Namespace) -> str | None:
+    """Returns the config file the board that started this session was given by path, or None.
+
+    The session cannot find that file from the repo alone.
+    """
+    try:
+        found = _session_board(args, config.git_root(Path.cwd()))
+    except OSError:
+        return None
+    path = found[1].get("config") if found else None
+    return path if isinstance(path, str) else None
 
 
 def _board_url(args: argparse.Namespace, root: Path) -> str | int:

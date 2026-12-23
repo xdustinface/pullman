@@ -171,7 +171,7 @@ until_is() {
 [ $? = 2 ] && contains "no board config found" <"$T/dump" &&
     pass "--dump-state still fails without a config" || fail "--dump-state: $(cat "$T/dump")"
 (cd "$HOME/empty" && python3 "$BOARD" --config "$T/none.toml" --no-open >/dev/null 2>"$T/named")
-[ $? = 2 ] && contains "no board config found" <"$T/named" &&
+[ $? = 2 ] && contains "the config --config or PULLMAN_CONFIG names does not exist: $T/none.toml" <"$T/named" &&
     pass "and so does a config that was named but is missing" || fail "--config: $(cat "$T/named")"
 (cd "$HOME/empty" && python3 "$BOARD" --no-open --port 0 </dev/null >/dev/null 2>"$T/unseen")
 [ $? = 2 ] && contains "no board config found" <"$T/unseen" &&
