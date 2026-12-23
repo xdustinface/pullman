@@ -3077,6 +3077,10 @@ started = max(i for i, line in enumerate(lines) if '"'"'"kind":"started"'"'"' in
 def asks(rpc_id, method, answer):
     return [json.dumps({"dir": "out", "msg": {"id": rpc_id, "method": method, "params": {}}}),
             json.dumps({"dir": "in", "msg": {"id": rpc_id, **answer}})]
+# Sent inside a request of its own, so that no check is under way when these arrive.
+def arrives(rpc_id, *events):
+    ask, answer = asks(rpc_id, "thread/backgroundTerminals/list", commands(0))
+    return [ask, *events, answer]
 def turn(status): return {"result": {"data": [{"id": "t", "items": [], "status": status}]}}
 def refused(why): return {"error": {"code": -32600, "message": why}}
 def commands(count): return {"result": {"data": [{"processId": "1", "itemId": "a", "command": "make"}] * count}}
@@ -3088,7 +3092,7 @@ for i, (left, answer, _) in enumerate(cases):
     steps += asks(92 + 3 * i, "thread/turns/list", answer)
 # Its record dropped, only its commands are asked about. Then it finishes and one is listed.
 steps += asks(198, "thread/backgroundTerminals/list", commands(0)) + asks(199, "thread/backgroundTerminals/list", commands(0))
-steps += [line for line in lines if '"'"'"kind":"completed"'"'"' in line]
+steps += arrives(202, *[line for line in lines if '"'"'"kind":"completed"'"'"' in line])
 steps += asks(200, "thread/backgroundTerminals/list", commands(0)) + asks(201, "thread/backgroundTerminals/list", commands(1))
 script = home / "subagent-outlives-turn.ndjson"
 script.write_text("\n".join(steps) + "\n")
@@ -3107,6 +3111,7 @@ if agent_driver.load_meta("rocket-bg-1")["subagents"] != {}:
     raise SystemExit("a subagent whose thread is gone is still recorded: " + repr(agent_driver.load_meta("rocket-bg-1")))
 if pr_sessions.left_running(driver) is not False:
     raise SystemExit("a subagent whose thread is gone still reads as running")
+driver.background_commands()
 wait_for(driver, "the end of the subagent", lambda e: e["type"] == "tool.end" and e["kind"] == "agent")
 if pr_sessions.left_running(driver) is not True:
     raise SystemExit("the command a finished subagent left running went unnoticed")
@@ -3116,15 +3121,24 @@ driver.detach()
 # A restarted board still knows of the finished subagent, until Codex lists no command for it.
 lines = (SCRIPTS / "reattach-ended-turn.ndjson").read_text().splitlines()
 steps = lines[:7] + lines[13:15]
-for rpc_id, count in ((90, 0), (91, 1), (92, 0), (93, 0), (94, 0)):
-    steps += asks(rpc_id, "thread/backgroundTerminals/list", commands(count))
+def listed(first, *counts):
+    return [line for i, count in enumerate(counts) for line in asks(first + i, "thread/backgroundTerminals/list", commands(count))]
+steps += listed(90, 0, 1, 0, 0) + asks(94, "thread/turns/list", turn("completed")) + listed(95, 0)
+# Then the agent gives it more work, which the restarted board does not follow.
+CH1 = "0b9e6a52-9004-7004-8a00-000000000004"
+nudge = {"type": "subAgentActivity", "id": "nudge-1", "kind": "interacted", "agentThreadId": CH1, "agentPath": "/root/echo_task"}
+steps += arrives(96, json.dumps({"dir": "in", "msg": {"method": "item/completed", "params": {"item": nudge, "threadId": "0b9e6a52-9001-7001-8a00-000000000001", "turnId": "t"}}}))
+steps += listed(97, 0, 0) + asks(99, "thread/turns/list", turn("inProgress")) + asks(100, "thread/turns/list", turn("inProgress"))
 script.write_text("\n".join(steps) + "\n")
 driver = CodexDriver.reattach("rocket-bg-1", **argvs(script))
 settled(driver, "idle")
 if [pr_sessions.left_running(driver) for _ in range(3)] != [True, False, False]:
     raise SystemExit("after a restart, the command of a finished subagent went unnoticed or outlived its end")
-if "finished_subagents" in agent_driver.load_meta("rocket-bg-1"):
-    raise SystemExit("a subagent without commands is still recorded: " + repr(agent_driver.load_meta("rocket-bg-1")))
+driver.background_commands()
+if agent_driver.load_meta("rocket-bg-1").get("finished_subagents") != [CH1]:
+    raise SystemExit("a finished subagent that was given more work is not recorded: " + repr(agent_driver.load_meta("rocket-bg-1")))
+if pr_sessions.left_running(driver) is not True:
+    raise SystemExit("a finished subagent that was given more work reads as ended")
 driver.stop()
 print("ok")'
 

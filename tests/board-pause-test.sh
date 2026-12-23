@@ -96,6 +96,7 @@ child._running = {"active":{}, "finished":{}, "waiting":{}}
 child._pending = {"1-1":(1,"item/commandExecution/requestApproval",{"threadId":"waiting"})}
 child._idle_children = set()
 child._commandless = set()
+child._finished = {}
 child._children = {"finished":("call", "parent-turn")}
 finished = {"id":"turn", "status":"completed"}
 child._latest_turn = Mock(side_effect=lambda c, items: finished if c=="finished" else {"id":"turn", "status":"inProgress"})
