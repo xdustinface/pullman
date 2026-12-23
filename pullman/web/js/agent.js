@@ -1175,11 +1175,11 @@ function agentOutcomeHTML(t, said, v, full) {
     + (behind.length ? `<span class="agbehind">${checkGlyph("running")}${esc(agentTaskWords(behind))} still working</span>` : "");
   const card = open ? agentTurnHTML(t, m, spec, t === agentCurrent(m), true) : "";
   const html = said && !(active && open) ? agentAnswerRow(said, spec, full, meta, card)
-    : meta || card ? agentAside("", (meta ? `<div class="agmeta">${meta}</div>` : "") + card)
-    : more ? "" : agentNowRow(t, m);
+    : meta || card ? agentAside("", (meta ? `<div class="agmeta">${meta}</div>` : "") + card) : "";
   const errors = open ? [] : agentErrors([t]);
   const flows = flowsAfter(t, v);
-  return html + errors.map(note => agentAside("", note)).join("") + (flows ? agentAside("", flows) : "");
+  // An open card ends with the row itself.
+  return html + errors.map(note => agentAside("", note)).join("") + (flows ? agentAside("", flows) : "") + (open ? "" : agentNowRow(t, m));
 }
 
 /* A turn the reader wrote in: each of their messages on the rail, then the answer to it, the last

@@ -375,6 +375,10 @@ for (const agent of Object.keys(AGENT_SPECS)) {
   step("before the first step the history ends with what the agent is on", "Thinking 5m");
   step("a running step says for how long", "Running 4m", E("tool.start", { ...make, at: ago(240) }));
   check(`${agent}: the row spins and its time ticks`, /class="agrow sub now"[^]*ckspin[^]*class="age-live/.test(open()), open());
+  agentAct("fold", { key: "w", open: "1" });
+  step("folding the running turn keeps the row", "Running 4m");
+  check(`${agent}: as the only one`, !open().includes('class="agturn') && open().split('class="agrow sub now"').length === 2, open());
+  whole("w");
   step("once the step ends the agent thinks", "Thinking 3m", E("tool.end", { ...make, status: "completed", exit_code: 0, at: ago(180) }));
   step("a message sent while it works takes no place at the end", "Thinking 3m", E("message", { turn: "w", item: "uw2", role: "user", text: "Also", at: ago(170) }));
   step("a report does not end the turn", "Thinking 2m", said("w", "r1", "One.\n\nTwo.", ago(120)));
