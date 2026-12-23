@@ -651,6 +651,50 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
         kept === "true,failed sending,true," && states(pane.field) === "failed landed" && askDraft(asked).text.trim() === LOG,
         [kept, states(pane.field), pane.field.value]);
     }
+
+    freshChat();
+    const tab = openTab(asked);
+    tab.field.insert("Typed here");
+    await addFiles(tab.field);
+    localStorage.setItem(ASK_DRAFT_KEY, JSON.stringify({ [repoKey(asked)]: { text: "Newer elsewhere" } }));
+    refreshAskBoxes();
+    const newer = [states(tab.field), !uploads[1].aborted, tab.field.value.trim()].join();
+    uploads[1].answer(200, { path: LOG });
+    await turn();
+    tab.field.insert("!");
+    check("a box shows a newer draft of its question beside its files, and a key typed after one landed keeps all of it",
+      newer === "failed sending,true,Newer elsewhere" && states(tab.field) === "failed landed"
+      && ["Newer elsewhere", LOG, "!"].every(part => askDraft(asked).text.includes(part)) && !askDraft(asked).text.includes("Typed here"),
+      [newer, askDraft(asked)]);
+
+    freshChat();
+    const under = openTab(asked);
+    under.field.insert("With a file");
+    drop(under.field, file("late.log"));
+    openPopup(asked).field.insert("typed in the popup");
+    uploads[0].answer(200, { path: LOG });
+    await turn();
+    closeQuickAsk();
+    under.field.insert("!");
+    check("a file landing under the popup joins what was typed there, also after the next key",
+      states(under.field) === "landed" && /^With a file +typed in the popup /.test(under.field.value) && under.field.value.endsWith(`${LOG}!`)
+      && askDraft(asked).text === under.field.value, [under.field.value, askDraft(asked)]);
+
+    for (const key of [askNew(), asked]) {
+      freshChat();
+      const from = openTab(key);
+      from.field.insert("Why?");
+      from.sendButton.disabled = false;
+      const sending = from.send();
+      drop(from.field, file("drive.log"));
+      uploads[0].answer(200, { path: LOG });
+      await turn();
+      taken();
+      await sending;
+      check(`a file landing while a ${key === asked ? "reply" : "new question"} is sent is left as the draft of its conversation`,
+        ASK_TAB.key === asked && ASK_TAB.field.value.trim() === LOG && askDraft(asked).text.trim() === LOG && !askDraft(askNew()),
+        [ASK_TAB.field.value, askDraft(asked), askDraft(askNew())]);
+    }
     freshChat();
     ({ STATE, PRVIEW } = had);
   }
