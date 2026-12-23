@@ -48,7 +48,7 @@ Open [the still](assets/board.png) and [the loop](assets/tour.gif) before commit
 For a video you can share separately, convert the recorded GIF with FFmpeg.
 
 ```sh
-ffmpeg -i assets/tour.gif -vf fps=30,format=yuv420p -c:v libx264 -crf 16 -movflags +faststart tour.mp4
+ffmpeg -i assets/tour.gif -vf "fps=30,crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p" -c:v libx264 -crf 16 -movflags +faststart tour.mp4
 ```
 
 ### Running a pull request on your own board
