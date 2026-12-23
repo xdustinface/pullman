@@ -240,6 +240,11 @@ const go = async (id, kind, failing = {}) => {
   await go("run", "addstart", { start: "no backend" });
   console.log("unstarted", sent.join(" "), said());
 
+  sent.length = 0;
+  await todoAction("move", "run");
+  await Promise.all([todoAction("addstart"), todoAction("addstart")]);
+  console.log("twice", sent.join(" "));
+
   STATE.trash = [{ id: "run", prompt: "p", session: "s", moved_to: "shop", removed_at: 1 }, { id: "new", prompt: "q", moved_to: "shop", removed_at: 1 }];
   renderTrash();
   console.log("trash", (el("trash-list").innerHTML.match(/moved to [\w-]+/g) || []).join());
@@ -279,6 +284,7 @@ expect "copied handover@/ add@/b/shop/ remove@/b/shop/ Not moved: shop has to be
 expect "unreadable handover@/ Not moved: unreadable" "nothing is made when the old card can't hand over"
 expect "stayed handover@/ add@/b/shop/ remove@/ The task is in shop now, but its card here stayed: restarting" "a card that can't be removed is not worked on twice"
 expect "unstarted handover@/ add@/b/shop/ remove@/ start@/b/shop/ Moved to shop, but not started: no backend" "a start that is refused says the card did move"
+expect "twice handover@/ add@/b/shop/ remove@/ start@/b/shop/" "a second press while a move runs does nothing"
 expect "trash moved to shop,moved to shop" "Recently deleted says where a card went"
 expect "asked 1 -" "putting back one that had a session asks first"
 expect "unasked 1 restore@/" "and one that never started does not"

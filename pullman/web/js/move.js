@@ -10,6 +10,10 @@
    or null for one that follows each repo's work prefix. */
 let TODO_MOVING = null;
 
+/* Whether a move is being sent. The Start shortcut ignores disabled buttons, so a second press is
+   refused here. */
+let MOVE_RUNNING = false;
+
 /* The tabs of the other running repos, which a card can move to. */
 const moveTargets = () => (HOSTED ? repoTabs() : [])
   .filter(({ board }) => board.name !== HOSTED.name && REPO_READS.has(board.name));
@@ -64,12 +68,14 @@ function renderMoveNote() {
    never loses the task and two sessions never work on it. The sheet stays open until the other
    board has the card. */
 async function moveCard(card, start) {
+  if (MOVE_RUNNING) return;
   const id = TODO_EDITING, repo = COMPOSE_REPO, there = repoLabel(repo);
   const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
   if (!item) { toast("that card is not on the board any more", null, true); return; }
   const buttons = [el("todo-save"), el("todo-start")];
   const failed = (what, { res, body }) => toast(`${what}: ${body.error || `that did not work (${res.status})`}`, null, true);
   let unanswered = "Not moved: this board did not answer";
+  MOVE_RUNNING = true;
   buttons.forEach(b => { b.disabled = true; });
   try {
     const res = await fetch(`${API}todo/handover?id=${encodeURIComponent(id)}`, { cache: "no-store" });
@@ -102,6 +108,7 @@ async function moveCard(card, start) {
   } catch {
     toast(unanswered, null, true);
   } finally {
+    MOVE_RUNNING = false;
     buttons.forEach(b => { b.disabled = false; });
     readBoards();
     ETAG = null;
