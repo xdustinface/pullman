@@ -10,6 +10,7 @@ import contextlib
 import json
 import re
 import subprocess
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -302,7 +303,13 @@ def last_written(cid: str | None) -> float | None:
 
 
 def subagents_written(cid: str | None) -> float | None:
-    """Returns when a Claude subagent of this conversation last wrote its transcript, or None."""
+    """Returns when a subagent of this conversation last wrote its transcript, or None.
+
+    A Codex subagent counts only when that was within `WORK_QUIET_SECONDS`.
+    """
+    if agents.of_conversation(cid) == agents.CODEX:
+        since = time.time() - WORK_QUIET_SECONDS
+        return last_write(agents.codex_subagent_rollouts(cid, since))
     return last_write(transcript_files(cid)[1:])
 
 

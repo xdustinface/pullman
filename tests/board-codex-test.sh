@@ -1179,6 +1179,35 @@ for bad in (agents.CODEX_PREFIX + str(uuid.uuid4()), "codex:../../etc/passwd", "
         raise SystemExit("rendered " + repr(bad))
 print("ok")'
 
+probe "a Codex conversation is read for the subagents that wrote their transcript lately" '
+import os
+from pullman.actions import pr_sessions
+cid = rollout(tree, "split this up")
+thread = agents.codex_id(cid)
+workflow.set_claude_id("7", "main", cid)
+name = sessions.session_name("7", "main")
+def sub(quiet, **meta):
+    """Writes a transcript of its own named by `meta`, last written `quiet` seconds ago."""
+    path = agents.codex_rollout(rollout(tree, "a part"))
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    # The parent record a forked subagent repeats after its own.
+    lines.insert(1, {"type": "session_meta", "payload": {"id": thread, "session_id": thread}})
+    lines[0]["payload"].update(meta)
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    os.utime(path, (time.time() - quiet,) * 2)
+    return path
+sub(1, session_id=str(uuid.uuid4()))
+(agents.codex_rollout(cid).parent / "rollout-broken.jsonl").write_text("[]\n")
+sub(conversations.WORK_QUIET_SECONDS + 60, session_id=thread)
+if conversations.subagents_written(cid) is not None or pr_sessions.subagents_wrote(name):
+    raise SystemExit("no subagent of it wrote lately, but one is read")
+for key in ("session_id", "parent_thread_id"):
+    path = sub(5, **{key: thread})
+    if not pr_sessions.subagents_wrote(name):
+        raise SystemExit("a subagent named by " + key + " went unnoticed")
+    path.unlink()
+print("ok")'
+
 probe "a Codex conversation from a terminal reads back as turns of its messages, after the ones the log holds" "$CODEX_RECORDS"'
 from pullman import agent_driver
 from pullman.saved_events import CODEX_MESSAGES_ONLY, saved_events

@@ -225,8 +225,8 @@ def runs_under(root: int | None, agent: str) -> bool:
 
 
 def subagents_wrote(name: str) -> bool:
-    """Whether a Claude subagent of the session `name` wrote its transcript lately, or that
-    cannot be read."""
+    """Whether a subagent of the session `name` wrote its transcript lately, or that cannot be
+    read."""
     try:
         written = conversations.subagents_written(workflow.claude_id(*sessions.parse_name(name)))
     except UnreadableState:
