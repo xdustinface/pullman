@@ -902,7 +902,8 @@ class CodexDriver(Emitter):
                     pending.add(key)
                 running = True
             except AgentError as exc:
-                if any(word in str(exc) for word in (*THREAD_GONE, UNKNOWN_REQUEST)):
+                missing = isinstance(exc, _MethodMissing)
+                if missing or any(word in str(exc) for word in THREAD_GONE):
                     self._commandless.add(thread)
                 else:
                     self._commandless.discard(thread)
@@ -1508,7 +1509,8 @@ class CodexDriver(Emitter):
             raise AgentError(f"Codex did not answer {method} in time")
         if "error" in reply:
             error = reply["error"] if isinstance(reply["error"], dict) else {}
-            refusal = _MethodMissing if error.get("code") == -32601 else _Refused
+            unknown = error.get("code") == -32601 or UNKNOWN_REQUEST in str(error.get("message"))
+            refusal = _MethodMissing if unknown else _Refused
             if "code" not in error:
                 # Pullman's own answer to a lost connection, so Codex may have taken the request.
                 refusal = AgentError
