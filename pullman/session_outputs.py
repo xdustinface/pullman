@@ -7,6 +7,7 @@ import os
 import stat
 import unicodedata
 from pathlib import Path
+from typing import BinaryIO
 
 from . import sessions, todos
 from .agent_driver import checked_session
@@ -120,3 +121,17 @@ def outputs(session: str) -> list[dict]:
     with contextlib.suppress(OSError), _folder(session) as (fd, root):
         visit(fd, root, 0)
     return files
+
+
+def open_file(path: str) -> BinaryIO | None:
+    """Opens the regular file at `path`, or returns None for a link, a pipe or a missing file."""
+    # `O_NONBLOCK` because opening a pipe would otherwise wait for its writer.
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    try:
+        fd = os.open(os.path.expanduser(path), flags)
+    except (OSError, ValueError):
+        return None
+    if stat.S_ISREG(os.fstat(fd).st_mode):
+        return open(fd, "rb")
+    os.close(fd)
+    return None

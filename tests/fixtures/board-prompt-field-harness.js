@@ -497,8 +497,8 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   await openPicture(PHOTO);
   check("the viewer opens on the picture, with each other one of the session beside it",
     box.open && shows("IMG_8440.HEIC") && PICTURE.list.join() === [SHOT, PHOTO].join(), PICTURE.list);
-  const press = key => {
-    const ev = { key, target: {}, kept: true, preventDefault() { ev.stopped = true; }, stopPropagation() { ev.kept = false; } };
+  const press = (key, held = {}) => {
+    const ev = { key, ...held, target: {}, kept: true, preventDefault() { ev.stopped = true; }, stopPropagation() { ev.kept = false; } };
     document.listeners.keydown.forEach(fn => { if (ev.kept) fn(ev); });
     return ev;
   };
@@ -526,6 +526,15 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   pointer("pointerup", stage, 60);
   pointer("click", stage, 60);
   check("a drag of the zoomed picture let go beside it pans and keeps the viewer open", box.open && stage.scrollLeft === 40, stage.scrollLeft);
+  for (const text of [".picfile", ".picnone"]) {
+    const sheet = { closest: sel => (sel.split(", ").includes(text) ? sheet : null), matches: () => false };
+    for (const end of [stage, sheet]) {
+      pointer("pointerdown", sheet, 100);
+      pointer("pointerup", end, 60);
+      pointer("click", end, 60);
+      check(`so does a text selection begun in ${text} and let go ${end === stage ? "beside" : "inside"} it`, box.open);
+    }
+  }
   pointer("pointerdown", stage, 60);
   pointer("pointerup", stage, 60);
   pointer("click", stage, 60);
@@ -560,6 +569,61 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   PICTURE.size = null;
   zoomPicture();
   check("a picture that cannot be drawn does not zoom, so the arrow keys keep working", !PICTURE.zoomed);
+
+  // --- the other kinds of file ---
+  const body = (path, loaded = null, look = { size: 5, path }) => viewerBody(viewerKind(path), "/f?a&b", path, look, loaded);
+  check("a page is framed with no permission at all, and a PDF by the browser's own viewer",
+    body("a.html").includes(`<iframe class="picfile sheet" sandbox="" src="/f?a&amp;b"`) && body("a.pdf").includes("<iframe") && !body("a.pdf").includes("sandbox"));
+  check("Markdown is drawn and a text shown as it is, both escaped", body("a.md", "# Hi <b>").includes("<h2>Hi &lt;b&gt;</h2>") && body("a.log", "# <b>").includes("># &lt;b&gt;</pre>"));
+  const linked = target => body("a.md", `[Label](${target})`);
+  check("a link in Markdown opens only a web or mail address, and any other is drawn as text",
+    ["#results", "details.md", "//host/y"].every(to => !linked(to).includes("href") && linked(to).includes(">Label</a>"))
+    && ["https://host/y", "mailto:a@host"].every(to => linked(to).includes(`<a href="${to}"`)), linked("#results"));
+  check("Markdown whose lines are too long to draw quickly is shown as text", body("a.md", "Hi").startsWith("<article")
+    && body("a.md", "[".repeat(20000)).startsWith("<pre") && body("a.md", `${"[".repeat(2000)}\n`.repeat(30)).startsWith("<pre"));
+  check("a video plays, and an empty, missing or unknown file says so", body("a.mp4").includes("<video") && body("a.txt", "").includes("empty")
+    && body("a.txt", null).includes(FILE_UNREAD) && body("a.txt", null, { gone: true }).includes(FILE_GONE) && body("/x/a.zip", null, { unshown: "/x/a.zip" }).includes("/x/a.zip"));
+  const unplayed = tagName => {
+    const target = { tagName, outerHTML: "" };
+    box.dispatchEvent({ type: "error", target });
+    return target.outerHTML;
+  };
+  check("a video that cannot be played says so, and a thumbnail that fails is left alone", unplayed("VIDEO") === `<p>${VIDEO_UNSHOWN}</p>` && unplayed("IMG") === "", unplayed("VIDEO"));
+  let answer;
+  const asks = [];
+  fetch = (at, options) => { asks.push(options.headers.Range); return new Promise(done => { answer = done; }); };
+  const files = { ...ATTACHED_FILES, list: ["/s/a.txt", "/s/b.mp4"], url: p => p, look: async () => ({ size: 5e6 }) };
+  const opened = openPicture("/s/a.txt", null, files), late = answer;
+  press("ArrowRight");
+  await turn();
+  late({ ok: true, status: 200, text: async () => "late" });
+  await opened;
+  check("a text that arrives after a step to the next file is dropped", parts[".picstage"].innerHTML.includes("<video"), parts[".picstage"].innerHTML);
+  press("ArrowLeft");
+  answer({ ok: true, status: 206, text: async () => "start" });
+  await turn();
+  check("a long text shows its start and says so", asks[1] === "bytes=0-999999" && parts[".picstage"].innerHTML.includes("start") && parts[".piccap"].innerHTML.includes("only the first 1.0 MB"), parts[".piccap"].innerHTML);
+  const taken = ["shiftKey", "altKey", "ctrlKey", "metaKey"].filter(held => {
+    const ev = press("ArrowRight", { [held]: true });
+    return PICTURE.path !== "/s/a.txt" || ev.stopped || ev.kept;
+  });
+  check("an arrow key with a modifier is left to the text's selection, and never reaches the board", !taken.length, taken);
+  const plain = openPicture("/s/Makefile", null, files);
+  answer({ ok: true, status: 206, text: async () => "all: <b>" });
+  await plain;
+  check("a file whose suffix says nothing is shown as a text", parts[".picstage"].innerHTML.includes("all: &lt;b&gt;</pre>") && parts[".piccap"].innerHTML.includes("only the first 1.0 MB"), parts[".picstage"].innerHTML);
+  const broken = openPicture("/s/cut.txt", null, files);
+  answer({ ok: true, status: 206, text: async () => { throw new TypeError("network error"); } });
+  await broken;
+  check("a text whose reply breaks off says it could not be read", parts[".picstage"].innerHTML.includes(FILE_UNREAD), parts[".picstage"].innerHTML);
+  const boardClick = document.listeners.click.find(fn => String(fn).includes("openMention"));
+  const link = { getAttribute: () => "http://127.0.0.1:1/#pr=12" };
+  const inFile = { closest: sel => (sel === "a[href]" ? link : sel.split(", ").includes(".picfile") ? inFile : null), matches: () => false };
+  openBoardLink = () => true;
+  pointer("click", inFile, 0);
+  const kept = box.open;
+  boardClick({ target: inFile, preventDefault() {} });
+  check("a link in a file closes the viewer once it opened something in the board", kept && !box.open, [kept, box.open]);
 
   process.exit(fails ? 1 : 0);
 })();

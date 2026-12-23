@@ -68,7 +68,7 @@ const chipSvg = d => `<svg class="fcicon" viewBox="0 0 16 16" fill="none" stroke
 const CHIP_FILE_SVG = chipSvg(`<path d="M9.2 1.8H4.5c-.6 0-1 .4-1 1v10.4c0 .6.4 1 1 1h7c.6 0 1-.4 1-1V5.1z"/><path d="M9.2 1.8v3.3h3.3M5.8 8.2h4.4M5.8 10.8h3"/>`);
 const CHIP_IMAGE_SVG = chipSvg(`<rect x="2" y="3" width="12" height="10" rx="1.2"/><circle cx="5.6" cy="6.4" r="1.1"/><path d="M2.4 11.6l3.3-2.7 2.2 1.7 2.7-2.9 3 3.1"/>`);
 
-// Only what the board stored can be shown. It serves no file from anywhere else.
+// Only a picture the board stored can be shown in a chip.
 const showsImage = path => !FIXTURE && DROP_PATH_RE.test(path) && CHIP_IMAGE_RE.test(path);
 
 /* The address of `route` for the file at `path`, on the board that stored it. A prompt written on
@@ -672,7 +672,9 @@ async function fileLook(path) {
 }
 
 const FILE_GONE = "The board keeps a dropped file for a week, so this one is gone.";
+const FILE_UNREAD = "This file could not be read. It may have been moved or deleted.";
 const PICTURE_UNSHOWN = "This browser cannot show this picture.";
+const VIDEO_UNSHOWN = "This video could not be shown. It may have been moved, or this browser does not know its format.";
 const PEEK_EXPAND_SVG = chipSvg(`<path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9"/>`);
 
 /* The size in pixels of the picture at `url`, or null when the browser cannot show it. */
@@ -691,7 +693,7 @@ function fitPicture(pic, width, height) {
   return { w: Math.round(pic.w * scale), h: Math.round(pic.h * scale) };
 }
 
-const fileFacts = (look, pic = null) => (!look || look.gone ? "" : [
+const fileFacts = (look, pic = null) => (!look || look.gone || look.size == null ? "" : [
   pic ? `${pic.w} × ${pic.h}` : "",
   look.lines != null ? `${look.lines.toLocaleString("en")} line${look.lines === 1 ? "" : "s"}` : "",
   fileSize(look.size)].filter(Boolean).join(" · "));

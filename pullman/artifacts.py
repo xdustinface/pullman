@@ -1,4 +1,4 @@
-"""File references shared in a conversation. Never open the files named in messages."""
+"""File references shared in a conversation. Reading them never opens the files they name."""
 
 from __future__ import annotations
 

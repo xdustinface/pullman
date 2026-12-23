@@ -5,9 +5,11 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PYTHONPATH="$BOARD" python3 - "$(mktemp -d)" <<'PY'
-import json, sys
+import contextlib, errno, http.client, io, json, os, sys, threading, types
 from pathlib import Path
-from pullman import artifacts, conversations, server, sessions, state, todos, workflow
+from unittest import mock
+from urllib.parse import urlencode
+from pullman import artifacts, conversations, features, server, sessions, state, todos, workflow
 from pullman.actions import claude
 from pullman.actions.common import ActionError
 
@@ -114,8 +116,113 @@ rollout.write_text(''.join(json.dumps(obj)+'\n' for obj in [
     message('user', 'next'), message('assistant', '[stale](/tmp/stale.md)'),
     dict(type='event_msg',payload=dict(type='thread_rolled_back',num_turns=1))]))
 assert artifacts.read(codex) == [('/tmp/chart.png','assistant'), (drop,'user')]
+
+# What the viewer reads: uploads and the files listed for the view it names, and nothing else.
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name='files'), forget_snapshot=lambda: None,
+                              features={name: True for name in features.ROUTE_FEATURES.values()})
+httpd = server.BoardServer(('127.0.0.1', 0), board, 'tok', False)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+def connect():
+    return http.client.HTTPConnection('127.0.0.1', httpd.server_address[1], timeout=10)
+def get(path, span=None, method='GET', conn=None, **view):
+    conn = conn or connect()
+    conn.request(method, '/api/artifact?' + urlencode(dict(path=path, **view)),
+                 headers={'X-Board-Token': 'tok', **({'Range': span} if span else {})})
+    answer = conn.getresponse()
+    return answer, answer.read()
+def refused(path, **view):
+    return get(path, **view)[0].status == 404
+linked = root.resolve() / 'linked'
+linked.mkdir()
+pages = {'notes.md': b'# Notes \xff', 'page.html': b'<script>1</script>', 'clip.mp4': b'0123456789', 'doc.pdf': b'%PDF',
+         'art.svg': b'<svg/>', 'empty.txt': b'', 'build.zip': b'PK\3\4\0'}
+for name, data in pages.items():
+    (linked / name).write_bytes(data)
+(linked / 'link.txt').symlink_to(path)
+os.mkfifo(linked / 'pipe.log')
+(linked / 'folder.txt').mkdir()
+(linked / 'unlisted.txt').write_text('secret')
+(linked / 'run.py').write_text('print(1)')
+names = [*pages, 'run.py', 'link.txt', 'pipe.log', 'folder.txt', 'missing.txt']
+with path.open('a') as f:
+    f.write(record('assistant', ' '.join(f'[f]({linked / name})' for name in names)))
+kinds = {}
+for name, data in pages.items():
+    answer, body = get(linked / name, work='abcd')
+    if name == 'build.zip':
+        assert answer.status == 415
+        continue
+    assert (answer.status, body) == (200, data), name
+    assert answer.headers['X-Content-Type-Options'] == 'nosniff'
+    assert answer.headers['Cache-Control'] == 'no-store'
+    kinds[name] = answer.headers['Content-Type'], answer.headers['Content-Security-Policy'].startswith('sandbox;')
+assert kinds == {'notes.md': ('text/plain; charset=utf-8', True), 'page.html': ('text/html; charset=utf-8', True),
+                 'clip.mp4': ('video/mp4', True), 'doc.pdf': ('application/pdf', False), 'art.svg': ('image/svg+xml', True),
+                 'empty.txt': ('text/plain; charset=utf-8', True)}, kinds
+for name in ('run.py', 'link.txt', 'pipe.log', 'folder.txt', 'missing.txt', 'unlisted.txt'):
+    assert refused(linked / name, work='abcd'), name
+assert refused(linked / 'notes.md') and refused(linked / 'notes.md', pr='999') and refused('/etc/hosts', work='abcd')
+assert get(pr_dir / 'notes.md', pr='412')[0].status == 200 and refused(pr_dir / 'notes.md', pr='413')
+# A source file is shown when it was uploaded, not when a reply links it.
+answer, body = get(state.store_drop('run.py', [b'print(1)']))
+assert (answer.status, body) == (200, b'print(1)')
+assert answer.headers['Content-Type'] == 'text/plain; charset=utf-8'
+assert answer.headers['Content-Security-Policy'].startswith('sandbox;')
+# A file whose suffix says nothing is a text unless it starts with binary data.
+for name, data, status in (('Makefile', b'all:\n', 200), ('notes.rst', b'Notes \xff', 200), ('data', b'\0\1', 415), ('odd.bin', b'a' * 100 + b'\0', 415)):
+    (folder / name).write_bytes(data)
+    for where, view in ((state.store_drop(name, [data]), {}), (folder / name, {'work': 'abcd'})):
+        answer, body = get(where, **view)
+        assert answer.status == status, where
+        if status == 200:
+            assert (body, answer.headers['Content-Type']) == (data, 'text/plain; charset=utf-8'), where
+            assert answer.headers['Content-Security-Policy'].startswith('sandbox;')
+answer, body = get(linked / 'clip.mp4', method='HEAD', work='abcd')
+assert (answer.status, answer.headers['Content-Length'], body) == (200, '10', b'')
+server.SEND_CHUNK = 3
+conn = connect()
+with contextlib.redirect_stderr(io.StringIO()) as printed:
+    for span, status, said, sent in (('bytes=0-1', 206, 'bytes 0-1/10', b'01'), ('bytes=4-', 206, 'bytes 4-9/10', b'456789'),
+                                     ('bytes=-3', 206, 'bytes 7-9/10', b'789'), ('bytes=10-', 416, 'bytes */10', b''),
+                                     ('bytes=99999999999999999999-', 416, 'bytes */10', b'')):
+        answer, body = get(linked / 'clip.mp4', span, conn=conn, work='abcd')
+        assert (answer.status, answer.headers['Content-Range'], body) == (status, said, sent), span
+    # On the same connection, so the requests before it are over and have printed what they would.
+    assert get(linked / 'empty.txt', 'bytes=0-9', conn=conn, work='abcd')[0].status == 416
+assert not printed.getvalue(), printed.getvalue()
+# A disk that fails after the headers ends the reply, so the viewer does not wait for the rest.
+class Failing(io.FileIO):
+    def read(self, size=-1):
+        raise OSError(errno.EIO, 'the disk is gone')
+with contextlib.redirect_stderr(io.StringIO()) as printed, \
+     mock.patch.object(server.session_outputs, 'open_file', Failing):
+    try:
+        get(linked / 'clip.mp4', work='abcd')
+    except http.client.IncompleteRead:
+        pass
+    else:
+        raise AssertionError('a failed read looked complete')
+    # One that fails before the headers gets an error, also after other replies on the connection.
+    assert conn.sock, 'the connection was not kept'
+    answer, body = get(folder / 'Makefile', conn=conn, work='abcd')
+    assert answer.status == 500 and b'the disk is gone' in body, (answer.status, body)
+assert 'the disk is gone' in printed.getvalue(), printed.getvalue()
+# A browser that leaves during a reply is no error, so nothing is printed and the connection closes.
+with contextlib.redirect_stderr(io.StringIO()) as printed, \
+     mock.patch.object(server.BoardHandler, 'flush_headers', side_effect=BrokenPipeError):
+    conn = connect()
+    conn.request('GET', '/api/healthz', headers={'X-Board-Token': 'tok'})
+    try:
+        conn.getresponse()
+    except http.client.RemoteDisconnected:
+        pass
+    else:
+        raise AssertionError('a dropped reply was answered')
+assert not printed.getvalue(), printed.getvalue()
+httpd.shutdown()
 PY
 pass "only shared files from the requested conversation appear, including new complete records and excluding rolled-back turns"
+pass "the viewer reads uploads and listed files, whole or in ranges, any text by its content, and no linked source file, symlink, pipe, folder or unlisted path"
 
 if have node "the related panel cannot be drawn"; then
     page_js - --search '?fixture=1' <<'JS'
@@ -207,14 +314,14 @@ mountAgentView(el("pv-term"), { session: "rocket-pr-431", agent: "claude", event
 const press = (key, extra = {}) => {
   let stopped = false;
   const ev = { key, code: `Key${key.toUpperCase()}`, target: document.body, ctrlKey: false, altKey: false, shiftKey: false,
-    metaKey: false, preventDefault() {}, stopImmediatePropagation() { stopped = true; }, ...extra };
+    metaKey: false, preventDefault() {}, stopPropagation() { stopped = true; }, stopImmediatePropagation() { stopped = true; }, ...extra };
   for (const fn of document.listeners.keydown) {
     if (stopped) break;
     fn(ev);
   }
   return stopped;
 };
-const preview = el("pv-preview");
+const preview = el("picview");
 preview.close = () => { preview.open = false; };
 preview.open = true;
 assert(press("y"));
@@ -224,7 +331,7 @@ assert(!preview.open && !el("prview").hidden);
 assert(!press("y"));
 assert.deepEqual(sent.map(c => [c.command, c.request, c.decision].join()), ["approve,r1,accept"]);
 JS
-    pass "keys pressed over the artifact preview never answer the session behind it"
+    pass "keys pressed over the file viewer never answer the session behind it"
     page_js - --search '?fixture=1' <<'JS'
 const assert = require("node:assert/strict");
 STATE = makeFixture(false);
@@ -271,6 +378,76 @@ assert.match(side(), /Release builds · Agent reply/);
 assert.doesNotMatch(side(), /Session files/);
 JS
     pass "saved files have collapsible folders, escaped names and sizes without duplicate links"
+    page_js - --search '?fixture=1' <<'JS'
+const assert = require("node:assert/strict");
+(async () => {
+STATE = makeFixture(false);
+const drop = name => `/board/drops/123-aaaaaaaa/${name}`;
+const upload = drop("report.txt"), script = drop("run.py"), makefile = drop("Makefile"), blob = drop("data"), gone = drop("LICENSE"), attached = "/Users/me/plan.md";
+noteAttached(attached);
+const shared = ["/tmp/b.md", "/tmp/build.zip", "/tmp/clip.mp4"];
+RELATED = { pulls: null, numbers: [], closed: new Set(), query: new URLSearchParams({ work: "abcd" }),
+  cards: [{ id: "abcd", prompt: [upload, script, makefile, blob, gone, attached].map(p => `'${p}'`).join(" ") }],
+  files: [...shared.map(path => ({ work: "abcd", path, role: "assistant" })), ...["/s/b.txt", "/s/a.html", "/r/c.txt"].map(path => ({ work: "abcd", folder: path.slice(0, 2), path, size: 5 }))] };
+drawRelated();
+const calls = [];
+openPicture = (path, node, source) => calls.push(["open", path, source]);
+revealPath = path => calls.push(["reveal", path]);
+copySelection = text => calls.push(["copy", text]);
+const click = (id, sel, dataset) => el(id).dispatchEvent({ type: "click", target: { closest: s => (s === sel ? { dataset, getBoundingClientRect: () => ({}) } : null) } });
+const asked = [], answers = { [makefile]: 200, [blob]: 415, "/tmp/build.zip": 415 };
+fetch = async (at, { method }) => {
+  const path = new URL(at, "http://board").searchParams.get("path"), status = answers[path] || 404;
+  asked.push([method, path]);
+  return { ok: status === 200, status, headers: { get: () => "5" } };
+};
+const settled = () => new Promise(done => setTimeout(done));
+const pick = async path => { click("pv-related", "button[data-file]", { file: path }); await settled(); return calls.pop(); };
+const [act, path, source] = await pick("/tmp/b.md");
+assert.deepEqual([act, path], ["open", "/tmp/b.md"]);
+// Folders keep the order they arrived in, as in the panel, and only the files inside are sorted.
+assert.deepEqual([...source.list], ["/s/a.html", "/s/b.txt", "/r/c.txt", "/tmp/b.md", "/tmp/clip.mp4", upload, script]);
+assert.equal(source.url("/tmp/b.md"), `${API}artifact?path=%2Ftmp%2Fb.md&work=abcd`);
+for (const own of [upload, script]) assert.equal((await pick(own))[0], "open");
+assert.deepEqual(asked, []);
+// The board is asked about a file whose suffix says nothing.
+assert.deepEqual((await pick(makefile)).slice(0, 2), ["open", makefile]);
+assert.deepEqual(asked, [["HEAD", makefile]]);
+assert.deepEqual(await source.look(makefile), { size: 5 });
+assert.deepEqual(await source.look(blob), { unshown: blob });
+// The board does not serve a file attached from its own place, though it could show the kind.
+assert.deepEqual(await source.look(attached), { unshown: attached });
+// The viewer says that an upload is gone, which its folder cannot.
+assert.equal((await pick(gone))[0], "open");
+assert.deepEqual(await source.look(gone), { gone: FILE_GONE });
+// It has no preview of these, so they are shown where they lie.
+for (const other of ["/tmp/build.zip", blob, attached, "/s"]) assert.deepEqual(await pick(other), ["reveal", other]);
+const view = RELATED;
+click("pv-related", "button[data-file]", { file: makefile });
+RELATED = { ...view };
+await settled();
+assert.equal(calls.length, 0);
+STATE.capabilities = { desktop: { reveal: false } };
+for (const other of ["/tmp/build.zip", attached]) assert.equal((await pick(other))[0], "open");
+STATE.capabilities = {};
+const menu = el("artifact-menu"), more = () => click("pv-related", "[data-artifact-menu]", { artifactMenu: "/tmp/b.md" });
+assert.match(el("pv-related").innerHTML, /data-artifact-menu="\/tmp\/b.md"/);
+for (const act of ["reveal", "copy"]) {
+  more();
+  assert(!menu.hidden && menu.innerHTML.includes(`data-artifact-act="${act}"`));
+  click("artifact-menu", "[data-artifact-act]", { artifactAct: act });
+  assert.deepEqual(calls.pop(), [act, "/tmp/b.md"]);
+  assert(menu.hidden);
+}
+more();
+more();
+assert(menu.hidden);
+STATE.capabilities = { desktop: { reveal: false } };
+more();
+assert.doesNotMatch(menu.innerHTML, /reveal/);
+})().catch(err => { console.error(err); process.exit(1); });
+JS
+    pass "a file opens in the viewer when the board can show it, and its menu shows it in its folder or copies its path"
     page_js - <<'JS'
 const assert = require("node:assert/strict");
 (async () => {

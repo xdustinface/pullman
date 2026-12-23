@@ -216,10 +216,6 @@
       <div class="runnerbody one" id="prviewbody"></div>
       <aside id="pv-related" aria-label="Related work and artifacts" hidden></aside>
     </div>
-    <dialog id="pv-preview" aria-label="Artifact preview">
-      <div class="filepeek"></div>
-      <form method="dialog"><button class="rbtn">Close</button></form>
-    </dialog>
   </div>
 
   <!-- The issue list's open menu. -->
@@ -229,6 +225,8 @@
   <div class="ipop" id="repo-menu" role="menu" hidden></div>
   <!-- The "⋯" menu of a comment, review or description. -->
   <div class="ipop" id="text-menu" role="menu" hidden></div>
+  <!-- The "⋯" menu of a file in the Artifacts panel. -->
+  <div class="ipop" id="artifact-menu" role="menu" hidden></div>
 
   <!-- One issue, full-cover, over a pull request when it was opened from one. -->
   <div class="runner" id="issueview" hidden>
@@ -440,7 +438,7 @@
 <div class="refcard filepeek" id="filepeek" role="tooltip" hidden></div>
 
 <!-- An attached picture over the whole window, drawn by `openPicture`. -->
-<dialog class="picview" id="picview" tabindex="-1" aria-label="Picture"></dialog>
+<dialog class="picview" id="picview" tabindex="-1" aria-label="File"></dialog>
 
 <!-- What goes on in another repo, under its tab on the system bar. -->
 <div class="refcard below tabcard" id="tabcard" role="group" aria-label="What goes on in this repo" hidden></div>

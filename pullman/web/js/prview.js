@@ -1010,7 +1010,8 @@ function hidePRView() {
   if (!PRVIEW) return;
   el("prview").hidden = true;
   RELATED = null;
-  if (el("pv-preview").open) el("pv-preview").close();
+  closeArtifactMenu();
+  if (el("picview").open) closePicture();
   // An armed override stays with its view, so it never fires on a pull request
   // nobody is looking at.
   [...PR_ACTION_ARMED].filter(k => k.startsWith(`${PRVIEW}:`))
@@ -1027,7 +1028,7 @@ function hidePRView() {
 
 // A link to a local file gets no `href`, which would open a board URL. `linkPaths` makes
 // it a control where the agent view can show the file.
-const MD_LOCAL_LINK = /\[([^\]]+)\]\((?:&lt;((?:\/(?!\/)|~\/|file:).*?)&gt;|((?:\/(?!\/)|~\/|file:)(?:[^()\n]|\([^()\n]*\))*?))(?: +&quot;(?:(?!&quot;)[^\n])*&quot;)?\)/gi;
+const MD_LOCAL_LINK = /\[([^\]]+)\]\((?:&lt;((?:\/(?!\/)|~\/|file:).*?)&gt;|((?:\/(?!\/)|~\/|file:)(?:[^()\n]|\([^()\n]*\))*?))(?:(?<! ) +&quot;(?:(?!&quot;)[^\n])*&quot;)?\)/gi;
 
 // A markdown subset for what agents write: headings, paragraphs, bullets, inline
 // code, fences, tables, bold, links and `#123` mentions. GitHub renders its own text. Text is escaped first and
