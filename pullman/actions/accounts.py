@@ -33,6 +33,8 @@ from .pr_sessions import live_sessions
 # Longer than any code a provider shows, and it only guards against a paste gone wrong.
 CODE_MAX = 4096
 
+STORING_KEY = "the key is already being stored"
+
 
 def account_action(provider, payload: dict, drivers=None) -> ActionResult:
     """Does what the page asks of the accounts: use, add, sign in, remove or refresh."""
@@ -51,7 +53,7 @@ def account_action(provider, payload: dict, drivers=None) -> ActionResult:
         return _paste(provider, payload.get("code"))
     if op == "cancel":
         if not provider.sign_ins.withdraw():
-            raise ActionError("the key is already being stored", 409)
+            raise ActionError(STORING_KEY, 409)
         return ActionResult(True, 0, "closed the sign-in", [])
     act = {"use": _use, "sign_in": _sign_in, "remove": _remove}.get(op)
     if act is None:
@@ -66,13 +68,17 @@ def account_action(provider, payload: dict, drivers=None) -> ActionResult:
 def _add(provider, kind: object, api: bool) -> ActionResult:
     if kind not in accounts.installed():
         raise ActionError("that agent is not installed", 409)
-    provider.sign_ins.start(kind, None, api)
-    return ActionResult(True, 0, _to_finish(kind, api), [])
+    return _start(provider, kind, None, api)
 
 
 def _sign_in(provider, account: store.Account, _drivers) -> ActionResult:
-    provider.sign_ins.start(account.provider, account)
-    return ActionResult(True, 0, _to_finish(account.provider, accounts.on_api(account)), [])
+    return _start(provider, account.provider, account, accounts.on_api(account))
+
+
+def _start(provider, kind: str, account: store.Account | None, api: bool) -> ActionResult:
+    if not provider.sign_ins.start(kind, account, api):
+        raise ActionError(STORING_KEY, 409)
+    return ActionResult(True, 0, _to_finish(kind, api), [])
 
 
 def _to_finish(kind: str, api: bool) -> str:

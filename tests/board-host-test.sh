@@ -989,7 +989,9 @@ for key, step in (("sk-refused-fake0000000host", "failed"), ("sk-proj-fake000000
     host.said(op="code", code=key)
     if step == "done":
         at = host.shown()
-        print("storing", at["step"], at["takes_code"], at["takes_key"], host.said(op="cancel"), host.said(op="code", code=key))
+        print("storing", at["step"], at["takes_code"], at["takes_key"], host.said(op="cancel"), host.said(op="code", code=key),
+              host.said(op="add", provider="codex", api=True),
+              host.said(op="sign_in", provider="codex", account=paying[1]["signed"]))
         slow.unlink()
     at = host.step(step)
     print("new key", at["error"] or at["email"], [f.read_text()[-5:] for f in held])
@@ -1074,8 +1076,8 @@ expect "paying [('ok', 'console@example.org', 'API billing', [], ''), ('ok', 'sk
     "both are checked, without a limit to show"
 expect "plans {'claude': 'API billing', 'codex': 'API key'}" "the page reads what such an account shows as its plan"
 expect "new key Codex refused: [API key] is not allowed ['host1', 'host1']" "a key Codex refuses is not repeated, and the old one stays"
-expect "storing waiting False False 409 the key is already being stored 409 no sign-in is waiting for a code" \
-    "a key on its way in can be neither cancelled nor pasted twice"
+expect "storing waiting False False 409 the key is already being stored 409 no sign-in is waiting for a code 409 the key is already being stored 409 the key is already being stored" \
+    "a key on its way in can be neither cancelled nor pasted twice, and no other sign-in replaces it"
 expect "new key sk-proj-***host2 ['host2', 'host2']" "a new key also reaches the daemon that runs the account's sessions"
 expect "new key Codex could not be asked: something else than a WebSocket answered ['host2', 'host2']" \
     "a daemon that does not answer as one keeps its key, and none is stored past it"

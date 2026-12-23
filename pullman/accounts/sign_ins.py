@@ -57,6 +57,10 @@ class _SignIn:
     def _in_browser(self, provider: Provider, account: Account) -> None:
         provider.sign_in(account.home, account.email, self.browser, self.api)
 
+    def stores_key(self) -> bool:
+        """Whether the key it was given is still being stored."""
+        return self.step == WAITING and self.browser.key_taken
+
     def shown(self) -> dict:
         return {
             "provider": self.provider,
@@ -81,10 +85,10 @@ class SignIns:
         self._current: _SignIn | None = None
         self._lock = threading.RLock()
 
-    def start(self, provider: str, account: Account | None, api: bool = False) -> None:
-        """Starts a sign-in, in place of one still waiting.
+    def start(self, provider: str, account: Account | None, api: bool = False) -> bool:
+        """Starts a sign-in, in place of one still waiting, unless that one's key is being stored.
 
-        With `api`, an account it adds pays by API usage.
+        With `api`, an account it adds pays by API usage. Returns whether it started.
         """
         begun = _SignIn(provider, account, api)
         begun.thread = threading.Thread(
@@ -92,10 +96,14 @@ class SignIns:
         )
         # One lock for the swap, so of two starts at once neither keeps running unseen.
         with self._lock:
-            dropped, self._current = self._current, begun
+            dropped = self._current
+            if dropped is not None and dropped.stores_key():
+                return False
+            self._current = begun
             begun.thread.start()
         if dropped is not None:
             dropped.browser.cancel()
+        return True
 
     def paste(self, code: str) -> bool:
         """Hands the provider's CLI what the operator pasted. Returns whether it was awaited.
@@ -114,7 +122,7 @@ class SignIns:
         """Drops the current sign-in for the operator, unless its key is being stored."""
         with self._lock:
             current = self._current
-            if current is not None and current.step == WAITING and current.browser.key_taken:
+            if current is not None and current.stores_key():
                 return False
             self.cancel()
         return True

@@ -301,6 +301,16 @@ impl SignIns {
             dropped.browser.cancel();
         }
     }
+
+    /// Fails while the current sign-in stores its key, so nothing drops it before it ends.
+    fn check_not_storing(&self) -> Result<(), Refusal> {
+        if self.current.as_ref().is_some_and(|s| s.stores_key()) {
+            return Err(Refusal::Failed(
+                "the key is already being stored".to_string(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl SignIn {
@@ -366,11 +376,7 @@ impl Accounts {
             }
             "cancel" => {
                 let mut sign_ins = self.sign_ins();
-                if sign_ins.current.as_ref().is_some_and(|s| s.stores_key()) {
-                    return Err(Refusal::Failed(
-                        "the key is already being stored".to_string(),
-                    ));
-                }
+                sign_ins.check_not_storing()?;
                 sign_ins.cancel();
                 Ok("closed the sign-in".to_string())
             }
@@ -422,7 +428,8 @@ impl Accounts {
         self.sign_ins.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Starts a sign-in, in place of one still waiting. Returns what to say.
+    /// Starts a sign-in, in place of one still waiting, unless that one's key is being stored.
+    /// Returns what to say.
     fn start_sign_in(
         self: &Arc<Self>,
         provider: &str,
@@ -448,6 +455,7 @@ impl Accounts {
             if sign_ins.closed {
                 return Err(Refusal::Failed("the host is stopping".to_string()));
             }
+            sign_ins.check_not_storing()?;
             sign_ins.running.retain(|r| !r.is_finished());
             sign_ins
                 .running
