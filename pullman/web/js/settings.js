@@ -499,6 +499,14 @@ el("settings-search").addEventListener("keydown", ev => {
   if (ev.key === "Enter") el("settings-nav").querySelector("button")?.click();
 });
 
+/* A selector for the control `node` by what stays the same across redraws, or "" when it has
+   no such attribute. Card part checkboxes differ only in their value. */
+function controlSelector(node) {
+  const named = [...node.attributes].filter(({ name }) =>
+    name === "id" || name.startsWith("data-") || (name === "value" && node.dataset.part));
+  return named.length ? node.tagName + named.map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join("") : "";
+}
+
 function renderSettings() {
   syncTheme();
   renderKeyHints();
@@ -516,10 +524,15 @@ function renderSettings() {
   const typed = el("acct-code"), code = typed && typed.value, focused = typed && typed === document.activeElement;
   el("settings-body").classList.toggle("wide", current.id === "accounts");
   if (nav !== SETTINGS_NAV_DRAWN) el("settings-nav").innerHTML = SETTINGS_NAV_DRAWN = nav;
-  const active = document.activeElement;
-  const range = active?.dataset?.appearance && active.type === "range" ? active.id : "";
-  el("settings-pane").innerHTML = pane;
-  if (range) el(range)?.focus({ preventScroll: true });
+  const box = el("settings-pane"), active = document.activeElement;
+  const selector = box.contains(active) ? controlSelector(active) : "";
+  box.innerHTML = pane;
+  const control = selector && box.querySelector(selector);
+  if (control) {
+    // A size's step and reset buttons go disabled at its limits, so its slider takes the focus.
+    const next = control.disabled ? el("size-" + (control.dataset.bump || control.dataset.inherit)) : control;
+    next?.focus({ preventScroll: true });
+  }
   if (code || focused) {
     const again = el("acct-code");
     if (again) { again.value = code; if (focused) again.focus(); }

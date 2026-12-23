@@ -376,6 +376,61 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     check(`one step down from the default ${key} makes every surface smaller`, scale > 0 && scale < 1, scale);
     await savePersonal({ [key]: null });
   }
+  const paneBox = el("settings-pane"), { contains, querySelector } = paneBox, outside = document.activeElement;
+  const refocused = [];
+  // Finds a control in the pane's markup, as the browser would after a redraw.
+  paneBox.querySelector = selector => {
+    const wanted = [...selector.matchAll(/\[([^\]]*)\]/g)].map(m => " " + m[1]);
+    const markup = pane().match(/<\w+[^>]*>/g).find(tag =>
+      tag.slice(1).toUpperCase().startsWith(selector.split("[")[0].toUpperCase() + " ") && wanted.every(w => tag.includes(w)));
+    if (!markup) return null;
+    const attributes = [...markup.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, name, value]) => ({ name, value }));
+    return Object.assign(document.createElement(/\w+/.exec(markup)[0]), {
+      attributes, id: attributes.find(a => a.name === "id")?.value || "", disabled: / disabled>$/.test(markup),
+      dataset: Object.fromEntries(attributes.filter(a => a.name.startsWith("data-")).map(a => [a.name.slice(5), a.value])),
+      focus() { document.activeElement = this; refocused.push(selector); },
+    });
+  };
+  paneBox.contains = node => !!node && node !== document.body;
+  globalThis.CSS = { escape: text => text };
+  const codeSlider = el("size-code_size");
+  Object.assign(codeSlider, { tagName: "INPUT", attributes: [{ name: "id", value: codeSlider.id }],
+    focus() { document.activeElement = this; } });
+  const drawQueue = renderMergeQueue;
+  renderMergeQueue = () => {};
+  const useControl = async (selector, type, target) => {
+    const node = document.activeElement = paneBox.querySelector(selector);
+    refocused.length = 0;
+    Object.assign(node, target);
+    if (type === "click") {
+      node.closest = () => node;
+      paneClick({ target: node });
+    } else for (const fn of document.listeners.change) fn({ target: node });
+    await new Promise(r => setTimeout(r, 0));
+    return document.activeElement !== node && document.activeElement;
+  };
+  const step = 'button[data-bump="code_size"][data-by="0.5"]';
+  let back = await useControl(step, "click");
+  check("a size step keeps the focus on its button", back.dataset?.bump === "code_size" && back.dataset.by === "0.5", refocused);
+  await savePersonal({ code_size: TEXT_SIZES.code_size[2] - 0.5 });
+  back = await useControl(step, "click");
+  check("a step that reaches the maximum moves the focus to the slider", back.id === codeSlider.id, refocused);
+  back = await useControl('button[data-inherit="code_size"]', "click");
+  check("resetting a size moves the focus to the slider too", back.id === codeSlider.id, refocused);
+  back = await useControl('select[data-appearance="font"]', "change", { type: "select-one", value: "serif" });
+  check("a font pick keeps the focus on its list", back.dataset?.appearance === "font", refocused);
+  await savePersonal({ font: null });
+  openSettings("layout");
+  const part = Object.keys(QUEUE_PARTS[Object.keys(QUEUE_PARTS)[0]])[1];
+  back = await useControl(`input[data-part="queue_view"][value="${part}"]`, "change",
+    { type: "checkbox", value: part, checked: !queueShows(part) });
+  check("a card part toggle keeps the focus on its own checkbox",
+    back.dataset?.part === "queue_view" && back.attributes.some(a => a.name === "value" && a.value === part), refocused);
+  Object.assign(paneBox, { contains, querySelector });
+  renderMergeQueue = drawQueue;
+  delete globalThis.CSS;
+  document.activeElement = outside;
+  openSettings("appearance");
   const fonts = { ui: "Project Sans", mono: "Project Mono", disp: "Project Display" };
   applyThemeTokens({ theme: { day: fonts, night: fonts } });
   await savePersonal({ font: "serif" });
