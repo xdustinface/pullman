@@ -395,8 +395,11 @@ for (const agent of Object.keys(AGENT_SPECS)) {
     E("notice", { level: "warning", text: "Claude is retrying: overloaded", at: ago(19) }), E("retry.over", { turn: "w", at: ago(18) }));
   caret("nor does it keep its caret", false);
   step("a subagent's step is not the agent's own", "Thinking 18s", E("tool.start", { turn: "w", item: "x1", parent: "s1", kind: "command", title: "ls", at: ago(5) }));
+  step("a command that moves to the background leaves the agent thinking from then on", "Thinking 17s", E("tool.start", { ...make, item: "b0", at: ago(60) }),
+    E("tasks", { tasks: [{ task_id: "j", item: "b0", kind: "command", title: "make a", started: ago(60) }], at: ago(17) }),
+    E("tool.end", { ...make, item: "b0", status: "completed", exit_code: 0, at: ago(16) }));
   step("a command in the background is not what it is on", "Thinking 15s", E("tool.start", { ...make, item: "b1", at: ago(15) }),
-    E("tasks", { tasks: [{ task_id: "k", item: "b1", kind: "command", title: "make a", started: ago(15) }] }));
+    E("tasks", { tasks: [{ task_id: "k", item: "b1", kind: "command", title: "make a", started: ago(15) }], at: ago(15) }));
   step("nor is what that command prints", "Thinking 15s", E("tool.output", { turn: "w", item: "b1", text: "a\n", at: ago(14) }));
   step("which does not end a retry either", "Trying again 14s", E("notice", { level: "warning", text: "Reconnecting... 1/5", at: ago(14) }),
     E("tool.output", { turn: "w", item: "b1", text: "b\n", at: ago(13) }));

@@ -265,7 +265,11 @@ function agentFold(events, sent) {
     } else if (ev.type === "skills") {
       m.skills = ev.skills || [];
     } else if (ev.type === "tasks") {
-      m.tasks = ev.tasks || [];
+      const tasks = ev.tasks || [];
+      // A call that moves to the background hands the turn back to the agent here, since
+      // `agentBeats` skips the `tool.end` that follows.
+      if (t && t.items.some(i => i.t === "tool" && i.status === "running" && !agentInBackground(i, m) && agentInBackground(i, { tasks }))) t.beat = ev.at;
+      m.tasks = tasks;
     } else if (ev.type === "queued") {
       m.queued = ev.messages || [];
     } else if (ev.type === "notice") {
