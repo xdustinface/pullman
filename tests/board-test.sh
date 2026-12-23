@@ -2769,7 +2769,7 @@ OUT=$(PATH="$STATE_HOME/filebin:$PATH" FILE_LOG="$STATE_HOME/review.log" REVIEW_
     PYTHONPATH="$BOARD" python3 -u -c "
 import json, os, pathlib, threading
 from pullman import settings, state, todos
-from pullman.actions import categories, haiku, work as tasks
+from pullman.actions import categories, haiku, preferences, work as tasks
 from pullman.actions.common import ActionError
 state.adopt(pathlib.Path('$STATE_HOME/review'))
 says = pathlib.Path(os.environ['REVIEW_SAYS'])
@@ -2864,6 +2864,12 @@ for t in others():
 settings.set_categories, haiku.ask = write, reply
 print('raced', names(), where(), said)
 ask('apply', **done['undo'])
+save = threading.Thread(target=preferences.settings_action, args=({'categories': was[:4]},))
+with todos.changing:
+    save.start(); save.join(0.3)
+    print('save waits', settings.categories() == was, end=' ')
+save.join(15); print(settings.categories() == was[:4])
+settings.set_categories(was)
 
 def full(items):
     raise OSError('disk full')
@@ -2913,6 +2919,7 @@ stale 409 the columns changed in the meantime, so nothing was applied
 late 409 Search got a card since the review, so nothing was applied True
 undone Billing,Docs,Old,Mine,Manuals aaaa bbbb bbbb* dddd* eeee gone 0
 raced Billing,Docs,Mine,Manuals aaaa bbbb bbbb* dddd* eeee gone ['400 that category is not on the board any more', '400 that category is not on the board any more']
+save waits True True
 failed disk full True True
 echoed [('Payments', 'Money <Card> in')]
 echoed []

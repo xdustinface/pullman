@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .. import efforts, hosting, lanes, settings
+from .. import efforts, hosting, lanes, settings, todos
 from .claude import _chosen_model
 from .common import ActionError, ActionResult
 
@@ -181,7 +181,8 @@ def _queue_view_action(payload: dict) -> ActionResult:
 def _categories_action(payload: dict) -> ActionResult:
     """Replaces the task categories. The page says what changed in its own toast."""
     try:
-        settings.set_categories(payload.get("categories") or [])
+        with todos.changing:
+            settings.set_categories(payload.get("categories") or [])
     except ValueError as exc:
         raise ActionError(str(exc)) from exc
     return ActionResult(True, 0, "categories saved", [])
