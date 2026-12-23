@@ -290,7 +290,7 @@ Writes a config for the repo it runs in: `.pullman.toml`, or `~/.config/pullman/
 
 ### `pullman doctor`
 
-Says which features are on, off or broken. `--json` prints `{"config", "sources", "name", "repo_root", "state_dir", "permission_mode", "ok", "checks"}`, where each check is `{"name", "state", "detail"}` and `state` is `on`, `off`, `broken` or `unknown`. Only `broken` makes `ok` false and the exit code 1. `unknown` means doctor could not tell, such as whether the Claude Code plugin is installed (the `plugin` check). The `conversations` check is `off` while Claude Code deletes unused conversations by its default, because `cleanupPeriodDays` is not set. The `config` check is always `on`, and its `detail` names the config keys nothing reads. The `machine` check's `detail` also names where `machine.toml` and the board's own config differ.
+Says which features are on, off or broken. `--json` prints `{"config", "sources", "name", "repo_root", "state_dir", "permission_mode", "ok", "checks"}`, where each check is `{"name", "state", "detail"}` and `state` is `on`, `off`, `broken` or `unknown`. Only `broken` makes `ok` false and the exit code 1. `unknown` means doctor could not tell, such as whether the Claude Code plugin is installed (the `plugin` check). The `conversations` check is `off` while Claude Code deletes unused conversations by its default, because `cleanupPeriodDays` is not set. The `config` check is always `on`, and its `detail` names the config keys nothing reads and the personal entries that switch off nothing. The `machine` check's `detail` also names where `machine.toml` and the board's own config differ.
 
 | Exit | Meaning |
 |------|---------|

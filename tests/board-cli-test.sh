@@ -370,8 +370,13 @@ total = 2
 resrve = 1
 wholly_unlike = 1
 
+[[actions.buttons]]
+id = "audit"
+label = "Audit"
+command = "/audit"
+
 [appruns.lanes.phone]
-devices = [{ id = "a", nmae = "A" }]
+devices = [{ id = "a", nmae = "A" }, { id = "pixel" }]
 
 [theme.day]
 bg = "#fff"
@@ -380,7 +385,35 @@ bg = "#fff"
 enabled = false
 evry_minutes = 1
 EOF
-printf 'prot = 1\n[github]\nverdit = "none"\n[worktrees]\n[[pools]]\nname = "build"\ntotla = 3\n' >"$OVERLAY"
+cat >"$OVERLAY" <<'EOF'
+prot = 1
+
+[github]
+verdit = "none"
+
+[worktrees]
+
+[[pools]]
+name = "build"
+totla = 3
+
+[[actions.buttons]]
+id = "audti"
+enabled = false
+
+[[actions.buttons]]
+id = "audit"
+enabled = false
+
+[[actions.buttons]]
+id = "mine"
+label = "Mine"
+command = "/mine"
+enabled = false
+
+[appruns.lanes.phone]
+devices = [{ id = "pixle", enabled = false }, { id = "gone", enabled = false }]
+EOF
 printf '[[pools]]\nname = "test"\ntotal = 1\nenabled = false\n[desktop]\nonyl = true\n[proceses]\n' >"$MACHINE"
 out="$(cd "$REPO" && pullman doctor --json 2>&1)"
 printf '%s' "$out" | python3 -c '
@@ -393,12 +426,13 @@ assert check["detail"].split(". ") == [
     "[[pools]] resrve (did you mean reserve?), [[pools]] wholly_unlike, "
     "[[appruns.lanes.phone.devices]] nmae (did you mean name?)",
     f"Unused keys in {overlay}: prot (did you mean port?), [github] verdit (did you mean verdict?), "
-    "[[pools]] totla (did you mean total?)",
+    "[[pools]] totla (did you mean total?), [[actions.buttons]] audti (did you mean audit?), "
+    "[[appruns.lanes.phone.devices]] pixle (did you mean pixel?), [[appruns.lanes.phone.devices]] gone",
     f"Unused keys in {machine}: [[pools]] enabled, [desktop] onyl (did you mean only?), "
     "[proceses] (did you mean processes?)",
 ], check["detail"]
 ' "$CFG" "$OVERLAY" "$MACHINE" &&
-    pass "each is named with its file, its section and the closest known key, and nothing is broken by it" ||
+    pass "each is named with its file, its section and the closest known name, as is an entry that switches off nothing" ||
     fail "unused keys: $out"
 rm "$OVERLAY" "$MACHINE"
 mv "$CFG.bak" "$CFG"

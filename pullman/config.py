@@ -784,13 +784,18 @@ def _merge(base: dict, over: dict, path: tuple[str, ...] = ()) -> dict:
         if isinstance(value, dict) and isinstance(below, dict):
             merged[key] = _merge(below, value, at)
         elif value and isinstance(value, list) and isinstance(below, list):
-            dotted = ".".join(at)
-            identity = next((k for p, k in LIST_KEYS.items() if fnmatch.fnmatchcase(dotted, p)), "")
-            exclusive = EXCLUSIVE_KEYS if dotted == "actions.buttons" else {}
+            identity = _list_key(at)
+            exclusive = EXCLUSIVE_KEYS if at == ("actions", "buttons") else {}
             merged[key] = _combine(below, value, identity, exclusive) if identity else value
         else:
             merged[key] = value
     return merged
+
+
+def _list_key(path: tuple[str, ...]) -> str:
+    """The key that tells apart the entries of the list at `path`, or "" when it is replaced."""
+    dotted = ".".join(path)
+    return next((k for p, k in LIST_KEYS.items() if fnmatch.fnmatchcase(dotted, p)), "")
 
 
 def _combine(base: list, over: list, identity: str, exclusive: dict[str, str]) -> list:
@@ -860,11 +865,17 @@ def known_keys(table: dict, source: Path | None, repo: Path) -> dict[tuple[str, 
 
 
 def unused_keys(cfg: BoardConfig) -> list[tuple[Path, list[str]]]:
-    """The keys nothing reads, for each file of `cfg` and the machine's file that has some."""
+    """The keys nothing reads, for each file of `cfg` and the machine's file that has some.
+
+    A personal file's entries that switch off nothing are listed with its keys.
+    """
     tables = [(path, _decode(path.read_bytes(), path)) for path in cfg.sources]
     merged = functools.reduce(_merge, (table for _, table in tables), {})
     known = known_keys(merged, cfg.source, cfg.repo_root)
     found = [(path, _unread(table, known)) for path, table in tables]
+    if len(tables) > 1:
+        (_, project), (_, personal) = tables
+        found[-1][1].extend(_unmatched(project, personal))
     path = machine_path()
     if path.is_file():
         try:
@@ -892,14 +903,43 @@ def _unread(table: dict, known: dict, path: tuple[str, ...] = (), where: str = "
         header = ".".join(at)
         header = f"[[{header}]]" if listed else f"[{header}]" if isinstance(value, dict) else ""
         if key not in names:
-            close = difflib.get_close_matches(key, sorted(names), 1, 0.75)
-            hint = f" (did you mean {close[0]}?)" if close else ""
-            found.append((header or f"{where} {key}".strip()) + hint)
+            found.append((header or f"{where} {key}".strip()) + _hint(key, names))
             continue
         for entry in value if listed else [value]:
             if isinstance(entry, dict):
                 found += _unread(entry, known, at, header)
     return found
+
+
+def _unmatched(base: dict, over: dict, path: tuple[str, ...] = ()) -> list[str]:
+    """Each entry of `over` that only switches one of `base` off, but matches none there.
+
+    An entry with other keys is the user's own, switched off on purpose.
+    """
+    if over.get("enabled", base.get("enabled")) is False:
+        return []
+    found = []
+    for key, value in over.items():
+        at = (*path, key)
+        below = base.get(key)
+        if isinstance(value, dict):
+            found += _unmatched(below if isinstance(below, dict) else {}, value, at)
+        elif isinstance(value, list) and (identity := _list_key(at)):
+            entries = below if isinstance(below, list) else []
+            names = {str(e[identity]) for e in entries if isinstance(e, dict) and identity in e}
+            for entry in value:
+                if not isinstance(entry, dict) or entry.keys() != {identity, "enabled"}:
+                    continue
+                name = str(entry[identity])
+                if entry["enabled"] is False and name not in names:
+                    found.append(f"[[{'.'.join(at)}]] {name}{_hint(name, names)}")
+    return found
+
+
+def _hint(name: str, known: set[str]) -> str:
+    """Names the closest of `known` to a mistyped `name`, when one is close."""
+    close = difflib.get_close_matches(name, sorted(known), 1, 0.75)
+    return f" (did you mean {close[0]}?)" if close else ""
 
 
 def parse(raw: bytes, source: Path | None, cwd: Path, repo: Path | None = None) -> BoardConfig:

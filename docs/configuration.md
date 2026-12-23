@@ -38,7 +38,7 @@ total = 2
 
 A step that still names a button you dropped stops the board at start, so set that step's `buttons` too.
 
-`pullman doctor` lists the keys and sections nothing reads, with their file and the closest known name, so a typo such as `verdit` does not go unnoticed. The board starts with them all the same. Keys in a section that is switched off are not checked.
+`pullman doctor` lists the keys and sections nothing reads, with their file and the closest known name, so a typo such as `verdit` does not go unnoticed. It also lists an entry of your personal file that only says `enabled = false` and matches none of the project's. The board starts with them all the same. Keys in a section that is switched off are not checked.
 
 ## How sections turn features on
 

@@ -543,7 +543,7 @@ def doctor(args: argparse.Namespace) -> int:
 
 
 def _config_check(cfg: config.BoardConfig) -> dict:
-    """The doctor's line for keys nothing reads. They break nothing, so it is always on."""
+    """The doctor's line for what `unused_keys` finds. That breaks nothing, so it is always on."""
     unused = [f"Unused keys in {p}: {', '.join(keys)}" for p, keys in config.unused_keys(cfg)]
     return {"name": "config", "state": "on", "detail": ". ".join(unused) or "every key is known"}
 
