@@ -437,6 +437,27 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   back.putAhead("first ask");
   check("and an empty field gets the text alone", back.value === "first ask", back.value);
 
+  // --- a field written while another one has the caret ---
+  const away = newField();
+  // Leaves the caret of `away` at 5 and moves the selection to another field.
+  const leave = () => {
+    away.value = "typed since";
+    away.setSelectionRange(5, 5);
+    const other = new PromptField();
+    other.connectedCallback();
+    other.setSelectionRange(0, 0);
+    return shown;
+  };
+  let elsewhereNow = leave();
+  const remembered = away.selectionStart;
+  away.value = "written meanwhile";
+  check("writing a field that only remembers its caret leaves the selection where it is, and the caret goes to the end",
+    remembered === 5 && shown === elsewhereNow && away.selectionStart === away.value.length, [remembered, away.selectionStart]);
+  elsewhereNow = leave();
+  away.putAhead("first ask");
+  check("so does putting a text ahead, which moves the remembered caret along",
+    shown === elsewhereNow && away.value === "first ask\n\ntyped since" && away.selectionStart === 16, [away.value, away.selectionStart]);
+
   // --- the text of a prompt that was sent taken out ---
   const sentIn = newField();
   sentIn.value = `see ${SHOT} `;

@@ -314,21 +314,24 @@ class PromptField extends HTMLElement {
 
   // Starts a new undo history, as a text box does.
   set value(text) {
-    const here = this.range();
+    const here = this.selected();
     this.show(String(text == null ? "" : text));
     this.dropHistory();
-    // At the end, as in a text box. The browser would leave it at the start.
+    // At the end, as in a text box. The browser would leave it at the start. A selection elsewhere
+    // stays there, since moving it here would take the focus along.
     if (here) this.setSelectionRange(this.value.length, this.value.length);
   }
 
   /* Puts `text` and a blank line ahead of what is in here, and keeps the files that are not in
      the text yet. Starts a new undo history. */
   putAhead(text) {
-    const rest = this.contents(true), caret = this.range() && this.selectionStart;
+    const rest = this.contents(true), here = this.selected(), caret = this.range() && this.selectionStart;
     const ahead = rest.trim() ? `${text}\n\n` : text;
     this.show(rest.trim() ? ahead + rest : text);
     this.dropHistory();
-    if (caret !== null) this.setSelectionRange(ahead.length + caret, ahead.length + caret);
+    if (caret === null) return;
+    const moved = this.rangeOf(ahead.length + caret, ahead.length + caret);
+    if (here) this.select(moved); else this.caret = moved;
   }
 
   /* Draws `text`, which can hold the marks of `contents(true)`. */
@@ -343,12 +346,17 @@ class PromptField extends HTMLElement {
 
   // -- the caret ----------------------------------------------------------
 
+  /* Whether the page's selection is in here. It can be elsewhere while `caret` is remembered. */
+  selected() {
+    const at = getSelection();
+    return !!at && !!at.rangeCount && this.contains(at.anchorNode);
+  }
+
   /* The caret's range: where it is, or where it last was while the focus is elsewhere. Null
      when it was never in here or its place is gone. */
   range() {
-    const at = getSelection();
-    if (at && at.rangeCount && this.contains(at.anchorNode)) {
-      this.caret = at.getRangeAt(0).cloneRange();
+    if (this.selected()) {
+      this.caret = getSelection().getRangeAt(0).cloneRange();
       // A selection that ends inside a chip takes all of it.
       const chipAt = node => (node.nodeType === 3 ? node.parentNode : node).closest("[data-chip]");
       const from = chipAt(this.caret.startContainer), to = chipAt(this.caret.endContainer);

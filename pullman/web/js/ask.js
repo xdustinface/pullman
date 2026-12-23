@@ -436,8 +436,6 @@ class AskPane {
       // The Chat tab and the popup can show the same question.
       for (const pane of [ASK_TAB, QUICK_ASK]) {
         if (!pane || pane === this || pane.key !== key || pane.sending) continue;
-        // Writing a box that remembers its caret would take the focus from the one in use.
-        pane.field.caret = null;
         pane.clearSent(text);
         // The conversation runs on the model just sent.
         pane.questions = questions;
