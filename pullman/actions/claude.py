@@ -824,9 +824,10 @@ def _plan_conversation(
     elif cid:
         found = conversation_home(cid, cwd, home)
         if found is not None:
-            # A resumed conversation keeps its model and effort. The card's only start one.
+            # A resumed conversation keeps its model and effort. The card's and the job's only
+            # start one, or stand in when no reply named a model yet.
             kept, level = account_moves.conversation_model(_conversation_path(found, cid))
-            chosen = (kept or model, level or effort)
+            chosen = (kept or model or settings.job_model(kind), level or effort)
             return plan(agents.CLAUDE, found, cid, True, *chosen, record=forget_launch)
     model = model or settings.job_model(kind)
     if new_agent(kind, model) == agents.ANTIGRAVITY:
