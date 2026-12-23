@@ -2077,7 +2077,7 @@ showDeck("queue");
 show("queue");
 showDeck("review");
 show("review");
-console.log("why", el("review-list").innerHTML.includes("<b>alice</b> · approved by manki-review, self-reviewed"),
+console.log("why", el("review-list").innerHTML.includes("<b>alice</b> · approved by kestrel-review, self-reviewed"),
   JSON.stringify(el("review-sum").textContent));
 el("rq").value = "address";
 renderReviewTab();

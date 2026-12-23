@@ -314,11 +314,11 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
   "trunk_red": {"script": null},
   "review_bot": {
     "repo": "you/rocket",
-    "login": "manki-review",
-    "check": "Manki",
+    "login": "kestrel-review",
+    "check": "Kestrel",
     "also": ["coderabbitai"],
     "ci_skip": [],
-    "request": "/manki review"
+    "request": "/kestrel review"
   },
   "converge": {"model": null, "push": "each-fix"},
   "sources": ["/home/you/src/rocket/.pullman.toml"]

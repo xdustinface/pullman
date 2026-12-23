@@ -82,7 +82,7 @@ function makeFixture(calm) {
       if (!features[key] && !buttonIds.includes(key)) delete project.actions[key];
     if (!features.work_prefix) project.work_prefix = null;
     if (!features.gate) project.gate_run = null;
-    // A board judged by its checks has a self-review step of its own, as rust-dashcore does.
+    // A board judged by its checks has a self-review step of its own.
     project.steps = [];
     if (verdict === "checks") {
       project.buttons = project.buttons.concat([{ id: "selfreview", label: "Ready + self-reviewed", hint: "",
@@ -212,7 +212,7 @@ function makeFixture(calm) {
   });
   const extraPanels = () => ({
     review: panelOf("review", "to review", {
-      why: { 431: "approved by manki-review, self-reviewed", 427: "approved by manki-review, self-reviewed at its head" },
+      why: { 431: "approved by kestrel-review, self-reviewed", 427: "approved by kestrel-review, self-reviewed at its head" },
       missing: [], loading: false,
     }, { ttl: 300 }),
     appruns: panelOf("appruns", "app runs", { runs: [
@@ -814,7 +814,7 @@ function makeFixture(calm) {
           + "2. Follow the cursor to the end, expect no repeats.\n\nCloses #398" },
         reviewers: [
           { author: "alice", bot: false, state: "APPROVED" },
-          { author: "manki-review", bot: true, state: "COMMENTED" },
+          { author: "kestrel-review", bot: true, state: "COMMENTED" },
           { author: "carol", bot: false, state: "REQUESTED" },
         ],
         issues: [{ number: "398", url: "https://github.com/mintkite/rocket/issues/398", title: "Search returns every match in one response" }],
@@ -835,7 +835,7 @@ function makeFixture(calm) {
 <li class="gh-task-list-item"><input type="checkbox" aria-label="Task" data-ghtask="0"> <strong>Run them once</strong> on the current commit</li>
 <li class="gh-task-list-item"><input type="checkbox" aria-label="Task" checked data-ghtask="1"> <strong>Run them on every push</strong>, starting now</li>
 </ul>` },
-          { kind: "review", id: "R1", author: "manki-review", bot: true, state: "COMMENTED", at: ago(h(5)),
+          { kind: "review", id: "R1", author: "kestrel-review", bot: true, state: "COMMENTED", at: ago(h(5)),
             body: "**Reviewed.** Two suggestions, neither blocking.\n\n- A `limit` above 200 is passed through unchecked.\n- The cursor carries the raw row id." },
           { kind: "thread", id: "T1", review: "R1", path: "src/api/search.rs", line: 30, side: "RIGHT",
             resolved: true, outdated: false, at: ago(h(5)),
@@ -846,7 +846,7 @@ function makeFixture(calm) {
               { kind: "add", old: null, new: 30, text: "    let limit = query.limit.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT) as usize;" },
             ],
             comments: [
-              { author: "manki-review", bot: true, at: ago(h(5)),
+              { author: "kestrel-review", bot: true, at: ago(h(5)),
                 body: "A `limit` above `MAX_LIMIT` reaches the query as is. Clamp it here." },
               { author: "dev", bot: false, at: ago(h(4) + m(10)), body: "Clamped in 7b3d9f1." },
             ] },
@@ -859,7 +859,7 @@ function makeFixture(calm) {
               { kind: "add", old: null, new: 13, text: "        .unwrap_or(0)" },
             ],
             comments: [
-              { author: "manki-review", bot: true, at: ago(h(5)),
+              { author: "kestrel-review", bot: true, at: ago(h(5)),
                 html: `<p dir="auto">A cursor that does not decode starts again at the first page, which a client takes for fresh results. Answer 400 instead.</p>
 <div class="gh-js-suggested-changes-blob"><div><div>Suggested change</div></div>
 <div class="gh-blob-wrapper"><table><tbody>
@@ -902,28 +902,28 @@ function makeFixture(calm) {
       409: {
         author: "dev", bot: false, created: ago(d(2)),
         description: { body: "Keeps the sidebar as wide as it was left when the page loads again." },
-        reviewers: [{ author: "manki-review", bot: true, state: "APPROVED" }],
+        reviewers: [{ author: "kestrel-review", bot: true, state: "APPROVED" }],
         timeline: [
           { kind: "commit", sha: "3c1d5e7f9a0b2c4d6e8f0a1b3c5d7e9f0a2b4c6d", subject: "fix(ui): keep the sidebar width on reload",
             author: "dev", checks: "passed", at: ago(d(1) + h(9)) },
-          { kind: "review", id: "W1", author: "manki-review", bot: true, state: "DISMISSED", was: "CHANGES_REQUESTED", at: ago(d(1) + h(8)),
+          { kind: "review", id: "W1", author: "kestrel-review", bot: true, state: "DISMISSED", was: "CHANGES_REQUESTED", at: ago(d(1) + h(8)),
             body: "**Changes requested:** 1 blocker and 1 suggestion in threads." },
           { kind: "thread", id: "WT1", review: "W1", path: "web/src/sidebar.ts", line: 18, side: "RIGHT",
             resolved: true, outdated: true, at: ago(d(1) + h(8)), excerpt: [],
             comments: [
-              { author: "manki-review", bot: true, at: ago(d(1) + h(8)), url: "https://github.com/mintkite/rocket/pull/409#discussion_r1", body: "**Blocker** · Correctness\n\n**A width of 0 hides the sidebar for good**\n\nClamp it to the smallest width." },
+              { author: "kestrel-review", bot: true, at: ago(d(1) + h(8)), url: "https://github.com/mintkite/rocket/pull/409#discussion_r1", body: "**Blocker** · Correctness\n\n**A width of 0 hides the sidebar for good**\n\nClamp it to the smallest width." },
               { author: "dev", bot: false, at: ago(d(1) + h(3)), body: "Clamped." },
             ] },
           { kind: "thread", id: "WT2", review: "W1", path: "web/src/sidebar.ts", line: 31, side: "RIGHT",
             resolved: false, outdated: false, at: ago(d(1) + h(8)),
             excerpt: [{ kind: "add", old: null, new: 31, text: "  localStorage.setItem(KEY, String(width));" }],
             comments: [
-              { author: "manki-review", bot: true, at: ago(d(1) + h(8)), body: "**Suggestion** · Performance\n\n**The width is written on every move of the pointer**\n\nWrite it once the drag ends." },
+              { author: "kestrel-review", bot: true, at: ago(d(1) + h(8)), body: "**Suggestion** · Performance\n\n**The width is written on every move of the pointer**\n\nWrite it once the drag ends." },
             ] },
           { kind: "comment", author: "dev", bot: false, at: ago(d(1) + h(2)), body: "The blocker is fixed. Is the write on every move worth a change?" },
           { kind: "commit", sha: "8e0f2a4b6c8d0e1f3a5b7c9d1e3f5a7b9c0d2e4f", subject: "fix(ui): clamp the stored sidebar width",
             author: "dev", checks: "passed", at: ago(d(1) + h(1)) },
-          { kind: "review", id: "W2", author: "manki-review", bot: true, state: "APPROVED", at: ago(d(1)),
+          { kind: "review", id: "W2", author: "kestrel-review", bot: true, state: "APPROVED", at: ago(d(1)),
             body: "**Approved.** 1 suggestion is still open, and it does not block.\n\n"
               + "The blocker is fixed ([view thread](https://github.com/mintkite/rocket/pull/409#discussion_r1))." },
         ],
@@ -1399,7 +1399,7 @@ function fixturePulls(ago) {
 <details><summary>Release notes</summary><blockquote><h2>v1.0.215</h2><ul><li>Produce a warning when several fields have the same name.</li></ul></blockquote></details>
 <details><summary>Commits</summary><ul><li><code>8939af4</code> Release 1.0.215</li><li><code>fa5d58c</code> Use <code>ui</code> test syntax that does not interfere with rustfmt</li></ul></details>` }),
     P(430, "fix(api): return 404 rather than 500 for a missing tenant", "dmitri", 9 * H, { review: "APPROVED", labels: [lab("bug")], reviewers: [by("alice", "APPROVED"), by("carol", "APPROVED")] }),
-    P(429, "feat(ios): widget for unpaid invoices", "erin", 20 * H, { checks: "failure", review: "CHANGES_REQUESTED", comments: 11, additions: 1210, reviewers: [by("bob", "CHANGES_REQUESTED"), by("manki-review", "APPROVED", true), by("frank", "REQUESTED"), by("gwen", "REQUESTED")] }),
+    P(429, "feat(ios): widget for unpaid invoices", "erin", 20 * H, { checks: "failure", review: "CHANGES_REQUESTED", comments: 11, additions: 1210, reviewers: [by("bob", "CHANGES_REQUESTED"), by("kestrel-review", "APPROVED", true), by("frank", "REQUESTED"), by("gwen", "REQUESTED")] }),
     P(427, "feat(wallet): label every address it hands out", "bob", D, { asks: true, comments: 7, additions: 410, deletions: 52, conflict: true, reviewers: [by("dev", "REQUESTED")] }),
     P(410, "refactor(api): share one database connection pool", "alice", D + H, { additions: 304, deletions: 288 }),
     P(428, "docs: how a release is cut", "carol", D + 4 * H, { review: "APPROVED", labels: [lab("docs")], deletions: 0, reviewers: [by("erin", "APPROVED")] }),

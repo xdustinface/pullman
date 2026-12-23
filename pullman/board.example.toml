@@ -148,7 +148,7 @@ check_noise_seconds = 5.0
 # changes requested reads "waiting on Self-review" while `waiting_label` is on.
 # [[github.steps]]
 # name          = "Self-review"
-# check         = "PR Hygiene"
+# check         = "Author checklist"
 # waiting_label = "waiting-self-review"
 # done_label    = "ready-for-human"
 # buttons       = ["selfreview", "selfreviewed"]
@@ -163,11 +163,11 @@ check_noise_seconds = 5.0
 # the head on its own, as on a draft or a paused pull request.
 # `pullman context` prints it for converge to read.
 # [github.review_bot]
-# login   = "manki-review"
-# check   = "Manki"
+# login   = "kestrel-review"
+# check   = "Kestrel"
 # also    = ["coderabbitai"]
-# ci_skip = ["PR Hygiene"]
-# request = "/manki review"
+# ci_skip = ["Author checklist"]
+# request = "/kestrel review"
 
 # ---------------------------------------------------------------------------
 # Pull requests waiting on your review, behind a switch in the merge queue.
@@ -175,7 +175,7 @@ check_noise_seconds = 5.0
 # `command` decides which open pull requests need you, and the merge queue's
 # "To review" switch swaps its columns for one list of them. It runs in the main
 # checkout every `ttl` seconds and prints a JSON list, `why` being optional:
-#   [{"number": 123, "why": "approved by manki-review, self-reviewed"}]
+#   [{"number": 123, "why": "approved by kestrel-review, self-reviewed"}]
 # With `[github] author` set, each of those pull requests is read on its own, so
 # the list shows other people's work too. Needs [github].
 # This one asks for a label. A script of your own works too.

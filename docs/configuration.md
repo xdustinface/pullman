@@ -161,8 +161,8 @@ A bot that reviews every pull request on GitHub, such as Manki. Converge follows
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `login` | required | The bot's GitHub login, such as `"manki-review"` |
-| `check` | required | The check run the bot gives its verdict through, such as `"Manki"` |
+| `login` | required | The bot's GitHub login, such as `"kestrel-review"` |
+| `check` | required | The check run the bot gives its verdict through, such as `"Kestrel"` |
 | `also` | `[]` | Bots whose comments are read when they have spoken, but never waited for, such as `["coderabbitai"]` |
 | `ci_skip` | `[]` | Checks the CI gate leaves out besides `check`, such as one that stays pending until a human reviews |
 | `request` | none | The comment that asks the bot to review, posted when it has not reviewed the head on its own, as on a draft |
@@ -189,7 +189,7 @@ Use `in_verdict = false` for a check that stays pending until the author does so
 ```toml
 [[github.steps]]
 name          = "Self-review"
-check         = "PR Hygiene"
+check         = "Author checklist"
 waiting_label = "waiting-self-review"
 done_label    = "ready-for-human"
 buttons       = ["selfreview", "selfreviewed"]
