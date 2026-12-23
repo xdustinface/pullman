@@ -824,6 +824,14 @@ print("plain", judge(plain, "hooks"))
 pushy = config.GateConfig(labels=("hooks",), push_subset_label="hooks", run="make gate")
 print("push", judge(pushy, "hooks"), WorktreeProvider(work, config.WorktreeConfig(), "main", pushy)._judge_label(str(work), "hooks", [art], "h", "head").detail.endswith("run `make gate`"))
 print("says whole", judge(pushy, "hooks", partial=False), "says partial", judge(plain, "hooks", command="make lint", partial=True), "says neither", judge(pushy, "hooks", partial=None))
+whole, part = {**art, "partial": False, "end_ts": "2026-01-01T10:00:00Z"}, {**art, "partial": True}
+def pick(*arts):
+    return WorktreeProvider(work, config.WorktreeConfig(), "main", plain)._judge_label(str(work), "hooks", list(arts), "h", "head").verdict
+for when in ("09", "11"):
+    timed = {**part, "end_ts": f"2026-01-01T{when}:00:00Z"}
+    print("both at", when, pick(whole, timed), pick(timed, whole))
+rerun = {**whole, "exit_code": 1, "end_ts": "2026-01-01T12:00:00Z"}
+print("rerun", pick(whole, rerun), pick(rerun, whole))
 tiered = config.GateConfig(labels=("ios",), tiered_labels=("ios",))
 print("tiered", judge(tiered, "ios"))
 ')
@@ -831,6 +839,9 @@ expect "plain ('verified', None)" "without tier or push keys, a passing artifact
 expect "push ('unverified', None) True" "a push_subset_label artifact from a push vouches for nothing, and the detail names the run command"
 expect "says whole ('verified', None) says partial ('unverified', None) says neither ('unverified', None)" \
 	"an artifact's own partial field decides for any label, and only without one does its command"
+expect "both at 09 verified verified" "a full pass counts beside an earlier partial record, whichever is listed first"
+expect "both at 11 verified verified" "and beside a later one"
+expect "rerun failed failed" "of two whole records the newest is judged"
 expect "tiered ('unverified', 'fast')" "a fast pass on a tiered label with no tier script is not taken as enough"
 
 section "[claude]: how sessions launch, and the prompts switch"

@@ -575,7 +575,7 @@ A gate run records itself as one JSON file in `[gate] dir` (default `.gate-runs/
 | `gate_tier` | `fast` or `full`, for a tiered label. Absent means `full` |
 | `command` | The command it ran |
 
-For each label in `[gate] labels`, the board looks for a record whose `tree_hash` is the clean worktree's hash. With no record for the label at all, the label is unverified. With records, but none for this tree, it is stale. A matching record is judged in this order: `mutated`, `blocked` (`could_not_run`), `superseded`, `failed` (a non-zero `exit_code`), unverified (`partial`), `skipped`, unverified (a fast pass the tier script says is not enough), then `verified`. A worktree with any uncommitted or untracked file is unverified.
+For each label in `[gate] labels`, the board looks for a record whose `tree_hash` is the clean worktree's hash. With no record for the label at all, the label is unverified. With records, but none for this tree, it is stale. When several match this tree, a record of the whole gate goes before a partial one, and then the newest by `end_ts` is judged. A matching record is judged in this order: `mutated`, `blocked` (`could_not_run`), `superseded`, `failed` (a non-zero `exit_code`), unverified (`partial`), `skipped`, unverified (a fast pass the tier script says is not enough), then `verified`. A worktree with any uncommitted or untracked file is unverified.
 
 #### The tier script
 

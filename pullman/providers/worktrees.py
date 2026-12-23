@@ -344,7 +344,8 @@ class WorktreeProvider:
                 behind_commits=distance,
             )
 
-        art = exact[0]
+        # A push after a full pass leaves a newer partial record, which must not hide that pass.
+        art = max(exact, key=lambda c: (not self._partial(label, c), str(c.get("end_ts") or "")))
         hooks = tuple(str(h) for h in art.get("skipped_hooks") or ())
         common = {
             "label": label,
