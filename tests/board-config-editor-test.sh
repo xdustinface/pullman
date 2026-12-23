@@ -103,6 +103,17 @@ refused(request("project",{"github.trunk":"no"}))
 apply(request("personal",{"github.trunk":"local"}))
 assert not project.exists() and config.load(cwd=root).trunk=="local"
 print("checked personal-only checkout")
+project.write_text('name = "split"\n[github]\nrepo = "org/rocket"\n[appruns]\nttl = 9\n')
+personal.with_name("split.toml").write_text('[appruns.lanes.web]\n[gate]\nlabels = ["lint"]\n')
+board = config.load(str(project))
+apply(request("project",{"github.trunk":"next"}))
+assert config.load(str(project)).trunk=="next"
+project.write_text('name = "split"\n[github]\nrepo = "org/rocket"\n')
+board = config.load(str(project))
+verdict = {"github.verdict":"artifacts"}
+assert editor.edit(board, request("personal",verdict))["diff"]
+refused(request("project",verdict))
+print("checked a project file completed by the personal one")
 multi = b'[github]\nrepo = "org/repo"\nrequired_checks = [\n"lint", # keep\n]\n'
 try:
     editor.patch(multi, {"github.required_checks":["new"]})

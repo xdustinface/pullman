@@ -296,9 +296,9 @@ def edit(cfg: config.BoardConfig, payload: dict) -> dict:
     paths = _paths(cfg)
     with state.locked(state.state_root() / state.HOST_DIR / "config-editor.lock"):
         files = _read(paths)
-        base, user = _validate(cfg, paths, files)
+        original, user = _validate(cfg, paths, files)
         fields = fields_for(cfg)
-        view = _view(paths, fields, files, base, user)
+        view = _view(paths, fields, files, original, user)
         action = payload.get("action")
         if action == "read":
             return view
@@ -316,7 +316,12 @@ def edit(cfg: config.BoardConfig, payload: dict) -> dict:
         updated = {**files, scope: data}
         base, user = _validate(cfg, paths, updated)
         if scope == "project":
-            config._build(base, paths[scope], cfg.repo_root, None)
+            try:
+                config._build(original, paths[scope], cfg.repo_root, None)
+            except config.ConfigError:
+                pass  # The project file already needs the personal one to complete it.
+            else:
+                config._build(base, paths[scope], cfg.repo_root, None)
         confirmation = hashlib.sha256(view["revision"].encode() + scope.encode() + data).hexdigest()
         if action == "review":
             diff = difflib.unified_diff(
