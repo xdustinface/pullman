@@ -7309,6 +7309,20 @@ const field = (value, { shown = true, drafts = false, chip = null } = {}) => ({ 
   const asking = pane.send();
   QUICK_ASK = null;
   await holdsWhile("chat", asking, { session: "chat", questions: [] });
+  const ask200 = fetchWithin, taken = { ok: true, status: 200, json: async () => ({ ok: true }) };
+  fetchWithin = slow;
+  drawIssueSay = rereadIssue = () => {};
+  keepReviewDraft("review:412", "looks good");
+  await holdsWhile("review", submitReview("412"), taken);
+  keepReviewDraft("new:412", "same here");
+  await holdsWhile("issue comment", postIssueComment(412), taken);
+  const home = { texts: "", name: {}, data: () => ({ timeline: [{ id: "c1", body: "before" }] }), draw() {}, done() {} };
+  await holdsWhile("edit", changeText(home, "c1", "edit", { body: "after" }), taken);
+  fetchWithin = ask200;
+  backlogPost = slow;
+  upnextSubject = () => "412";
+  el("agv-in").value = "then the docs";
+  await holdsWhile("up next", upnextLater({}), true);
   console.log("sends", JSON.stringify(sendHolds));
   const request = { type: "approval.request", request: "r1", kind: "question", questions: [{ id: "q1" }, { id: "q2" }] };
   AGENT_VIEW = { m: agentFold([request]), asks: { r1: { tab: 1, pick: {}, own: { q1: "my own words" } } } };
@@ -7422,7 +7436,8 @@ expect_bar "uploading 0" "nor one with a file on its way"
 expect_bar "attaching 0" "nor one with a file on its way into a terminal or a plain text box"
 expect_bar "issues 0 2 false" "nor one still sending changes to several issues"
 expect_bar "first message 0 false" "nor one sending the first message of a session"
-expect_bar 'sends {"chat":"true false"}' "nor one sending a question whose Chat popup was closed"
+expect_bar 'sends {"chat":"true false","review":"true false","issue comment":"true false","edit":"true false","up next":"true false"}' \
+    "nor one sending a question whose Chat popup was closed, a review, a comment, an edit or an Up next prompt"
 expect_bar "agent tab 0" "nor one with an own answer to an agent on a question tab that is not open"
 expect_bar "coordinator tab 0" "nor one with such an answer to the coordinator"
 expect_bar "hidden message 0" "nor one with a message to the coordinator behind its terminal"

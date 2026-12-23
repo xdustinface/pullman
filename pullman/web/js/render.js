@@ -207,6 +207,8 @@ function isWriting() {
   if (performance.now() - LAST_TYPED < TYPING_PAUSE_MS) return true;
   if (document.querySelector("[data-attaching]") || [...CHIPS.values()].some(c => c.state === "sending")) return true;
   if (PROMPTS_HELD || TOAST_STAYS) return true;
+  // The draft of a review, comment or edit being sent is dropped only once GitHub took it.
+  if (REVIEW_BUSY.size || TEXT_BUSY.size || ISSUE_SAYING.size) return true;
   if (holdsOwnAnswer() || holdsUnstoredDraft()) return true;
   // Text of a Chat box that is not in storage, on screen or not.
   if ([...ASK_DRAFTS.values()].some(draft => draft.text.trim())) return true;
