@@ -399,6 +399,12 @@ place() { ask /api/welcome/place "{\"repo\":\"$1\",\"path\":\"$2\"}"; }
     pass "a linked worktree leads to its main checkout" || fail "$(place acme/rocket "~/GIT/rocket/.claude/worktrees/one")"
 place acme/mobile "~/GIT/rocket" | contains "is a checkout of something else" &&
     pass "another repo's checkout is refused" || fail "$(place acme/mobile "~/GIT/rocket")"
+if [ "$(id -u)" != 0 ]; then
+    mkdir -p "$HOME/locked" && chmod 000 "$HOME/locked"
+    place acme/mobile "~/locked" | contains "~/locked cannot be read: Permission denied" &&
+        pass "a folder nobody may read is refused by name" || fail "$(place acme/mobile "~/locked")"
+    chmod 755 "$HOME/locked"
+fi
 place acme/mobile "code" | contains "must be a full path" && pass "and so is half a path" || fail "$(place acme/mobile code)"
 [ "$(place sam_acme/tool "~/GIT")" = '{"ok":true,"path":"~/GIT/tool","new":true}' ] &&
     pass "an owner may have an underscore" || fail "$(place sam_acme/tool "~/GIT")"

@@ -465,18 +465,21 @@ def _placed(repo: str, path: Path) -> tuple[Path, bool]:
     A folder that holds other things gets the checkout in a folder of its own inside.
     """
     inside = path / repo.split("/")[1]
-    for folder in (path, inside):
-        if (folder / ".git").exists():
-            main = checkouts.main_of(folder)
-            if main is None or repo.lower() not in map(str.lower, checkouts.repos_of(main)):
-                raise ActionError(f"{shown(folder)} is a checkout of something else", 409)
-            return main.resolve(), False
-        if not folder.exists():
-            return folder, True
-        if not folder.is_dir():
-            raise ActionError(f"{shown(folder)} is not a folder", 409)
-        if not any(folder.iterdir()):
-            return folder, True
+    try:
+        for folder in (path, inside):
+            if (folder / ".git").exists():
+                main = checkouts.main_of(folder)
+                if main is None or repo.lower() not in map(str.lower, checkouts.repos_of(main)):
+                    raise ActionError(f"{shown(folder)} is a checkout of something else", 409)
+                return main.resolve(), False
+            if not folder.exists():
+                return folder, True
+            if not folder.is_dir():
+                raise ActionError(f"{shown(folder)} is not a folder", 409)
+            if not any(folder.iterdir()):
+                return folder, True
+    except OSError as exc:
+        raise ActionError(f"{shown(path)} cannot be read: {exc.strerror}", 409) from exc
     raise ActionError(f"{shown(inside)} already holds something else", 409)
 
 
