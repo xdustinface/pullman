@@ -2222,9 +2222,13 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
       agentAct("send");
       check("antigravity keeps a message it cannot take while a turn starts", sent.length === 1 && box.value === "typed since", [box.value, sent]);
     }
+    LAST_TYPED = -Infinity;
+    const held = isWriting();
     answer(false);
     await settled();
     check(`${agent} gives a refused message back ahead of what was typed since`, box.value === "first ask\n\ntyped since", box.value);
+    check(`${agent} holds the reload until a refused message is the draft again`,
+      held && !isWriting() && agentDrafts()[v.session] === box.value, [held, isWriting(), agentDrafts()]);
     v.sent = null;
     box.value = "left behind";
     agentAct("send");

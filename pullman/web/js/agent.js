@@ -2487,7 +2487,10 @@ async function agentCommand(command) {
 
 /* Sends the reader's message, and gives a refused one back. */
 async function agentDeliver(v, command) {
-  if (await agentCommand(command) === false) agentGiveBack(v.session, command.text);
+  PROMPTS_HELD++;
+  try {
+    if (await agentCommand(command) === false) agentGiveBack(v.session, command.text);
+  } finally { PROMPTS_HELD--; }
 }
 
 /* Sends what the composer holds: a new turn when the agent is free, else steered into
