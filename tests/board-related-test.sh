@@ -474,6 +474,10 @@ assert(menu.hidden);
   assert((await peek("/s/a.md")).includes(FILE_EMPTY));
   look.look = async () => ({ gone: FILE_UNREAD });
   assert((await peek("/s/a.md")).includes(FILE_UNREAD));
+  // One that is there but holds no text has only its path, though its name says it is a log.
+  look.look = async () => ({ unshown: "/s/a.log" });
+  const binary = await peek("/s/a.log");
+  assert(binary.endsWith(`</div>${pathLine("/s/a.log")}`) && !binary.includes(FILE_UNREAD));
   // It sits left of the panel when it fits there, else above the row. A click on it opens the file.
   const popup = el("filepeek"), panel = RELATED, opened = [];
   let at;

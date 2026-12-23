@@ -82,7 +82,7 @@ async function artifactPeek(path, source) {
     : "";
   if (!kind) return { path, body };
   const look = { path, ...await source.look(path) };
-  if (look.gone || (kind !== "text" && kind !== "markdown")) return { ...look, body };
+  if (look.gone || look.unshown || (kind !== "text" && kind !== "markdown")) return { ...look, body };
   const end = /\.log$/i.test(path);
   // One byte more of an end, so a line that starts right where the preview does stays whole.
   const text = await loadText(source.url(path), end ? `-${PEEK_TEXT_BYTES + 1}` : `0-${PEEK_TEXT_BYTES - 1}`);
