@@ -358,7 +358,7 @@ def saved_antigravity(board, cwd, number, name):
 
     replies = []
     handler = SimpleNamespace(
-        server=SimpleNamespace(drivers=board),
+        server=SimpleNamespace(drivers=board, board=SimpleNamespace(pull=lambda _pr: None)),
         _conversation_homes=lambda _pr: (cwd, cwd),
         _json=lambda _status, body: replies.append(body),
     )
