@@ -1735,6 +1735,7 @@ button.cvpass:hover { background: var(--surf2); }
 .agview .um .from { display: flex; align-items: baseline; gap: 8px; margin-bottom: 3px; font-size: 11px; color: var(--faint); }
 .agview .um .from b { color: var(--mut); font-weight: 600; }
 .agview .um .txt { white-space: pre-wrap; }
+.agview .um .txt:has(> .filechip) { line-height: max(24px, 24px * var(--reading-size-scale, 1)); }
 .agview .um .txt.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .agview .um .more { display: inline-block; margin: 5px 0 0 -6px; padding: 1px 6px; border: 0; border-radius: var(--r-sm); background: none; cursor: pointer;
   font: inherit; font-size: 11.5px; color: var(--mut); }
@@ -1963,7 +1964,8 @@ div.agworkh:hover { background: none; }
 .agview .agbehind { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 500; }
 /* The message box, built like the New task dialog: the field, then one row for all the rest. */
 .agview .cp { position: relative; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surf); box-shadow: var(--shadow); container-type: inline-size; }
-.agview .cp prompt-field { min-height: 68px; font-size: calc(13.5px * var(--reading-size-scale, 1)); }
+.agview .cp prompt-field { min-height: 68px; font-size: calc(13.5px * var(--reading-size-scale, 1));
+  line-height: max(24px, 24px * var(--reading-size-scale, 1)); }
 .agview .cpbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; }
 .agview .cpbar > :not(.sp) { flex-shrink: 0; }
 /* Together on the next line when the row is too narrow for them. */
@@ -4070,7 +4072,8 @@ button.step { cursor: pointer; } button.step:hover { background: var(--surf3); }
 .askbox { margin: 12px var(--gutter) 22px; border: 1px solid var(--line2); border-radius: 18px; padding: 14px;
   background: var(--surf); box-shadow: var(--shadow); }
 .askbox:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
-.askbox prompt-field { padding: 1px 3px; min-height: 48px; max-height: 30vh; font-size: calc(15px * var(--reading-size-scale, 1)); }
+.askbox prompt-field { padding: 1px 3px; min-height: 48px; max-height: 30vh; font-size: calc(15px * var(--reading-size-scale, 1));
+  line-height: max(24px, 24px * var(--reading-size-scale, 1)); }
 .askbox .composechip, .askbox .attachbtn { height: 32px; border-radius: 9px; }
 .askbox .composechip { margin-right: auto; }
 .askbox .btn { padding-inline: 16px; }
