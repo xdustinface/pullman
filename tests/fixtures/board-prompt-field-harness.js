@@ -578,7 +578,7 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("Markdown whose lines are too long to draw quickly is shown as text", body("a.md", "Hi").startsWith("<article")
     && body("a.md", "[".repeat(20000)).startsWith("<pre") && body("a.md", `${"[".repeat(2000)}\n`.repeat(30)).startsWith("<pre"));
   check("a video plays, and an empty, missing or unknown file says so", body("a.mp4").includes("<video") && body("a.txt", "").includes("empty")
-    && body("a.txt", null).includes(FILE_UNREAD) && body("a.txt", null, { gone: true }).includes(FILE_GONE) && body("/x/a.zip").includes("/x/a.zip"));
+    && body("a.txt", null).includes(FILE_UNREAD) && body("a.txt", null, { gone: true }).includes(FILE_GONE) && body("/x/a.zip", null, { unshown: "/x/a.zip" }).includes("/x/a.zip"));
   let answer;
   const asks = [];
   fetch = (at, options) => { asks.push(options.headers.Range); return new Promise(done => { answer = done; }); };
@@ -593,6 +593,10 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   answer({ ok: true, status: 206, text: async () => "start" });
   await turn();
   check("a long text shows its start and says so", asks[1] === "bytes=0-999999" && parts[".picstage"].innerHTML.includes("start") && parts[".piccap"].innerHTML.includes("only the first 1.0 MB"), parts[".piccap"].innerHTML);
+  const plain = openPicture("/s/Makefile", null, files);
+  answer({ ok: true, status: 206, text: async () => "all: <b>" });
+  await plain;
+  check("a file whose suffix says nothing is shown as a text", parts[".picstage"].innerHTML.includes("all: &lt;b&gt;</pre>") && parts[".piccap"].innerHTML.includes("only the first 1.0 MB"), parts[".picstage"].innerHTML);
   const boardClick = document.listeners.click.find(fn => String(fn).includes("openMention"));
   const link = { getAttribute: () => "http://127.0.0.1:1/#pr=12" };
   const inFile = { closest: sel => (sel === "a[href]" ? link : sel.split(", ").includes(".picfile") ? inFile : null), matches: () => false };

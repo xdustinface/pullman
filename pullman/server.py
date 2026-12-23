@@ -199,22 +199,15 @@ PREVIEW_TYPES = {
     ".pdf": "application/pdf",
 }
 _TEXT = "text/plain; charset=utf-8"
-# What the Artifacts panel's files are shown as. A page runs no script under `FILE_POLICY`.
+# What the Artifacts panel's files are shown as. Any other file is a text or not shown at all.
+# A page runs no script under `FILE_POLICY`.
 ARTIFACT_TYPES = {
     **PREVIEW_TYPES,
     ".html": "text/html; charset=utf-8",
     ".htm": "text/html; charset=utf-8",
-    **dict.fromkeys(
-        (
-            *(".md", ".markdown", ".txt", ".log", ".csv", ".tsv", ".json", ".jsonl"),
-            *(".yaml", ".yml", ".toml", ".xml", ".diff", ".patch", ".sha256"),
-            *(".ini", ".cfg", ".conf", ".properties", ".gradle", ".py", ".sh", ".bash", ".zsh"),
-            *(".js", ".mjs", ".ts", ".tsx", ".jsx", ".css", ".rs", ".go", ".c", ".h", ".cpp"),
-            *(".hpp", ".java", ".kt", ".kts", ".swift", ".rb", ".sql"),
-        ),
-        _TEXT,
-    ),
 }
+# How much of a file is read to tell a text from binary data.
+TEXT_PROBE_BYTES = 8192
 SEND_CHUNK = 256 * 1024
 # Keeps a file opened by its address from running script or loading anything. Chrome does not
 # draw a PDF under it, so a PDF, which its viewer isolates, is only kept out of other sites.
@@ -1657,15 +1650,20 @@ in <code>{path}</code>.</p></main>
     def _artifact(self, query: dict) -> None:
         """Serves an upload, or a file `artifact_files` lists for the query, and nothing else."""
         path = (query.get("path") or [""])[0]
-        content_type = ARTIFACT_TYPES.get(Path(path).suffix.lower())
         source = None
-        if content_type and (
-            state.stored_drop(path) or any(f["path"] == path for f in artifact_files(query))
-        ):
+        if state.stored_drop(path) or any(f["path"] == path for f in artifact_files(query)):
             source = session_outputs.open_file(path)
         if source is None:
             raise ActionError("the board has no such file to show", status=HTTPStatus.NOT_FOUND)
         with source:
+            content_type = ARTIFACT_TYPES.get(Path(path).suffix.lower())
+            if content_type is None:
+                if b"\0" in source.read(TEXT_PROBE_BYTES):
+                    raise ActionError(
+                        "there is no preview for this kind of file",
+                        status=HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                    )
+                content_type = _TEXT
             self._send_file(source, os.fstat(source.fileno()).st_size, content_type)
 
     def _review(self, query: dict) -> None:

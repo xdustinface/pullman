@@ -8,7 +8,8 @@
 // step through, and `both` for a picture with a version before and after a change. Its other
 // functions are handed the side to read.
 const ATTACHED_FILES = { url: path => dropUrl(path), name: path => fileLabel(path), look: path => fileLook(path), both: () => false, reveal: true };
-// How the viewer shows a file, by its suffix. The server's `ARTIFACT_TYPES` knows the same ones.
+// How the viewer shows a file, by its suffix. One with no kind here is shown as a text when the
+// server finds it is one, but the arrows skip it.
 const VIEWER_KINDS = {
   ...PREVIEW_KINDS,
   html: /\.html?$/i,
@@ -79,10 +80,11 @@ const drawable = text => text.split("\n").reduce((sum, line) => sum + line.lengt
 function viewerBody(kind, url, name, look, loaded) {
   const src = esc(url), title = esc(name);
   if (look && look.gone && !loaded) return `<p>${look.gone === true ? FILE_GONE : look.gone}</p>`;
-  if (!kind) return `<div class="picnone"><p>There is no preview for this kind of file.</p><p class="mono">${esc(look.path)}</p></div>`;
+  if (look && look.unshown) return `<div class="picnone"><p>There is no preview for this kind of file.</p><p class="mono">${esc(look.unshown)}</p></div>`;
   if (kind === "video") return `<video class="picfile" src="${src}" controls playsinline preload="metadata"></video>`;
   if (kind === "pdf") return `<iframe class="picfile sheet" src="${src}" title="${title}"></iframe>`;
-  // The empty `sandbox` keeps a page from running script or leaving the frame.
+  // The empty `sandbox` keeps a page from running script. The board's own policy has no `frame-src`,
+  // so a link in the page cannot open another site.
   if (kind === "html") return `<iframe class="picfile sheet" sandbox="" src="${src}" title="${title}"></iframe>`;
   if (loaded === null) return `<p>${kind === "image" ? PICTURE_UNSHOWN : FILE_UNREAD}</p>`;
   if (kind === "image") return `<img src="${src}" alt="${title}" draggable="false">`;
@@ -92,7 +94,7 @@ function viewerBody(kind, url, name, look, loaded) {
 }
 
 async function showPicture(path) {
-  const box = el("picview"), { source, side } = PICTURE, kind = viewerKind(path), url = source.url(path, side);
+  const box = el("picview"), { source, side } = PICTURE, kind = viewerKind(path) || "text", url = source.url(path, side);
   Object.assign(PICTURE, { path, size: null, zoomed: false });
   box.dataset.kind = kind;
   for (const b of box.querySelectorAll("[data-pic=pick]")) {
@@ -116,7 +118,7 @@ async function showPicture(path) {
 function pictureCaption(look) {
   const box = el("picview"), { path, source, side, size } = PICTURE;
   box.querySelector(".piccap").innerHTML = `<b>${esc(source.name(path))}</b><span>${fileFacts(look, size)}${
-    look && look.size > VIEWER_TEXT_BYTES && /^(?:markdown|text)$/.test(viewerKind(path)) ? ` · only the first ${fileSize(VIEWER_TEXT_BYTES)} is shown` : ""}</span>`;
+    look && look.size > VIEWER_TEXT_BYTES && /^(?:markdown|text)$/.test(box.dataset.kind) ? ` · only the first ${fileSize(VIEWER_TEXT_BYTES)} is shown` : ""}</span>`;
   const sides = box.querySelector(".picsides");
   if (!sides) return;
   sides.hidden = !source.both(path);

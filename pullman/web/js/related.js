@@ -42,24 +42,25 @@ function relatedSession(t) {
   return relatedRow("button", attrs, pvIcon(PR_TABS[1][2]), short, title, tone === "run" ? "ok" : tone, label, word);
 }
 
-/* The files of the panel the viewer can show, in the panel's order. The board serves only uploads
-   and the files it listed itself. */
+/* The files of the panel the arrows step through, in the panel's order. The board serves only
+   uploads and the files it listed itself. */
 function viewableArtifacts({ cards, files }) {
   const saved = files.filter(f => f.folder).sort(fileTreeOrder), shared = files.filter(f => !f.folder);
   const uploads = cards.flatMap(t => attachedIn(t.prompt || "")).filter(f => DROP_PATH_RE.test(f.path));
   return [...new Set([...saved, ...shared, ...uploads].map(f => f.path))].filter(viewerKind);
 }
 
-/* Where the viewer reads the files of `view`, which is `RELATED` when it opens. */
+/* Where the viewer reads the files of `view`, which is `RELATED` when it opens. `look` returns a
+   file's `size`, or why it cannot be read as `gone`, or its path as `unshown` when it has no preview. */
 function artifactSource(view) {
   const query = String(view.query);
   const url = path => showsImage(path) ? dropUrl(path)
     : `${DROP_PATH_RE.test(path) ? dropUrl(path, "artifact") : `${API}artifact?${new URLSearchParams({ path })}`}&${query}`;
   const look = async path => {
-    if (!viewerKind(path)) return { path };
     const res = await fetch(url(path), { method: "HEAD" }).catch(() => null);
-    if (!res || !res.ok) return { gone: res && res.status === 404 && DROP_PATH_RE.test(path) ? FILE_GONE : FILE_UNREAD };
-    return { size: Number(res.headers.get("Content-Length")) };
+    if (res && res.ok) return { size: Number(res.headers.get("Content-Length")) };
+    if (res && res.status === 404 && DROP_PATH_RE.test(path)) return { gone: FILE_GONE };
+    return res && res.status === 415 || !viewerKind(path) ? { unshown: path } : { gone: FILE_UNREAD };
   };
   return { list: viewableArtifacts(view), url, look, name: fileLabel, both: () => false, reveal: true };
 }
@@ -233,6 +234,17 @@ el("artifact-menu").addEventListener("click", ev => {
   else copySelection(path, "path");
 });
 
+/* Opens a file in the viewer, or shows it in its folder when it has no preview. */
+async function openArtifact(path) {
+  const view = RELATED, source = artifactSource(view);
+  if (!source.list.includes(path) && desktopCan("reveal")) {
+    const look = await source.look(path);
+    if (RELATED !== view) return;
+    if (look.unshown || look.gone === FILE_UNREAD) { revealPath(path); return; }
+  }
+  openPicture(path, null, source);
+}
+
 el("pv-related").addEventListener("click", ev => {
   const more = ev.target.closest("[data-artifact-menu]");
   if (more) { openArtifactMenu(more); return; }
@@ -259,11 +271,7 @@ el("pv-related").addEventListener("click", ev => {
     return;
   }
   const node = ev.target.closest("button[data-file]");
-  if (!node) return;
-  const path = node.dataset.file;
-  const source = artifactSource(RELATED);
-  if (!source.list.includes(path) && desktopCan("reveal")) revealPath(path);
-  else openPicture(path, null, source);
+  if (node) openArtifact(node.dataset.file);
 });
 
 function closeRelatedFiles() {
