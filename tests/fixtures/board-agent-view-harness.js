@@ -2720,6 +2720,15 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("a card with a message in it does not", sessionBoxInUse());
   check("a command typed out becomes the tag", first.value === "the diff" && el("start-cmd-name").textContent === "/check" && !el("start-cmd").hidden, first.value);
   check("and no undo puts it back beside the tag", undoFrom === "the diff", undoFrom);
+  const backspace = atStart => {
+    first.atStart = () => atStart;
+    first.dispatchEvent({ type: "keydown", key: "Backspace", preventDefault() {} });
+    return el("start-cmd").hidden;
+  };
+  const tagGone = [backspace(false), backspace(true)];
+  check("Backspace removes the tag only at the very start of the message", tagGone.join() === "false,true" && first.value === "the diff", tagGone);
+  first.value = "/check the diff";
+  first.dispatchEvent({ type: "input" });
   let fileLanded = null;
   first.holdFor = (button, go) => { fileLanded = button === el("start-word") ? go : null; return true; };
   started = null;

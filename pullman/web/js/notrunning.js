@@ -381,7 +381,7 @@ function startCard(host, rest) {
     else if (found.length && (ev.key === "Enter" || ev.key === "Tab")) { ev.preventDefault(); setCmd(found[at].name, ""); }
     // Shuts the list, not the pull request.
     else if (found.length && ev.key === "Escape") { ev.stopPropagation(); list.hidden = true; }
-    else if (ev.key === "Backspace" && cmd && !box.selectionStart && !box.selectionEnd) { ev.preventDefault(); setCmd("", box.value); }
+    else if (ev.key === "Backspace" && cmd && box.atStart()) { ev.preventDefault(); setCmd("", box.value); }
   });
   list.addEventListener("click", ev => {
     const row = ev.target.closest("[data-start-cmd]");

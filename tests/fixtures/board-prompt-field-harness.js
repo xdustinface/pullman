@@ -366,6 +366,15 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("a refused file says so on its chip, with the reason and a Retry",
     states(f) === "failed" && f.chips()[0].textContent === "big.binDid not arriveRetry" && f.chips()[0].title === "that file is too large",
     [f.chips()[0].textContent, f.chips()[0].title]);
+  const atStart = (from, to) => {
+    const r = new FakeRange();
+    r.setStart(f, from);
+    r.setEnd(f, to);
+    f.select(r);
+    return f.atStart();
+  };
+  const starts = [atStart(0, 0), atStart(1, 1), atStart(0, 1)];
+  check("the caret is at the start before a file with no path yet, not after it or with it selected", starts.join() === "true,false,false", starts);
   check("and what waited for it is not sent", !f.held && toasts.length === 1 && gone === sentBefore, [toasts, gone]);
   f.dispatchEvent({ type: "click", target: f.chips()[0].childNodes[f.chips()[0].childNodes.length - 1] });
   uploads[1].answer(200, { path: LOG });

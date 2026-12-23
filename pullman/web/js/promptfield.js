@@ -597,6 +597,13 @@ class PromptField extends HTMLElement {
     return before && isChip(before) ? before : null;
   }
 
+  /* Whether the caret is before everything. An offset of 0 alone does not say so, since a file
+     on its way has no text yet. */
+  atStart() {
+    const r = this.range();
+    return !!r && r.collapsed && !this.selectionStart && !this.chipBefore();
+  }
+
   removeChip(node) {
     const range = document.createRange(), caret = this.selectionStart;
     range.selectNode(node);
