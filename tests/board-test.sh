@@ -4783,12 +4783,18 @@ readBoards = async () => { HOST_BOARDS[0].running = true; };
 (async () => {
   const during = {
     waits() {},
-    moves(main) { main.location.pathname = "/b/other/"; },
+    repeats() { openRepo("slow", "pulls"); },
+    moves(main) { delete main.PINNED_PICK; },
+    picks(main) { main.cover.hidden = false; },
+    "other pinned"(main) { main.PINNED_PICK = {}; },
     closes(main) { main.closed = true; },
   };
   for (const [what, act] of Object.entries(during)) {
     HOST_BOARDS = [{ name: "slow", running: false }];
-    const main = window.opener = { location: { pathname: "/b/main/", search: "" }, focus() {} };
+    const cover = { hidden: true };
+    const main = window.opener = {
+      cover, document: { getElementById: () => cover }, location: { pathname: "/b/main/", search: "" }, focus() {},
+    };
     fetchWithin = async () => { act(main); return { ok: true }; };
     await openRepo("slow", "issues");
     console.log(what, main.location.href || "untouched");
@@ -4805,14 +4811,17 @@ readBoards = async () => { HOST_BOARDS[0].running = true; };
 JS
 )
 if [ "$OUT" = 'waits /b/slow/#issues
+repeats /b/slow/#pulls
 moves untouched
+picks untouched
+other pinned untouched
 new tab /b/slow/#issues
 closes untouched
 no message -
 blocked /b/slow/#issues
 The browser blocked the new tab for slow | Open
 new tab /b/slow/#issues' ]; then
-    pass "a slow start for an older main page yields to a tab opened there, outlives its window and offers a blocked tab again"
+    pass "a slow start for an older main page yields to a newer pick, outlives its window and offers a blocked tab again"
 else
     fail "slow start for an older main page: $OUT"
 fi

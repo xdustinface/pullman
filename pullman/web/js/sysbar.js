@@ -885,7 +885,6 @@ async function openRepo(name, hash = "", pick = null) {
   const board = HOST_BOARDS.find(b => b.name === name);
   const shell = shellWindows();
   const main = PINNED && !shell ? mainWindow() : null;
-  const mainPath = windowPath(main);
   // Let a same-origin main window own the wait from the click, including any
   // stopped-board start. Its current tab and pop-out controls can then stop it.
   if (main) {
@@ -911,6 +910,7 @@ async function openRepo(name, hash = "", pick = null) {
     if (!numbered) {
       OPENING_REPO.pick = pick;
       if (hash) OPENING_REPO.hash = hash;
+      if (main) notePick(main, OPENING_REPO);
       if (pick) showRepoWait(OPENING_REPO);
       return;
     }
@@ -925,6 +925,7 @@ async function openRepo(name, hash = "", pick = null) {
   cancelRepoSwitch();
   const choice = { name, hash, pick };
   OPENING_REPO = choice;
+  if (main) notePick(main, choice);
   let timer;
   try {
     const stopped = !FIXTURE && board && !board.running;
@@ -956,7 +957,7 @@ async function openRepo(name, hash = "", pick = null) {
       }
       // An open page reads its hash only when it loads, so it is told the view directly.
       if (choice.hash && windowShows(target, name)) target.openViewForHash(choice.hash);
-      else if (target === main && windowPath(target) !== mainPath) return;
+      else if (target === main && pickReplaced(main, choice)) return;
       else target.location.href = url(windowNeedsScope(target));
       target.focus();
       return;
@@ -999,14 +1000,24 @@ function windowNeedsScope(win) {
   try { return addressNeedsScope(win.location.search); } catch { return "this"; }
 }
 
-/* The path window `win` is on, or null when there is no window or it left the host and cannot be read. */
-function windowPath(win) {
-  try { return win.location.pathname; } catch { return null; }
+/* Leaves this window's pick on older main page `win`, for `pickReplaced`. */
+function notePick(win, choice) {
+  try { win.PINNED_PICK = choice; } catch { /* it left this host */ }
+}
+
+/* Whether older main page `win` got a newer pick than `choice`. Another pinned window replaces
+   the noted pick, a page change drops it, and a pick of the page's own that waits for its board
+   shows its cover. */
+function pickReplaced(win, choice) {
+  try {
+    const cover = win.document.getElementById("switching");
+    return win.PINNED_PICK !== choice || Boolean(cover && !cover.hidden);
+  } catch { return false; /* it left this host */ }
 }
 
 /* Whether window `win` has repo `name`'s page open. */
 function windowShows(win, name) {
-  try { return windowPath(win) === repoUrl(name) && typeof win.openViewForHash === "function"; } catch { return false; }
+  try { return win.location.pathname === repoUrl(name) && typeof win.openViewForHash === "function"; } catch { return false; }
 }
 
 function keptViews() {
