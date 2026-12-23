@@ -618,7 +618,12 @@ def context(args: argparse.Namespace) -> int:
         return 2
     gate = cfg.gate or config.GateConfig()
     bot = cfg.github.review_bot if cfg.github else None
-    state_dir = state_dir_of(cfg, args.state_dir)
+    try:
+        found = _session_board(args, cfg.repo_root)
+    except OSError as exc:
+        _say(f"the board lock could not be read: {exc}")
+        found = None
+    state_dir = found[0] if found else state_dir_of(cfg, args.state_dir)
     # Not `state.adopt`, which would create the directory. This command only reads.
     todos.STATE_DIR = state_dir
     report = {
@@ -642,7 +647,7 @@ def context(args: argparse.Namespace) -> int:
         if bot
         else None,
         "converge": {
-            "model": settings.converge_model(cfg.converge.model),
+            "model": settings.converge_model(cfg.converge.model) or settings.job_model("converge"),
             "push": cfg.converge.push,
         },
         "sources": [str(path) for path in cfg.sources],
@@ -942,6 +947,25 @@ def _json_output(argv: list[str], cwd: Path) -> object:
         return None
 
 
+def _session_board(
+    args: argparse.Namespace, root: Path, gap: float = 0
+) -> tuple[Path, dict] | None:
+    """Returns the state directory of the board that started this session, and its lock's record.
+
+    None when `--config` or `--state-dir` is given, or when no live board of the repo at `root`
+    holds that directory. A board that is restarting holds no lock for a moment, then one without
+    a URL, so it gets up to `gap` seconds. Raises `OSError` when the lock cannot be read.
+    """
+    env_dir = os.environ.get(STATE_DIR_ENV)
+    if not env_dir or args.config or args.state_dir:
+        return None
+    held = await_board(Path(env_dir), time.monotonic() + gap) if gap else None
+    held = held or state.holder(Path(env_dir))
+    if held is None or held.get("root") != str(todos.main_checkout(root).resolve()):
+        return None
+    return Path(env_dir), held
+
+
 def _board_url(args: argparse.Namespace, root: Path) -> str | int:
     """Returns the running board's URL, or the exit code to stop with.
 
@@ -949,17 +973,13 @@ def _board_url(args: argparse.Namespace, root: Path) -> str | int:
     `--config` or `--state-dir` is given or that board serves another repo. Otherwise
     the board is found from the config, as `locate` finds it.
     """
-    env_dir = os.environ.get(STATE_DIR_ENV)
     try:
         explicit = args.config or args.state_dir
-        held = None
-        # A board that is restarting holds no lock for a moment, then one without a URL.
-        if env_dir and not explicit:
-            gap_ends = time.monotonic() + RESTART_GAP_SECONDS
-            held = await_board(Path(env_dir), gap_ends) or state.holder(Path(env_dir))
-        if held is not None and held.get("root") != str(todos.main_checkout(root).resolve()):
-            held = None
-        if held is None:
+        env_dir = os.environ.get(STATE_DIR_ENV)
+        found = _session_board(args, root, RESTART_GAP_SECONDS)
+        if found is not None:
+            held = found[1]
+        else:
             cfg = config.load(args.config, cwd=root)
             state_dir = state_dir_of(cfg, args.state_dir)
             waited = not explicit and env_dir == str(state_dir.resolve())
