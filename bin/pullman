@@ -2,10 +2,22 @@
 """Runs Pullman from this clone without installing it, also through a symlink."""
 
 import os
-import shutil
+import subprocess
 import sys
 
 LAUNCHER = os.path.realpath(__file__)
+
+
+def new_enough(python):
+    """Whether `python` runs as 3.11 or newer. An unselected pyenv shim does not."""
+    probe = [python, "-I", "-c", "import sys; sys.exit(sys.version_info < (3, 11))"]
+    quiet = subprocess.DEVNULL
+    try:
+        done = subprocess.run(probe, stdout=quiet, stderr=quiet, check=False)  # noqa: S603
+    except OSError:
+        return False
+    return done.returncode == 0
+
 
 # `python3` can be older than Pullman needs, such as the 3.9 in macOS's `/usr/bin`. Only syntax
 # that Python reads may stand in this file.
@@ -14,8 +26,8 @@ if sys.version_info < (3, 11):  # noqa: UP036
     # A relative or empty entry could run a file from the checkout Pullman is started in.
     folders = [folder for folder in folders if os.path.isabs(folder)]
     names = ["python3.%d" % minor for minor in range(30, 10, -1)]  # noqa: UP031
-    found = [shutil.which(name, path=os.pathsep.join(folders)) for name in names]
-    newer = next(filter(None, found), None)
+    paths = [os.path.join(folder, name) for name in names for folder in folders]
+    newer = next((path for path in paths if os.access(path, os.X_OK) and new_enough(path)), None)
     if newer is None:
         sys.exit("pullman: needs Python 3.11 or newer, and python3 is " + sys.version.split()[0])
     isolated = ["-I"] if sys.flags.isolated else []
