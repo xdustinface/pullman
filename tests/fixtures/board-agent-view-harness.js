@@ -2215,7 +2215,9 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     v = mount(agent, []);
     sent.length = 0;
     box.value = "first ask";
+    const heldBefore = PROMPTS_HELD;
     agentAct("send");
+    const heldNow = PROMPTS_HELD - heldBefore;
     check(`${agent} empties the message box as it sends`, box.value === "" && sent[0]?.command === "send", [box.value, sent]);
     box.value = "typed since";
     if (agent === "antigravity") {
@@ -2223,12 +2225,12 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
       check("antigravity keeps a message it cannot take while a turn starts", sent.length === 1 && box.value === "typed since", [box.value, sent]);
     }
     LAST_TYPED = -Infinity;
-    const held = isWriting();
     answer(false);
     await settled();
     check(`${agent} gives a refused message back ahead of what was typed since`, box.value === "first ask\n\ntyped since", box.value);
     check(`${agent} holds the reload until a refused message is the draft again`,
-      held && !isWriting() && agentDrafts()[v.session] === box.value, [held, isWriting(), agentDrafts()]);
+      heldNow === 1 && PROMPTS_HELD === heldBefore && !isWriting() && agentDrafts()[v.session] === box.value,
+      [heldNow, PROMPTS_HELD - heldBefore, isWriting(), agentDrafts()]);
     v.sent = null;
     box.value = "left behind";
     agentAct("send");
