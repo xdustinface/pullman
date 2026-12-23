@@ -634,11 +634,12 @@ let imgViewed = false;
 let filesDown = false;
 let held = null;
 const patch = "@@ -1,2 +1,2 @@\n-a\n+b\n c";
+const bigPatch = `@@ -0,0 +1,401 @@\n${"+x\n".repeat(401)}`;
 fetch = async (url, opts) => {
   urls.push(url);
   if (url.startsWith("/api/pr-files") && filesDown) return { ok: false, status: 502, json: async () => ({ error: "gh is down" }) };
   if (url.startsWith("/api/pr-files")) return { ok: true, status: 200, json: async () => ({ ok: true, head: "h1", files: [
-    { path: "src/x.rs", status: "modified", additions: 1, deletions: 1, viewed: false, patch },
+    { path: "src/x.rs", status: "added", additions: 401, deletions: 0, viewed: false, patch: bigPatch },
     { path: "docs/a.md", status: "modified", additions: 1, deletions: 1, viewed: true, patch },
     { path: "img.png", status: "added", additions: 0, deletions: 0, viewed: imgViewed, patch: null },
   ] }) };
@@ -663,7 +664,7 @@ fetch = async (url, opts) => {
   imgViewed = true;
   showPRTab("files");
   const html = el("pv-files").innerHTML;
-  console.log("drawn", html.includes("1 of 3 files viewed"), html.includes("binary or too large"), (html.match(/class="pvfile folded"/g) || []).length);
+  console.log("drawn", html.includes("1 of 3 files viewed"), html.includes("binary or too large"), html.includes("A large diff of 402 lines. <button"), (html.match(/class="pvfile folded"/g) || []).length);
   await new Promise(done => setTimeout(done, 10));
   console.log("fresh", urls.includes("/api/pr-files?number=412&fresh=1"), PR_FILES.files.find(f => f.path === "img.png").viewed, FILES_UI.fold.has("img.png"));
   await setFileViewed("docs/a.md", false);
@@ -890,8 +891,8 @@ JS
 	expect 'loaded 1220 1220 {"w":800,"h":600} width:min(100%, 747px);aspect-ratio:800/600' "a picture that loads above the reader leaves their place alone"
 	expect "reset 0 0" "another pull request starts with every new version"
 	expect "tips a a/&lt;b&gt;/&quot;c&quot; a/d" "a folder row's tooltip is its full path, escaped"
-	expect "read docs/a.md src/x.rs img.png docs/a.md 3" "a viewed file opens folded, and the tab counts the files"
-	expect "drawn true true 1" "the tab shows the viewed count, folds the viewed file and says when GitHub has no diff"
+	expect "read docs/a.md src/x.rs img.png docs/a.md 3" "a viewed file opens folded, one with a large diff does not, and the tab counts the files"
+	expect "drawn true true true 1" "the tab shows the viewed count, folds the viewed file, offers the large diff and says when GitHub has no diff"
 	expect "fresh true true true" "opening the tab reads the ticks again, so one made on github.com shows and folds"
 	expect 'refused {"pr":"412","path":"docs/a.md","viewed":false} true true [["GitHub did not mark docs/a.md viewed: gh is down",true]]' \
 		"an untick GitHub refuses goes back, and says why"

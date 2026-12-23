@@ -17,7 +17,7 @@ const tickKey = (number, path) => `${number} ${path}`;
 const FILES_UI = { number: null, mode: "unified", filter: "", tree: true, fold: new Set(), shown: new Set(), closed: new Set(), active: null,
   // The files whose old version shows in the unified view, and those that show their code.
   side: new Map(), code: new Set() };
-// A file with more diff lines than this opens folded, so a big pull request stays quick.
+// The diff of a file with more lines than this waits for a click, so a big pull request stays quick.
 const FILES_BIG = 400;
 // So does one with more text than this, such as a minified file's few very long lines.
 const FILES_BIG_CHARS = 100000;
@@ -118,7 +118,7 @@ async function refreshPRFiles(pr, fresh = false) {
   // reader folded or unfolded by hand stays as it is.
   for (const f of files) {
     const was = prev.get(f.path);
-    if ((f.viewed && !(was && was.viewed)) || (!was && bigDiff(f) && !showsPreview(f))) FILES_UI.fold.add(f.path);
+    if (f.viewed && !(was && was.viewed)) FILES_UI.fold.add(f.path);
     else if (was && was.viewed && !f.viewed) FILES_UI.fold.delete(f.path);
   }
   PR_FILES = { number, base, askedBase: baseSha, baseSha: body.base || baseSha, head: body.head || asked, asked, at: now(), files };
