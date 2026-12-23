@@ -6,7 +6,16 @@ import time
 import uuid
 from pathlib import Path
 
-from pullman import agents, converge, conversations, sessions, settings, state, workflow
+from pullman import (
+    agent_driver,
+    agents,
+    converge,
+    conversations,
+    sessions,
+    settings,
+    state,
+    workflow,
+)
 from pullman.actions.claude import resumable_conversation
 from pullman.agent_driver import (
     AgentError,
@@ -449,7 +458,7 @@ def controls():
     host.run(args, "invalid")
     assert host.flow.status == "failed" and not parent.sent
     host.saved = {"conversation": "c", "run": "r"}
-    with patch("pullman.converge.write_json", side_effect=OSError("disk full")):
+    with patch("pullman.agent_driver.write_json", side_effect=OSError("disk full")):
         try:
             host.run(args, "unsaved")
         except OSError:
@@ -606,12 +615,13 @@ def crashed(provider, disk_full=False):
     parent._emit("approval.request", turn="t", request="own", kind="command")
     seen = rejoined(parent) if provider == agents.ANTIGRAVITY else None
     refusal = OSError("disk full") if disk_full else None
-    with patch("pullman.converge.write_json", wraps=converge.write_json, side_effect=refusal):
+    write = agent_driver.write_json
+    with patch("pullman.agent_driver.write_json", wraps=write, side_effect=refusal):
         host.attach("c1", seen=seen)
     assert converge.of(parent) is host
-    assert converge.hosted(parent.session, "c1")["stop"] == (
-        "running" if disk_full else "interrupted"
-    )
+    on_disk = json.loads(host.path.read_text())["stop"]
+    assert on_disk == ("running" if disk_full else "interrupted")
+    assert converge.hosted(parent.session, "c1")["stop"] == "interrupted"
     events = parent.log.read(before)
     # The roles that could not be stopped stay recorded, each with a notice.
     assert host.saved["roles"] == roles[:-1]
@@ -1361,24 +1371,63 @@ def unsent_report():
         assert not busy.thread.is_alive() and len(parent.sent) == count, (rest, parent.sent)
         assert bool(converge.hosted(parent.session, "c5")["report"]) == (not count), rest
 
-    # The disk fills after the last role ended.
-    def refusal(_path, saved):
-        if saved.get("stop") == "ready":
-            raise OSError("disk full")
-        return DEFAULT
+    def filled(clearing):
+        """Refuses the record of the finished run, or only the one that clears its report."""
 
-    before = parent.log.seq
-    write = patch("pullman.converge.write_json", wraps=converge.write_json, side_effect=refusal)
-    with patch("pullman.converge.tree_hash", return_value="same"), write:
+        def refusal(_path, saved):
+            if saved.get("stop") == "ready" and not (clearing and saved["report"]):
+                raise OSError("disk full")
+            return DEFAULT
+
+        write = agent_driver.write_json
+        return patch("pullman.agent_driver.write_json", wraps=write, side_effect=refusal)
+
+    def finished():
+        """Runs to the end and hands over the result."""
         parent, host = live()
         parent.now = "idle"
         host.thread.join(10)
-    assert not host.thread.is_alive() and len(parent.sent) == 1, parent.sent
-    assert host.saved["stop"] == "ready" and not host.saved["report"], host.saved
-    assert converge.hosted(parent.session, "c5")["stop"] == "running"
-    assert not [e for e in parent.log.read(before) if e["type"] == "notice"]
-    assert not attached().sent
-    assert converge.hosted(parent.session, "c5")["stop"] == "interrupted"
+        assert not host.thread.is_alive() and len(parent.sent) == 1, parent.sent
+        return parent, host
+
+    def on_disk():
+        saved = json.loads(host.path.read_text())
+        return saved["stop"], bool(saved.get("report"))
+
+    # The disk fills after the last role ended, or once the agent has the result. Space returns
+    # before the board stops, or only after.
+    retry = patch.object(agent_driver, "HELD_RETRY", 0.05)
+    with patch("pullman.converge.tree_hash", return_value="same"), retry:
+        for clearing, space in ((False, True), (False, False), (True, True), (True, False)):
+            case = clearing, space
+            before = parent.log.seq
+            with filled(clearing):
+                parent, host = finished()
+                assert on_disk() == (("ready", True) if clearing else ("running", False)), case
+                kept = converge.hosted(parent.session, "c5")
+                assert kept["stop"] == "ready" and not kept["report"], (case, kept)
+                if not space:
+                    agent_driver._unsaved.clear()
+            since = time.monotonic()
+            while space and on_disk() != ("ready", False):
+                assert time.monotonic() - since < 10, (case, on_disk())
+                time.sleep(0.02)
+            agent_driver._unsaved.clear()
+            assert not [e for e in parent.log.read(before) if e["type"] == "notice"], case
+            sent = attached().sent
+            assert len(sent) == (clearing and not space), (case, sent)
+            stop = "ready" if clearing or space else "interrupted"
+            assert on_disk() == (stop, False), case
+
+        # A retry never replaces the record of a newer run.
+        with filled(False):
+            parent, host = finished()
+            assert agent_driver._unsaved
+            converge.Host(parent, root, "41", None, None).attach("c6", fresh=True)
+            newer = host.path.read_text()
+        time.sleep(0.3)
+        assert host.path.read_text() == newer
+        assert converge.hosted(parent.session, "c6")
 
 
 unsent_report()
