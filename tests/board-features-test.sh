@@ -386,6 +386,7 @@ for bad, what in (
     (button() + button(), "duplicate id"), (button(label=" "), "blank label"), (button(command="/a {head}"), "unknown field"),
     ("[[actions.buttons]]\nid = \"audit\"\nlabel = \"PR Audit\"\n", "missing command"), ("buttons = \"audit\"\n", "not a list"),
     (button(extra="run = \"gh pr ready {pr}\"\n"), "command and run"), (button(extra="when = \"merged\"\n"), "unknown when"),
+    (button(extra="when = \"waiting\"\n"), "typed waiting"),
     ("[[actions.buttons]]\nid = \"ship\"\nlabel = \"Ship\"\nrun = \"ship {sha}\"\n", "unknown run field"),
     (button(extra="confirm = \"Ship {sha}?\"\n"), "unknown confirm field"),
 ):
@@ -412,7 +413,7 @@ expect "buttons (ActionButton(id='audit', label='PR Audit', hint='look', run='',
 expect "buttons on True" "and a configured button turns on no feature"
 expect 'run gh pr ready {pr} && gh pr comment {pr} --body "/self-reviewed {head}" | draft Ship #{pr}? | {}' \
 	"a button can run a command instead, naming the head commit, limited to drafts and asking first, and types nothing"
-for what in "built-in id" "open id" "main id" "board session id" "uppercase id" "hyphen id" "duplicate id" "blank label" "unknown field" "missing command" "not a list" "command and run" "unknown when" "unknown run field" "unknown confirm field"; do
+for what in "built-in id" "open id" "main id" "board session id" "uppercase id" "hyphen id" "duplicate id" "blank label" "unknown field" "missing command" "not a list" "command and run" "unknown when" "typed waiting" "unknown run field" "unknown confirm field"; do
 	expect "refused $what" "a button is refused for: $what"
 done
 

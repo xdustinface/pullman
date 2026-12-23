@@ -279,7 +279,7 @@ Buttons of your own. A button with `command` is drawn after Rebase and starts a 
 | `label` | The button's text |
 | `command` | What it types, with the same `{pr}`, `{base}` and `{branch}` |
 | `run` | Instead of `command`, a shell command the board runs, which may also name `{head}`, the pull request's head commit. `GH_REPO` is set to `[github] repo`, so `gh` acts on the board's repository |
-| `when` | Optional. `"draft"` or `"ready"` draws the button only on a pull request in that state, and the board refuses it on any other. `"waiting"` draws it only on your own pull request that is not a draft, while a `[[github.steps]]` step that names the button has its `waiting_label` on |
+| `when` | Optional. `"draft"` or `"ready"` draws the button only on a pull request in that state, and the board refuses it on any other. `"waiting"` draws it only on your own pull request that is not a draft, while a `[[github.steps]]` step that names the button has its `waiting_label` on, and it needs `run` |
 | `confirm` | Optional question asked before a press, with the same fields as `run` |
 | `hint` | Optional text shown on hover |
 

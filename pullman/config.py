@@ -1370,6 +1370,8 @@ def _buttons(entries: object, where: str) -> list[tuple[ActionButton, str | None
             raise ConfigError(f"{where}: button {bid} needs either a command or a run, not both")
         if values["when"] and values["when"] not in BUTTON_WHEN:
             raise ConfigError(f"{where}: button {bid}'s when must be {' or '.join(BUTTON_WHEN)}")
+        if values["when"] == "waiting" and not values["run"]:
+            raise ConfigError(f'{where}: button {bid} has when = "waiting", which needs a run')
         for key in ("run", "confirm"):
             _template(where, f"button {bid}'s {key}", values[key], RUN_FIELDS)
         command = (
