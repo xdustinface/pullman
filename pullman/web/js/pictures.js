@@ -75,6 +75,9 @@ async function loadText(url) {
 // Whether `text` is quick to draw as Markdown. The link patterns take quadratic time on a line.
 const drawable = text => text.split("\n").reduce((sum, line) => sum + line.length ** 2, 0) < 1e8;
 
+// A relative link would open against the board's address, not beside the file, so it is drawn as text.
+const viewerMarkdown = text => mdBlocks(text).replace(/<a href="(?!(?:https?|mailto):)[^"]*"[^>]*>/gi, "<a>");
+
 /* What the stage holds for a file of `kind`. `loaded` is a picture's size in pixels or a text,
    and null when it could not be read. */
 function viewerBody(kind, url, name, look, loaded) {
@@ -89,7 +92,7 @@ function viewerBody(kind, url, name, look, loaded) {
   if (loaded === null) return `<p>${kind === "image" ? PICTURE_UNSHOWN : FILE_UNREAD}</p>`;
   if (kind === "image") return `<img src="${src}" alt="${title}" draggable="false">`;
   if (!loaded) return "<p>This file is empty.</p>";
-  return kind === "markdown" && drawable(loaded) ? `<article class="picfile sheet md" tabindex="0">${mdBlocks(loaded)}</article>`
+  return kind === "markdown" && drawable(loaded) ? `<article class="picfile sheet md" tabindex="0">${viewerMarkdown(loaded)}</article>`
     : `<pre class="picfile sheet" tabindex="0">${esc(loaded)}</pre>`;
 }
 

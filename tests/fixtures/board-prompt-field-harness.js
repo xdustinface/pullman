@@ -575,6 +575,10 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("a page is framed with no permission at all, and a PDF by the browser's own viewer",
     body("a.html").includes(`<iframe class="picfile sheet" sandbox="" src="/f?a&amp;b"`) && body("a.pdf").includes("<iframe") && !body("a.pdf").includes("sandbox"));
   check("Markdown is drawn and a text shown as it is, both escaped", body("a.md", "# Hi <b>").includes("<h2>Hi &lt;b&gt;</h2>") && body("a.log", "# <b>").includes("># &lt;b&gt;</pre>"));
+  const linked = target => body("a.md", `[Label](${target})`);
+  check("a link in Markdown opens only a web or mail address, and any other is drawn as text",
+    ["#results", "details.md", "//host/y"].every(to => !linked(to).includes("href") && linked(to).includes(">Label</a>"))
+    && ["https://host/y", "mailto:a@host"].every(to => linked(to).includes(`<a href="${to}"`)), linked("#results"));
   check("Markdown whose lines are too long to draw quickly is shown as text", body("a.md", "Hi").startsWith("<article")
     && body("a.md", "[".repeat(20000)).startsWith("<pre") && body("a.md", `${"[".repeat(2000)}\n`.repeat(30)).startsWith("<pre"));
   check("a video plays, and an empty, missing or unknown file says so", body("a.mp4").includes("<video") && body("a.txt", "").includes("empty")
