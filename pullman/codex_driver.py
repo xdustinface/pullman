@@ -195,7 +195,7 @@ def _masked(payload: bytes, key: bytes) -> bytes:
     return (int.from_bytes(payload, "big") ^ int.from_bytes(stream, "big")).to_bytes(size, "big")
 
 
-class _WebSocket:
+class WebSocket:
     """JSON-RPC as WebSocket text messages, as the daemon's control socket speaks it."""
 
     def __init__(self, pipe: Pipe):
@@ -229,21 +229,24 @@ class _WebSocket:
     def send(self, text: str, deadline: float | None = None) -> None:
         self.pipe.write(ws_frame(0x1, text.encode()), deadline)
 
-    def recv(self) -> str | None:
-        """Returns the next text message, or None once the daemon closed. Raises `ValueError`."""
+    def recv(self, deadline: float | None = None) -> str | None:
+        """Returns the next text message, or None once the daemon closed.
+
+        Raises `ValueError`, and `TimeoutError` at `deadline`.
+        """
         message = bytearray()
         # The frames of the message under way. Control frames can come between them.
         frames = 0
         while frames < FRAME_LIMIT:
             try:
-                first, second = self.pipe.exact(2)
+                first, second = self.pipe.exact(2, deadline)
             except EOFError:
                 return None
             size = second & 0x7F
             if size == 126:
-                (size,) = struct.unpack(">H", self.pipe.exact(2))
+                (size,) = struct.unpack(">H", self.pipe.exact(2, deadline))
             elif size == 127:
-                (size,) = struct.unpack(">Q", self.pipe.exact(8))
+                (size,) = struct.unpack(">Q", self.pipe.exact(8, deadline))
             opcode = first & 0x0F
             if opcode >= 8:
                 if opcode not in (8, 9, 10) or not first & 0x80 or size > 125:
@@ -252,8 +255,8 @@ class _WebSocket:
                 raise ValueError("Codex sent a frame out of order")
             elif len(message) + size > MESSAGE_LIMIT:
                 raise ValueError("Codex message too large")
-            key = self.pipe.exact(4) if second & 0x80 else b""
-            payload = self.pipe.exact(size)
+            key = self.pipe.exact(4, deadline) if second & 0x80 else b""
+            payload = self.pipe.exact(size, deadline)
             if key:
                 payload = _masked(payload, key)
             if opcode == 0x8:
@@ -553,7 +556,7 @@ class CodexDriver(Emitter):
         self.mode: dict = {}
         self._state = "exited"
         self._proc: subprocess.Popen | None = None
-        self._channel: JsonLines | _WebSocket | None = None
+        self._channel: JsonLines | WebSocket | None = None
         self._replies = Replies()
         self._conn = ""
         self._pending: dict[str, tuple] = {}
@@ -1348,14 +1351,14 @@ class CodexDriver(Emitter):
     def _join_daemon(self, cwd: Path | None) -> None:
         """Connects to the account's daemon, starting it first when it is installed but down."""
         try:
-            self._spawn(self.proxy_argv, _WebSocket, cwd)
+            self._spawn(self.proxy_argv, WebSocket, cwd)
             return
         except AgentError:
             self._close()
             if not daemon_installed(self.home):
                 raise
         start_daemon(self.daemon_argv)
-        self._spawn(self.proxy_argv, _WebSocket, cwd)
+        self._spawn(self.proxy_argv, WebSocket, cwd)
 
     def _spawn(self, argv: list[str], channel, cwd: Path | None) -> None:
         proc = start_child(argv, cwd)
