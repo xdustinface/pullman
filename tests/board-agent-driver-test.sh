@@ -2556,7 +2556,7 @@ try:
     check("after Claude changed its mode", board)
     # A restarted board has no copies, and gets them from the host.
     driver.detach()
-    agent_driver._copied_meta.clear()
+    agent_driver._copied.clear()
     if agent_driver.load_meta(name) != json.loads(before):
         raise SystemExit("the disk was not full")
     driver = ClaudeDriver.rejoin(name)

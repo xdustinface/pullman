@@ -1398,7 +1398,7 @@ def unsent_report():
     def filled(clearing):
         """Refuses the record of the finished run, or only the one that clears its report."""
 
-        def refusal(_path, saved):
+        def refusal(_path, saved, **_options):
             if saved.get("stop") == "ready" and not (clearing and saved["report"]):
                 raise OSError("disk full")
             return DEFAULT
