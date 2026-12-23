@@ -5,6 +5,10 @@
 <h1 align="center">Pullman</h1>
 
 <p align="center">
+  <strong>Everything you build, in one window.</strong>
+</p>
+
+<p align="center">
   <a href="https://github.com/xdustinface/pullman/actions/workflows/ci.yml"><img src="https://github.com/xdustinface/pullman/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.11%2B-3776ab" alt="Python 3.11+"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-288564" alt="Apache 2.0 license"></a>
@@ -12,117 +16,139 @@
 
 <p align="center">
   <a href="#quick-start"><strong>Quick start</strong></a> ·
-  <a href="#tasks-and-agent-sessions">Agent sessions</a> ·
-  <a href="#the-merge-queue">Merge queue</a> ·
-  <a href="#multiple-repositories">Multiple repositories</a> ·
+  <a href="#agents">Agents</a> ·
+  <a href="#tasks-and-sessions">Tasks and sessions</a> ·
+  <a href="#pull-requests">Pull requests</a> ·
   <a href="docs/configuration.md">Configuration</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-Pullman is a local dashboard for GitHub pull requests, Claude Code, and Codex. See which branches are ready for review, answer an agent’s question, and open the conversation that led to a change.
+Pullman is an all-in-one AI development environment that runs on your own machine. Every repository, every agent session and your work on GitHub share one window. Give an agent a task, answer what it asks, review the pull request it opens and merge it, without leaving Pullman.
 
-Each repository gets its own board. If you work across several, **Needs you** can collect questions, approvals, and pull requests ready to merge from all of them.
+It works with **Claude Code**, **Codex** and **Google Antigravity**, on macOS and Linux. It is free and open source.
 
 ![Pullman opens PR #412 from the merge queue, follows the conversation and checks, browses changed files, shows a Rust diff, and switches to Tasks.](assets/tour.gif)
 
 <p align="center">
   <em>From the merge queue to the code behind paginated search.</em><br>
   <a href="assets/board.png">View a still image</a> ·
-  <a href="#try-the-demo">Try the demo locally</a> ·
+  <a href="#try-the-demo">Try the demo</a> ·
   <a href="https://pullman.dustinface.me">Website</a>
 </p>
 
+## What is inside
+
+- **Every repository at once.** Each one gets its own board on its own tab. **Needs you** collects the questions, plans and permission requests from all of them.
+- **A session for every pull request.** Its agent knows the change and answers when you ask. The task that wrote the code is one click away, and it links back to every pull request it opened.
+- **Sessions that stay alive.** They keep working in the background after you close the window. Read one as a conversation or in its own terminal, and switch whenever you like.
+- **Tasks sorted your way.** Group them by stage, by your own categories, or by when you last opened them.
+- **GitHub, built in.** Search pull requests and issues, answer comments, review a diff line by line, open the log of a failed check and run it again.
+- **Help with the rest.** Ask **Chat** about the code, let **Converge** review and fix a pull request, and let the **coordinator** keep the queue moving.
+
 ## Quick start
 
-**[Desktop downloads](https://github.com/xdustinface/pullman/releases)** · [Installation and updates](docs/getting-started.md#the-desktop-app)
-
-Choose the latest stable release or the experimental **Nightly** prerelease. Desktop builds include Python. Look for the Apple silicon DMG or Linux x86-64 AppImage under **Assets**. If no desktop build is published yet, use the source instructions below.
-
-### Run from source
-
-On **macOS or Linux**, you need **Python 3.11+** and **Git**. The board runs from the clone with the Python standard library.
+On **macOS or Linux**, you need **Python 3.11+**, **Git** and the [GitHub CLI](https://cli.github.com/).
 
 ```bash
 git clone https://github.com/xdustinface/pullman.git ~/pullman
-```
-
-### Try the demo
-
-Explore a fictional repository in your browser without a server, a GitHub login, or a coding agent.
-
-```bash
-python3 -m webbrowser "file://$HOME/pullman/pullman/web/index.html?fixture=1"
-```
-
-Open PR `#412` in the **Merge queue** to see the search pagination change from the tour. Under **Files changed**, switch between a unified and a split diff. The demo enables optional features so you can try them before configuring your board.
-
-### Connect a GitHub repository
-
-Install the [GitHub CLI](https://cli.github.com/). Choose a **trusted checkout** and review its `.pullman.toml` and any scripts it calls before starting a board. Some commands run on refresh.
-
-```bash
 python3 ~/pullman setup
 ```
 
-1. Sign in to GitHub if prompted, then choose your repositories and checkout folders. Pullman can clone a repository for you.
-2. Add a Claude Code, Codex, or Google Antigravity account, or choose **Continue without one** to browse issues and review pull requests.
-3. Open your board and select a pull request to see its conversation, checks, and changed files.
+Setup opens in your browser.
 
-Setup saves personal settings under `~/.config/pullman/`. To reopen a board, run `python3 ~/pullman` from inside that project’s checkout. Press `Ctrl+C` in the terminal to stop the board.
+1. Sign in to GitHub, unless you already are.
+2. Pick your repositories. **Choose only ones you trust**, because a project's `.pullman.toml` can name commands that run as you, some of them on every refresh.
+3. Confirm their folders. Pullman finds your checkouts and can clone a missing one.
+4. Add a Claude Code, Codex or Google Antigravity account, or choose **Continue without one** to browse issues and review pull requests.
 
-[Getting started](docs/getting-started.md) · [Install the `pullman` command](docs/getting-started.md#install) · [Desktop app](docs/getting-started.md#the-desktop-app) · [FAQ](docs/faq.md)
+Then your first board opens. Setup saves its settings under `~/.config/pullman/` and writes nothing into your repositories. To open a board again, run `python3 ~/pullman` from inside that project's checkout. `Ctrl+C` stops it.
 
-## Tasks and agent sessions
+[Getting started](docs/getting-started.md) · [Install the `pullman` command](docs/getting-started.md#install) · [Pull request skills](docs/getting-started.md#pull-request-skills) · [FAQ](docs/faq.md)
 
-A **Task** card links your original prompt to the conversation and the pull requests it produced. If an investigation into slow search leads to separate API and client changes, you can follow both branches from the same card.
+### Every repository in one window
 
-- **Start from an issue.** Select issues in **Issues** and add them to **Tasks**. Give each its own card or group related issues into one conversation. You can also save a new prompt for later.
-- **Pick up a conversation.** In **Agent view**, read your messages and the agent’s answers. Expand a turn to inspect commands and edits, approve a request inline, or add a follow-up to **Up next**.
-- **Find a task again.** Use **Columns by** to group cards by stage, category, creation date, or when you last opened them. Press `/` in **Tasks** to search by prompt, last reply, or pull request.
-
-For [agent sessions](docs/getting-started.md#sessions), install the Claude Code or Codex CLI and add an account in setup or **Settings → Accounts**, on a subscription or [paying by API usage](docs/configuration.md#accounts). Pullman uses accounts you add there. The status bar shows the active account and its usage limits. Only the embedded terminal requires [zmx](https://github.com/neurosnap/zmx).
-
-For **Gemini 4 Neon**, install [Antigravity CLI](https://antigravity.google/docs/cli/), link your Google subscription in **Settings → Accounts**, then choose **Gemini 4 Neon** when you create a task card. [Google setup and limits](docs/configuration.md#google-antigravity)
-
-## The merge queue
-
-**Needs you** shows where work is waiting for a decision. Open an item to answer a session’s question, inspect a command awaiting approval, or review a pull request that’s ready to merge.
-
-Each pull request card tracks review, checks, and merge conflicts separately. By default, a reviewer’s request for changes keeps a branch in **In progress** even when CI is green. You can also use [local test results](docs/configuration.md#gate) or add [custom checks](docs/configuration.md#githubsteps).
-
-### Review a change
-
-The **Pull requests** tab lets you search open, merged, and closed pull requests across all authors. A project can also define a [**To review** tab](docs/configuration.md#review).
-
-| In an open pull request | What you can do |
-| --- | --- |
-| **Conversation** | Use `n` and `p` to move between open threads. Follow a comment to the line it refers to, reply, or resolve it. |
-| **Checks** | Inspect individual jobs, open their logs, and rerun a failed GitHub Actions job. |
-| **Files changed** | Compare changes side by side or in one column, pictures, videos and PDFs included. For a large diff, choose **Show it** to reveal the patch. |
-
-Reviews and replies use the GitHub account signed in to `gh`.
-
-### Optional automation
-
-[**Converge**](plugin/skills/converge/SKILL.md) reviews one branch in a separate agent session, fixes findings, and runs the project’s checks. If it needs a decision, you can return to the question from **Needs you**. See [pull request skills](docs/getting-started.md#pull-request-skills) for setup.
-
-The [**coordinator**](docs/configuration.md#coordinator) follows the branches in **Coordinated**, requests rebases, and suggests a merge order. Move a card to **WIP** to leave it out of future passes. Automatic merging is off by default. The coordinator can still start sessions, so [review outside contributions safely](docs/security.md#reviewing-outside-contributions) before checking out a contributor’s branch.
-
-## Multiple repositories
-
-The optional [multi-repository host](docs/getting-started.md#every-repo-on-one-page) puts your boards in one window. This preview needs **Rust** and a Pullman clone. It builds on first use and starts the boards shown on the tab bar.
+With [Rust](https://rustup.rs) installed, this puts all your boards on tabs. It builds a small program the first time.
 
 ```bash
 python3 ~/pullman host
 ```
 
-Drag tabs to reorder repositories. Each tab keeps your place, even if you leave a diff open while you answer a question elsewhere. Switch **Needs you** between the current repository and all repositories, or choose a destination repo when creating a new task.
+### The desktop app
 
-The host [shares settings](docs/configuration.md#settings-every-repo-shares) such as the default model and effort, editor, and keyboard shortcuts. Set your appearance and model defaults across repos or override them per board. Permissions and coordinator merges stay local to each board.
+The app shows every repository in one window and brings its own Python. It runs on Macs with Apple silicon and on Linux with x86-64. Look under [Releases](https://github.com/xdustinface/pullman/releases) for the latest stable version or the experimental **Nightly**. If there is no download yet, run Pullman from source as above. [Installation and updates](docs/getting-started.md#the-desktop-app)
+
+### Try the demo
+
+This opens a made-up repository in your browser, without a server, a GitHub login or an agent.
+
+```bash
+python3 -m webbrowser "file://$HOME/pullman/pullman/web/index.html"
+```
+
+Open pull request `#412` to see the search change from the tour. The red warnings belong to the demo, which also plays through a failed GitHub refresh and a machine under load.
+
+## Agents
+
+Choose the agent, the model and the effort level for each task, or set defaults for each kind of job in **Settings → Models**. Sessions run on the accounts you add in setup or **Settings → Accounts**, on a subscription or [paying by API usage](docs/configuration.md#accounts). The status bar shows how much of each plan is used.
+
+To run sessions, install [Claude Code](https://docs.anthropic.com/en/docs/claude-code), [Codex](https://github.com/openai/codex) or the [Antigravity CLI](https://antigravity.google/docs/cli/). Not every agent does everything yet.
+
+| Feature | Claude Code | Codex | Google Antigravity |
+| --- | --- | --- | --- |
+| Tasks | Yes | Yes | Yes, with Gemini 4 Neon |
+| A pull request's own session | Yes | Yes | No |
+| Agent view | Yes | Yes | Yes |
+| Terminal view | Yes | Yes | No |
+| Converge | Yes | Yes | Yes |
+| Chat and the coordinator | Yes | No | No |
+| Payment | Subscription or API usage | Subscription or API usage | [Google subscription](docs/configuration.md#google-antigravity) |
+
+The terminal view and the coordinator also need [zmx](https://github.com/neurosnap/zmx), which keeps terminals alive. Converge on Codex and Antigravity needs Node.js.
+
+## Tasks and sessions
+
+A **task** holds your prompt and everything that came of it: the conversation, the branch and the pull requests. If a look into slow search ends in one change to the API and another to the web app, you can follow both from the same card, and each of them leads back to it.
+
+- **Start one** from a prompt, from issues you select in **Issues**, or from an answer in **Chat**. Run it now or save it for later.
+- **Talk to it.** In **Agent view**, open a turn to inspect its commands and edits, approve a request with a button, and line up follow-ups in **Up next**. Switch to **Terminal** for the agent's own screen.
+- **Find it again.** **Columns by** groups the cards by stage, category, creation date, or when you last opened them. Press `/` to search by prompt, last reply or pull request.
+- **Keep what it made.** Reports, pictures and builds collect under **Artifacts** beside the session, and documents and media open right there.
+
+## Pull requests
+
+**Needs you** lists what waits for a decision: a question, a plan, a command to allow, or a pull request that is ready to merge. Open an item to answer it.
+
+Beside it, the merge queue shows your open pull requests with their review, checks and merge state. By default, a reviewer's request for changes keeps a branch in **In progress** even when its checks are green. You can also use [local test results](docs/configuration.md#gate) or add [custom checks](docs/configuration.md#githubsteps).
+
+| In an open pull request | What you can do |
+| --- | --- |
+| **Session** | Ask the agent that looks after this pull request, or have it fix something. |
+| **Conversation** | Use `n` and `p` to move between open threads. Reply, react, resolve a thread or follow a comment to its line. |
+| **Commits** | Step through the commits with their messages, checks and diffs. |
+| **Checks** | Inspect individual jobs, open their logs and rerun a failed GitHub Actions job. |
+| **Files changed** | Compare changes side by side or in one column, pictures, videos and PDFs included. Comment on a line, then approve or request changes. |
+
+The buttons **Review**, **Fix**, **Converge**, **Rebase** and **Merge** hand the job to an agent. They come with Pullman's Claude Code plugin, so [set that up](docs/getting-started.md#pull-request-skills) first, or [name your own commands](docs/configuration.md#actions). **Merge** stops when a check failed, a required review is missing or the branch has conflicts.
+
+**Pull requests** and **Issues** search everything in the repository, open or closed, by any author. In an issue you can comment, change its labels and milestone, or close it. A project can also define a [**To review** tab](docs/configuration.md#review). Comments and reviews use the GitHub account signed in to `gh`.
+
+### Chat, Converge and the coordinator
+
+- **Chat** answers questions about your project. It reads the code, the board and the public web, and [changes nothing](docs/security.md#chat). **Turn into a task** hands an answer over to an agent.
+- [**Converge**](plugin/skills/converge/SKILL.md) reviews a pull request, fixes what it finds, reviews again and runs the project's checks. If it needs a decision, its question waits in **Needs you**.
+- The [**coordinator**](docs/configuration.md#coordinator) looks after the pull requests in **Coordinated**, asks for rebases and suggests a merge order. Move a card to **WIP** to keep it to yourself. It merges by itself only if you switch that on.
+
+Converge and the coordinator start agent sessions, so [review outside contributions safely](docs/security.md#reviewing-outside-contributions) before you check out a contributor's branch.
+
+## Several repositories
+
+In the desktop app and with `python3 ~/pullman host`, each tab keeps its place, even if you leave a diff open to answer a question elsewhere. Switch **Needs you** between one repository and all of them, start a task in any of them, and pause one or all when you need the machine for yourself.
+
+All repositories [share settings](docs/configuration.md#settings-every-repo-shares) such as the editor and the keyboard shortcuts. Choose the look and the models once for all of them, or differently for one. Permission prompts and coordinator merges stay with each repository. [More about the tabs](docs/getting-started.md#every-repo-on-one-page)
 
 ## Project settings
 
-Pullman reads `.pullman.toml` from the main checkout. You can share that file with the project and keep [personal overrides](docs/configuration.md#where-the-file-lives) in `~/.config/pullman/`.
+Pullman reads `.pullman.toml` from the main checkout. You can share that file with the project and keep [personal overrides](docs/configuration.md#where-the-file-lives) in `~/.config/pullman/`. [**Settings → Repository**](docs/configuration.md#edit-configuration-in-settings) edits the common settings in either file and shows the change before it saves.
 
 For example, this adds a **Docs** step to each pull request card, using the result of an existing GitHub check named `Build documentation`.
 
@@ -132,13 +158,11 @@ name = "Docs"
 check = "Build documentation"
 ```
 
-You can also configure [session commands and custom buttons](docs/configuration.md#actions), show [worktrees](docs/configuration.md#worktrees) and [build lanes](docs/configuration.md#pools), or [run a branch on a device or simulator](docs/configuration.md#appruns). A script that prints JSON can supply a [custom panel](docs/configuration.md#providers).
-
-See the [example configuration](pullman/board.example.toml) for the full list.
+You can also configure [session commands and custom buttons](docs/configuration.md#actions), show [worktrees](docs/configuration.md#worktrees) and [build lanes](docs/configuration.md#pools), or [run a branch on a device or simulator](docs/configuration.md#appruns). A script that prints JSON can supply a [custom panel](docs/configuration.md#providers). The [example configuration](pullman/board.example.toml) lists everything.
 
 ## Trust and security
 
-Pullman listens on `127.0.0.1`. Keep the launch URL private and read a project’s `.pullman.toml` before starting its board. Configured commands and agents run with your permissions. Read the [security model](docs/security.md) or [report a vulnerability privately](SECURITY.md).
+Pullman runs on your machine and listens on `127.0.0.1` only. There is no Pullman account and no telemetry. Keep the launch URL private and read a project's `.pullman.toml` before you start its board, because configured commands and agents run with your permissions. Read the [security model](docs/security.md) or [report a vulnerability privately](SECURITY.md).
 
 ## Contributing
 
