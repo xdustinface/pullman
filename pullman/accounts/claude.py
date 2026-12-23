@@ -73,7 +73,6 @@ PLANS = {
     "team": "Team",
     "enterprise": "Enterprise",
 }
-API_BILLING = "API billing"
 # The windows that hold for every model, by the name Claude gives them.
 WINDOWS = {"five_hour": "5 hours", "seven_day": "Weekly"}
 # The weekly windows of one model that have a field of their own, beside the `model_scoped` list.
@@ -97,6 +96,7 @@ class ClaudeAccounts(Provider):
     id = agents.CLAUDE
     label = "Claude"
     home_env = "CLAUDE_CONFIG_DIR"
+    api_plan = "API billing"
     login_env = (
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
@@ -120,15 +120,16 @@ class ClaudeAccounts(Provider):
     def command(self) -> list[str]:
         return shlex.split(agents.command(agents.CLAUDE))
 
-    def sign_in_argv(self, email: str = "") -> list[str]:
-        return [*self.command(), "auth", "login", *(("--email", email) if email else ())]
+    def sign_in_argv(self, email: str = "", api: bool = False) -> list[str]:
+        words = [*self.command(), "auth", "login", *(("--console",) if api else ())]
+        return [*words, *(("--email", email) if email else ())]
 
-    def sign_in(self, home: Path, email: str, browser: BrowserSignIn) -> None:
+    def sign_in(self, home: Path, email: str, browser: BrowserSignIn, api: bool = False) -> None:
         # Claude opens the page itself. The address it prints is for a browser that cannot
         # reach this machine, and ends in a code to paste back.
         said = ""
         try:
-            argv, env = self.sign_in_argv(email), self.env(home)
+            argv, env = self.sign_in_argv(email, api), self.env(home)
             with running(argv, env, stderr=subprocess.STDOUT) as proc:
                 lines = JsonLines(Pipe(proc))
                 while (line := browser.next_line(lines)) is not None:
@@ -185,7 +186,7 @@ class ClaudeAccounts(Provider):
             signed_in=True,
             email=email,
             identity=f"{_text(status.get('orgId'))}:{email}" if email else "",
-            plan=API_BILLING if billed else PLANS.get(tier, tier),
+            plan=self.api_plan if billed else PLANS.get(tier, tier),
             expires_at=_epoch(status.get("loginExpiresAt")),
             subscribed_at=_subscribed_at(home),
         )

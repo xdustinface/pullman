@@ -959,6 +959,35 @@ row = until(lambda: (r := checks.read().get(renewed)) and r["email"] == done["em
 print("rechecked", row["state"], row["plan"])
 print("stopped", host.stop())
 
+# Accounts that pay by API usage: Claude signs in to its Console, and Codex takes a key.
+host = Host("console@example.org")
+before = homes("claude"), homes("codex"), listed()
+print("console", host.said(op="add", provider="claude", api=True))
+at = until(lambda: (s := host.shown()) and s["takes_code"] and s, "a code")
+host.said(op="code", code="right")
+paying = [host.step("done")]
+print("console kind", at["api"], at["takes_key"])
+print("key", host.said(op="add", provider="codex", api=True))
+at = until(lambda: (s := host.shown()) and s["takes_key"] and s, "a key")
+print("key page", at["api"], at["url"], host.said(op="code", code="sk-proj-***host1"))
+host.said(op="code", code="sk-proj-fake0000000000host1")
+paying.append(host.step("done"))
+rows = [until(lambda: checks.read().get(p["signed"]), "its first check") for p in paying]
+print("paying", [(r["state"], r["email"], r["plan"], r["usage"]["limits"], r["error"]) for r in rows])
+print("plans", {p["id"]: p["api_plan"] for p in host.call()[1]["accounts"]["data"]["providers"]})
+held = [store.root() / "accounts/codex" / paying[1]["signed"] / name for name in (".key", ".daemon")]
+held[1].write_text(held[0].read_text())
+for key, step in (("sk-refused-fake0000000host", "failed"), ("sk-proj-fake0000000000host2", "done")):
+    host.said(op="sign_in", provider="codex", account=paying[1]["signed"])
+    until(lambda: (s := host.shown()) and s["takes_key"], "a key again")
+    host.said(op="code", code=key)
+    at = host.step(step)
+    print("new key", at["error"] or at["email"], [f.read_text()[-5:] for f in held])
+for paid in paying:
+    host.said(op="remove", provider=paid["provider"], account=paid["signed"])
+print("paying gone", (homes("claude"), homes("codex"), listed()) == before)
+print("stopped", host.stop())
+
 # The account in use goes when it is the last one, and takes its pick with it. The first one
 # added after it is in use at once, and may be the login the terminal has.
 host = Host("own@example.org")
@@ -984,7 +1013,7 @@ print("own login kept", (home / ".claude/.login").read_text())
 print("stopped", host.stop())
 everything = "".join(heard) + "".join(
     f.read_text(errors="replace") for f in [*(state.state_root() / ".host").glob("*"), *store.root().glob("*.json")] if f.is_file())
-print("code kept nowhere", "right" not in everything and "repeat-fake-code" not in everything)
+print("code kept nowhere", not any(c in everything for c in ("right", "repeat-fake-code", "sk-proj-fake")))
 PY
 )
 expect "add 200 finish signing in to Claude in your browser" "adding a Claude account through the host starts its sign-in"
@@ -1015,6 +1044,17 @@ expect "renewing claude-cccccc True page@example.org" "signing in again works th
 expect "renewed [('home@example.org', 'Max 20x'), ('page@example.org', 'Pro')]" "its email and plan are the new login's"
 expect "the rest True True True True claude-aaaaaa" "with no second entry, and every other account and the one in use as before"
 expect "rechecked ok Pro" "and it is checked at once"
+expect "console 200 finish signing in to Claude in your browser" "adding a Claude account that pays by usage starts its Console sign-in"
+expect "console kind True False" "and the page reads which kind it is"
+expect "key 200 paste an API key to sign in to Codex" "adding a Codex account that pays by usage asks for an API key"
+expect "key page True https://platform.openai.com/api-keys 400 that key is shortened. The whole key is shown only once, when you make it" \
+    "names the page that makes one, and refuses a shortened key"
+expect "paying [('ok', 'console@example.org', 'API billing', [], ''), ('ok', 'sk-proj-***host1', 'API key', [], '')]" \
+    "both are checked, without a limit to show"
+expect "plans {'claude': 'API billing', 'codex': 'API key'}" "the page reads what such an account shows as its plan"
+expect "new key Codex refused: [API key] is not allowed ['host1', 'host1']" "a key Codex refuses is not repeated, and the old one stays"
+expect "new key sk-proj-***host2 ['host2', 'host2']" "a new key also reaches the daemon that runs the account's sessions"
+expect "paying gone True" "and both are removed again"
 expect "another 200 removed page@example.org claude-aaaaaa" "removing another account keeps the one in use"
 expect "last 200 removed work@example.org None None []" "the last Claude account can be removed while in use, which leaves none in use"
 expect "terminal 409 that account is not in the list any more 409 that account is not in the list any more" \
@@ -1022,7 +1062,7 @@ expect "terminal 409 that account is not in the list any more 409 that account i
 expect "first own@example.org True True None" "the first Claude account added is in use until another is picked, and may be the terminal's login"
 expect "own login kept own@example.org" "which the terminal keeps"
 expect "stopped 0" "the host stops cleanly after sign-ins"
-expect "code kept nowhere True" "a pasted code is never logged by the host or written to its files"
+expect "code kept nowhere True" "a pasted code or key is never logged by the host or written to its files"
 
 section "the settings every repo shares, put in one file by the host"
 out=$(HOST_BIN="$HOST_BIN" PULLMAN_STATE_ROOT="$(mktemp -d)" PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'

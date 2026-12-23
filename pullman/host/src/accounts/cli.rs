@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::ffi::CString;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::mem::MaybeUninit;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -12,6 +12,8 @@ use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use crate::accounts::websocket;
 
 /// How often a wait for the CLI's exit looks again.
 const EXIT_POLL: Duration = Duration::from_millis(20);
@@ -21,6 +23,17 @@ pub(super) struct Call {
     pub(super) argv: Vec<String>,
     pub(super) env: HashMap<String, String>,
     pub(super) cwd: PathBuf,
+}
+
+/// What a CLI writes.
+#[derive(Clone, Copy, PartialEq)]
+enum Output {
+    /// Lines on stdout.
+    Lines,
+    /// Lines on stdout and stderr.
+    Merged,
+    /// WebSocket messages on stdout. It reads them on its stdin too.
+    WebSocket,
 }
 
 /// The CLI ran out of time before it answered.
@@ -33,6 +46,7 @@ pub(super) struct Running {
     /// Whether the CLI was waited for, after which its pid can belong to another process.
     reaped: bool,
     stdin: Option<ChildStdin>,
+    output: Output,
     lines: Receiver<String>,
     deadline: Instant,
 }
@@ -46,7 +60,7 @@ impl Running {
         talk: bool,
         deadline: Instant,
     ) -> io::Result<Self> {
-        Self::spawn(call, extra, talk, false, deadline)
+        Self::spawn(call, extra, talk, Output::Lines, deadline)
     }
 
     /// Starts `call` as `start` does, reading what it writes to stderr as lines of its output
@@ -57,14 +71,30 @@ impl Running {
         talk: bool,
         deadline: Instant,
     ) -> io::Result<Self> {
-        Self::spawn(call, extra, talk, true, deadline)
+        Self::spawn(call, extra, talk, Output::Merged, deadline)
+    }
+
+    /// Starts `call` as `start` does, for a CLI that passes on what a WebSocket server says, and
+    /// returns once that server answered. Each message counts as a line.
+    pub(super) fn start_websocket(
+        call: &Call,
+        extra: &[&str],
+        deadline: Instant,
+    ) -> io::Result<Self> {
+        let mut running = Self::spawn(call, extra, true, Output::WebSocket, deadline)?;
+        running.write(websocket::OPENING.as_bytes())?;
+        // A server drops a connection that goes on before it answered.
+        match running.recv() {
+            Ok(Some(_)) => Ok(running),
+            Ok(None) | Err(TimedOut) => Err(io::Error::other("no WebSocket server answered")),
+        }
     }
 
     fn spawn(
         call: &Call,
         extra: &[&str],
         talk: bool,
-        merged: bool,
+        output: Output,
         deadline: Instant,
     ) -> io::Result<Self> {
         let (program, words) = call
@@ -82,7 +112,7 @@ impl Running {
             // Never `pre_exec`, which makes `spawn` fork. macOS can abort the fork of a process
             // with threads before it runs the CLI, and `spawn` reports that as a start.
             .process_group(0);
-        let merged_output = if merged {
+        let merged_output = if output == Output::Merged {
             let (reader, writer) = io::pipe()?;
             command.stdout(writer.try_clone()?).stderr(writer);
             Some(reader)
@@ -106,16 +136,29 @@ impl Running {
         let (tx, lines) = mpsc::channel();
         thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
+            // The empty line tells `start_websocket` that the server answered.
+            if output == Output::WebSocket
+                && (!websocket::opened(&mut reader) || tx.send(String::new()).is_err())
+            {
+                return;
+            }
             let mut raw = Vec::new();
             loop {
                 raw.clear();
-                match reader.read_until(b'\n', &mut raw) {
-                    Ok(0) => break,
+                let read = match output {
+                    Output::WebSocket => websocket::read(&mut reader, &mut raw),
+                    Output::Lines | Output::Merged => {
+                        reader.read_until(b'\n', &mut raw).map(|size| size > 0)
+                    }
+                };
+                match read {
+                    Ok(false) => break,
+                    Err(e) if e.kind() == ErrorKind::UnexpectedEof => break,
                     Err(e) => {
                         eprintln!("pullman-host: a CLI's output could not be read: {e}");
                         break;
                     }
-                    Ok(_) => {
+                    Ok(true) => {
                         let line = String::from_utf8_lossy(&raw)
                             .trim_end_matches(['\r', '\n'])
                             .to_string();
@@ -130,6 +173,7 @@ impl Running {
             child,
             reaped: false,
             stdin,
+            output,
             lines,
             deadline,
         })
@@ -137,11 +181,18 @@ impl Running {
 
     /// Writes one line to the CLI.
     pub(super) fn send(&mut self, line: &str) -> io::Result<()> {
+        match self.output {
+            Output::WebSocket => self.write(&websocket::message(line)),
+            Output::Lines | Output::Merged => self.write(format!("{line}\n").as_bytes()),
+        }
+    }
+
+    fn write(&mut self, data: &[u8]) -> io::Result<()> {
         let stdin = self
             .stdin
             .as_mut()
             .ok_or_else(|| io::Error::other("the CLI takes no input"))?;
-        stdin.write_all(format!("{line}\n").as_bytes())?;
+        stdin.write_all(data)?;
         stdin.flush()
     }
 

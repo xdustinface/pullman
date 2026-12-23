@@ -264,9 +264,13 @@ struct AccountRequest {
     provider: String,
     #[serde(default)]
     account: String,
-    /// A sign-in code the page pasted. It goes to the sign-in waiting for it and nowhere else.
+    /// A sign-in code or an API key the page pasted. It goes to the sign-in waiting for it and
+    /// nowhere else.
     #[serde(default)]
     code: String,
+    /// Whether an account to add pays by API usage.
+    #[serde(default)]
+    api: bool,
 }
 
 /// Does what the page asks of the accounts: `refresh` checks them all, `use` switches one in,
@@ -277,6 +281,7 @@ async fn account_action_route(req: Request<Incoming>, host: &Host) -> Response<B
         provider,
         account,
         code,
+        api,
     } = match json_body(
         req,
         "{\"op\": \"<action>\"}, with the \"provider\", \"account\" or \"code\" it needs",
@@ -291,9 +296,10 @@ async fn account_action_route(req: Request<Incoming>, host: &Host) -> Response<B
         "use" => use_route(host, provider, account).await,
         _ => {
             let accounts = host.accounts.clone();
-            let done =
-                tokio::task::spawn_blocking(move || accounts.act(&op, &provider, &account, &code))
-                    .await;
+            let done = tokio::task::spawn_blocking(move || {
+                accounts.act(&op, &provider, &account, &code, api)
+            })
+            .await;
             match done {
                 Ok(Ok(message)) => {
                     json_response(StatusCode::OK, &json!({ "ok": true, "message": message }))

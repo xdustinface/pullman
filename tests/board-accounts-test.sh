@@ -100,13 +100,36 @@ same([accounts.check(own, now=at).state for at in (end - 4 * 86400, end - 2 * 86
 status = home / ".claude/.status.json"
 status.write_text(json.dumps({"planTier": None}))
 same(accounts.check(own).state, accounts.NO_PLAN, "no plan")
-status.write_text(json.dumps({"planTier": None, "authMethod": "api_key"}))
-same((accounts.check(own).state, claude.login(own.home).plan), (accounts.OK, "API billing"), "billed by use")
 status.unlink()
 (home / ".claude/.login").rename(home / ".claude/.away")
 same(accounts.check(own).state, accounts.SIGNED_OUT, "signed out")
 (home / ".claude/.away").rename(home / ".claude/.login")
 own.home.unlink()
+print("ok")'
+
+probe "an account that pays by API usage has no limits, and nobody asks for them" '
+(home / "heard").write_text("")
+(home / ".claude/.status.json").write_text(json.dumps({"planTier": None, "authMethod": "api_key"}))
+(home / ".codex/.login").rename(home / ".codex/.away")
+def checked(key):
+    (home / ".codex/.key").write_text(key)
+    return accounts.check(loose("codex"))
+for report, plan, name in (
+    (accounts.check(loose("claude")), "API billing", "own@example.org"),
+    (checked("sk-proj-fake000000000wxyz1"), "API key", "sk-proj-***wxyz1"),
+    # Codex shows nothing of a short key, and two of them are not one account.
+    (checked("sk-short"), "API key", ""),
+):
+    same((report.state, report.error, report.usage.limits, report.account.plan, report.account.email),
+        (accounts.OK, "", (), plan, name), plan)
+    same(accounts.on_api(report.account), True, plan)
+same(accounts.on_api(store.Account("claude", "x", plan="Max 20x")), False, "a subscription")
+same("claude -p" in (home / "heard").read_text(), False, "asked for limits")
+(home / ".codex/.key").unlink()
+(home / ".codex/.away").rename(home / ".codex/.login")
+(home / ".claude/.status.json").unlink()
+for provider in ("claude", "codex"):
+    loose(provider).home.unlink()
 print("ok")'
 
 section "adding"
@@ -359,6 +382,32 @@ accounts.remove(other)
 same((own / "config.toml").exists(), True, "the shared settings")
 print("ok")'
 
+probe "sessions start on an account that pays by API usage as on any other, in the terminal and the agent view" '
+from pullman import sessions, state
+from pullman.actions import claude as launch
+sessions.adopt("rocket")
+state.adopt(home / "state")
+class Started:
+    def launch(self, *args, **kwargs): return kwargs
+def signs_in(provider, account):
+    if provider.id == "codex":
+        (account.home / ".key").write_text("sk-proj-fake000000000wxyz1")
+        return
+    signs_in_as("console@example.org")(provider, account)
+    (account.home / ".status.json").write_text(json.dumps({"planTier": None, "authMethod": "api_key"}))
+starts = {
+    "claude": lambda: (launch._claude_launch("main"), launch.claude_argv("main", None, "rocket-pr-1")),
+    "codex": lambda: (launch._codex_launch(), launch.launch_driver(Started(), launch.Launch("1", "main", "codex", home, None))),
+}
+for provider, started in starts.items():
+    before = accounts.current(provider)
+    billed = accounts.add(provider, signs_in, api=True)
+    accounts.use(billed)
+    same([billed.id in str(how) for how in started()], [True, True], provider)
+    accounts.use(before)
+    accounts.remove(billed)
+print("ok")'
+
 probe "an account no session could run on is refused, and the one in use stays" '
 work = accounts.listed("claude")[0]
 (work.home / ".login").rename(work.home / ".away")
@@ -484,6 +533,10 @@ same(says([row("a", week=40), row("b")], cut_off=True), ("a session ran into its
 same(says([row("a", "signed_out", week=10), row("b")]), ("it is signed out", "b"), "signed out")
 same(says([row("a", "unchecked", week=None), row("b")]), None, "not checked yet")
 same(offer([row("b")], "a", False, now), None, "the account in use is not listed")
+# Moving to an account that pays by API usage costs money, so the operator picks it unasked.
+paying = {"id": "p", "state": "ok", "usage": {"limits": []}}
+same(says([row("a", week=95), paying]), ("it used 95% of its weekly limit", None), "one that pays by usage")
+same(offer([paying, row("b")], "p", False, now), None, "while one that pays by usage is in use")
 # The room of the account whose weekly limit resets first is lost unused first, so it is used first.
 def picks(*rows, model=None):
     found = offer([row("a", week=10 if model else 95, fable=95 if model else None), *rows], "a", False, now)
@@ -711,6 +764,93 @@ turned_down("not installed", op="add", provider="gemini")
 print("ok")'
 export BROWSER=true
 
+SIGN_IN_AS=console@example.org probe "Claude signs in to the Claude Console for an account that pays by API usage" "$PAGE"'
+had = homes("claude")
+same(asked(op="add", provider="claude", api=True), "finish signing in to Claude in your browser", "the answer")
+at = until(lambda: (s := page.sign_ins.shown())["takes_code"] and s, "a page that takes a code")
+same((at["api"], at["takes_key"], at["url"]), (True, False, "https://claude.example/code"), "waiting")
+asked(op="code", code="right")
+added = step("done")["signed"]
+row = until(lambda: checks.read().get(added), "its first check")
+same((row["state"], row["email"], row["plan"], row["usage"]["limits"], row["error"]),
+    ("ok", "console@example.org", "API billing", [], ""), "the check")
+# Signing in to it again asks for the same kind.
+asked(op="sign_in", provider="claude", account=added)
+until(lambda: page.sign_ins.shown()["takes_code"], "a code")
+same(page.sign_ins.shown()["api"], True, "the kind of an account signed in to again")
+asked(op="cancel")
+asked(op="remove", provider="claude", account=added)
+same(homes("claude"), had, "removed again")
+asked(op="add", provider="claude", api="yes")
+same(page.sign_ins.shown()["api"], False, "only a true asks for it")
+page.close()
+print("ok")'
+
+probe "Codex takes an API key, says so when it is no whole one, and keeps none that was refused" "$PAGE"'
+had = homes("codex"), accounts.listed()
+def waits():
+    return until(lambda: (s := page.sign_ins.shown())["takes_key"] and s, "a key")
+def left_by(key):
+    return [str(p) for p in home.rglob("*") if p.is_file() and not p.is_symlink() and key.encode() in p.read_bytes()]
+first, second, refused_one = "sk-proj-fake000000000first", "sk-proj-fake00000000second", "sk-refused-fake00000000000"
+same(asked(op="add", provider="codex", api=True), "paste an API key to sign in to Codex", "the answer")
+at = waits()
+same((at["step"], at["api"], at["takes_code"], at["url"]), ("waiting", True, True, "https://platform.openai.com/api-keys"), "waiting")
+for shown in ("sk-proj-...first", "sk-proj-***first", "sk-proj-…first"):
+    turned_down("that key is shortened", op="code", code=shown)
+for other in ("two words", "sk-ключ"):
+    turned_down("that is not an API key", op="code", code=other)
+same(page.sign_ins.shown()["step"], "waiting", "still waiting")
+asked(op="code", code=f" {first} ")
+done = step("done")
+same((done["email"], done["takes_key"]), ("sk-proj-***first", False), "its name")
+same((first in repr(page.sign_ins.shown()), first in repr(page.read())), (False, False), "the key in what the page reads")
+key = store.root() / "accounts/codex" / done["signed"] / ".key"
+same((key.read_text(), left_by(first)), (first, [str(key)]), "where Codex keeps it, and nowhere else")
+row = until(lambda: checks.read().get(done["signed"]), "its first check")
+same((row["state"], row["plan"], row["usage"]["limits"], row["error"]), ("ok", "API key", [], ""), "the check")
+# The same key again is no second account, and a refused one leaves nothing.
+for pasted, ended, why in ((first, "already_added", "sk-proj-***first is already added"),
+        (refused_one, "failed", "Codex refused: [API key] is not allowed")):
+    asked(op="add", provider="codex", api=True)
+    waits()
+    asked(op="code", code=pasted)
+    same(step(ended)["error"], why, "why")
+same((homes("codex"), left_by(refused_one)), (sorted([*had[0], done["signed"]]), []), "left behind")
+# A new key takes the place of the old one, which a cancel keeps.
+asked(op="sign_in", provider="codex", account=done["signed"])
+waits()
+asked(op="cancel")
+asked(op="sign_in", provider="codex", account=done["signed"])
+waits()
+same(key.read_text(), first, "kept until another is pasted")
+asked(op="code", code=second)
+same((step("done")["email"], key.read_text()), ("sk-proj-***econd", second), "replaced")
+same([a.email for a in accounts.listed("codex") if a.id == done["signed"]], ["sk-proj-***econd"], "listed")
+# The daemon that runs the sessions gets it too, or they would go on with the old one.
+daemon = key.with_name(".daemon")
+daemon.write_text(second)
+for pasted, ended, held in ((refused_one, "failed", second), (first, "done", first)):
+    asked(op="sign_in", provider="codex", account=done["signed"])
+    waits()
+    asked(op="code", code=pasted)
+    same((step(ended)["error"], key.read_text(), daemon.read_text()),
+        ("" if ended == "done" else "Codex refused: [API key] is not allowed", held, held), ended)
+asked(op="remove", provider="codex", account=done["signed"])
+same(((homes("codex"), accounts.listed()), left_by(first), left_by(second)), (had, [], []), "removed again")
+print("ok")'
+
+probe "a provider that offers no accounts that pay by API usage refuses to add one" '
+class Free(type(claude)):
+    label, api_plan = "Free", ""
+accounts.PROVIDERS["claude"] = Free()
+before = sorted((store.root() / "accounts/claude").iterdir())
+refused(lambda: accounts.add("claude", signs_in_as("own@example.org"), api=True), "Free has no accounts that pay by API usage")
+same(sorted((store.root() / "accounts/claude").iterdir()), before, "left behind")
+from pullman.providers.accounts import AccountsProvider
+same([(p["id"], p["api_plan"]) for p in AccountsProvider().read()["providers"]], [("claude", ""), ("codex", "API key")], "panel")
+print("ok")'
+
 section "pullman accounts"
 
 # Run from inside a project, as it usually is.
@@ -767,6 +907,53 @@ pullman remove spare@example.org >/dev/null
 out=$(PYTHONPATH="$BOARD" python3 -m pullman claude --run 2>&1) && fail "Claude ran with no account: $out" ||
     { contains "no Claude account is added yet" <<<"$out" && pass "pullman claude refuses to run with no account" ||
         fail "pullman claude said: $out"; }
+
+KEY=sk-proj-fake00000000000pipe1
+out=$(SIGN_IN_AS=console@example.org pullman add claude --api) || fail "add claude --api said: $out"
+[ "$out" = "pullman: added console@example.org" ] && pass "add --api signs in to Claude's Console" || fail "add claude --api said: $out"
+out=$(pullman add codex --api <<<"$KEY")
+[ "$out" = "pullman: added sk-proj-***pipe1" ] && pass "add --api reads a piped key for Codex" || fail "add codex --api said: $out"
+out=$(pullman)
+if contains "console@example.org, API billing" <<<"$out" && contains -F "sk-proj-***pipe1, API key" <<<"$out" &&
+    [ "$(grep -c "pays by API usage, so it has no limits" <<<"$out")" = 2 ] && ! contains "$KEY" <<<"$out"; then
+    pass "the list says which accounts pay by API usage, and shows no key"
+else
+    fail "the list said: $out"
+fi
+out=$(pullman add codex --api <<<"sk-proj-***pipe1") && fail "a shortened key was taken" ||
+    { contains "that key is shortened" <<<"$out" && pass "a shortened key is refused" || fail "a shortened key said: $out"; }
+out=$(pullman add codex --api <<<"") && fail "an empty key was taken" ||
+    { contains "that is not an API key" <<<"$out" && pass "an empty key is refused" || fail "an empty key said: $out"; }
+out=$(pullman add codex --api <<<"sk-refused-fake000000000000") && fail "a refused key was taken" ||
+    { [ "$out" = "pullman: Codex refused: [API key] is not allowed" ] && pass "a key Codex refuses is not repeated" || fail "a refused key said: $out"; }
+# Typed on a terminal, where the prompt must not show it. The daemon that runs the sessions gets it.
+DAEMON=$(dirname "$(grep -rl "$KEY" "$HOME/.local/share/pullman/accounts/codex")")/.daemon
+printf '%s' "$KEY" >"$DAEMON"
+out=$(cd "$HOME/checkout" && PYTHONPATH="$BOARD" python3 -c '
+import os, pty, sys
+pid, screen = pty.fork()
+if pid == 0:
+    os.execvp("python3", ["python3", "-m", "pullman", "accounts", "login", "sk-proj-***pipe1"])
+said = b""
+while True:
+    try:
+        said += (part := os.read(screen, 1024))
+    except OSError:
+        break
+    if not part:
+        break
+    if said.endswith(b"API key for Codex: "):
+        os.write(screen, b"sk-proj-fake0000000000typed\n")
+print(said.decode())
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))' 2>&1)
+if contains -F "signed in to sk-proj-***typed" <<<"$out" && ! contains "sk-proj-fake" <<<"$out" &&
+    [ "$(cat "$DAEMON")" = sk-proj-fake0000000000typed ]; then
+    pass "login asks for a new key without showing it, and hands it to the running daemon"
+else
+    fail "login with a typed key said: $out"
+fi
+pullman remove "sk-proj-***typed" >/dev/null && pullman remove console@example.org >/dev/null || fail "the accounts that pay by usage stay"
+grep -rq "sk-proj-fake" "$HOME" 2>/dev/null && fail "a key is left in: $(grep -rl "sk-proj-fake" "$HOME")" || pass "removing the account leaves no key"
 if contains "claude auth login" <"$HOME/heard" && contains "claude auth logout" <"$HOME/heard" &&
     ! contains "$HOME/checkout" <"$HOME/heard"; then
     pass "no sign-in, sign-out or check runs inside the project"

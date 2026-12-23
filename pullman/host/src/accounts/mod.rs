@@ -17,6 +17,7 @@ mod prepare;
 mod provider;
 mod sign_ins;
 mod store;
+mod websocket;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -279,6 +280,7 @@ impl Accounts {
             found.push(json!({
                 "id": provider.id(),
                 "label": provider.label(),
+                "api_plan": provider.api_plan(),
                 "in_use": in_use.as_ref().map(|i| &i.account.id),
                 "switched_at": in_use.as_ref().map(|i| &i.switched_at),
                 "accounts": rows,
@@ -388,7 +390,18 @@ impl Accounts {
         if login.plan.is_empty() {
             return Report::plain(account, NO_PLAN, login.expires_at, error);
         }
-        let usage = match limits.then(|| self.usage(provider, &account)) {
+        let usage = match limits.then(|| {
+            if login.plan == provider.api_plan() {
+                Ok(Usage {
+                    limits: Vec::new(),
+                    updated_at: epoch(),
+                    reset_credits: 0,
+                    credits_expire_at: None,
+                })
+            } else {
+                self.usage(provider, &account)
+            }
+        }) {
             Some(Ok(usage)) => Some(usage),
             Some(Err(why)) => {
                 error = why;
@@ -452,6 +465,12 @@ fn name(account: &Account) -> String {
     }
 }
 
+/// Whether `account` pays by API usage, so it has no limits.
+fn on_api(account: &Account) -> bool {
+    Provider::of(&account.provider)
+        .is_some_and(|p| !p.api_plan().is_empty() && p.api_plan() == account.plan)
+}
+
 /// Returns what to do once Google's shared login is another account than the linked one.
 fn google_switched(account: &Account) -> String {
     format!(
@@ -508,6 +527,7 @@ mod tests {
 
     use super::*;
     use crate::accounts::cli::tests::{gone, until};
+    use crate::machine::Refusal;
 
     /// A home with a fake `claude` on the PATH, and nothing else.
     struct Scratch {
@@ -616,7 +636,13 @@ esac
         fs::write(&email, "demo@example.com").unwrap();
         let accounts = scratch.accounts(Duration::from_secs(5));
         let provider = "antigravity";
-        assert!(accounts.act("add", provider, "", "").is_ok());
+        assert!(accounts.act("add", provider, "", "", true).is_ok());
+        assert!(until(|| accounts.sign_in_shown()["step"] == "failed"));
+        assert_eq!(
+            accounts.sign_in_shown()["error"],
+            "Google Antigravity has no accounts that pay by API usage"
+        );
+        assert!(accounts.act("add", provider, "", "", false).is_ok());
         assert!(until(|| accounts.sign_in_shown()["step"] == "done"));
         let added = accounts.store.in_use(provider).unwrap().unwrap().account;
         assert_eq!(added.email, "demo@example.com");
@@ -650,10 +676,18 @@ esac
             (report.state, report.error.as_str()),
             (SIGNED_OUT, switched)
         );
-        assert!(accounts.act("sign_in", provider, &added.id, "").is_ok());
+        assert!(
+            accounts
+                .act("sign_in", provider, &added.id, "", false)
+                .is_ok()
+        );
         assert!(until(|| accounts.sign_in_shown()["step"] == "failed"));
         assert_eq!(accounts.sign_in_shown()["error"], switched);
-        assert!(accounts.act("remove", provider, &added.id, "").is_ok());
+        assert!(
+            accounts
+                .act("remove", provider, &added.id, "", false)
+                .is_ok()
+        );
         accounts.close();
         assert!(accounts.store.in_use(provider).unwrap().is_none());
         assert!(!scratch.dir.join("home/unexpected").exists());
@@ -662,6 +696,81 @@ esac
             accounts.installed(),
             [Provider::Claude, Provider::Antigravity]
         );
+    }
+
+    /// Codex as it keeps an API key: it stores any it is given, and shows its two ends.
+    const CODEX: &str = r#"#!/bin/sh
+key="$CODEX_HOME/key"
+case "$1 $2" in
+"login status") echo "API key configured - $(cut -c1-8 "$key")***$(tail -c 5 "$key")" >&2; exit ;;
+"logout ") rm -f "$key"; exit ;;
+"app-server proxy") exit 1 ;;
+esac
+id=0
+while read -r line; do
+  case "$line" in *'"id"'*) id=$((id + 1)) ;; *) continue ;; esac
+  result='{}'
+  case "$line" in
+  *'"apiKey":"'*) printf %s "$line" | sed 's/.*"apiKey":"//; s/".*//' | tr -d '\n' >"$key" ;;
+  *account/read*) [ -f "$key" ] && result='{"account":{"type":"apiKey"}}' ;;
+  *rateLimits*) touch "$HOME/asked-for-limits" ;;
+  esac
+  echo "{\"id\":$id,\"result\":$result}"
+done
+"#;
+
+    #[test]
+    fn codex_takes_an_api_key_for_an_account_without_limits() {
+        let scratch = Scratch::new("key", "exit 1");
+        let codex = scratch.dir.join("bin/codex");
+        fs::write(&codex, CODEX).unwrap();
+        fs::set_permissions(&codex, fs::Permissions::from_mode(0o755)).unwrap();
+        let accounts = scratch.accounts(Duration::from_secs(30));
+        let act = |op, id: &str, code, api| accounts.act(op, "codex", id, code, api);
+        let asked_for = || until(|| accounts.sign_in_shown()["takes_key"] == json!(true));
+        assert_eq!(
+            act("add", "", "", true).ok().as_deref(),
+            Some("paste an API key to sign in to Codex")
+        );
+        assert!(asked_for(), "no key was asked for");
+        let shown = accounts.sign_in_shown();
+        assert_eq!(
+            (&shown["api"], &shown["url"]),
+            (&json!(true), &json!("https://platform.openai.com/api-keys"))
+        );
+        assert!(matches!(
+            act("code", "", "sk-proj-***wxyz1", false),
+            Err(Refusal::Invalid(why)) if why.starts_with("that key is shortened")
+        ));
+        let key = "sk-proj-fake000000000wxyz1";
+        assert!(act("code", "", key, false).is_ok());
+        assert!(until(|| accounts.sign_in_shown()["step"] == "done"));
+        let shown = accounts.sign_in_shown();
+        assert_eq!(shown["email"], "sk-proj-***wxyz1");
+        assert!(!shown.to_string().contains(key), "the page got the key");
+
+        let added = accounts.store.in_use("codex").unwrap().unwrap().account;
+        assert_eq!(added.plan, "API key");
+        let kept = accounts.store.home(&added).join("key");
+        assert_eq!(fs::read_to_string(&kept).unwrap(), key);
+        let report = accounts.check(added.clone(), epoch(), true);
+        assert_eq!((report.state, report.error.as_str()), (OK, ""));
+        assert!(report.usage.unwrap().limits.is_empty());
+        assert!(!scratch.dir.join("home/asked-for-limits").exists());
+
+        // The same key again is no second account.
+        assert!(act("add", "", "", true).is_ok());
+        assert!(asked_for(), "no key was asked for");
+        assert!(act("code", "", key, false).is_ok());
+        assert!(until(|| accounts.sign_in_shown()["step"] == "already_added"));
+        // Signing in to the account again asks for a key, and a new one takes the old one's place.
+        assert!(act("sign_in", &added.id, "", false).is_ok());
+        assert!(asked_for(), "no new key was asked for");
+        assert!(act("code", "", "sk-proj-fake0000000000new2", false).is_ok());
+        assert!(until(|| accounts.sign_in_shown()["step"] == "done"));
+        assert_eq!(accounts.sign_in_shown()["email"], "sk-proj-***0new2");
+        accounts.close();
+        assert_eq!(accounts.listed().unwrap().len(), 1);
     }
 
     #[test]
@@ -685,8 +794,8 @@ esac
         assert_eq!(
             accounts.read()["accounts"]["data"],
             json!({
-                "providers": [{"id": "claude", "label": "Claude", "in_use": null,
-                    "switched_at": null, "accounts": []}],
+                "providers": [{"id": "claude", "label": "Claude", "api_plan": "API billing",
+                    "in_use": null, "switched_at": null, "accounts": []}],
                 "checking": false})
         );
         fs::write(
@@ -891,7 +1000,11 @@ echo "$@" >> "$HOME/asked"
         // Short, so a check would be written down within the time a close waits.
         let accounts = scratch.accounts(Duration::from_millis(300));
         scratch.add(&["claude-a"]);
-        assert!(accounts.act("sign_in", "claude", "claude-a", "").is_ok());
+        assert!(
+            accounts
+                .act("sign_in", "claude", "claude-a", "", false)
+                .is_ok()
+        );
         assert!(until(
             || accounts.sign_in_shown()["takes_code"] == json!(true)
         ));

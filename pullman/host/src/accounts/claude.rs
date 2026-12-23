@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::accounts::cli::{Call, Running, TimedOut};
-use crate::accounts::provider::{Limit, Login, Usage};
+use crate::accounts::provider::{Limit, Login, Provider, Usage};
 use crate::accounts::sign_ins::Browser;
 
 /// Claude's state file in an account's folder, or beside `~/.claude` for its own. Only the
@@ -23,7 +23,6 @@ const PLANS: [(&str, &str); 6] = [
     ("team", "Team"),
     ("enterprise", "Enterprise"),
 ];
-const API_BILLING: &str = "API billing";
 /// The windows that hold for every model, by the name Claude gives them.
 const WINDOWS: [(&str, &str); 2] = [("five_hour", "5 hours"), ("seven_day", "Weekly")];
 /// The weekly windows of one model that have a field of their own, beside `model_scoped`.
@@ -50,10 +49,19 @@ const NOT_SAID: &str = "Claude did not say who is signed in";
 const EXIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Runs Claude's own sign-in for the folder of `call`, to the account `email` when one is named.
-/// Claude opens the page itself. The address it prints is for a browser that cannot reach this
-/// machine, and its page ends in a code to paste back.
-pub(super) fn sign_in(call: &Call, email: &str, browser: &Browser) -> Result<(), String> {
+/// With `api` it signs in to one that pays by API usage. Claude opens the page itself. The address
+/// it prints is for a browser that cannot reach this machine, and its page ends in a code to paste
+/// back.
+pub(super) fn sign_in(
+    call: &Call,
+    email: &str,
+    api: bool,
+    browser: &Browser,
+) -> Result<(), String> {
     let mut words = vec!["auth", "login"];
+    if api {
+        words.push("--console");
+    }
     if !email.is_empty() {
         words.extend(["--email", email]);
     }
@@ -103,7 +111,7 @@ pub(super) fn login(call: &Call, state_dir: &Path, deadline: Instant) -> Result<
     // Only a claude.ai login has a plan. Any other one is billed by use.
     let billed = tier.is_empty() && status["authMethod"] != json!("claude.ai");
     let plan = if billed {
-        API_BILLING.to_string()
+        Provider::Claude.api_plan().to_string()
     } else {
         PLANS
             .iter()

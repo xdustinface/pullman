@@ -480,7 +480,7 @@ class BoardServer(LocalServer):
         accounts = self.board.accounts
         cuts = {
             "a session being moved, restarted or sent a prompt": account_moves.in_progress(),
-            "a sign-in waiting for its browser page": accounts and accounts.sign_ins.waiting(),
+            "an account sign-in that is not finished": accounts and accounts.sign_ins.waiting(),
             "a phone being paired": adbpair.active(),
             "Claude filing cards into categories": categories.busy(),
             "a queued prompt about to be sent": self.autosend.busy(),

@@ -47,10 +47,10 @@ class AntigravityAccounts(Provider):
         # Never run agy logout, even on cancellation or a duplicate add.
         return []
 
-    def sign_in_argv(self, _email: str = "") -> list[str]:
+    def sign_in_argv(self, _email: str = "", _api: bool = False) -> list[str]:
         return [*self.command(), "login"]
 
-    def sign_in(self, home: Path, email: str, browser: BrowserSignIn) -> None:
+    def sign_in(self, home: Path, email: str, browser: BrowserSignIn, _api: bool = False) -> None:
         if self.login(home).signed_in:
             return
         try:

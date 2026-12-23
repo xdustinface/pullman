@@ -1,15 +1,22 @@
 //! Codex accounts, asked as `accounts/codex.py` asks them, through a short-lived
 //! `codex app-server`, which runs no turn and so spends no usage.
 
+use std::io;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use crate::accounts::cli::{Call, Running, TimedOut};
-use crate::accounts::provider::{Limit, Login, Usage};
+use crate::accounts::provider::{Limit, Login, Provider, Usage};
 use crate::accounts::sign_ins::{Browser, open_page};
 use crate::accounts::truthy;
 
+/// Where OpenAI makes an API key.
+const KEYS_URL: &str = "https://platform.openai.com/api-keys";
+/// What Codex writes in place of the middle of a key.
+const KEY_MASK: &str = "***";
+/// What a message shows in place of a key that Codex repeats.
+const HIDDEN_KEY: &str = "[API key]";
 const PLANS: [(&str, &str); 10] = [
     ("free", "Free"),
     ("go", "Go"),
@@ -38,13 +45,24 @@ struct AppServer {
 }
 
 impl AppServer {
-    /// Starts `codex app-server` for `call` and introduces the host, so it takes requests.
-    /// Each request gives up `timeout` after the start. The server lives until `lasts`.
+    /// Starts `codex app-server` for `call`. The server lives until `lasts`.
     fn start(call: &Call, timeout: Duration, lasts: Instant) -> Result<Self, String> {
-        let running = Running::start(call, &["app-server"], true, lasts)
-            .map_err(|e| format!("Codex could not be asked: {e}"))?;
+        let started = Running::start(call, &["app-server"], true, lasts);
+        Self::introduced(started, timeout)
+    }
+
+    /// Joins the daemon that runs the sessions of `call`. Fails when none does.
+    fn daemon(call: &Call, timeout: Duration) -> Result<Self, String> {
+        let lasts = Instant::now() + timeout;
+        let started = Running::start_websocket(call, &["app-server", "proxy"], lasts);
+        Self::introduced(started, timeout)
+    }
+
+    /// Introduces the host to a server just started, so it takes requests. Each request gives up
+    /// `timeout` after the start.
+    fn introduced(started: io::Result<Running>, timeout: Duration) -> Result<Self, String> {
         let mut server = Self {
-            running,
+            running: started.map_err(|e| format!("Codex could not be asked: {e}"))?,
             timeout,
             deadline: Instant::now() + timeout,
             last_id: 0,
@@ -94,7 +112,7 @@ impl AppServer {
                 } else {
                     error
                 };
-                return Err(format!("Codex refused the check: {}", spoken(text)));
+                return Err(format!("Codex refused: {}", spoken(text)));
             }
             return Ok(reply
                 .get("result")
@@ -109,7 +127,29 @@ impl AppServer {
 pub(super) fn login(call: &Call, timeout: Duration) -> Result<Login, String> {
     let result = AppServer::start(call, timeout, Instant::now() + timeout)?
         .request("account/read", Some(json!({})))?;
-    Ok(login_of(&result))
+    let login = login_of(&result);
+    if login.plan != Provider::Codex.api_plan() {
+        return Ok(login);
+    }
+    let shown = shown_key(call, Instant::now() + timeout);
+    Ok(Login {
+        email: shown.clone(),
+        identity: shown,
+        ..login
+    })
+}
+
+/// Returns the API key of the folder of `call` as Codex shows it, such as `sk-proj-***wxyz1`.
+/// Empty when Codex does not say. Of a short key it shows only the mask, which names nothing.
+fn shown_key(call: &Call, deadline: Instant) -> String {
+    let Ok(running) = Running::start_merged(call, &["login", "status"], false, deadline) else {
+        return String::new();
+    };
+    let said = running.output().unwrap_or_default();
+    said.split_whitespace()
+        .find(|word| word.contains(KEY_MASK) && !word.starts_with(KEY_MASK))
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// Returns the limits of the account `call` runs on.
@@ -119,8 +159,17 @@ pub(super) fn usage(call: &Call, timeout: Duration, now: f64) -> Result<Usage, S
     usage_of(&result, now)
 }
 
-/// Opens ChatGPT's sign-in for the folder of `call` and returns once it finished.
-pub(super) fn sign_in(call: &Call, timeout: Duration, browser: &Browser) -> Result<(), String> {
+/// Opens ChatGPT's sign-in for the folder of `call`, or asks for an API key with `api`, and
+/// returns once it finished.
+pub(super) fn sign_in(
+    call: &Call,
+    timeout: Duration,
+    api: bool,
+    browser: &Browser,
+) -> Result<(), String> {
+    if api {
+        return store_key(call, timeout, &browser.ask_key(KEYS_URL)?);
+    }
     let mut server = AppServer::start(call, timeout, browser.deadline())?;
     let started = server.request("account/login/start", Some(json!({"type": "chatgpt"})))?;
     let url = if truthy(&started["authUrl"]) {
@@ -152,7 +201,20 @@ pub(super) fn sign_in(call: &Call, timeout: Duration, browser: &Browser) -> Resu
     Err("Codex exited before the sign-in finished".to_string())
 }
 
-/// Returns who an `account/read` result names. An API key counts as signed in, unnamed.
+/// Signs the folder of `call` in with an API key.
+fn store_key(call: &Call, timeout: Duration, key: &str) -> Result<(), String> {
+    // The daemon sends the key it holds in memory, so one stored past it would reach no session.
+    let mut server = AppServer::daemon(call, timeout)
+        .or_else(|_| AppServer::start(call, timeout, Instant::now() + timeout))?;
+    // Codex stores it unchecked. A session's first request finds out whether it works.
+    let params = json!({"type": "apiKey", "apiKey": key});
+    server
+        .request("account/login/start", Some(params))
+        .map(|_| ())
+        .map_err(|why| why.replace(key, HIDDEN_KEY))
+}
+
+/// Returns who an `account/read` result names. It has no name for an API key.
 fn login_of(result: &Value) -> Login {
     let account = &result["account"];
     if !account.is_object() {
@@ -181,7 +243,7 @@ fn login_of(result: &Value) -> Login {
                 .map_or(plan, |(_, v)| v)
                 .to_string()
         } else {
-            "API key".to_string()
+            Provider::Codex.api_plan().to_string()
         },
         expires_at: None,
         subscribed_at: None,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import os
 import subprocess
@@ -13,7 +14,7 @@ from dataclasses import asdict
 from .. import accounts, agents
 from ..providers import UnreadableState
 from . import checks
-from .base import Provider, ProviderError, neutral_dir
+from .base import Provider, ProviderError, check_key, neutral_dir
 from .store import Account
 
 STATES = {
@@ -31,6 +32,12 @@ def add_parser(sub) -> None:
     actions = parser.add_subparsers(dest="action")
     add = actions.add_parser("add", help="add an account through the provider's own sign-in")
     add.add_argument("provider", choices=tuple(accounts.PROVIDERS))
+    add.add_argument(
+        "--api",
+        action="store_true",
+        help="pay by API usage: Claude with a Claude Console sign-in, Codex with an OpenAI API"
+        " key, asked for or read from stdin",
+    )
     for name, text in (
         ("use", "start sessions on this account"),
         ("login", "sign in to an account again"),
@@ -46,7 +53,7 @@ def add_parser(sub) -> None:
 def run(args: argparse.Namespace) -> int:
     try:
         if args.action == "add":
-            account = accounts.add(args.provider, _in_terminal)
+            account = accounts.add(args.provider, _in_terminal, args.api)
             checks.run_one(account)
             print(f"pullman: added {account.email or account.id}")
         elif args.action == "login":
@@ -63,7 +70,7 @@ def run(args: argparse.Namespace) -> int:
             print(f"pullman: removed {account.email or account.id}")
         else:
             _print(accounts.check_all(accounts.listed()), as_json=args.json)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, EOFError):
         return _refuse("stopped")
     except (ProviderError, UnreadableState, OSError) as exc:
         return _refuse(str(exc))
@@ -108,15 +115,34 @@ def _in_terminal(provider: Provider, account: Account) -> None:
     """Runs the provider's own sign-in on this terminal."""
     if provider.id == agents.ANTIGRAVITY and provider.login(account.home).signed_in:
         return
-    argv = provider.sign_in_argv(account.email)
+    api = accounts.on_api(account)
+    if api and provider.takes_key:
+        provider.store_key(account.home, _asked_key(provider))
+        return
     try:
         done = subprocess.run(  # noqa: S603 - the program is the board's configured agent
-            argv, cwd=neutral_dir(), env=provider.env(account.home), check=False
+            provider.sign_in_argv(account.email, api),
+            cwd=neutral_dir(),
+            env=provider.env(account.home),
+            check=False,
         )
     except OSError as exc:
         raise ProviderError(f"{provider.label} could not be started: {exc}") from exc
     if done.returncode != 0:
         raise ProviderError(f"{provider.label}'s sign-in did not finish")
+
+
+def _asked_key(provider: Provider) -> str:
+    """Returns the API key typed on this terminal, which never shows it, or piped in.
+
+    Raises `ProviderError` when it cannot be one.
+    """
+    if sys.stdin.isatty():
+        key = getpass.getpass(f"API key for {provider.label}: ")
+    else:
+        key = sys.stdin.readline()
+    check_key(key.strip())
+    return key.strip()
 
 
 def _print(reports: list[accounts.Report], as_json: bool) -> None:
@@ -136,6 +162,8 @@ def _print(reports: list[accounts.Report], as_json: bool) -> None:
         ends = ", ended" if report.state == accounts.SIGNED_OUT else " until"
         until = f"{ends} {_day(report.expires_at)}" if report.expires_at else ""
         print(f"  {STATES[report.state]}{until}")
+        if accounts.on_api(account):
+            print("  pays by API usage, so it has no limits")
         for limit in report.usage.limits if report.usage else ():
             resets = f", resets {_day(limit.resets_at)}" if limit.resets_at else ""
             print(f"  {limit.label}: {limit.used_percentage:.0f}% used{resets}")

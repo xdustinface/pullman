@@ -46,7 +46,7 @@ def account_action(provider, payload: dict, drivers=None) -> ActionResult:
             [],
         )
     if op == "add":
-        return _add(provider, payload.get("provider"))
+        return _add(provider, payload.get("provider"), payload.get("api") is True)
     if op == "code":
         return _paste(provider, payload.get("code"))
     if op == "cancel":
@@ -62,27 +62,35 @@ def account_action(provider, payload: dict, drivers=None) -> ActionResult:
     return act(provider, account, drivers)
 
 
-def _add(provider, kind: object) -> ActionResult:
+def _add(provider, kind: object, api: bool) -> ActionResult:
     if kind not in accounts.installed():
         raise ActionError("that agent is not installed", 409)
-    provider.sign_ins.start(kind, None)
-    return ActionResult(True, 0, _finish_in_browser(kind), [])
+    provider.sign_ins.start(kind, None, api)
+    return ActionResult(True, 0, _to_finish(kind, api), [])
 
 
 def _sign_in(provider, account: store.Account, _drivers) -> ActionResult:
     provider.sign_ins.start(account.provider, account)
-    return ActionResult(True, 0, _finish_in_browser(account.provider), [])
+    return ActionResult(True, 0, _to_finish(account.provider, accounts.on_api(account)), [])
 
 
-def _finish_in_browser(kind: str) -> str:
-    return f"finish signing in to {accounts.PROVIDERS[kind].label} in your browser"
+def _to_finish(kind: str, api: bool) -> str:
+    """Returns what the operator does to finish a sign-in."""
+    vendor = accounts.PROVIDERS[kind]
+    if api and vendor.takes_key:
+        return f"paste an API key to sign in to {vendor.label}"
+    return f"finish signing in to {vendor.label} in your browser"
 
 
 def _paste(provider, code: object) -> ActionResult:
     code = code.strip() if isinstance(code, str) else ""
     if not code or len(code) > CODE_MAX or not code.isprintable():
         raise ActionError("that is not a sign-in code")
-    if not provider.sign_ins.paste(code):
+    try:
+        taken = provider.sign_ins.paste(code)
+    except accounts.ProviderError as exc:
+        raise ActionError(str(exc)) from exc
+    if not taken:
         raise ActionError("no sign-in is waiting for a code", 409)
     return ActionResult(True, 0, "passed the code on", [])
 

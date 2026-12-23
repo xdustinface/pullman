@@ -2,7 +2,11 @@
 # Stand-ins for the `claude` and `codex` CLIs in the sandbox HOME, put first on PATH, with
 # the terminal's own logins signed in and their usage answers. Sourced after `tests/lib.sh`.
 
-# Both stand-ins keep a login as a `.login` file in the account's folder, holding the email.
+# Both stand-ins keep a login as a `.login` file in the account's folder, holding the email, and
+# `codex` an API key as a `.key` file. It refuses one that starts with "sk-refused", and repeats it.
+# A `.daemon` file stands for a running daemon, which `codex app-server proxy` joins. It holds the
+# key in the daemon's memory, which only a sign-in through the daemon changes.
+# `claude auth login --console` signs in to an account that pays by API usage.
 # With FAKE=browser, `claude` waits for the code "right" and `codex` for a `finish` file in ~.
 # `claude` repeats a refused code that starts with "repeat-" in its error, whole and halved.
 # `claude` answers usage from `.usage.json` there, and signs in as $SIGN_IN_AS.
@@ -56,6 +60,8 @@ elif args[:2] == ["auth", "login"]:
         sys.exit(1)
     by_token = os.environ.get("CLAUDE_CODE_OAUTH_REFRESH_TOKEN")
     login.write_text("token@example.org" if by_token else os.environ["SIGN_IN_AS"])
+    if "--console" in args:
+        (home / ".status.json").write_text('{"authMethod": "api_key", "planTier": null, "loginExpiresAt": null}')
 elif args[:2] == ["auth", "logout"]:
     if os.environ.get("FAKE") == "stuck":
         sys.exit(1)
@@ -76,33 +82,60 @@ else:
         print("not json", flush=True)
         print(json.dumps({"type": "control_response", "response": body}), flush=True)
 FAKE
+ln -s "$FIXTURES/codex-app-server.py" "$HOME/bin/codex_app_server.py"
 cat >"$HOME/bin/codex" <<'FAKE'
 #!/usr/bin/env python3
 import json, os, pathlib, sys, time
 named = os.environ.get("CODEX_HOME")
 home = pathlib.Path(named or os.path.expanduser("~/.codex"))
-login = home / ".login"
+login, key, daemon = home / ".login", home / ".key", home / ".daemon"
 if named and not home.is_dir():
     sys.exit(1)
-if sys.argv[1] == "login":
+if any("sk-" in word for word in sys.argv):
+    sys.exit("every process on the machine can read a key in the arguments")
+if sys.argv[1:] == ["login", "status"]:
+    if key.exists():
+        held = key.read_text()
+        shown = f"{held[:8]}***{held[-5:]}" if len(held) > 13 else "***"
+        print(f"API key configured - {shown}\nAuthentication is checked when you send a request.", file=sys.stderr)
+    else:
+        sys.exit("Logged in using ChatGPT" if login.exists() else "Not logged in")
+elif sys.argv[1] == "login":
     home.mkdir(exist_ok=True)
     login.write_text(os.environ["SIGN_IN_AS"])
 elif sys.argv[1] == "logout":
     login.unlink(missing_ok=True)
+    key.unlink(missing_ok=True)
 elif sys.argv[1] == "--run":
     print("ran", *sys.argv[1:], home)
 else:
-    for line in sys.stdin:
-        ask = json.loads(line)
+    from codex_app_server import Conn
+    joined = sys.argv[1:] == ["app-server", "proxy"]
+    if joined and not daemon.exists():
+        sys.exit("Error: failed to connect to the app-server control socket")
+    conn = Conn(joined, None)
+    conn.handshake()
+    while True:
+        ask = conn.recv()
         if "id" not in ask:
             continue
         result = {}
         if ask["method"] == "account/read" and login.exists() and not os.environ.get("CODEX_ACCESS_TOKEN"):
             result = {"account": {"type": "chatgpt", "email": login.read_text(), "planType": "pro"},
                       "workspaceRouting": {"chatgptAccountId": "w1"}}
+        elif ask["method"] == "account/read" and key.exists():
+            result = {"account": {"type": "apiKey"}}
+        elif ask["method"] == "account/login/start" and ask["params"]["type"] == "apiKey":
+            pasted = ask["params"]["apiKey"]
+            if pasted.startswith("sk-refused"):
+                conn.send({"id": ask["id"], "error": {"code": -32600, "message": f"{pasted} is not allowed"}})
+                continue
+            for held in (key, daemon) if joined else (key,):
+                held.write_text(pasted)
+            result = {"type": "apiKey"}
         elif ask["method"] == "account/login/start":
-            print(json.dumps({"id": ask["id"], "result": {"type": ask["params"]["type"], "loginId": "l1",
-                "authUrl": "https://chatgpt.example/sign-in"}}), flush=True)
+            conn.send({"id": ask["id"], "result": {"type": ask["params"]["type"], "loginId": "l1",
+                "authUrl": "https://chatgpt.example/sign-in"}})
             ended = pathlib.Path(os.path.expanduser("~/finish"))
             while not ended.exists():
                 time.sleep(0.02)
@@ -110,12 +143,12 @@ else:
             ended.unlink()
             if not error:
                 login.write_text(os.environ["SIGN_IN_AS"])
-            print(json.dumps({"method": "account/login/completed", "params": {"loginId": "l1", "success": not error, "error": error}}), flush=True)
+            conn.send({"method": "account/login/completed", "params": {"loginId": "l1", "success": not error, "error": error}})
             continue
         elif ask["method"] == "account/rateLimits/read":
             result = json.loads((home / ".usage.json").read_text())
-        print(json.dumps({"method": "noise"}), flush=True)
-        print(json.dumps({"id": ask["id"], "result": result}), flush=True)
+        conn.send({"method": "noise"})
+        conn.send({"id": ask["id"], "result": result})
 FAKE
 chmod +x "$HOME/bin/claude" "$HOME/bin/codex"
 # Removing an account reads every process's environment with `ps xeww`. The machine's own
