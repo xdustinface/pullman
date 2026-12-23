@@ -38,7 +38,7 @@ It needs a Cloudflare login that can edit Workers, from `npx wrangler@4 login` o
 
 ## Updating the tour
 
-The film opens on a pile of notices, then follows one question from Chat to a merged pull request in `mintkite/rocket` (#412). On the way it shows agents working in several repositories, the task board, the GitHub views and the coordinator. Titles speak of all your agents and repositories, never a fixed number. The screens come from the [offline fixture](../pullman/web/index.html) with `?fixture=1&hosted=1&pin=night` on the local URL, captured at three times their size so close-ups stay sharp. Other repositories, agent replies, checks and merges are simulated.
+The film opens on a pile of notices, then follows one question from Chat to a merged pull request in `mintkite/rocket` (#412). On the way it shows agents working in several repositories, the task board, the GitHub views and the coordinator. Titles speak of all your agents and repositories, never a fixed number. The screens come from the [offline fixture](../pullman/web/index.html) with `?fixture=1&hosted=1&pin=night` on the local URL, captured at three times their size so close-ups stay sharp. The fixture calls its repositories `acme/rocket` and `acme/acme-web`, so give the page a copy of `js/fixture.js` with the new names, as the recorder does. Other repositories, agent replies, checks and merges are simulated.
 
 Cut on the beat. The film runs at 120 BPM, so a bar lasts two seconds and every shot starts on one. Aim each camera move at the control or text the title talks about. Render at 60 frames per second in a 4:3 frame and blur only the fast moves. The score mixes GarageBand loops with generated sound effects.
 
