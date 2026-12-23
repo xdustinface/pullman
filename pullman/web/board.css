@@ -2177,12 +2177,12 @@ div.agworkh:hover { background: none; }
 .blrow .acts { display: flex; align-items: center; gap: 5px; margin-left: auto; }
 .blrow .age { font-size: 10.5px; color: var(--faint); font-family: var(--mono); }
 .blrow .rbtn[disabled] { opacity: .35; pointer-events: none; }
-.bledit { flex: 1; min-width: 0; min-height: 66px; resize: vertical;
+.bledit { flex: 1; min-width: 0; min-height: 66px; max-height: 30vh; resize: vertical;
   font-size: 12px; background: var(--surf); color: var(--ink);
   border: 1px solid var(--accent); border-radius: var(--r-sm); padding: 6px 8px;
   box-sizing: border-box; }
 .bladd { display: flex; align-items: flex-end; gap: 8px; margin-top: 10px; }
-.bladd prompt-field { flex: 1; min-width: 0; min-height: 54px; resize: vertical;
+.bladd prompt-field { flex: 1; min-width: 0; min-height: 54px; max-height: 30vh; resize: vertical;
   font-size: 12px; background: var(--surf2);
   color: var(--ink); border: 1px solid var(--line2); border-radius: var(--r-sm);
   padding: 6px 8px; box-sizing: border-box; }
