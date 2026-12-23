@@ -205,9 +205,15 @@ const RUN_PENDING = new Set();
 /* Runs the `[[actions.buttons]]` entry `id` that has a `run`, on pull request `number`,
    after its confirm. Anything that offers that button calls this with its id. */
 /* Whether a configured button applies to `pr`. One with `when` applies only while the pull
-   request is open in that state. */
+   request is open in that state. `waiting` is the reader's own pull request while a step that
+   names the button waits on its author. */
 function buttonFits(spec, pr) {
-  return !spec.when || (!!pr && (!pr.state || pr.state === "OPEN") && (spec.when === "draft") === !!pr.draft);
+  if (!spec.when) return true;
+  if (!pr || (pr.state && pr.state !== "OPEN")) return false;
+  if (spec.when !== "waiting") return (spec.when === "draft") === !!pr.draft;
+  const { steps = [], viewer } = (STATE && STATE.project) || {};
+  return !!viewer && pr.author === viewer
+    && steps.some(s => (s.buttons || []).includes(spec.id) && (pr.waiting_steps || []).includes(s.name));
 }
 
 async function runButton(id, number) {
@@ -414,21 +420,6 @@ document.addEventListener("click", ev => {
       toast(body.message || body.error || "gate request answered", null, !res.ok);
       refreshWorkflow(true);
     }).catch(err => toast(`the board could not start the gate: ${err}`, null, true));
-    return;
-  }
-  if (ev.target.closest("[data-pv-self-review]")) {
-    const pr = PRVIEW;
-    const comment = (STATE.project || {}).self_review_comment;
-    if (!comment) return;
-    askConfirm(`Post ${comment} on #${pr}? It goes out under your GitHub name.`, { ok: "Post" })
-      .then(yes => yes && fetch(`${API}pr/self-review`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pr }),
-      }).then(async res => {
-        const body = await res.json().catch(() => ({}));
-        toast(body.message || body.error || "self-review answered", null, !res.ok);
-      })).catch(err => toast(`the board could not post the self-review: ${err}`, null, true));
     return;
   }
   if (ev.target.closest("[data-pv-editor]")) {

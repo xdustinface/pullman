@@ -174,12 +174,6 @@ const unknown = reviewStep({ number: 17, review: "APPROVED", approvals_error: "c
 ok(unknown.tone === "warn" && unknown.detail === "could not read approvals", "an unreadable approval is not a missing one");
 const held = reviewStep({ number: 16, review: "APPROVED", missing_approvers: ["reviewer[bot]"] });
 ok(held.tone === "warn" && held.detail.includes("reviewer[bot]"), "name the missing approver despite another approval");
-const waiting = { number: 14, verdict: "checks_self_review", verdict_detail: "PR Hygiene waits on the author's self-review",
-  check_list: [c("unit", "passed")] };
-ok(checksStep(waiting).word === "self-review" && checksStep(waiting).tone === "warn"
-  && checksStep(waiting).detail === waiting.verdict_detail, "a pull request waiting on its held-out self-review check says so");
-ok(checksStep(waiting, true).word === "1/1", "unless a step of the repo's own already reads that check");
-ok(checksStep({ number: 15, verdict: "checks_running" }).tone === "run", "a held-out check still to come keeps an empty step running");
 
 const hostile = { number: 11, check_list: [c("<img src=x>", "failed", { workflow: "<b>" })] };
 CHECKS_OPEN.add(checksKey(11, false));

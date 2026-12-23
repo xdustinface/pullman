@@ -505,7 +505,9 @@ def doctor(args: argparse.Namespace) -> int:
     checks.append(_machine_check(cfg))
     problems = _problems(cfg)
     details = {
-        "github": f"{cfg.github.repo} on {cfg.trunk}" if cfg.github else "",
+        "github": ". ".join((f"{cfg.github.repo} on {cfg.trunk}", *cfg.notes))
+        if cfg.github
+        else "",
         "accounts": f"unused keys under [accounts]: {', '.join(cfg.accounts.ignored)}"
         if cfg.accounts.ignored
         else "",

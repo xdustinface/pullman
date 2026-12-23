@@ -71,7 +71,7 @@ function workPRStatus(p) {
   if (open) return [open.tone, `${open.label}: ${open.word}`];
   if (review.tone === "idle") return ["idle", "Waiting for review"];
   // A repo without checks has none to wait on.
-  const idle = steps.find(s => s.tone !== "ok" && !(s === checks && s.word === "none"));
+  const idle = steps.find(s => s.tone !== "ok" && !(s === checks && s.word === "none") && !s.heldOut);
   if (idle) return ["idle", `${idle.label}: ${idle.word}`];
   return ["ok", "Ready to merge"];
 }

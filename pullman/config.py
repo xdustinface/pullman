@@ -9,9 +9,12 @@ from __future__ import annotations
 import difflib
 import fnmatch
 import functools
+import itertools
 import json
 import os
 import re
+import shlex
+import string
 import subprocess
 import tomllib
 from dataclasses import dataclass, field
@@ -100,25 +103,14 @@ VERDICTS = ("artifacts", "checks", "none")
 
 
 @dataclass(frozen=True)
-class SelfReviewConfig:
-    """A check that stays pending until the author confirms a self-review with a comment.
-
-    `waiting_label` is what the check's bot puts on a pull request while it waits on the
-    self-review. The check also stays pending for other reasons, such as a missing approval.
-    """
-
-    check: str
-    comment: str
-    waiting_label: str
-
-
-@dataclass(frozen=True)
 class StepConfig:
     """A step of the repo's own on every pull request card, shown beside Review and Checks.
 
     It reads the GitHub check `check`. `waiting_label` on a pull request means the step waits on
     its author, and `done_label` means it is done whatever the check says. `buttons` names
     `[[actions.buttons]]` run buttons, and the card offers the first whose `when` fits.
+    `in_verdict = False` keeps the check out of the checks verdict unless it failed. A pull
+    request with nothing else left to do then waits on its author for the step.
     """
 
     name: str
@@ -126,6 +118,7 @@ class StepConfig:
     waiting_label: str = ""
     done_label: str = ""
     buttons: tuple[str, ...] = ()
+    in_verdict: bool = True
 
 
 # A card has room for this many steps of the repo's own beside the board's four.
@@ -174,7 +167,6 @@ class GitHubConfig:
     # A GitHub check that fails in under this many seconds is infrastructure
     # noise (a workflow that could not start), not a test result.
     check_noise_seconds: float = 5.0
-    self_review: SelfReviewConfig | None = None
     review_bot: ReviewBotConfig | None = None
     steps: tuple[StepConfig, ...] = ()
 
@@ -493,7 +485,7 @@ TEMPLATE_FIELDS = ("pr", "base", "branch")
 # A command the board runs may also name the pull request's head commit.
 RUN_FIELDS = (*TEMPLATE_FIELDS, "head")
 # The states a button's `when` limits it to.
-BUTTON_WHEN = ("draft", "ready")
+BUTTON_WHEN = ("draft", "ready", "waiting")
 _TEMPLATE_RE = re.compile(r"\{([a-z_]+)\}")
 
 
@@ -512,7 +504,8 @@ class ActionButton:
     """A PR button the config adds. `id` names its action and its session kind.
 
     A button with `run` runs that shell command itself instead of typing into a session.
-    `when` limits it to a "draft" or a "ready" pull request, and `confirm` is asked first.
+    `when` limits it to a "draft" or a "ready" pull request, or to one of the reader's own whose
+    step that names the button is "waiting" on its author. `confirm` is asked first.
     """
 
     id: str
@@ -617,6 +610,8 @@ class BoardConfig:
     source: Path | None = None
     # Every file read, in merge order: `source` first, then the personal file over it.
     sources: tuple[Path, ...] = ()
+    # What `pullman doctor` says of settings from older versions that were read as newer ones.
+    notes: tuple[str, ...] = ()
     # None derives the port from `name`.
     port: int | None = None
     # `None` leaves the accent to the palette.
@@ -888,6 +883,13 @@ class _Noted(dict):
         self._keys.update(self)
         return super().items()
 
+    def __or__(self, other):
+        """Keeps noting in the same place, so a table the parser rewrites still counts."""
+        merged = _Noted({}, {})
+        merged._keys = self._keys
+        merged.update({**self, **other})
+        return merged
+
 
 def known_keys(table: dict, source: Path | None, repo: Path) -> dict[tuple[str, ...], set[str]]:
     """The keys the parser looks up while it reads `table`, by the path of the table they are in."""
@@ -1097,6 +1099,7 @@ def _build(
     if port is not None and (type(port) is not int or not 0 <= port <= 65535):
         raise ConfigError(f"{source or '<config>'}: port must be a whole number from 0 to 65535")
 
+    table, notes, added, self_review = _self_review_as_step(table, source)
     theme = table.get("theme") or {}
     # Not resolved against `repo_root`, so the state directory never lands inside a checkout.
     stored = table.get("state") or {}
@@ -1105,7 +1108,7 @@ def _build(
     state_dir = Path(_expand(str(stored["dir"]))) if stored.get("dir") else state.default_dir(name)
     on = {key: _switched(table.get(key), key, source) for key in SECTIONS}
     gate = _gate(on["gate"], repo_root, source)
-    github = _github(on["github"], gate, source)
+    github = _github(on["github"], gate, source, added, self_review)
     pools = tuple(
         _pool(entry, repo_root, i, source)
         for i, entry in enumerate(table.get("pools", []))
@@ -1133,6 +1136,14 @@ def _build(
                     f"{source or '<config>'} [github] steps: {step.name} names {bid!r}, "
                     "which is not an [[actions.buttons]] button with run"
                 )
+    waiting = [step for step in github.steps if step.waiting_label] if github else []
+    offered = {bid for step in waiting for bid in step.buttons}
+    for button in actions.buttons if github else ():
+        if button.when == "waiting" and button.id not in offered:
+            raise ConfigError(
+                f'{source or "<config>"} [actions]: button {button.id} has when = "waiting", '
+                "but no [[github.steps]] step with a waiting_label names it in buttons"
+            )
 
     seen: set[str] = set()
     for pool in pools:
@@ -1148,6 +1159,7 @@ def _build(
         state_dir=state_dir,
         source=source,
         sources=tuple(path for path in (source, overlay) if path is not None),
+        notes=notes,
         port=port,
         accent_day=str(theme["accent_day"]) if "accent_day" in theme else None,
         accent_night=str(theme["accent_night"]) if "accent_night" in theme else None,
@@ -1358,6 +1370,8 @@ def _buttons(entries: object, where: str) -> list[tuple[ActionButton, str | None
             raise ConfigError(f"{where}: button {bid} needs either a command or a run, not both")
         if values["when"] and values["when"] not in BUTTON_WHEN:
             raise ConfigError(f"{where}: button {bid}'s when must be {' or '.join(BUTTON_WHEN)}")
+        if values["when"] == "waiting" and not values["run"]:
+            raise ConfigError(f'{where}: button {bid} has when = "waiting", which needs a run')
         for key in ("run", "confirm"):
             _template(where, f"button {bid}'s {key}", values[key], RUN_FIELDS)
         command = (
@@ -1439,7 +1453,14 @@ def _converge(table: object, source: Path | None) -> ConvergeConfig:
     return ConvergeConfig(push=push, model=model)
 
 
-def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitHubConfig | None:
+def _github(
+    table: object,
+    gate: GateConfig | None,
+    source: Path | None,
+    added_steps: int,
+    self_review: str | None,
+) -> GitHubConfig | None:
+    """The `[github]` table. `self_review` is the check an older `[github.self_review]` named."""
     if table is None:
         return None
     if not isinstance(table, dict):
@@ -1474,11 +1495,26 @@ def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitH
     probe = table.get("probe_seconds", 5.0)
     if isinstance(probe, bool) or not isinstance(probe, (int, float)) or probe < 0:
         raise ConfigError(f"{where}: probe_seconds must be a number of seconds, 0 to turn it off")
-    self_review = _self_review(table.get("self_review"), where)
-    if self_review is not None and verdict != "checks":
-        raise ConfigError(f'{where}: self_review applies only under verdict = "checks"')
-    if self_review is not None and self_review.check in required:
-        raise ConfigError(f"{where}: the self_review check cannot also be a required check")
+    steps = _steps(table.get("steps", []), where, added_steps)
+    for step in steps:
+        if step.in_verdict:
+            continue
+        # A converted step has no `in_verdict` in the file, so its errors name `self_review`.
+        converted = step.check == self_review
+        if verdict != "checks":
+            if converted:
+                raise ConfigError(f'{where}: self_review applies only under verdict = "checks"')
+            raise ConfigError(
+                f"{where} steps: {step.name}'s in_verdict = false applies only under "
+                'verdict = "checks"'
+            )
+        if step.check in required:
+            if converted:
+                raise ConfigError(f"{where}: the self_review check cannot also be a required check")
+            raise ConfigError(
+                f"{where} steps: {step.name} has in_verdict = false, so its check cannot also be "
+                "a required check"
+            )
     return GitHubConfig(
         repo=str(_require(table, "repo", where)),
         trunk=str(table.get("trunk", "main")),
@@ -1493,18 +1529,19 @@ def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitH
         behind_warn=int(table.get("behind_warn", 25)),
         limit=int(table.get("limit", 100)),
         check_noise_seconds=float(table.get("check_noise_seconds", 5.0)),
-        self_review=self_review,
         review_bot=_review_bot(table.get("review_bot"), where),
-        steps=_steps(table.get("steps", []), where),
+        steps=steps,
     )
 
 
-def _steps(entries: object, where: str) -> tuple[StepConfig, ...]:
+def _steps(entries: object, where: str, added: int) -> tuple[StepConfig, ...]:
+    """The `[[github.steps]]` entries. The limit leaves out the `added` ones no user wrote."""
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         raise ConfigError(f"{where}: steps must be a list of [[github.steps]] tables")
     entries = [entry for entry in entries if _enabled(entry, f"{where} steps")]
-    if len(entries) > MAX_STEPS:
-        raise ConfigError(f"{where}: a card has room for {MAX_STEPS} steps, not {len(entries)}")
+    own = len(entries) - added
+    if own > MAX_STEPS:
+        raise ConfigError(f"{where}: a card has room for {MAX_STEPS} steps, not {own}")
     steps: list[StepConfig] = []
     for entry in entries:
         values = {}
@@ -1528,22 +1565,93 @@ def _steps(entries: object, where: str) -> tuple[StepConfig, ...]:
             raise ConfigError(
                 f"{where} steps: {values['name']}'s buttons must be a list of button ids"
             )
-        steps.append(StepConfig(**values, buttons=tuple(buttons)))
+        in_verdict = entry.get("in_verdict", True)
+        if not isinstance(in_verdict, bool):
+            raise ConfigError(f"{where} steps: {values['name']}'s in_verdict must be true or false")
+        # Only the label tells a step its author owes from a check that is merely unfinished.
+        if not in_verdict and not values["waiting_label"]:
+            raise ConfigError(
+                f"{where} steps: {values['name']} has in_verdict = false, "
+                "so it needs a waiting_label"
+            )
+        steps.append(StepConfig(**values, buttons=tuple(buttons), in_verdict=in_verdict))
     return tuple(steps)
 
 
-def _self_review(table: object, where: str) -> SelfReviewConfig | None:
-    if table is None:
-        return None
-    if not isinstance(table, dict):
+def _self_review_as_step(
+    table: dict, source: Path | None
+) -> tuple[dict, tuple[str, ...], int, str | None]:
+    """Returns `table` with an older `[github.self_review]` as a step and a button, and a note.
+
+    The step that already reads the check takes it over. Without one a step is added, and the
+    third value counts it. The last value is the check the table named.
+    """
+    github = table.get("github")
+    if not isinstance(github, dict) or "self_review" not in github:
+        return table, (), 0, None
+    old = github["self_review"]
+    where = f"{source or '<config>'} [github]"
+    if not isinstance(old, dict):
         raise ConfigError(f"{where}: self_review must be a table")
     values = {}
     for key in ("check", "comment", "waiting_label"):
-        value = table.get(key)
+        value = old.get(key)
         if not isinstance(value, str) or not value.strip() or "\n" in value:
             raise ConfigError(f"{where} self_review: {key} must be one line of text")
         values[key] = value.strip()
-    return SelfReviewConfig(**values)
+    check, comment, label = values["check"], values["comment"], values["waiting_label"]
+    actions = table.get("actions", {})
+    steps = github.get("steps", [])
+    buttons = actions.get("buttons", []) if isinstance(actions, dict) else None
+    lists = isinstance(steps, list) and isinstance(buttons, list)
+    if not lists or not all(isinstance(entry, dict) for entry in [*steps, *buttons]):
+        # `_steps` and `_actions` say what is wrong with them.
+        return table, (), 0, check
+    own = steps = [s for s in steps if s.get("enabled") is not False]
+    buttons = [b for b in buttons if b.get("enabled") is not False]
+    by_id = {str(b.get("id")).strip(): b for b in buttons}
+
+    def usable(bid: str) -> bool:
+        button = by_id.get(bid)
+        return button is None or (bool(button.get("run")) and button.get("when") == "waiting")
+
+    ids = ("selfreviewed", *(f"selfreview{letter}" for letter in string.ascii_lowercase))
+    bid = next(i for i in ids if usable(i))
+    held = {"waiting_label": label, "in_verdict": False}
+    at = next((i for i, s in enumerate(steps) if str(s.get("check")).strip() == check), None)
+    if at is None:
+        taken = {str(s.get("name")).strip().lower() for s in steps}
+        names = itertools.chain(["Self-review"], (f"Self-review {n}" for n in itertools.count(2)))
+        name = next(n for n in names if n.lower() not in taken)
+        offered = [bid]
+        steps = [*steps, {"name": name, "check": check, **held, "buttons": offered}]
+    else:
+        offered = steps[at].get("buttons", [])
+        if isinstance(offered, list) and bid not in offered:
+            offered = [*offered, bid]
+        steps = [*steps[:at], steps[at] | held | {"buttons": offered}, *steps[at + 1 :]]
+    if bid not in by_id:
+        # The empty quotes keep a brace in the comment from reading as a template field.
+        body = shlex.quote(comment).replace("{", "{''")
+        said = "the self-review comment" if template_fields(comment) else comment
+        button = {
+            "id": bid,
+            "label": "Self-reviewed",
+            "run": f"gh pr comment {{pr}} --body {body}",
+            "when": "waiting",
+            "confirm": f"Post {said} on #{{pr}}? It goes out under your GitHub name.",
+        }
+        buttons = [*buttons, button]
+    full = at is None and len(own) >= MAX_STEPS
+    room = f". A card has room for {MAX_STEPS} steps, so remove one of yours first" if full else ""
+    note = (
+        f'[github.self_review] is an older setting. Replace it with waiting_label = "{label}", '
+        f"in_verdict = false and buttons = {json.dumps(offered, default=str)} on the "
+        f'[[github.steps]] step for "{check}", and an [[actions.buttons]] button with '
+        f'id = "{bid}", when = "waiting" and a run that posts "{comment}"{room}'
+    )
+    changed = {"github": github | {"steps": steps}, "actions": actions | {"buttons": buttons}}
+    return table | changed, (note,), int(at is None), check
 
 
 def _review_bot(table: object, where: str) -> ReviewBotConfig | None:

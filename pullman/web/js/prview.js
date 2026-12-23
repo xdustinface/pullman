@@ -653,7 +653,7 @@ function prActions() {
 }
 
 /* A PR button. One that starts a session sits with the others after Rebase. One that runs a
-   command sits beside Self-reviewed and Merge, which also act on GitHub without a session. */
+   command sits beside Merge. */
 function prActionButton(a, pr) {
   return `<button class="rbtn" id="pv-act-${a.id}" data-pv-act="${a.id}" title="${esc(prActionHint(a, pr))}">${esc(a.label)}</button>`;
 }
@@ -2263,7 +2263,6 @@ function renderPRView() {
               <button class="rbtn" id="pv-gate" data-pv-gate>Run gate</button>
             </span>
             ${prActions().filter(a => a.run).map(a => prActionButton(a, pr)).join("")}
-            <button class="rbtn" id="pv-self-review" data-pv-self-review hidden>Self-reviewed</button>
             <button class="rbtn" id="pv-merge" data-pv-merge>Merge</button>
             <span class="pvagent" id="pv-agent" hidden>Agent view
               <button class="rbtn" data-pv-agent="claude">Claude</button>
@@ -2347,12 +2346,6 @@ function renderPRView() {
   if (el("pv-gate")) {
     el("pv-gate").hidden = !listed || !!gone || !feature("gate");
     el("pv-gate").title = feature("gate") ? `Runs ${STATE.project.gate_run} in the branch's worktree` : "";
-  }
-  if (el("pv-self-review")) {
-    const { self_review_comment: comment, viewer } = STATE.project || {};
-    el("pv-self-review").hidden =
-      !(comment && listed && pr.verdict === "checks_self_review" && viewer && pr.author === viewer);
-    el("pv-self-review").title = comment ? `Posts ${comment} on the pull request, after a confirm` : "";
   }
   if (el("pv-editor")) {
     const editor = boardEditor();

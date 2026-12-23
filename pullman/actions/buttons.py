@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..config import RUN_FIELDS, ActionButton, ActionsConfig, expand, template_fields
+from ..config import RUN_FIELDS, ActionButton, ActionsConfig, StepConfig, expand, template_fields
 from ..model import find_pull
 from ..providers import run
 from .common import ActionError
@@ -12,12 +12,30 @@ from .common import ActionError
 RUN_TIMEOUT = 60.0
 
 
-def when_refusal(button: ActionButton, pr: str, pull: dict) -> str | None:
-    """Why `button` does not apply to the pull request now, or None when it does."""
+def when_refusal(
+    button: ActionButton,
+    pr: str,
+    pull: dict,
+    steps: tuple[StepConfig, ...] = (),
+    viewer: str | None = None,
+) -> str | None:
+    """Why `button` does not apply to the pull request now, or None when it does.
+
+    `viewer` is the login `gh` posts as. A step waits on the author, so nobody else can do it.
+    """
     if button.when == "draft" and not pull.get("draft"):
         return f"{button.label} is for a draft, and #{pr} is not one"
     if button.when == "ready" and pull.get("draft"):
         return f"{button.label} is for a pull request ready for review, and #{pr} is a draft"
+    if button.when == "waiting":
+        waiting = pull.get("waiting_steps") or ()
+        owed = [s.name for s in steps if button.id in s.buttons]
+        if not any(name in waiting for name in owed):
+            return f"#{pr} is not waiting on its author for {' or '.join(owed)}"
+        if viewer is None:
+            return "the board has not read your GitHub login yet"
+        if pull.get("author") != viewer:
+            return f"#{pr} is not yours, and only its author can run {button.label}"
     return None
 
 
@@ -30,6 +48,8 @@ def run_button(
     cwd: Path,
     repo: str | None,
     head: str = "",
+    steps: tuple[StepConfig, ...] = (),
+    viewer: str | None = None,
 ) -> str:
     """Runs the button's `run` in `cwd` and returns what to tell the reader.
 
@@ -45,7 +65,7 @@ def run_button(
         raise ActionError(f"#{pr} is not on the board", 404)
     if head and head != pull.get("head_sha"):
         raise ActionError(f"#{pr} moved to a new commit since you read it", 409)
-    refusal = when_refusal(button, pr, pull)
+    refusal = when_refusal(button, pr, pull, steps, viewer)
     if refusal:
         raise ActionError(refusal, 409)
     values = {

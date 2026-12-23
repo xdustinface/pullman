@@ -81,7 +81,6 @@ ROUTE_FEATURES = {
     "/api/issue/comment": "github",
     "/api/issue/task": "github",
     "/api/issue/text": "github",
-    "/api/pr/self-review": "github",
     "/api/pr/ready": "github",
     "/api/pr/run": "github",
 }

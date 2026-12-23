@@ -137,30 +137,22 @@ limit = 100
 # (a workflow that could not start), not as a test result.
 check_noise_seconds = 5.0
 
-# A check that stays pending until the author confirms a self-review with a
-# comment, such as a hygiene bot. It needs verdict = "checks", and is not counted
-# there. A pull request whose other checks pass, that is not a draft and has no
-# changes requested, reads "waiting on self-review" while the bot has
-# `waiting_label` on it. The check can stay pending for other reasons, such as a
-# missing approval, so only the bot's label says a self-review is still owed.
-# On your own pull requests, the PR view offers a Self-reviewed button that posts
-# `comment` under your GitHub name.
-# [github.self_review]
-# check         = "PR Hygiene"
-# comment       = "/self-reviewed"
-# waiting_label = "waiting-self-review"
-
 # A step of the repo's own on every pull request card, next to Review, Checks
 # and Merge. It reads `check`, says "your turn" while `waiting_label` is on the
 # pull request and "done" once `done_label` is. `buttons` names action buttons
 # that have `run`, and the card offers the first that fits as a press on the
 # step. A card has room for three such steps.
+# `in_verdict = false` needs verdict = "checks". It is for a check that stays
+# pending until the author does something, so it is not counted unless it failed.
+# With every other check passed, a pull request that is not a draft and has no
+# changes requested reads "waiting on Self-review" while `waiting_label` is on.
 # [[github.steps]]
 # name          = "Self-review"
 # check         = "PR Hygiene"
 # waiting_label = "waiting-self-review"
 # done_label    = "ready-for-human"
-# buttons       = ["selfreview"]
+# buttons       = ["selfreview", "selfreviewed"]
+# in_verdict    = false
 
 # A bot that reviews every pull request on GitHub. Converge then follows its
 # review instead of running its own: it waits for the bot's `check` on the pushed
@@ -259,18 +251,25 @@ check_noise_seconds = 5.0
 # command = "/pr-audit {pr}"
 # hint    = "Read-only audit: mixed concerns and test quality"
 #
-# A button with `run` instead of `command` sits beside Self-reviewed and Merge
-# and opens no session: the board runs the
-# shell command itself in the main checkout and says whether it worked. It may
-# also name `{head}`, the head commit, and `gh` acts on [github] repo. `when`
-# draws it only on a "draft" or a "ready" pull request, and `confirm` asks first.
-# Write each field bare or in double quotes, never in single quotes.
+# A button with `run` instead of `command` sits beside Merge and opens no
+# session: the board runs the shell command itself in the main checkout and says
+# whether it worked. It may also name `{head}`, the head commit, and `gh` acts
+# on [github] repo. `when` draws it only on a "draft" or a "ready" pull request,
+# or on your own while a step that names it is "waiting" on its author.
+# `confirm` asks first. Write each field bare or in double quotes, never in
+# single quotes.
 # [[actions.buttons]]
 # id      = "selfreview"
 # label   = "Ready + self-reviewed"
 # run     = "gh pr ready {pr} && gh pr comment {pr} --body \"/self-reviewed {head}\""
 # when    = "draft"
 # confirm = "Mark #{pr} ready and post /self-reviewed for {head}?"
+# [[actions.buttons]]
+# id      = "selfreviewed"
+# label   = "Self-reviewed"
+# run     = "gh pr comment {pr} --body \"/self-reviewed {head}\""
+# when    = "waiting"
+# confirm = "Post /self-reviewed for {head} on #{pr}?"
 
 # ---------------------------------------------------------------------------
 # New tasks: what a prompt is typed after.

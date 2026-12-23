@@ -252,7 +252,7 @@ function prStanding(pr) {
   if (review.tone === "idle")
     return says("idle", pr.draft ? "Still a draft" : "Not reviewed yet",
       shown ? capitalised(shown.label.replace(" — ", ", ")) : "No converge has run on it.");
-  const left = [gate, ...own].find(s => s && s.tone !== "ok");
+  const left = [gate, ...own].find(s => s && s.tone !== "ok" && !s.heldOut);
   if (left) return says(left.tone, `Reviewed, ${left.label.toLowerCase()} ${left.word}`, esc(left.detail), cv.at);
   if (pr.draft) return says("idle", "Reviewed, still a draft", "", cv.at);
   if (merge.tone !== "ok") return says(merge.tone, `Reviewed, ${merge.word}`, esc(merge.detail), cv.at);

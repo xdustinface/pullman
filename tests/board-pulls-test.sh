@@ -284,10 +284,11 @@ probe_seconds = 0
 required_checks = ["unit"]
 repo = "o/r"
 author = "@me"
-[github.self_review]
+[[github.steps]]
+name = "Sign-off"
 check = "lint"
-comment = "/self-reviewed"
 waiting_label = "waiting"
+in_verdict = false
 '''
 board = snapshot.Board(config.parse(cfg, None, root, root))
 cfg_github = board.cfg.github
@@ -450,7 +451,7 @@ httpd.server_close()
 board.close()
 PYSRC
 )
-expect "detail 200 someone True None lint None" "a fork shows its self-review check without a queue card or matching local branch"
+expect "detail 200 someone True None lint None" "a fork shows its held-out check without a queue card or matching local branch"
 expect "history True ['changed'] ['42']" "concurrent detail, history and diff requests share one lookup even after a merge"
 expect "cached 200 503" "only a cache miss needs to join a shared read"
 expect "busy 503 503" "both history routes refuse excess requests without waiting"
@@ -472,7 +473,7 @@ expect "missing [404, 404, 404]" "GitHub not finding the PR is distinct from a g
 expect "isolation True None" "the real queue stays empty after the detail lookup"
 expect "reported ['lint', 'build']" "merged checks omit placeholders for jobs required only today"
 expect "retained MERGED True 200" "a retained card reads the same history and diff after pruning"
-expect "filtered failed ['passed', 'failed', 'pending']" "the view shows self-review once alongside a distinct missing required check"
+expect "filtered failed ['passed', 'failed', 'pending']" "the view shows a held-out check once alongside a distinct missing required check"
 expect "unfetched True 200 True" "a missing base uses one GitHub comparison pinned to both commits, without holding a slot"
 expect "local 409 True" "a divergent worktree needs its target before its range can be verified"
 expect "behind 200 ['unpushed', 'topic'] 200" "unpushed commits are listed though GitHub's newer base was never fetched"

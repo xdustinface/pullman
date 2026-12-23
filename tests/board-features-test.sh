@@ -386,6 +386,7 @@ for bad, what in (
     (button() + button(), "duplicate id"), (button(label=" "), "blank label"), (button(command="/a {head}"), "unknown field"),
     ("[[actions.buttons]]\nid = \"audit\"\nlabel = \"PR Audit\"\n", "missing command"), ("buttons = \"audit\"\n", "not a list"),
     (button(extra="run = \"gh pr ready {pr}\"\n"), "command and run"), (button(extra="when = \"merged\"\n"), "unknown when"),
+    (button(extra="when = \"waiting\"\n"), "typed waiting"),
     ("[[actions.buttons]]\nid = \"ship\"\nlabel = \"Ship\"\nrun = \"ship {sha}\"\n", "unknown run field"),
     (button(extra="confirm = \"Ship {sha}?\"\n"), "unknown confirm field"),
 ):
@@ -412,7 +413,7 @@ expect "buttons (ActionButton(id='audit', label='PR Audit', hint='look', run='',
 expect "buttons on True" "and a configured button turns on no feature"
 expect 'run gh pr ready {pr} && gh pr comment {pr} --body "/self-reviewed {head}" | draft Ship #{pr}? | {}' \
 	"a button can run a command instead, naming the head commit, limited to drafts and asking first, and types nothing"
-for what in "built-in id" "open id" "main id" "board session id" "uppercase id" "hyphen id" "duplicate id" "blank label" "unknown field" "missing command" "not a list" "command and run" "unknown when" "unknown run field" "unknown confirm field"; do
+for what in "built-in id" "open id" "main id" "board session id" "uppercase id" "hyphen id" "duplicate id" "blank label" "unknown field" "missing command" "not a list" "command and run" "unknown when" "typed waiting" "unknown run field" "unknown confirm field"; do
 	expect "refused $what" "a button is refused for: $what"
 done
 
@@ -545,6 +546,14 @@ try:
     print("moved ran")
 except common.ActionError as exc:
     print("moved", exc.status, exc, (tree / "moved").exists())
+step = config.StepConfig("Sign-off", "hygiene", "owed", buttons=("ship",))
+owed = {"branch": "feat/z", "base": "dev", "draft": False, "author": "dev", "waiting_steps": ["Sign-off"]}
+pulls += [{**owed, "number": 10}, {**owed, "number": 11, "waiting_steps": []}, {**owed, "number": 12, "author": "other"}]
+for label, pr, viewer in (("waiting", "10", "dev"), ("not waiting", "11", "dev"), ("not yours", "12", "dev"), ("no viewer", "10", None)):
+    try:
+        print(label, buttons.run_button("ship", pr, cfg("true", "waiting"), pulls, cwd=tree, repo=None, steps=(step,), viewer=viewer))
+    except common.ActionError as exc:
+        print(label, exc.status, exc)
 for label, acts, pr in (
     ("not draft", cfg("true", "draft"), "8"), ("not ready", cfg("true", "ready"), "7"),
     ("no head", cfg("echo {head}"), "8"), ("unknown pr", cfg("true"), "9"),
@@ -572,6 +581,10 @@ expect "ran Ship ran on #7 | 7|/self-reviewed $(printf 'a%.0s' $(seq 40))|feat/x
 expect "moved 409 #7 moved to a new commit since you read it False" "a head the reader saw that is no longer the pull request's stops the run before anything runs"
 expect "not draft 409 Ship is for a draft, and #8 is not one" "a draft-only button refuses a pull request that is ready"
 expect "not ready 409 Ship is for a pull request ready for review, and #7 is a draft" "and a ready-only one refuses a draft"
+expect "waiting Ship ran on #10" "a waiting-only button runs on your own pull request while the step that names it waits"
+expect "not waiting 409 #11 is not waiting on its author for Sign-off" "and is refused once the step no longer waits"
+expect "not yours 409 #12 is not yours, and only its author can run Ship" "another author's pull request is refused, so a stale page cannot post under your name"
+expect "no viewer 409 the board has not read your GitHub login yet" "as is any, while the board does not know who you are"
 expect "no head 409 #8's head is not known yet, so Ship cannot run" "a field the board has not read stops it before anything runs"
 expect "unknown pr 404 #9 is not on the board" "a pull request the board does not show is refused"
 expect "fails 502 Ship on #7 failed: nope" "a failing command says what it printed, without repeating the command"
@@ -588,7 +601,7 @@ pr.head_sha = "abc123";
 STATE.project.buttons = [{ id: "ship", label: "Ship", hint: "", run: "gh pr ready {pr} --body {head}", when: "draft", confirm: "Ship #{pr} at {head}?" },
   { id: "audit", label: "Audit", hint: "" }];
 renderPRView();
-const order = [...el("prviewbody").innerHTML.matchAll(/id="pv-(act-[a-z]+|gate|self-review|merge)"/g)].map(m => m[1]).join(" ");
+const order = [...el("prviewbody").innerHTML.matchAll(/id="pv-(act-[a-z]+|gate|merge)"/g)].map(m => m[1]).join(" ");
 console.log("order", order);
 const shown = () => { renderPRView(); return el("pv-act-ship").hidden ? "hidden" : `shown ${el("prviewbody").innerHTML.includes("Runs gh pr ready 412 --body abc123")}`; };
 pr.draft = false;
@@ -610,8 +623,8 @@ poll = () => {};
 })();
 JS
 )
-expect "order act-open act-review act-fix act-converge act-rebase act-audit gate act-ship self-review merge" \
-	"a button that starts a session sits after Rebase, and one that runs a command sits beside Self-reviewed and Merge"
+expect "order act-open act-review act-fix act-converge act-rebase act-audit gate act-ship merge" \
+	"a button that starts a session sits after Rebase, and one that runs a command sits beside Merge"
 expect "ready hidden" "a draft-only run button is not drawn on a pull request that is ready"
 expect "draft shown true" "on a draft it is, saying the command it runs"
 expect "declined Ship #412 at abc123? 0" "a press asks its confirm with the fields filled in, and declining runs nothing"
@@ -644,7 +657,17 @@ print("many", refused(gh + "".join(f"[[github.steps]]\nname = \"S{i}\"\ncheck = 
 print("long", refused(gh + "[[github.steps]]\nname = \"A very long step name\"\ncheck = \"x\"\n"))
 print("buttons", refused(gh + "[[github.steps]]\nname = \"A\"\ncheck = \"x\"\nbuttons = \"selfreview\"\n"))
 rollup = [{"name": "PR Hygiene", "status": "IN_PROGRESS"}, {"name": "unit", "status": "COMPLETED", "conclusion": "SUCCESS"}]
-held = config.GitHubConfig(repo="a/b", self_review=config.SelfReviewConfig("PR Hygiene", "/self-reviewed", "waiting-self-review"), steps=cfg.github.steps)
+out = step + "in_verdict = false\n"
+print("held out", load(gh + out + run).github.steps[0].in_verdict)
+print("held kind", refused(gh + step + "in_verdict = \"no\"\n" + run))
+print("held label", refused(gh + "[[github.steps]]\nname = \"A\"\ncheck = \"x\"\nin_verdict = false\n"))
+print("held required", refused(gh + "required_checks = [\"PR Hygiene\"]\n" + out + run))
+print("held none", refused(gh + "verdict = \"none\"\n" + out + run))
+print("held artifacts", refused(gh + out + run + "[gate]\nlabels = [\"test\"]\n"))
+waits = run.replace("draft", "waiting")
+unlabelled = "[[github.steps]]\nname = \"A\"\ncheck = \"x\"\nbuttons = [\"selfreview\"]\n"
+print("waiting button", refused(gh + step + waits), "|", refused(gh + waits), "|", refused(gh + unlabelled + waits), "|", refused("name = \"rocket\"\n" + waits))
+held = config.GitHubConfig(repo="a/b", steps=load(gh + out + run).github.steps)
 pr = to_pull_request({"number": 1, "statusCheckRollup": rollup}, held)
 print("held", [c["name"] for c in pr.check_list], pr.step_checks)
 print("unreported", to_pull_request({"number": 1, "statusCheckRollup": rollup[1:]}, held).step_checks)
@@ -653,9 +676,9 @@ board = snapshot.Board(cfg)
 print("snapshot", board.snapshot(blocking=True)["project"]["steps"])
 board.close()
 ')
-expect "step (StepConfig(name='Self-review', check='PR Hygiene', waiting_label='waiting-self-review', done_label='ready-for-human', buttons=('selfreview',)),)" \
+expect "step (StepConfig(name='Self-review', check='PR Hygiene', waiting_label='waiting-self-review', done_label='ready-for-human', buttons=('selfreview',), in_verdict=True),)" \
 	"a step names its check, the labels that overrule it and the run buttons it offers"
-expect "bare (StepConfig(name='Lint', check='lint', waiting_label='', done_label='', buttons=()),)" "only its name and check are required"
+expect "bare (StepConfig(name='Lint', check='lint', waiting_label='', done_label='', buttons=(), in_verdict=True),)" "only its name and check are required"
 expect "none ()" "and a board without steps has none"
 expect "typed refused: Self-review names 'selfreview', which is not an [[actions.buttons]] button with run" \
 	"a step offers only buttons the board runs itself, since a card has no session to type into"
@@ -666,10 +689,22 @@ expect "twice refused: 'A' names another step already" "or like another of its o
 expect "many refused: a card has room for 3 steps, not 4" "a card takes three steps of the repo's own"
 expect "long refused: name 'A very long step name' is longer than 16 characters" "and a name has to fit its cell"
 expect "buttons refused: A's buttons must be a list of button ids" "buttons is a list"
-expect "held ['unit'] {'PR Hygiene': 'running'}" "a step reads its check even when the self-review holds that check out of the list"
+expect "held ['unit'] {'PR Hygiene': 'running'}" "a step reads its check even when it keeps that check out of the verdict"
+expect "held out False" "in_verdict = false keeps a step's check out of the verdict"
+expect "held kind refused: Self-review's in_verdict must be true or false" "and is a switch"
+expect "held label refused: A has in_verdict = false, so it needs a waiting_label" "it needs the label that says the step is owed"
+expect "held required refused: Self-review has in_verdict = false, so its check cannot also be a required check" \
+	"a held-out check that is also required is refused, since it is never counted"
+expect 'held none refused: Self-review'"'"'s in_verdict = false applies only under verdict = "checks"' \
+	"under any other verdict it is refused, since nothing there would read it"
+expect 'held artifacts refused: Self-review'"'"'s in_verdict = false applies only under verdict = "checks"' \
+	"as it is under the artifact verdict gate labels choose"
+NEVER='refused: button selfreview has when = "waiting", but no [[github.steps]] step with a waiting_label names it in buttons'
+expect "waiting button loaded | $NEVER | $NEVER | loaded" \
+	"a waiting-only button that no step with a waiting label names would never show, so it is refused, unless the board reads no GitHub"
 expect "unreported {}" "a check not reported yet has no state"
 expect "no steps None" "and a board without steps reads none"
-expect "snapshot [{'name': 'Self-review', 'check': 'PR Hygiene', 'waiting_label': 'waiting-self-review', 'done_label': 'ready-for-human', 'buttons': ['selfreview']}]" \
+expect "snapshot [{'name': 'Self-review', 'check': 'PR Hygiene', 'waiting_label': 'waiting-self-review', 'done_label': 'ready-for-human', 'in_verdict': True, 'buttons': ['selfreview']}]" \
 	"the snapshot sends the steps to the page"
 
 if have node "the steps cannot be drawn"; then
@@ -680,17 +715,12 @@ const show = n => cardSteps(pull(n)).map(s => `${s.label}:${s.tone}:${s.word}${s
 console.log("done", show(412));
 console.log("waiting", show(409));
 console.log("draft", show(407));
+console.log("ready", [409, 403].filter(n => STATE.summary.ready.includes(n)).length);
 const own = (n, extra) => { Object.assign(pull(n), extra); return cardSteps(pull(n)).find(s => s.label === "Self-review"); };
 console.log("failed", own(409, { step_checks: { "PR Hygiene": "failed" } }).word);
 console.log("passed", own(409, { step_checks: { "PR Hygiene": "passed" }, labels: [] }).word);
 console.log("unreported", own(409, { step_checks: {} }).word);
 console.log("labelled done", own(407, { labels: ["ready-for-human"] }).run);
-const checksWord = p => cardSteps(p).find(s => s.key === "checks").word;
-const waits = Object.assign({}, pull(412), { verdict: "checks_self_review" }), steps = STATE.project.steps;
-console.log("held", checksWord(waits));
-STATE.project.steps = [];
-console.log("unread", checksWord(waits));
-STATE.project.steps = steps;
 const card = prCard(pull(403));
 console.log("labels", card.includes(">waiting-self-review<"), card.includes(">backend<"));
 console.log("press", prCard(pull(412)).includes("data-step-run"), prCard(Object.assign(pull(407), { labels: [] })).includes('data-step-run="selfreview" data-pr="407"'));
@@ -711,16 +741,15 @@ JS
 )
 	expect "done Review:ok:approved Checks:ok:12/12 Self-review:ok:done Merge:ok:up to date" \
 		"on a checks board the card has no Gate step, and a step whose done label is on is done"
-	expect "waiting Review:idle:not yet Checks:ok:12/12 Self-review:warn:your turn Merge:ok:6 behind" \
-		"a step whose waiting label is on waits on the author, with no press on a pull request its draft-only button does not fit"
+	expect "waiting Review:idle:not yet Checks:ok:12/12 Self-review:warn:your turn>selfreviewed Merge:ok:6 behind" \
+		"a step whose waiting label is on waits on the author, and offers its waiting-only button on a pull request that is not a draft"
 	expect "draft Review:idle:not yet Checks:idle:none Self-review:idle:pending>selfreview Merge:ok:mergeable" \
 		"a draft offers the step's draft-only button"
+	expect "ready 0" "and the demo counts no pull request that waits on a step as ready"
 	expect "failed failed" "a failed check outranks the waiting label"
 	expect "passed done" "a passed check is done"
 	expect "unreported not yet" "a check not reported yet is not yet"
 	expect "labelled done null" "a step that is done offers no press"
-	expect "held 12/12" "a step that reads the self-review check shows its wait, so Checks counts the rest"
-	expect "unread self-review" "with no step reading that check, Checks shows the wait itself"
 	expect "labels false true" "the card's labels leave out the ones a step reads"
 	expect "press false true" "only a step with a fitting button is drawn as a press, naming the button and the pull request"
 	expect "click selfreview 407 true" "and pressing it runs that button without opening the card"
@@ -1199,27 +1228,28 @@ JS
 STATE = makeFixture(false);
 PRVIEW = 412; el("pv-device").options = [];
 const pr = STATE.pulls.find(p => p.number === 412);
-const shown = () => { renderPRView(); return el("pv-self-review").hidden ? "hidden" : `shown ${el("pv-self-review").title}`; };
-pr.verdict = "checks_self_review";
+pr.head_sha = "abc123";
+const shown = () => { renderPRView(); return el("pv-act-selfreviewed").hidden ? "hidden" : "shown"; };
 console.log("unset", shown());
-STATE.project.self_review_comment = "/self-reviewed";
+Object.assign(pr, { verdict: "checks_waiting", waiting_steps: ["Self-review"] });
+STATE.project.viewer = null;
 console.log("no viewer", shown());
 STATE.project.viewer = pr.author;
 console.log("waiting", shown(), "|", verdictWord(pr));
 STATE.project.viewer = "someone-else";
 console.log("not yours", shown(), "|", verdictWord(pr));
 STATE.project.viewer = pr.author;
-pr.verdict = "checks_passed";
-console.log("passed", shown());
+pr.state = "MERGED";
+console.log("merged", shown());
 JS
 )
-	expect "unset hidden" "a board with no self-review draws no Self-reviewed button"
-	expect "waiting shown Posts /self-reviewed on the pull request, after a confirm | waiting on self-review · approved" \
-		"a pull request waiting on its self-review offers the button, and its card says what it waits on"
+	expect "unset hidden" "a waiting-only button is not drawn on a pull request that is not waiting"
+	expect "waiting shown | waiting on Self-review · approved" \
+		"one whose step waits offers the button, and its card names the step it waits on"
 	expect "no viewer hidden" "while the board does not know who the viewer is, no button is drawn"
-	expect "not yours hidden | waiting on self-review · approved" \
-		"another author's pull request has no button, but its card still says it waits on a self-review"
-	expect "passed hidden" "and one that is not waiting on a self-review has no button"
+	expect "not yours hidden | waiting on Self-review · approved" \
+		"another author's pull request has no button, but its card still says what it waits on"
+	expect "merged hidden" "and a finished one has no button"
 
 	OUT=$(page_js - --search '?fixture=1' 2>&1 <<'JS'
 STATE = makeFixture(false);
@@ -1369,17 +1399,16 @@ cfg = config.parse(text.encode(), None, work / "repo")
 print("as shipped", " ".join(on(cfg)))
 # Uncommenting every documented section and key turns every feature on.
 full = re.sub(r"(?m)^# (?=\[|[a-z_]+ *=)", "", text)
-# The self-review table needs verdict = "checks", so it is read apart from the artifact verdict.
-self_review = re.search(r"(?m)^\[github\.self_review\]\n(?:[a-z_]+ *=.*\n)+", full).group(0)
-cfg = config.parse(full.replace(self_review, "").encode(), None, work / "repo")
+# in_verdict = false needs verdict = "checks", so it is read apart from the artifact verdict.
+cfg = config.parse(re.sub(r"(?m)^in_verdict.*\n", "", full).encode(), None, work / "repo")
 print("uncommented", sorted(k for k, v in features.of(cfg).items() if not v) or "all on", cfg.github.verdict)
 checks = full.replace("verdict = \"artifacts\"", "verdict = \"checks\"")
-print("self_review", config.parse(checks.encode(), None, work / "repo").github.self_review.check)
+print("held out", [s.check for s in config.parse(checks.encode(), None, work / "repo").github.steps if not s.in_verdict])
 print("enabled lines", len(re.findall(r"(?m)^#? *enabled *= *true", text)))
 ')
 expect "as shipped accounts check_verdicts github" "as shipped, the example turns on the merge queue, judged by its checks, and nothing else but the accounts every board has"
 expect "uncommented ['check_verdicts'] artifacts" "and every commented section in it is valid config that turns its feature on, the one verdict source it names among them"
-expect "self_review PR Hygiene" "and its self-review table is valid config under the checks verdict"
+expect "held out ['PR Hygiene']" "and its step kept out of the verdict is valid config under the checks verdict"
 expect "enabled lines 0" "it never needs enabled = true, since a section turns its feature on"
 
 section "the full config's block offers the buttons, commands and verdicts"
@@ -1472,6 +1501,7 @@ expect "trunk_red scripts/dev-red.py True (('ROCKET_DEV_RED', '1'),) artifacts" 
 section "[github] verdict: where a pull request's verdict comes from"
 
 OUT=$(py '
+import shlex
 gate = "[gate]\nlabels = [\"test\"]\n"
 def verdict(text):
     try:
@@ -1493,14 +1523,42 @@ print("keys", gh.author, gh.required_checks, [b for b in ("dev", "v2-dev", "v2-d
 print("bracket", verdict("trunk_patterns = [\"v[0-9]-dev\"]\n"))
 print("no github", load("name = \"rocket\"\n" + gate).verdict, load("name = \"rocket\"\n").verdict)
 self_review = "[github.self_review]\ncheck = \"PR Hygiene\"\ncomment = \"/self-reviewed\"\nwaiting_label = \"waiting-self-review\"\n"
-print("self_review", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n" + self_review).github.self_review)
-print("no self_review", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n").github.self_review)
+gh = "name = \"rocket\"\n[github]\nrepo = \"a/b\"\n"
+cfg = load(gh + self_review)
+print("self_review step", cfg.github.steps)
+print("self_review button", cfg.actions.buttons)
+print("self_review note", cfg.notes, load(gh).notes)
+own = "[[github.steps]]\nname = \"Hygiene\"\ncheck = \"PR Hygiene\"\nwaiting_label = \"waiting-self-review\"\ndone_label = \"done\"\nbuttons = [\"selfreview\"]\n"
+own += "[actions]\npreset = \"claude-toolbox\"\n[[actions.buttons]]\nid = \"selfreview\"\nlabel = \"Ready\"\nrun = \"gh pr ready {pr}\"\nwhen = \"draft\"\n"
+cfg = load(gh + self_review + own)
+print("self_review joined", cfg.github.steps, [b.id for b in cfg.actions.buttons], cfg.actions.preset)
+print("self_review joined note", "buttons = [\"selfreview\", \"selfreviewed\"] on" in cfg.notes[0])
+others = [f"[[github.steps]]\nname = \"S{i}\"\ncheck = \"x{i}\"\n" for i in range(4)]
+full = load(gh + self_review + "".join(others[:3]))
+room = ". A card has room for 3 steps, so remove one of yours first"
+print("self_review fourth", [s.name for s in full.github.steps], full.notes[0].endswith(room), room in load(gh + self_review + "".join(others[:2])).notes[0])
+print("self_review many", verdict(self_review + "".join(others)))
+off = own.replace("[actions]", "enabled = false\n[actions]").replace("\"selfreview\"\nlabel", "\"selfreviewed\"\nenabled = false\nlabel")
+cfg = load(gh + self_review + "".join(others[:2]) + off)
+print("self_review off", [(s.name, s.buttons) for s in cfg.github.steps], [(b.id, b.when) for b in cfg.actions.buttons], room in cfg.notes[0])
+cfg = load("accent = 1\n" + gh + "limt = 1\n" + self_review + own + "hnt = \"x\"\n[theme]\naccent_day = \"#000\"\n")
+print("self_review unused", [keys for path, keys in config.unused_keys(cfg) if path == cfg.source])
+named = "[[github.steps]]\nname = \"self-review\"\ncheck = \"x\"\n"
+print("self_review named", [(s.name, s.check) for s in load(gh + self_review + named).github.steps])
+def migrated(button):
+    cfg = load(gh + self_review + "[[actions.buttons]]\nid = \"selfreviewed\"\nlabel = \"Mine\"\n" + button)
+    return cfg.github.steps[0].buttons, [(b.id, b.run) for b in cfg.actions.buttons]
+print("self_review typed id", migrated("command = \"/mine\"\n"))
+print("self_review other id", migrated("run = \"mine\"\n"))
+print("self_review own id", migrated("run = \"mine\"\nwhen = \"waiting\"\n"))
+button = load(gh + self_review.replace("/self-reviewed", "/it\x27s {head} {x}")).actions.buttons[0]
+print("self_review braces", config.template_fields(button.run), shlex.split(button.run)[-1], "|", button.confirm)
+print("self_review steps", verdict("steps = 3\n" + self_review))
 print("self_review gap", verdict("self_review = { check = \"PR Hygiene\", comment = \"/self-reviewed\" }\n"))
 print("self_review blank", verdict("self_review = { check = \"PR Hygiene\", comment = \" \", waiting_label = \"x\" }\n"))
 print("self_review kind", verdict("self_review = \"PR Hygiene\"\n"))
+print("self_review none", verdict("verdict = \"none\"\n" + self_review), "|", verdict("verdict = \"none\"\n" + self_review + own))
 print("self_review required", verdict("required_checks = [\"PR Hygiene\"]\n" + self_review))
-print("self_review none", verdict("verdict = \"none\"\n" + self_review))
-print("self_review artifacts", verdict(self_review + gate))
 bot = "[github.review_bot]\nlogin = \"manki-review\"\ncheck = \"Manki\"\nalso = [\"coderabbitai\"]\nci_skip = [\"PR Hygiene\"]\nrequest = \"/manki review\"\n"
 print("review_bot", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n" + bot).github.review_bot)
 print("review_bot bare", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n[github.review_bot]\nlogin = \"m\"\ncheck = \"M\"\n").github.review_bot)
@@ -1522,18 +1580,37 @@ expect "unknown refused: verdict must be one of artifacts, checks, none (got 'ci
 expect "keys @me ('lint',) ['dev', 'v2-dev']" "author, required checks and trunk patterns are read, a pattern matching whole branch names"
 expect "bracket refused: trunk_patterns take only * and ? as wildcards" "a bracket pattern the page could not match is refused"
 expect "no github artifacts none" "without [github], gate labels still judge worktrees"
-expect "self_review SelfReviewConfig(check='PR Hygiene', comment='/self-reviewed', waiting_label='waiting-self-review')" \
-	"a self-review table names its check, its comment and the label that accepts it"
-expect "no self_review None" "and a board without one has none"
+expect "self_review step (StepConfig(name='Self-review', check='PR Hygiene', waiting_label='waiting-self-review', done_label='', buttons=('selfreviewed',), in_verdict=False),)" \
+	"a [github.self_review] table of older versions is read as a step kept out of the verdict"
+expect "self_review button (ActionButton(id='selfreviewed', label='Self-reviewed', hint='', run='gh pr comment {pr} --body /self-reviewed', when='waiting', confirm='Post /self-reviewed on #{pr}? It goes out under your GitHub name.'),)" \
+	"with a button that posts its comment while the step waits"
+expect "self_review note ('[github.self_review] is an older setting. Replace it with waiting_label = \"waiting-self-review\", in_verdict = false and buttons = [\"selfreviewed\"] on the [[github.steps]] step for \"PR Hygiene\", and an [[actions.buttons]] button with id = \"selfreviewed\", when = \"waiting\" and a run that posts \"/self-reviewed\"',) ()" \
+	"and a note that says what to write instead"
+expect "self_review joined (StepConfig(name='Hygiene', check='PR Hygiene', waiting_label='waiting-self-review', done_label='done', buttons=('selfreview', 'selfreviewed'), in_verdict=False),) ['selfreview', 'selfreviewed'] claude-toolbox" \
+	"a step that already reads the check takes it over and keeps its own buttons"
+expect "self_review joined note True" "and the note lists those buttons too"
+expect "self_review fourth ['S0', 'S1', 'S2', 'Self-review'] True False" \
+	"the added step fits beside three steps of the repo's own, and only then the note says to remove one before writing it out"
+expect "self_review many refused: a card has room for 3 steps, not 4" "but four of the repo's own are still refused"
+expect "self_review off [('S0', ()), ('S1', ()), ('Self-review', ('selfreviewed',))] [('selfreviewed', 'waiting')] False" \
+	"a step or a button switched off is left out, so the added ones take its place"
+expect "self_review unused [['accent', '[github] limt (did you mean limit?)', '[[actions.buttons]] hnt (did you mean hint?)']]" \
+	"and only the keys nothing reads are named as unused beside the older table"
+expect "self_review named [('self-review', 'x'), ('Self-review 2', 'PR Hygiene')]" "and it takes a free name when a step reading another check has its own"
+expect "self_review typed id (('selfreviewa',), [('selfreviewed', ''), ('selfreviewa', 'gh pr comment {pr} --body /self-reviewed')])" \
+	"its button takes a free id when a button that types a command has its own"
+expect "self_review other id (('selfreviewa',), [('selfreviewed', 'mine'), ('selfreviewa', 'gh pr comment {pr} --body /self-reviewed')])" \
+	"or when one that runs something else does"
+expect "self_review own id (('selfreviewed',), [('selfreviewed', 'mine')])" "but a waiting-only run button of that id is the replacement, so it is used"
+expect "self_review braces {'pr'} /it's {head} {x} | Post the self-review comment on #{pr}? It goes out under your GitHub name." \
+	"a comment with braces is posted as written, since it was never a template"
+expect "self_review steps refused: steps must be a list of [[github.steps]] tables" "steps that are not tables are still refused as such"
 expect "self_review gap refused: waiting_label must be one line of text" "a self-review missing a key is refused"
 expect "self_review blank refused: comment must be one line of text" "as is one with a blank value"
 expect "self_review kind refused: self_review must be a table" "and one that is not a table"
-expect "self_review required refused: the self_review check cannot also be a required check" \
-	"a self-review check that is also required is refused, since it is never counted"
-expect 'self_review none refused: self_review applies only under verdict = "checks"' \
-	"a self-review table under any other verdict is refused, since nothing there would read it"
-expect 'self_review artifacts refused: self_review applies only under verdict = "checks"' \
-	"as it is under the artifact verdict gate labels choose"
+expect 'self_review none refused: self_review applies only under verdict = "checks" | refused: self_review applies only under verdict = "checks"' \
+	"under any other verdict the error names the table the user wrote, whether its step was added or taken over"
+expect "self_review required refused: the self_review check cannot also be a required check" "as it does when the check is also required"
 expect "review_bot ReviewBotConfig(login='manki-review', check='Manki', also=('coderabbitai',), ci_skip=('PR Hygiene',), request='/manki review')" \
 	"a review-bot table names the bot, its check, the bots read beside it, the checks CI leaves out and how to ask it to review"
 expect "review_bot bare ReviewBotConfig(login='m', check='M', also=(), ci_skip=(), request=None)" "and needs only the bot and its check"
@@ -1587,6 +1664,8 @@ json.dump([
     pull(36, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], isDraft=True, labels=[{"name": "waiting-self-review"}]),
     pull(37, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], author={"login": "other"}, labels=[{"name": "waiting-self-review"}]),
     pull(38, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")]),
+    pull(39, [run("unit")], labels=[{"name": "waiting-self-review"}]),
+    pull(40, [], labels=[{"name": "waiting-self-review"}]),
 ], open(sys.argv[1], "w"))
 PY
 
@@ -1603,8 +1682,8 @@ print("holds", {p["number"]: p["hold"] for p in snap["pulls"] if p["number"] in 
 data = snap["panels"]["github"]["data"]
 print("panel", data["verdict"], data["required_checks"], snap["project"]["trunk_patterns"])
 print("features", snap["features"]["gate_verdicts"], snap["features"]["check_verdicts"])
-print("self_review why", next((p["verdict_detail"] for p in snap["pulls"] if p["number"] == 31), None))
-print("self_review comment", snap["project"]["self_review_comment"], snap["project"]["viewer"], snap["project"]["self_review_check"])
+print("step why", *next(((p["verdict_detail"], "|", p["hold"]) for p in snap["pulls"] if p["number"] == 31), ()))
+print("steps waiting", sorted(p["number"] for p in snap["pulls"] if p["waiting_steps"]), snap["project"]["viewer"])
 board.close()
 '
 }
@@ -1631,63 +1710,55 @@ expect "21 checks_running active - False" "so a pull request missing a required 
 expect "panel checks ['lint', 'ci/legacy'] ['v*-dev']" "and the panel names them"
 if grep -q -- "--author" "$WORK/gh-args"; then fail "gh got --author with no author configured"; else pass "with no author, gh lists every author's pull requests"; fi
 
-expect "31 checks_running active - False" "without a self-review table, a pending self-review check is a check still running"
-expect "self_review comment None dev None" "and the page is given no self-review comment, but still the login gh posts as"
+SIGN_OFF=$'[[github.steps]]\nname = "Sign-off"\ncheck = "PR Hygiene"\nwaiting_label = "waiting-self-review"\n'
+OUT=$(board_of "$SIGN_OFF")
+expect "31 checks_running active - False" "a step whose check counts leaves the pull request with a check still running"
+expect "steps waiting [31, 33, 34, 37, 39, 40] dev" "its label alone says the step waits, except on a draft, and the page is given the login gh posts as"
 
-OUT=$(board_of $'[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nwaiting_label = "waiting-self-review"')
-expect "31 checks_self_review green - False" "self_review: with every other check passed, a pending self-review check waits on the author, in the review column but never ready"
-expect "32 checks_passed green - True" "a pending self-review check without the waiting label owes no self-review, so it is green and ready"
+OUT=$(board_of "$SIGN_OFF"$'in_verdict = false\n')
+expect "31 checks_waiting green - False" "in_verdict = false: with every other check passed, the step's pending check waits on the author, in the review column but never ready"
+expect "32 checks_passed green - True" "a pending check without the waiting label owes nothing, so it is green and ready"
 expect "38 checks_passed green - True" "as is one the bot has not labelled at all"
-expect "33 checks_failed active unit False" "a failing check still fails, the self-review check not counted"
-expect "34 checks_passed active - False" "changes requested mean work is left, so it does not wait on a self-review"
-expect "35 checks_failed active PR Hygiene False" "a self-review check that failed still shows as a failure"
-expect "36 checks_passed green - False" "a draft does not wait on a self-review"
-expect "37 checks_self_review green - False" "another author's pull request waits on its self-review too"
-expect "self_review comment /self-reviewed dev PR Hygiene" "and the page is given the comment its button posts, the check it holds out and the login gh posts as"
-expect "self_review why every check passed on the head commit, and PR Hygiene waits on the author's self-review" \
-	"its card says what passed and what it waits on"
+expect "33 checks_failed active unit False" "a failing check still fails, the held-out check not counted"
+expect "34 checks_passed active - False" "changes requested mean work is left, so it does not read as waiting on the step"
+expect "35 checks_failed active PR Hygiene False" "a held-out check that failed still shows as a failure"
+expect "36 checks_passed green - False" "a draft does not wait on the step"
+expect "37 checks_waiting green - False" "another author's pull request waits on its step too"
+expect "39 checks_waiting green - False" "a held-out check not reported on this commit yet is still owed"
+expect "40 checks_none active - False" "but with no check reported at all, nothing passed"
+expect "step why every check passed on the head commit, and it waits on its author for Sign-off | it waits on its author for Sign-off" \
+	"its card says what passed and names the step it waits on, and so does the queue's hold"
 
-OUT=$(board_of $'required_checks = ["unit"]\n[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nwaiting_label = "waiting-self-review"')
-expect "self_review why the required checks (unit) passed on the head commit, and PR Hygiene waits on the author's self-review" \
+OUT=$(board_of $'required_checks = ["unit"]\n'"$SIGN_OFF"$'in_verdict = false\n')
+expect "step why the required checks (unit) passed on the head commit, and it waits on its author for Sign-off | it waits on its author for Sign-off" \
 	"and with required checks, it names those rather than claiming every check passed"
 
-OUT=$(EXTRA=$'[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nwaiting_label = "waiting-self-review"' GH_PULLS="$WORK/pulls.json" GH_ARGS="$WORK/gh-args" PATH="$WORK/bin:$PATH" TMPDIR="$WORK" py '
+OUT=$(EXTRA="$SIGN_OFF"$'in_verdict = false\nbuttons = ["signoff"]\n[[actions.buttons]]\nid = "signoff"\nlabel = "Sign off"\nrun = "gh pr comment {pr} --body /signed"\nwhen = "waiting"\n' \
+	GH_PULLS="$WORK/pulls.json" GH_ARGS="$WORK/gh-args" PATH="$WORK/bin:$PATH" TMPDIR="$WORK" py '
 import os, types
 from pullman import server, snapshot
+from pullman.actions import buttons
 from pullman.actions.common import ActionError
+ran = []
+buttons.run = lambda argv, **kw: ran.append(kw["env"]["PULLMAN_PR"])
 board = snapshot.Board(load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\ncache_seconds = 0\n" + os.environ["EXTRA"]))
 board.snapshot(blocking=True)
 replies = []
 handler = types.SimpleNamespace(server=types.SimpleNamespace(board=board), _json=lambda status, body: replies.append(body["message"]))
 def sign(pr):
     try:
-        server.BoardHandler._self_review(handler, {"pr": pr})
+        server.BoardHandler._run_button(handler, {"pr": pr, "id": "signoff"})
         return replies[-1]
     except ActionError as exc:
         return f"refused {exc}"
-open(os.environ["GH_ARGS"], "w").close()
-print("posted", sign("31"), "|", [a for a in open(os.environ["GH_ARGS"]).read().splitlines() if "comment" in a])
-print("not waiting", sign("32"))
-print("not yours", sign("37"))
-board.github.viewer = None
-print("no viewer", sign("31"))
-board.github.viewer = "dev"
-os.environ["PATH"] = "/nonexistent"
-print("gh down", sign("31"))
+print("signed", sign("31"), ran)
+print("not owed", sign("32"))
+print("not yours", sign("37"), ran)
 board.close()
-plain = snapshot.Board(load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n"))
-handler.server.board = plain
-print("unconfigured", sign("31"))
-plain.close()
 ')
-expect "posted posted /self-reviewed on #31 | ['pr comment 31 --repo a/b --body /self-reviewed']" \
-	"the self-review posts the configured comment on the pull request through gh"
-expect "not waiting refused #32 is not waiting on a self-review" "a pull request not waiting on one is refused"
-expect "not yours refused #37 is not yours, so the board will not post on it" \
-	"another author's pull request is refused, so a stale page cannot post under your name"
-expect "no viewer refused the board has not read your GitHub login yet" "as is any, while the board does not know who you are"
-expect "gh down refused the self-review on #31 failed: gh is not on PATH" "a gh that cannot run is reported, not swallowed"
-expect "unconfigured refused this board has no [github.self_review] configured" "and a board without a self-review table refuses it"
+expect "signed Sign off ran on #31 ['31']" "the run route runs a waiting-only button on your own pull request whose step waits"
+expect "not owed refused #32 is not waiting on its author for Sign-off" "and refuses one that is not waiting"
+expect "not yours refused #37 is not yours, and only its author can run Sign off ['31']" "or that is another author's"
 
 OUT=$(GH_PULLS="$WORK/pulls.json" GH_ARGS="$WORK/gh-args" PATH="$WORK/bin:$PATH" TMPDIR="$WORK" py '
 import json, os, types
@@ -2201,6 +2272,15 @@ const keptSteps = STATE.project.steps;
 STATE.project.steps = [{ name: "Hygiene", check: "H" }];
 STATE.pulls = [pull(10, { check_list: checks("running"), step_checks: { H: "failed" } })];
 console.log("failed", workPRStatus({ number: 10, state: "open" }).join(":"));
+STATE.project.steps = [{ name: "Self-review", check: "H", waiting_label: "waits", in_verdict: false }];
+const keptGate = STATE.features.gate_verdicts;
+STATE.features.gate_verdicts = false;
+console.log("held out", [{ verdict: "checks_passed" }, { verdict: "checks_running", check_list: [] }, { verdict: "checks_waiting", labels: ["waits"] }]
+  .map(extra => {
+    STATE.pulls = [pull(11, { step_checks: { H: "pending" }, ...extra })];
+    return workPRStatus({ number: 11, state: "open" }).join(":");
+  }).join("|"));
+STATE.features.gate_verdicts = keptGate;
 STATE.project.steps = keptSteps;
 STATE.pulls = keptPulls;
 const gh = STATE.panels.github;
@@ -2267,6 +2347,8 @@ JS
 	expect "status idle:Draft|bad:Conflicts, needs a rebase|bad:2 checks failing|warn:Changes requested|run:Checks running|idle:Waiting for review|ok:Ready to merge|warn:Merge: stacked|idle:Gate: not run|ok:Ready to merge|idle:Open" \
 		"an open pull request's status is its first problem, else its review, else any unfinished step but missing checks, else ready, and one the board has not read is just open"
 	expect "failed bad:Hygiene: failed" "a failed step of the repo's own outranks running checks"
+	expect "held out ok:Ready to merge|idle:Self-review: pending|warn:Self-review: your turn" \
+		"a held-out step without its waiting label holds up nothing once the checks passed, but still shows while they have not"
 	expect "older false" "a board server without the stages draws the cards without them"
 	expect "alone true true" "and without the Needs you column as well"
 	expect "land true true false false" "a pull request ready to merge is the first group of Needs you, and still counts as landable"

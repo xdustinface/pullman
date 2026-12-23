@@ -36,7 +36,7 @@ name  = "build lanes"
 total = 2
 ```
 
-A step that still names a button you dropped stops the board at start, so set that step's `buttons` too.
+A step that still names a button you dropped stops the board at start, so set that step's `buttons` too. So does a button with `when = "waiting"` once you drop the last step that names it, so drop that button too.
 
 `pullman doctor` lists the keys and sections nothing reads, with their file and the closest known name, so a typo such as `verdit` does not go unnoticed. It also lists an entry of your personal file that only says `enabled = false` and matches none of the project's. The board starts with them all the same. Keys in a section that is switched off are not checked.
 
@@ -155,18 +155,6 @@ The checks display keeps GitHub’s usual treatment of skipped and neutral jobs.
 
 Keep branch protections on GitHub too. They apply to everyone, including people using a different client. Pullman's lists can add requirements but cannot override a GitHub block. Configure a bot under `[github.review_bot]` separately if you also want Converge to ask it for reviews.
 
-### `[github.self_review]`
-
-A check that stays pending until the author confirms a self-review with a comment, such as a hygiene bot. It needs `verdict = "checks"`, and its check cannot also be a required check. On your own pull requests, the pull request view offers a Self-reviewed button that posts `comment`.
-
-| Key | Meaning |
-|-----|---------|
-| `check` | The check's name |
-| `comment` | The comment that confirms the self-review |
-| `waiting_label` | The label the bot puts on a pull request while it waits |
-
-All three are required.
-
 ### `[github.review_bot]`
 
 A bot that reviews every pull request on GitHub, such as Manki. Converge follows this bot's review instead of running its own: it waits for the bot's check on the pushed head, fixes what holds the pull request up, and gates on CI. `pullman context` prints the table for converge to read.
@@ -192,8 +180,11 @@ A step of the repo's own on every pull request card, next to the built-in Review
 | `waiting_label` | none | A label that says the step waits on the author. The card reads "your turn" while it is on the pull request |
 | `done_label` | none | A label that says the step is done, whatever the check says |
 | `buttons` | `[]` | Ids of `[[actions.buttons]]` buttons with `run`. While the step is not done, the card offers the first one that fits the pull request (see `when`) as a press on the step |
+| `in_verdict` | `true` | `false` keeps the check out of the verdict unless it failed. It needs `verdict = "checks"` and a `waiting_label`, and the check cannot also be a required check |
 
 The card no longer shows the labels a step reads, since the step says the same.
+
+Use `in_verdict = false` for a check that stays pending until the author does something, such as a hygiene bot that waits for a self-review. Once every other check passed, a pull request with the `waiting_label` reads "waiting on Self-review", with the step's own name, and is not ready to merge. A draft does not wait, and neither does a pull request with changes requested. The check can stay pending for other reasons, such as a missing approval, so without the label it does not hold up the verdict. The [merge requirements](#merge-requirements) still count it when `required_approvers` is set without `required_checks`. List the checks a merge needs in `required_checks` to leave it out.
 
 ```toml
 [[github.steps]]
@@ -201,8 +192,13 @@ name          = "Self-review"
 check         = "PR Hygiene"
 waiting_label = "waiting-self-review"
 done_label    = "ready-for-human"
-buttons       = ["selfreview"]
+buttons       = ["selfreview", "selfreviewed"]
+in_verdict    = false
 ```
+
+[`[[actions.buttons]]`](#actionsbuttons) shows the two buttons this step names.
+
+This replaces the `[github.self_review]` table of older versions. A config that still has one keeps working: the board reads it as such a step, with a Self-reviewed button that posts its `comment`, and `pullman doctor` says so.
 
 ## `[review]`
 
@@ -275,7 +271,7 @@ merge  = "/merge {pr}"
 
 ### `[[actions.buttons]]`
 
-Buttons of your own. A button with `command` is drawn after Rebase and starts a fresh session of its own on each press, `<name>-pr-<n>-<id>`, in the main checkout and types the command into it. A button with `run` is drawn beside Self-reviewed and Merge and starts no session. The board runs the shell command itself in the main checkout, in a login shell, and shows whether it worked.
+Buttons of your own. A button with `command` is drawn after Rebase and starts a fresh session of its own on each press, `<name>-pr-<n>-<id>`, in the main checkout and types the command into it. A button with `run` is drawn beside Merge and starts no session. The board runs the shell command itself in the main checkout, in a login shell, and shows whether it worked.
 
 | Key | Meaning |
 |-----|---------|
@@ -283,7 +279,7 @@ Buttons of your own. A button with `command` is drawn after Rebase and starts a 
 | `label` | The button's text |
 | `command` | What it types, with the same `{pr}`, `{base}` and `{branch}` |
 | `run` | Instead of `command`, a shell command the board runs, which may also name `{head}`, the pull request's head commit. `GH_REPO` is set to `[github] repo`, so `gh` acts on the board's repository |
-| `when` | Optional. `"draft"` or `"ready"` draws the button only on a pull request in that state, and the board refuses it on any other |
+| `when` | Optional. `"draft"` or `"ready"` draws the button only on a pull request in that state, and the board refuses it on any other. `"waiting"` draws it only on your own pull request that is not a draft, while a `[[github.steps]]` step that names the button has its `waiting_label` on, and it needs `run` |
 | `confirm` | Optional question asked before a press, with the same fields as `run` |
 | `hint` | Optional text shown on hover |
 
@@ -295,7 +291,7 @@ command = "/audit {pr}"
 hint    = "Read-only audit of the change"
 ```
 
-In `run`, each field reaches the shell as a variable, so a branch name can never run as code. Write a field bare or inside double quotes. Inside single quotes it stays unexpanded. The board refuses the run when the pull request got a new commit after the page showed it. For example, a button that takes a draft out of draft and posts the author's self-review for the exact commit you read:
+In `run`, each field reaches the shell as a variable, so a branch name can never run as code. Write a field bare or inside double quotes. Inside single quotes it stays unexpanded. The board refuses the run when the pull request got a new commit after the page showed it. For example, two buttons that post the author's self-review for the exact commit you read. The first is for a draft and takes it out of draft. The second is for a pull request whose step waits:
 
 ```toml
 [[actions.buttons]]
@@ -304,6 +300,13 @@ label   = "Ready + self-reviewed"
 run     = "gh pr ready {pr} && gh pr comment {pr} --body \"/self-reviewed {head}\""
 when    = "draft"
 confirm = "Mark #{pr} ready and post /self-reviewed for {head}?"
+
+[[actions.buttons]]
+id      = "selfreviewed"
+label   = "Self-reviewed"
+run     = "gh pr comment {pr} --body \"/self-reviewed {head}\""
+when    = "waiting"
+confirm = "Post /self-reviewed for {head} on #{pr}?"
 ```
 
 ## `[work]`

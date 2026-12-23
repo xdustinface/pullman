@@ -35,7 +35,7 @@ WANT = {
         "/api/coordinator/message",
         "/api/term/input", "/api/term/note", "/api/term/resize", "/api/term/paste",
         "/api/gate", "/api/refresh", "/api/clipboard", "/api/clipboard/files", "/api/reveal", "/api/pr/open-editor",
-        "/api/pr/self-review", "/api/pr/ready", "/api/pr/run", "/api/pr/viewed", "/api/issue/state", "/api/issue/edit", "/api/issue/comment", "/api/issue/task", "/api/issue/text", "/api/pr/task", "/api/pr/text", "/api/pr/rerun", "/api/pr/comment", "/api/pr/reply",
+        "/api/pr/ready", "/api/pr/run", "/api/pr/viewed", "/api/issue/state", "/api/issue/edit", "/api/issue/comment", "/api/issue/task", "/api/issue/text", "/api/pr/task", "/api/pr/text", "/api/pr/rerun", "/api/pr/comment", "/api/pr/reply",
         "/api/pr/resolve", "/api/pr/line-comment", "/api/pr/review", "/api/agent", "/api/restart",
     },
     "RAW_POST_ROUTES": {"/api/drop"},
