@@ -87,7 +87,7 @@ async function artifactPeek(path, source) {
   const text = await loadText(source.url(path), end ? `-${PEEK_TEXT_BYTES}` : `0-${PEEK_TEXT_BYTES - 1}`);
   if (!text) return { ...look, body: `<p>${text === null ? FILE_UNREAD : FILE_EMPTY}</p>` };
   if (!end) return { ...look, body: `<pre class="wrap">${esc(text.trimEnd())}</pre>` };
-  const lines = text.trimEnd().split("\n");
+  const lines = text.trimEnd().split(/\r\n?|\n/);
   // The first line of an end is cut where the read began.
   if (look.size > PEEK_TEXT_BYTES && lines.length > 1) lines.shift();
   return { ...look, tail: lines.slice(-PEEK_LINES).map(line => line.slice(0, PEEK_LINE_MAX)) };

@@ -455,6 +455,8 @@ assert(menu.hidden);
   assert.match(await peek("/s/a.html"), /<iframe sandbox="" /);
   assert.match(await peek("/s/a.mp4"), /<video /);
   for (const path of ["/s/a.pdf", "/s/unlisted.md"]) assert((await peek(path)).includes(`<p class="mono">${path}</p>`));
+  loadText = async () => "cut\r\none\rtwo\r\n";
+  assert.deepEqual((await artifactPeek("/s/a.log", look)).tail, ["one", "two"]);
   loadText = async () => "";
   assert((await peek("/s/a.md")).includes(FILE_EMPTY));
   look.look = async () => ({ gone: FILE_UNREAD });
