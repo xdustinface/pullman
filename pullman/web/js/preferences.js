@@ -77,6 +77,18 @@ function personalReset(key, label = "Use my default") {
     ? `<button class="linkbtn" data-inherit="${key}">${PERSONAL_SCOPE === "all" ? "Reset" : label}</button>` : "";
 }
 
+/* `colour` as the `#rrggbb` a colour input takes, or `fallback` when it has no such form. */
+function hexColour(colour, fallback) {
+  const hex = /^#[0-9a-f]{6}$/i;
+  if (!colour || hex.test(colour)) return colour || fallback;
+  const paint = document.createElement("canvas").getContext?.("2d");
+  if (!paint) return fallback;
+  // A canvas keeps its earlier colour when it cannot read the new one.
+  paint.fillStyle = fallback;
+  paint.fillStyle = colour;
+  return hex.test(paint.fillStyle) ? paint.fillStyle : fallback;
+}
+
 function appearancePane() {
   const p = personalValues(PERSONAL_SCOPE);
   const choice = (id, label, help, value, options) => settingRow({
@@ -100,7 +112,7 @@ function appearancePane() {
     const id = "accent_" + mode, label = MODE_LABELS[mode] + " accent";
     const colour = p[id] || STATE.project?.accent?.[mode];
     return settingRow({ id, label, help: colour || "Follows the palette", control:
-      `<input type="color" aria-label="${label}" data-appearance="${id}" value="${esc(colour || (mode === "day" ? "#356a3a" : "#9ad598"))}">${personalReset(id)}` });
+      `<input type="color" aria-label="${label}" data-appearance="${id}" value="${hexColour(colour, mode === "day" ? "#356a3a" : "#9ad598")}">${personalReset(id)}` });
   }).join("");
   const origin = PERSONAL_SCOPE === "all" ? movedText("mode", v => MODE_LABELS[v] || v) : "";
   const theme = p.palette || (boardSetting("personal") ? PALETTES[0].id : THEME_PALETTE);

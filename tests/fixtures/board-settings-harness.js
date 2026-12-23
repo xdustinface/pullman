@@ -326,6 +326,24 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("a configured accent is set over the palette's", document.documentElement.style["--accent"] === "#123456",
     { ...document.documentElement.style });
 
+  const create = document.createElement;
+  const canvas = { getContext: () => ({
+    colour: "#000000",
+    get fillStyle() { return this.colour; },
+    set fillStyle(v) { this.colour = { "#abc": "#aabbcc", "rgb(1 2 3 / 50%)": "rgba(1, 2, 3, 0.5)" }[v] || (v[0] === "#" ? v : this.colour); },
+  }) };
+  for (const [colour, drawn, want] of [["#506b3d", false, "#506b3d"], ["#abc", false, "#356a3a"], ["#abc", true, "#aabbcc"],
+    ["rgb(1 2 3 / 50%)", true, "#356a3a"], ["var(--x)", true, "#356a3a"]]) {
+    document.createElement = tag => (drawn && tag === "canvas" ? canvas : create(tag));
+    STATE.project = { accent: { day: colour, night: null } };
+    openSettings("appearance");
+    const shown = /data-appearance="accent_day" value="([^"]*)"/.exec(pane())?.[1];
+    check(`the accent picker gets ${colour} as ${want}${drawn ? "" : " without a canvas"}, and its help names it`,
+      shown === want && pane().includes(colour), shown);
+  }
+  document.createElement = create;
+  STATE.project = { accent: { day: "#123456", night: null } };
+
   const root = document.documentElement;
   const sized = () => Object.keys(TEXT_SIZES).map(k => "--" + k.replace("_", "-"))
     .filter(name => name in root.style || name + "-scale" in root.style);
