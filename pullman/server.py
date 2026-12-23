@@ -484,6 +484,7 @@ class BoardServer(LocalServer):
             "an account sign-in that is not finished": accounts and accounts.sign_ins.waiting(),
             "a phone being paired": adbpair.active(),
             "Claude filing cards into categories": categories.busy(),
+            "Claude reviewing the task columns": categories.reviewing(),
             "a queued prompt about to be sent": self.autosend.busy(),
             "a Converge run of Codex or Antigravity, which cannot be resumed": (
                 self.drivers.hosts_converge()
@@ -1294,8 +1295,8 @@ in <code>{path}</code>.</p></main>
         self._reply(result, extra)
 
     def _categories(self, payload: dict) -> None:
-        """Has Claude file the unsorted task cards, or suggest categories for them."""
-        self._reply(*categories_action(payload))
+        """Has Claude file the task cards or suggest how to sort them, or save what was picked."""
+        self._reply(*categories_action(payload, self.server.last_workflow.get("work_cards")))
 
     def _whats_left(self, payload: dict) -> None:
         """Has Claude read what a task card's session leaves unfinished."""

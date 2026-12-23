@@ -347,6 +347,25 @@ def file_unsorted(item_id: str, category: str, unsorted) -> None:
 
 
 @_locked
+def regroup(moves: list[dict]) -> list[dict]:
+    """Moves each card `id` from the category `from` to `to`, and returns the moves it made.
+
+    A card stays when it is gone, no longer in `from`, or was placed by the user.
+    """
+    items = load()
+    by_id = {item["id"]: item for item in items}
+    made = []
+    for move in moves:
+        item = by_id.get(move["id"])
+        if item and not item["placed"] and item["category"] == move["from"]:
+            item["category"] = move["to"]
+            made.append(move)
+    if made:
+        save(items)
+    return made
+
+
+@_locked
 def remove(item_id: str) -> dict | None:
     """Removes a card and returns it, keeping a copy in the bounded trash for undo."""
     items = load()

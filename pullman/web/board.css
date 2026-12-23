@@ -2853,6 +2853,27 @@ div.agworkh:hover { background: none; }
 .ipop .hint { margin-left: auto; padding-left: 14px; font-size: 11px; color: var(--faint); }
 .catfield { display: grid; gap: 4px; font-size: 12px; color: var(--mut); }
 /* The pull requests a card's sessions opened: each open one in a box, the rest counted. */
+/* What Claude suggests to change about the categories: a list per column the cards go to. */
+.catreview { outline: none; max-height: min(86vh, 860px); grid-template-rows: auto minmax(0, 1fr) auto; }
+.crhead b { display: block; margin-bottom: 3px; font-size: 16px; font-weight: 650; }
+.crhead span { font-size: 12.5px; color: var(--mut); }
+.crbody { margin: 0 -18px; padding: 0 18px; overflow: auto; }
+.crbody h4 { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 12px 0 6px;
+  background: var(--surf); font: 650 12.5px var(--ui); color: var(--ink2); }
+.crbody h4:first-child { padding-top: 0; }
+.crbody h4 small { font-size: 12px; font-weight: 400; color: var(--mut); }
+.crlist { border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
+.crrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 2px 11px; padding: 10px 13px; font-size: 13px; cursor: pointer; }
+.crrow + .crrow { border-top: 1px solid var(--line); }
+.crrow:hover { background: var(--surf2); }
+.crrow input { width: 15px; height: 15px; margin: 0; align-self: center; accent-color: var(--accent); cursor: pointer; }
+[data-theme="night"] .crrow input { color-scheme: dark; }
+.crrow .n { font-weight: 600; overflow-wrap: anywhere; }
+.crrow .f { font-size: 12px; color: var(--mut); white-space: nowrap; }
+.crrow .w { grid-column: 2 / -1; font-size: 12.5px; line-height: 1.45; color: var(--mut); overflow-wrap: anywhere; }
+.crrow.off :is(.n, .f, .w) { opacity: .55; }
+.crrow:has(input:disabled) { cursor: default; }
+.catreview .rbtn:disabled { opacity: .45; cursor: default; }
 .wprs { display: grid; gap: 5px; margin-top: 2px; }
 .wpr2 { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 3px 8px; align-items: start; padding: 7px 10px;
   border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); border-radius: var(--r-sm);

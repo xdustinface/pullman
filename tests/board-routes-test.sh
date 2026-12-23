@@ -210,6 +210,8 @@ adbpair.cancel(pairing.id)
 paired.set()
 with categories._filing:
     holds("filing")
+with categories._reviewing:
+    holds("reviewing the task columns")
 httpd.autosend._waits["w"] = (0.0, None)
 holds("queued prompt")
 httpd.autosend._waits.clear()

@@ -40,7 +40,7 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
 
 (async () => {
   STATE = makeFixture(false);
-  for (const id of ["panel-machine", "issuedlg", "compose", "catdim", "trashdim", "palette", "runner", "issueview", "prview", "settings"]) el(id).hidden = true;
+  for (const id of ["panel-machine", "issuedlg", "compose", "catdim", "reviewdim", "trashdim", "palette", "runner", "issueview", "prview", "settings"]) el(id).hidden = true;
   HOST_BOARDS = STATE.host_boards;
   for (const [name, read] of Object.entries(STATE.host_repos)) REPO_READS.set(name, { ...read, tags: { state: "tag" } });
   STATE.settings.model = "opus";

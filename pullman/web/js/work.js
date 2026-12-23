@@ -460,12 +460,13 @@ async function placeWork(id, category) {
   renderWork();
 }
 
-/* Asks the board to have Claude `suggest` categories or `file` the unsorted cards. Null when it failed. */
-async function askCategories(action) {
+/* Asks the board to have Claude `suggest` categories, `file` the unsorted cards or `review` where
+   cards are, or to `apply` what was picked of a review, which `more` holds. Null when it failed. */
+async function askCategories(action, more = {}) {
   if (FIXTURE) { toast("Fixture, so nothing ran."); return null; }
   try {
     const res = await fetch(`${API}categories`, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }) });
+      body: JSON.stringify({ action, ...more }) });
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.ok) return body;
     toast(body.error || `that did not work (${res.status})`, null, true);
@@ -528,6 +529,144 @@ async function fileUnsorted() {
   if (body) toast(body.message);
 }
 
+/* --- reviewing the categories --- */
+
+// Whether Claude is reading the cards to review the categories.
+let CAT_REVIEWING = false;
+// What Claude suggested, as `{was, columns, moves}`, until it is applied or dropped.
+let REVIEW = null;
+// The ids of the suggested column changes and cards that are ticked.
+let REVIEW_PICKS = new Set();
+// Whether the ticked changes are being saved.
+let REVIEW_SAVING = false;
+// How long the toast after a review stays, since checking what moved takes a while.
+const REVIEW_TOAST = 20;
+
+const reviewCard = id => ((STATE && STATE.todos) || []).find(t => t.id === id);
+const reviewCount = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+async function reviewCategories() {
+  if (CAT_REVIEWING) return;
+  if (REVIEW) { showReview(); return; }
+  CAT_REVIEWING = true;
+  renderWork();
+  const body = await askCategories("review");
+  CAT_REVIEWING = false;
+  // A card removed since has nothing left to move.
+  const moves = body ? body.moves.filter(m => reviewCard(m.id)) : [];
+  if (body && (body.columns.length || moves.length)) {
+    REVIEW = { was: body.was, columns: body.columns, moves };
+    REVIEW_PICKS = new Set([...REVIEW.columns, ...moves].map(c => c.id));
+  }
+  renderWork();
+  if (!body) return;
+  if (!REVIEW) { toast("Everything fits. Claude suggests no change"); return; }
+  // Reading takes a while, so the reader may be in the middle of something else by now.
+  if (!frontView() && el("askdim").hidden && workShown() && workBy() === "category") showReview();
+  else toast("Claude reviewed the task columns", showReview, false, "Show", REVIEW_TOAST);
+}
+
+function showReview() {
+  if (!REVIEW) return;
+  renderReview();
+  el("reviewdim").hidden = false;
+  // Not on Apply, since it can open while the reader is typing.
+  el("review-card").focus();
+}
+
+/* Shuts the sheet and keeps its suggestions, which the bar's button opens again. */
+function closeReview() {
+  el("reviewdim").hidden = true;
+}
+
+function dropReview() {
+  REVIEW = null;
+  closeReview();
+  renderWork();
+}
+
+/* What the ticked suggestions come to: the new `categories` and the `moves` between them. A card
+   of a merged column goes along, unless it was placed by the reader or moves elsewhere itself. */
+function reviewChanges() {
+  const on = REVIEW.columns.filter(c => REVIEW_PICKS.has(c.id)), of = op => new Map(on.filter(c => c.op === op).map(c => [c.id, c]));
+  const merged = of("merge"), removed = of("remove"), plain = ({ id, name, note }) => ({ id, name, note });
+  const edited = of("edit");
+  const categories = [...REVIEW.was.filter(c => !merged.has(c.id) && !removed.has(c.id)).map(c => edited.get(c.id) || c), ...of("add").values()].map(plain);
+  const moves = REVIEW.moves.filter(m => REVIEW_PICKS.has(m.id) && categories.some(c => c.id === m.to))
+    .map(({ id, from, to }) => ({ id, from, to }));
+  const moving = new Set(moves.map(m => m.id));
+  for (const t of (STATE && STATE.todos) || []) {
+    if (merged.has(t.category) && !t.placed && !moving.has(t.id)) moves.push({ id: t.id, from: t.category, to: merged.get(t.category).into });
+  }
+  return { categories, moves };
+}
+
+/* A suggested column change as what it does and, for one that says what belongs there, that note. */
+function reviewColumn(c) {
+  const name = id => `“${esc((REVIEW.was.find(w => w.id === id) || {}).name || "")}”`, was = REVIEW.was.find(w => w.id === c.id);
+  if (c.op === "merge") {
+    const along = ((STATE && STATE.todos) || []).filter(t => t.category === c.id).length;
+    return [`Merge ${name(c.id)} into ${name(c.into)}`, along ? `${reviewCount(along, "card")} in it` : ""];
+  }
+  if (c.op === "remove") return [`Remove ${name(c.id)}`, "it is empty"];
+  if (c.op === "add") return [`Add “${esc(c.name)}”`, "", c.note];
+  return [c.name === was.name ? `Describe ${name(c.id)} better` : `Rename ${name(c.id)} to “${esc(c.name)}”`, "", c.note === was.note ? "" : c.note];
+}
+
+function reviewRow(id, name, why, side, note = "", off = false) {
+  const on = REVIEW_PICKS.has(id) && !off;
+  return `<label class="crrow${on ? "" : " off"}"><input type="checkbox" data-review="${esc(id)}"${on ? " checked" : ""}${off ? " disabled" : ""}>`
+    + `<span class="n">${name}</span>${side ? `<span class="f">${side}</span>` : ""}${why ? `<span class="w">${esc(why)}</span>` : ""}`
+    + `${note ? `<span class="w">Belongs here: ${esc(note)}</span>` : ""}</label>`;
+}
+
+function renderReview() {
+  const { categories } = reviewChanges(), { was, columns, moves } = REVIEW;
+  const named = id => (categories.find(c => c.id === id) || [...was, ...columns].find(c => c.id === id) || { name: "Unsorted" }).name;
+  const before = id => (was.find(c => c.id === id) || { name: "Unsorted" }).name;
+  const waits = to => !categories.some(c => c.id === to);
+  const list = moves.filter(m => reviewCard(m.id));
+  const ready = columns.filter(c => REVIEW_PICKS.has(c.id)).length + list.filter(m => REVIEW_PICKS.has(m.id) && !waits(m.to)).length;
+  el("review-head").textContent = `Claude suggests ${[columns.length && reviewCount(columns.length, "column change"), list.length && reviewCount(list.length, "move")].filter(Boolean).join(" and ")}`;
+  const section = (title, rows, aside = "") => `<h4>${title}${aside && `<small>${aside}</small>`}</h4><div class="crlist">${rows.join("")}</div>`;
+  issueWrite(el("review-list"), (columns.length ? section("Columns", columns.map(c => { const [name, side, note] = reviewColumn(c); return reviewRow(c.id, name, c.why, side, note); })) : "")
+    + [...new Set(list.map(m => m.to))].map(to => section(`To ${esc(named(to))}`, list.filter(m => m.to === to).map(m =>
+      reviewRow(m.id, esc(cardName(reviewCard(m.id))), m.why, `from ${esc(before(m.from))}`, "", waits(to))), waits(to) ? "needs the new column" : "")).join(""));
+  el("review-ok").textContent = REVIEW_SAVING ? "Applying…" : ready ? `Apply ${reviewCount(ready, "change")}` : "Apply";
+  el("review-ok").disabled = REVIEW_SAVING || !ready;
+}
+
+document.addEventListener("change", ev => {
+  const id = ev.target && ev.target.dataset && ev.target.dataset.review;
+  if (!id || !REVIEW) return;
+  if (ev.target.checked) REVIEW_PICKS.add(id); else REVIEW_PICKS.delete(id);
+  renderReview();
+  // Drawing the list again dropped the box that had the focus.
+  const box = el("review-list").querySelector(`[data-review="${id}"]`);
+  if (box) box.focus();
+});
+
+async function applyReview() {
+  if (!REVIEW || REVIEW_SAVING) return;
+  REVIEW_SAVING = true;
+  renderReview();
+  const body = await saveReview({ was: REVIEW.was, ...reviewChanges() });
+  REVIEW_SAVING = false;
+  if (!body) { renderReview(); return; }
+  dropReview();
+  toast(`Columns updated${body.skipped ? `. ${reviewCount(body.skipped, "card")} changed since and stayed` : ""}`, async () => {
+    const back = await saveReview(body.undo);
+    if (back) toast(back.skipped ? `Put back, except ${reviewCount(back.skipped, "card")} moved since` : "Put back");
+  }, false, "Undo", REVIEW_TOAST);
+}
+
+/* Has the board save the changes and draws what it holds then. Null when it refused. */
+async function saveReview(changes) {
+  const body = await askCategories("apply", changes);
+  if (body) { ETAG = null; await poll(); }
+  return body;
+}
+
 function openCategory(id) {
   const category = workCategories().find(c => c.id === id), at = workCategories().indexOf(category);
   CAT_OPEN = category ? id : "";
@@ -579,6 +718,7 @@ function removeCategory() {
 const CAT_ACTS = {
   add: () => openCategory(""), edit: openCategory, close: closeCategory, save: saveCategory, remove: removeCategory,
   left: () => moveCategory(-1), right: () => moveCategory(1), suggest: suggestCategories, file: fileUnsorted,
+  review: reviewCategories, applyreview: applyReview, dropreview: dropReview,
   filing: () => setBoardSetting("filing", boardSetting("filing") === "off" ? "on" : "off", renderWork),
 };
 
@@ -587,7 +727,10 @@ function renderWorkCategories(all) {
   // Claude never files a card the reader placed, even when its category was removed since.
   const loose = all.filter(t => !workCategory(t) && !t.placed).length, on = boardSetting("filing") !== "off";
   const filer = esc(modelName(jobDefault("filing")[0]));
-  issueWrite(el("work-cats"), workBy() !== "category" ? "" : `<button class="rbtn tiny" data-cat="add">Add column</button>`
+  const [picked, source] = jobDefault("filing"), reviewer = esc(modelName(source === "Built-in" ? "sonnet" : picked));
+  const review = CAT_REVIEWING ? "Claude is reading your cards…" : REVIEW ? "Show suggestions" : "Review columns";
+  issueWrite(el("work-cats"), workBy() !== "category" ? "" : (!workCategories().length || !all.length ? "" : `<button class="rbtn tiny${REVIEW ? " on" : ""}" data-cat="review"${CAT_REVIEWING ? " disabled" : ""} title="Has Claude ${reviewer} read what every card turned into and suggest which cards to move and which columns to add, rename, merge or remove">${review}</button>`)
+    + `<button class="rbtn tiny" data-cat="add">Add column</button>`
     + (!workCategories().length ? "" : (loose ? `<button class="rbtn tiny" data-cat="file" title="Claude ${filer} puts each unsorted card into the category that fits and leaves the rest">File ${loose} unsorted</button>` : "")
       + `<button class="rbtn tiny${on ? " on" : ""}" data-cat="filing" aria-pressed="${on}" title="Claude ${filer} puts each new card into one of your categories. It never adds a category and never moves a card you placed.">Claude files new cards</button>`));
 }

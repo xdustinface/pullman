@@ -171,8 +171,13 @@ def _answers(result: object) -> list[str]:
     return [f"Asked: {question}\nAnswered: {answer}" for question, answer in answers.items()]
 
 
+def without_secrets(text: str) -> str:
+    """Returns `text` with everything shaped like a known credential left out."""
+    return _SECRET.sub("[secret left out]", text)
+
+
 def _clean(text: str) -> str:
-    return _TAG.sub("‹", _SECRET.sub("[secret left out]", text))
+    return _TAG.sub("‹", without_secrets(text))
 
 
 def _cut(text: str, limit: int) -> str:

@@ -2359,7 +2359,7 @@ JS
 	expect "pinned Planning:1|Building:42|In review:3|Merged:6|Not started:5" "a pinned card leads its column"
 	expect "categories Billing:3|Public API:12|Docs:6|Desktop:|Unsorted:45 true" "the user's categories keep their order, an empty one included, with the rest under Unsorted"
 	expect "narrowed Billing:3|Unsorted:5" "a search leaves out the columns with nothing in them"
-	expect "buttons add file filing File 2" "the bar adds a column, files the unsorted cards and turns filing on and off"
+	expect "buttons review add file filing File 2" "the bar has the columns reviewed, adds one, files the unsorted cards and turns filing on and off"
 	expect "filers true Opus 5.5,Opus 5.5" "their tooltips name the model picked for filing, else Haiku"
 	expect "moved Billing:3|Public API:12|Docs:6|Desktop:5|Unsorted:4" "a card moves at once"
 	expect "places a1b2c3 b2c3d4 c3d4e5 d4e5f6*" "and its menu moves it too, the place it has ticked"
@@ -2369,12 +2369,93 @@ JS
 	expect "twice Public API,Money,Docs,Desktop false" "a second category of the same name is refused, and what was typed stays"
 	expect "composing false false false true" "Enter saves it, but not while an input method is composing"
 	expect "added Public API,Money,Docs,Desktop,Later true" "a new one goes last"
-	expect "removed Money,Docs,Desktop,Later Money:3|Docs:6|Desktop:|Later:|Unsorted:1245 add file filing File 3" "a removed category's cards go to Unsorted, where Claude files none the user placed"
+	expect "removed Money,Docs,Desktop,Later Money:3|Docs:6|Desktop:|Later:|Unsorted:1245 review add file filing File 3" "a removed category's cards go to Unsorted, where Claude files none the user placed"
 	expect "bare true true add -" "a board with no category offers to make one or to have some suggested"
 	expect "sheet true" "and asks for none on a new prompt"
 	expect "sheet false |File it for me||Billing|" "a new prompt can name its category or leave it to Claude"
 	expect "none true" "a board with no card says so"
 	expect "suggested Billing,Mine,Docs" "suggested categories join the ones added while Claude was reading the cards"
+	OUT=$(page_js - 2>&1 <<'JS'
+(async () => {
+const toasts = [], sent = [];
+let answer = {}, hold = null;
+toast = (text, undo, bad, label) => toasts.push({ text, undo, label });
+fetch = async (url, opts) => { sent.push([url, JSON.parse(opts.body)]); await hold; return { ok: !answer.error, status: 409, json: async () => answer }; };
+poll = async () => {};
+FRONT_VIEWS.forEach(([, id]) => { el(id).hidden = true; });
+el("askdim").hidden = true;
+WORK_ON = true;
+const was = [["aaaa", "Billing"], ["bbbb", "Docs"], ["cccc", "Guides"], ["dddd", "Old"]].map(([id, name]) => ({ id, name, note: "" }));
+STATE = { settings: { categories: was, work_view: { by: "category", show: {} } }, todos: [
+  { id: "1", title: "Find <b>it</b>", prompt: "x", category: "aaaa" }, { id: "2", title: "Loose", prompt: "x", category: null },
+  { id: "3", title: "Guide", prompt: "x", category: "cccc" }, { id: "4", title: "Guide to billing", prompt: "x", category: "cccc" }] };
+const review = { ok: true, was, columns: [{ op: "add", id: "nnnn", name: "Search", note: "Finding <i>", why: "w" }, { op: "edit", id: "aaaa", name: "Money", note: "", why: "w" },
+  { op: "merge", id: "cccc", into: "bbbb", why: "same" }, { op: "remove", id: "dddd", why: "w" }],
+  moves: [{ id: "1", from: "aaaa", to: "nnnn", why: "<u>why</u>" }, { id: "2", from: null, to: "aaaa", why: "" }, { id: "4", from: "cccc", to: "aaaa", why: "" }, { id: "9", from: null, to: "aaaa", why: "" }] };
+const list = () => el("review-list").innerHTML, flat = () => list().replace(/<[^>]*>/g, "|").replace(/\|+/g, "|").replace(/[“”]/g, "'");
+const button = () => el("work-cats").innerHTML.match(/data-cat="review"[^>]*>([^<]*)/)[1];
+const tick = (id, checked) => document.listeners.change.find(fn => String(fn).includes("REVIEW_PICKS"))({ target: { checked, dataset: { review: id } } });
+const cat = name => workClick({ target: { closest: s => (s === "[data-cat]" ? { dataset: { cat: name } } : null) } });
+const settle = () => new Promise(done => setTimeout(done));
+
+let answered; hold = new Promise(done => { answered = done; });
+answer = review;
+cat("review"); cat("review");
+console.log("reading", sent.length, sent[0][0].endsWith("api/categories"), JSON.stringify(sent[0][1]), button(), el("work-cats").innerHTML.includes("disabled"));
+answered(); hold = null; await settle();
+console.log("sheet", frontView(), el("review-head").textContent, el("review-ok").textContent);
+console.log("rows", flat());
+console.log("escaped", /<[bui]>/.test(list()), list().includes("&lt;u&gt;why"));
+tick("nnnn", false);
+console.log("unticked", el("review-ok").textContent, /data-review="1" disabled/.test(list()), list().includes("needs the new column"));
+tick("nnnn", true);
+console.log("ticked", el("review-ok").textContent, /data-review="1" checked/.test(list()));
+closeInnermostView(true);
+console.log("escape", el("reviewdim").hidden, button());
+cat("review");
+console.log("again", sent.length, el("reviewdim").hidden);
+tick("aaaa", false); tick("2", false);
+answer = { error: "the columns changed" };
+cat("applyreview"); cat("applyreview"); await settle();
+console.log("refused", sent.length, toasts.at(-1).text, el("reviewdim").hidden, el("review-ok").textContent);
+answer = { ok: true, skipped: 1, undo: { was: [], categories: was, moves: [] } };
+cat("applyreview"); await settle();
+const { action, categories, moves } = sent.at(-1)[1];
+console.log("applied", action, categories.map(c => c.name).join(), moves.map(m => `${m.id}:${m.from}>${m.to}`).join());
+console.log("said", toasts.at(-1).text, el("reviewdim").hidden, button());
+toasts.at(-1).undo(); await settle();
+console.log("undo", JSON.stringify(sent.at(-1)[1]), toasts.at(-1).text);
+answer = review;
+el("prview").hidden = false;
+cat("review"); await settle();
+console.log("elsewhere", el("reviewdim").hidden, toasts.at(-1).text, toasts.at(-1).label, button());
+el("prview").hidden = true;
+["nnnn", "aaaa", "cccc", "dddd", "1", "2", "4"].forEach(id => tick(id, false));
+console.log("nothing", el("review-ok").textContent, el("review-ok").disabled);
+cat("dropreview");
+console.log("dropped", REVIEW, button());
+answer = { ok: true, was, columns: [], moves: [] };
+cat("review"); await settle();
+console.log("fits", el("reviewdim").hidden, toasts.at(-1).text);
+})();
+JS
+)
+	expect "reading 1 true {\"action\":\"review\"} Claude is reading your cards… true" "a second press while Claude reads asks nothing"
+	expect "sheet review Claude suggests 4 column changes and 3 moves Apply 7 changes" "the sheet opens with everything ticked, without a card removed meanwhile"
+	expect "rows |Columns|Add 'Search'|w|Belongs here: Finding &lt;i&gt;|Rename 'Billing' to 'Money'|w|Merge 'Guides' into 'Docs'|2 cards in it|same|Remove 'Old'|it is empty|w|To Search|Find &lt;b&gt;it&lt;/b&gt;|from Billing|&lt;u&gt;why&lt;/u&gt;|To Money|Loose|from Unsorted|Guide to billing|from Guides|" "column changes come first, then the cards by the column they go to"
+	expect "escaped false true" "and what Claude and the cards say is never markup"
+	expect "unticked Apply 5 changes true true" "without its new column a card cannot move there"
+	expect "ticked Apply 7 changes true" "and with it back the card is ticked again"
+	expect "escape true Show suggestions" "Escape shuts the sheet and keeps the suggestions"
+	expect "again 1 false" "which the bar's button opens again without asking Claude"
+	expect "refused 2 the columns changed false Apply 5 changes" "a refused save is sent once and keeps the sheet as it was"
+	expect "applied apply Billing,Docs,Search 1:aaaa>nnnn,4:cccc>aaaa,3:cccc>bbbb" "only what is ticked is sent, and a merged column's other cards go along"
+	expect "said Columns updated. 1 card changed since and stayed true Review columns" "the toast says which cards stayed"
+	expect "undo {\"action\":\"apply\",\"was\":[],\"categories\":[{\"id\":\"aaaa\",\"name\":\"Billing\",\"note\":\"\"},{\"id\":\"bbbb\",\"name\":\"Docs\",\"note\":\"\"},{\"id\":\"cccc\",\"name\":\"Guides\",\"note\":\"\"},{\"id\":\"dddd\",\"name\":\"Old\",\"note\":\"\"}],\"moves\":[]} Put back, except 1 card moved since" "and its Undo sends back what the board returned, and says which cards it left"
+	expect "elsewhere true Claude reviewed the task columns Show Show suggestions" "over another view the sheet waits behind a toast"
+	expect "nothing Apply true" "with nothing ticked there is nothing to apply"
+	expect "dropped null Review columns" "Cancel drops the suggestions"
+	expect "fits true Everything fits. Claude suggests no change" "and a board that fits says so"
 	OUT=$(page_js - 2>&1 <<'JS'
 (async () => {
 const said = [], asked = []; let sent = 0, answer = {}, opened = "";

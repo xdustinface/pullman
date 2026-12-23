@@ -39,7 +39,7 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
 (async () => {
   STATE = makeFixture(false);
   // The stand-in DOM starts every element shown, so the views Settings sits among are shut.
-  for (const id of ["panel-machine", "issuedlg", "compose", "catdim", "trashdim", "palette", "runner", "issueview", "prview", "settings"]) el(id).hidden = true;
+  for (const id of ["panel-machine", "issuedlg", "compose", "catdim", "reviewdim", "trashdim", "palette", "runner", "issueview", "prview", "settings"]) el(id).hidden = true;
 
   // -- the keymap ------------------------------------------------------------
   check("a shortcut is shown in the platform's own marks",

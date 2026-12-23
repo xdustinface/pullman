@@ -6,7 +6,7 @@
 let toastTimer = null;
 let undoFn = null;
 
-function toast(text, undo, bad, label) {
+function toast(text, undo, bad, label, seconds = 6) {
   el("toast-text").textContent = text;
   el("toast").hidden = false;
   el("toast").classList.toggle("bad", !!bad);
@@ -14,7 +14,7 @@ function toast(text, undo, bad, label) {
   el("toast-undo").textContent = label || "Undo";
   el("toast-undo").style.display = undo ? "" : "none";
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el("toast").hidden = true; }, 6000);
+  toastTimer = setTimeout(() => { el("toast").hidden = true; }, seconds * 1000);
 }
 el("toast-undo").addEventListener("click", () => {
   const fn = undoFn;

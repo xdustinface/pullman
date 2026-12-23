@@ -154,7 +154,7 @@ const MODEL_JOBS = {
   merge: ["Merge session", "Only when an agent handles the merge."],
   trunkred: ["Broken trunk repair", "The lead session when the base branch fails."],
   titles: ["Task titles", "Name new and imported tasks."],
-  filing: ["Category suggestions & filing", "Suggest categories and file new tasks."],
+  filing: ["Category suggestions & filing", "Suggest categories and file new tasks. Review columns uses Sonnet unless you pick a model."],
   remaining: ["What’s left?", "Find unfinished work in a session digest."],
 };
 const JOB_GROUPS = {
