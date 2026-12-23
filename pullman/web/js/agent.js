@@ -173,6 +173,7 @@ function agentFold(events, sent) {
         for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
         // A process that is gone logs no end for the calls it was on. `lost` marks those.
         for (const tl of Object.values(tools)) if (tl.status === "running") Object.assign(tl, { status: "failed", end: ev.at, lost: true });
+        if (t) Object.assign(t, { retry: null, writing: null });
         flowsLost(m, ev.at);
         // Claude's background tasks and the messages it queued end with its process. A prompt
         // the start never sent stays, so its words are not lost.
@@ -183,7 +184,7 @@ function agentFold(events, sent) {
       t.prompt = { t: "user", id: "launch", at: ev.at, text: m.queued.find(launching).text };
       m.queued = m.queued.filter(q => !launching(q));
     } else if (ev.type === "turn.end" && t) {
-      Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
+      Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits, retry: null, writing: null });
       // A Claude resumed after losing a background agent opens and ends a turn without doing anything.
       // Older logs lack the notice that names the agent, so the turn has no prompt either. The
       // notices it claimed go back to `held` for the next live turn.
@@ -269,7 +270,7 @@ function agentFold(events, sent) {
       // One logged while the process is down or starting comes from starting it again, so `held`
       // keeps it for the turn that start serves.
       const note = { t: "note", id: `note:${ev.seq}`, at: ev.at, level: ev.level, text: ev.text };
-      if (t && AGENT_RETRY.test(ev.text)) Object.assign(t, { retry: t.retry ?? ev.at, writing: null });
+      if (t && t.status === "running" && AGENT_RETRY.test(ev.text)) Object.assign(t, { retry: t.retry ?? ev.at, writing: null });
       (!t ? m.notes : m.state === "exited" || m.state === "starting" ? m.held : t.items).push(note);
     }
   }
