@@ -827,7 +827,10 @@ def _plan_conversation(
             # A resumed conversation keeps its model and effort. The card's and the job's only
             # start one, or stand in when no reply named a model yet.
             kept, level = account_moves.conversation_model(_conversation_path(found, cid))
-            chosen = (kept or model or settings.job_model(kind), level or effort)
+            job = settings.job_model(kind)
+            if agents.of_model(job) != agents.CLAUDE:
+                job = None  # Another agent's model would hide the board's default Claude model.
+            chosen = (kept or model or job, level or effort)
             return plan(agents.CLAUDE, found, cid, True, *chosen, record=forget_launch)
     model = model or settings.job_model(kind)
     if new_agent(kind, model) == agents.ANTIGRAVITY:

@@ -366,11 +366,12 @@ transcript.parent.mkdir(parents=True)
 workflow.set_claude_id("13", "main", "cid-13")
 said = json.dumps({"type": "assistant", "message": {"model": "claude-opus-5-5"}})
 for job, text, card, want in (("haiku", "{}", None, "haiku"), ("haiku", "{}", "sonnet", "sonnet"),
-        ("haiku", said, None, "claude-opus-5-5"), ("codex", "{}", None, None)):
+        ("haiku", said, None, "claude-opus-5-5"), ("codex", "{}", None, "opus")):
     pick("repo", job_main=job)
     transcript.write_text(text)
     resumed = launching.plan_launch("13", "main", tree, False, model=card)
     same((resumed.agent, resumed.resume, launching._claude_model(resumed.model)), (agents.CLAUDE, True, want), "a resumed Claude conversation")
+    same(resumed.model == "codex", False, "a resumed Claude conversation shown on Codex")
 pick("repo", job_main=None)
 settings.set_model(None)
 for bad in ({"job_coordinator":"codex"},{"job_review":agents.NEON},{"job_work":"$(bad)"},{"ui_size":14.1},{"labels":"red"},{"prompts":"off"}):
