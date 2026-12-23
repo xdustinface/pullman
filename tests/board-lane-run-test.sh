@@ -342,6 +342,15 @@ for pid in "${pids[@]}"; do wait "$pid" || ok=0; done
     [ "$(ls -A "$SHARED")" = history.log ] &&
     pass "both log each lane taken and given back, and leave nothing behind" ||
     fail "shared pool left: $(ls -a "$SHARED")"
+# A holder that died before it wrote `ts` leaves a lock that ages from its folder's own time.
+mkdir "$SHARED/.lock"
+touch -t 202001010000 "$SHARED/.lock"
+bash "$SCRIPT" "$SHARED" 2 "old lock" touch "$T/stole" &
+STEALER=$!
+until_true "! kill -0 $STEALER 2>/dev/null" || kill "$STEALER"
+wait "$STEALER" && [ -e "$T/stole" ] && [ ! -e "$SHARED/.lock" ] &&
+    pass "the script takes over an old lock that has no ts file" ||
+    fail "the script did not take over an old lock without a ts file: $(ls -A "$SHARED")"
 unset LIMIT
 rm "$HOME/.config/pullman/machine.toml"
 rm -f "$GO"/*
