@@ -719,22 +719,37 @@ fetch = async (url, opts) => {
   filesDown = true;
   await refreshPRFiles(pr, true);
   const shows = text => el("pv-files").innerHTML.includes(text);
-  console.log("down", shows("1 of 3 files viewed"), shows("gh is down"), PR_FILES.head);
+  // Whether the diff is marked out of date with every review control off, or not marked with all on.
+  const outdated = () => {
+    const off = [!shows('data-pvr="compose"'), /data-pvr="pop"[^>]* disabled/.test(el("pv-files").innerHTML), !/data-pvf="viewed"(?![^>]* disabled)/.test(el("pv-files").innerHTML)];
+    return new Set([shows("This diff is out of date."), ...off]).size === 1 ? !off.includes(false) : `mixed ${off}`;
+  };
+  console.log("down", shows("1 of 3 files viewed"), shows("gh is down"), PR_FILES.head, outdated());
   filesDown = false;
   FETCHED_AT -= 61;
   await refreshPRFiles(pr);
   console.log("back", shows("gh is down"), FILES_UI.fold.has("docs/a.md"));
-  // A push while the tab shows: the old diff goes at once, and stays gone when the read fails.
+  // A push while the tab shows: the old diff stays, marked, also when the read fails and is retried.
   filesDown = true;
   const pushed = refreshPRFiles({ ...pr, head_sha: "h2" });
-  const gone = !shows("src/x.rs") && !shows('data-pvr="open"');
+  const kept = () => [shows("src/x.rs"), shows('class="ghwait"'), shows("Reading the new one"), shows("gh is down"), outdated()].join();
+  const during = kept();
   await pushed;
-  console.log("moved", gone, PR_FILES.files, shows("gh is down"));
+  console.log("moved", during, kept(), PR_FILES.head);
+  FETCHED_AT -= 61;
+  const retry = refreshPRFiles({ ...pr, head_sha: "h2" });
+  renderPRFiles(true);
+  console.log("retried", kept());
+  await retry;
   filesDown = false;
+  // GitHub still answers the head from before the push.
+  FETCHED_AT -= 61;
+  await refreshPRFiles({ ...pr, head_sha: "h2" });
+  console.log("behind", kept());
   const retarget = refreshPRFiles({ ...pr, head_sha: "h1", base_sha: "b2" });
   await retarget;
   await refreshPRFiles(pr, true);
-  console.log("again", shows("src/x.rs"));
+  console.log("again", shows("src/x.rs"), outdated());
   // The files are asked for before the details are, then the details name the head.
   PR_FILES = null;
   urls.length = 0;
@@ -949,10 +964,12 @@ JS
 	expect "posting false false" "a tick still being posted survives a read that starts meanwhile"
 	expect "settled true" "a read that starts after the tick settled shows GitHub's state"
 	expect "cleared false false" "a file whose tick GitHub cleared opens again"
-	expect "down true true h1" "a read that fails keeps the diff already on screen and says why"
-	expect "moved true null true" "a push takes the old diff and its controls away, also when the new files cannot be read"
+	expect "down true true h1 false" "a read that fails keeps the diff already on screen and says why"
+	expect "moved true,false,true,false,true true,false,false,true,true h1" "a push keeps the old diff without its review controls, also when the new files cannot be read"
+	expect "retried true,false,true,false,true" "and while they are read once more"
+	expect "behind true,false,false,false,true" "and when GitHub still answers the old head"
 expect "one read 1" "details that arrive during the first read do not start another"
-expect "again true" "and the files show again once they are read"
+expect "again true false" "the controls are back once the new files are read"
 expect "back false false" "the next good read drops the error and keeps a viewed file the reader unfolded open"
 	expect "twice 1,2,false 1,2,false 1,2,true" "two quick ticks of a file are posted one by one, and a refusal goes back to what GitHub last accepted"
 	expect "kept true" "the files are not read again while the head stays"

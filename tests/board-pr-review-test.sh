@@ -322,6 +322,7 @@ const under = mark => {
   head = pr.head_sha = "bbbbbbb2";
   files = ["b.rs", "a.rs"];
   renderPRView();
+  console.log("reading", text().includes("This diff is out of date."), text().includes('data-pvr="compose"'), text().includes("mind this"), text().includes(">late</textarea>"));
   await settle();
   console.log("old push", text().includes("Written on line R3 of aaaaaaa, an older push."), text().includes("</b> of aaaaaaa, an older push"));
   await press({ pvr: "single" });
@@ -343,6 +344,11 @@ const under = mark => {
   console.log("pop", el("pv-reviewpop").innerHTML.includes("1 pending comment goes with it."), el("pv-reviewpop").innerHTML.includes("aaaaaaa, an older push"));
   await press({ pvr: "pop" });
   console.log("cancel", el("pv-reviewpop").innerHTML === "", pendingReview("412").comments.length, reviewDraft("review:412"), REVIEW_POP.event);
+  await press({ pvr: "pop" });
+  pr.base = "release";
+  renderPRView();
+  console.log("closed by a move", REVIEW_POP.open, reviewDraft("review:412"));
+  await settle();
   await press({ pvr: "pop" });
   reply = "GitHub did not submit the review: no";
   await press({ pvr: "submit" });
@@ -436,6 +442,7 @@ JS
     expect 'draft {"mintkite/rocket#line:412:a.rs:RIGHT:3":"single"}' "unsent text is stored per repo, so a reload keeps it"
     expect "once 2 true" "a second press while it posts sends nothing"
     expect "posted false 0 {}" "the box closes once GitHub took it, and its text is forgotten"
+    expect "reading true false true true" "while the new diff is read, the old one offers no new comment and keeps the pending one and the open box"
     expect "old push true true" "after a push, a pending comment and an open box name the push they were written on"
     expect 'old single ["/api/pr/line-comment",{"pr":"412","head":"aaaaaaa1","path":"a.rs","line":3,"side":"RIGHT","body":"late"}]' "and the box still posts on that push"
     expect "mixed bad: Your pending comments are on another push, aaaaaaa. Submit or delete them first, or add this one as a single comment. 1 new push" \
@@ -443,6 +450,7 @@ JS
     expect "stray true" "a pending comment on a file the diff lost still shows"
     expect "pop true true" "the popover counts the comments and says they are on an older push"
     expect "cancel true 1 summary REQUEST_CHANGES" "Cancel discards nothing"
+    expect "closed by a move false summary" "a new base or head closes the popover and keeps its text"
     expect "kept bad: GitHub did not submit the review: no 1 summary true" "a refused review keeps its comments and summary"
     expect 'submitted ["/api/pr/review",{"pr":"412","head":"aaaaaaa1","event":"REQUEST_CHANGES","body":"summary","comments":[{"path":"a.rs","line":3,"side":"RIGHT","body":"mind this <b>"}]}]' \
         "a review submits with its comments on their push"
