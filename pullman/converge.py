@@ -468,6 +468,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             "branchFiles": files.split("\0") if files else [],
             "cycleCap": CONVERGE_BUDGET,
             "push": self.cfg.converge.push,
+            "territories": list(self.cfg.converge.territories),
             "gate": (self.cfg.gate and self.cfg.gate.run) or "none",
         }
         if bot:

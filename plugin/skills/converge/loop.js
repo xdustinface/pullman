@@ -85,7 +85,7 @@ const branchFiles = Array.isArray(A.branchFiles) ? A.branchFiles : null
 // Narrow on purpose. A fix reaching a doc, a lockfile, a shared crate or a design token is routine
 // and often exactly what a repo's own rules demand, so a generic "any directory the branch has not
 // touched" guard spends its interruptions fighting those rules until someone stops reading it.
-const territories = Array.isArray(A.territories) && A.territories.length ? A.territories : ['apps']
+const territories = Array.isArray(A.territories) ? A.territories : []
 
 if (!cwd || !base || !PLUGIN) {
   throw new Error(
@@ -2129,7 +2129,11 @@ log(
   baseline && baseline.size
     ? 'Branch covers: ' + [...baseline].join(', ') + ' — a fix crossing out of those stops to ask'
     : 'Scope guard: unarmed, nothing will be checked for out-of-area work (' +
-      (branchFiles ? 'this branch touches no ' + territories.join('/') + ' area' : 'the caller passed no branchFiles') +
+      (!branchFiles
+        ? 'the caller passed no branchFiles'
+        : territories.length
+          ? 'this branch touches no ' + territories.join('/') + ' area'
+          : 'the config names no [converge] territories') +
       ')'
 )
 

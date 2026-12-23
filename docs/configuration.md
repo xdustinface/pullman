@@ -319,12 +319,13 @@ A task session starts in the main checkout, so a prefix that creates its own wor
 
 ## `[converge]`
 
-How Converge runs on this repo. The board selects the model, and `pullman context` reports the `push` set here and the model Converge would use: the Converge model picked in Settings, else the `model` set here, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`.
+How Converge runs on this repo. The board selects the model, and `pullman context` reports the `push` and `territories` set here and the model Converge would use: the Converge model picked in Settings, else the `model` set here, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `model` | Board default | Model for new Converge sessions, including runs requested by the coordinator. Accepts a Claude model, `codex`, `codex:<model>` or `antigravity:neon`. A Converge model picked in Settings wins over it, and `pullman request converge --model` wins over both for one run |
 | `push` | `"each-fix"` | When converge pushes its fix commits. `"each-fix"` pushes after every fix, so the pull request always shows them. `"ready"` keeps them in the worktree and pushes once, after a `READY` verdict and a passing gate |
+| `territories` | `[]` | Top-level directories that hold one deliverable per subdirectory, such as `["apps"]` for `apps/ios` and `apps/web`. When a fix on a branch of one reaches another, converge asks whether to keep it. Empty means converge never asks |
 
 The board hosts `/converge` and `/pullman:converge` (also spelled with `$`) for Codex and Antigravity. This requires Node.js. The selected model handles each role in a separate conversation. A paired review runs two independent reads on that model. Claude keeps its native workflow and model tiers. A custom command keeps its own behavior and cannot use Antigravity.
 

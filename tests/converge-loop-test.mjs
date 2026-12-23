@@ -406,6 +406,7 @@ console.log('\n7. An identical gate failure twice still stops as not-converging'
 // An iOS-only branch, exactly the shape of the run that produced this guard.
 const IOS_BRANCH = {
   ...BASE_ARGS,
+  territories: ['apps'],
   branchFiles: ['apps/ios/Rocket/Map/PinClusterStyle.swift', 'apps/ios/RocketTests/ClusterTests.swift'],
 }
 
@@ -475,8 +476,11 @@ console.log('\n9. A fix that stays inside the branch does not fire')
   check('asked nothing', (result.needsInput || []).length === 0)
 }
 
-console.log('\n10. No branchFiles disarms the guard, loudly')
-{
+console.log('\n10. No branchFiles, or no territories, disarms the guard, loudly')
+for (const [args, why] of [
+  [{ ...BASE_ARGS, territories: ['apps'] }, /unarmed.*no branchFiles/],
+  [{ ...IOS_BRANCH, territories: undefined }, /unarmed.*names no \[converge\] territories/],
+]) {
   const { result, logs } = await run({
     args: BASE_ARGS,
     answer: oneFixThenReady(

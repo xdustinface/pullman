@@ -296,6 +296,9 @@ check_noise_seconds = 5.0
 # model = "codex"
 
 # ---------------------------------------------------------------------------
+# Top-level directories with one deliverable per subdirectory, such as apps/ios
+# and apps/web. Converge asks before a fix on a branch of one reaches another.
+# territories = ["apps"]
 # How the board launches Claude.
 # ---------------------------------------------------------------------------
 # With no `permission_mode`, sessions start with Claude's normal prompting and
