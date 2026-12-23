@@ -6571,6 +6571,33 @@ expect_bar "current page cursors pr=90 2" "while a current page takes the pick i
 OUT=$(printf '%s' "${SCOPE_JS/hosted=1/}" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "switch false " "a board on its own has no switch"
 
+section "a repo being added has a tab that says how far it got"
+ADDING_JS='
+setInterval = () => 0;
+FIXTURE_STATE = makeFixture(false);
+FIXTURE_STATE.panels.github.data = { loading: true };
+const adds = (step, error = "") => { FIXTURE_STATE.adding = [{ repo: "acme/probe", path: "~/GIT/probe", step, new: true, error, name: "" }]; };
+const shown = () => (el("repo-segs").innerHTML.match(/class="seg adding".*?acme\/<.*?class="sw">([^<]*)/) || [])[1] || "-";
+const said = [];
+toast = (text, undo, bad, label) => said.push(`${text} [${label}]`);
+(async () => {
+  startSysbar();
+  for (const [step, error] of [["cloning"], ["starting"], ["failed", "no such repo"], ["cloning"], ["ready"]]) {
+    adds(step, error);
+    await poll();
+    await new Promise(r => setTimeout(r, 0));
+    console.log(step, shown());
+  }
+  await poll();
+  console.log("said", said.join(" | "));
+})();
+'
+OUT=$(printf '%s' "$ADDING_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
+expect_bar "cloning checking out…" "its checkout shows on the bar, even before GitHub has answered with the pull requests"
+expect_bar "starting starting…" "and so does the start of its board"
+expect_bar "ready -" "and the tab is gone once it is there"
+expect_bar "said acme/probe could not be added: no such repo [Try again] | acme/probe is ready [Open]" "a toast says once how each ended"
+
 section "the New task dialog writes to any running repo, in that repo's colours"
 COMPOSE_JS='
 setInterval = () => 0;
