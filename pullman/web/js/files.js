@@ -413,7 +413,8 @@ document.addEventListener("copy", ev => {
 });
 
 document.addEventListener("pointerdown", ev => {
-  if (ev.button) return;
+  // Shift extends the selection, which stays on the side where it began.
+  if (ev.button || ev.shiftKey) return;
   const code = ev.target.closest(".pvdiff") && !ev.target.closest(".pvtrow");
   if (code) document.documentElement.dataset.diffSide = diffSide(ev.target);
   else delete document.documentElement.dataset.diffSide;
