@@ -627,7 +627,7 @@ function renderReview() {
   const ready = columns.filter(c => REVIEW_PICKS.has(c.id)).length + list.filter(m => REVIEW_PICKS.has(m.id) && !waits(m.to)).length;
   el("review-head").textContent = `Claude suggests ${[columns.length && reviewCount(columns.length, "column change"), list.length && reviewCount(list.length, "move")].filter(Boolean).join(" and ")}`;
   const section = (title, rows, aside = "") => `<h4>${title}${aside && `<small>${aside}</small>`}</h4><div class="crlist">${rows.join("")}</div>`;
-  issueWrite(el("review-list"), (columns.length ? section("Columns", columns.map(c => { const [name, side, note] = reviewColumn(c); return reviewRow(c.id, name, c.why, side, note); })) : "")
+  issueWrite(el("catreview-list"), (columns.length ? section("Columns", columns.map(c => { const [name, side, note] = reviewColumn(c); return reviewRow(c.id, name, c.why, side, note); })) : "")
     + [...new Set(list.map(m => m.to))].map(to => section(`To ${esc(named(to))}`, list.filter(m => m.to === to).map(m =>
       reviewRow(m.id, esc(cardName(reviewCard(m.id))), m.why, `from ${esc(before(m.from))}`, "", waits(to))), waits(to) ? "needs the new column" : "")).join(""));
   el("review-ok").textContent = REVIEW_SAVING ? "Applying…" : ready ? `Apply ${reviewCount(ready, "change")}` : "Apply";
@@ -640,7 +640,7 @@ document.addEventListener("change", ev => {
   if (ev.target.checked) REVIEW_PICKS.add(id); else REVIEW_PICKS.delete(id);
   renderReview();
   // Drawing the list again dropped the box that had the focus.
-  const box = el("review-list").querySelector(`[data-review="${id}"]`);
+  const box = el("catreview-list").querySelector(`[data-review="${id}"]`);
   if (box) box.focus();
 });
 

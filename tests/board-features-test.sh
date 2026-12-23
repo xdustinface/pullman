@@ -2392,7 +2392,7 @@ STATE = { settings: { categories: was, work_view: { by: "category", show: {} } }
 const review = { ok: true, was, columns: [{ op: "add", id: "nnnn", name: "Search", note: "Finding <i>", why: "w" }, { op: "edit", id: "aaaa", name: "Money", note: "", why: "w" },
   { op: "merge", id: "cccc", into: "bbbb", why: "same" }, { op: "remove", id: "dddd", why: "w" }],
   moves: [{ id: "1", from: "aaaa", to: "nnnn", why: "<u>why</u>" }, { id: "2", from: null, to: "aaaa", why: "" }, { id: "4", from: "cccc", to: "aaaa", why: "" }, { id: "9", from: null, to: "aaaa", why: "" }] };
-const list = () => el("review-list").innerHTML, flat = () => list().replace(/<[^>]*>/g, "|").replace(/\|+/g, "|").replace(/[“”]/g, "'");
+const list = () => el("catreview-list").innerHTML, flat = () => list().replace(/<[^>]*>/g, "|").replace(/\|+/g, "|").replace(/[“”]/g, "'");
 const button = () => el("work-cats").innerHTML.match(/data-cat="review"[^>]*>([^<]*)/)[1];
 const tick = (id, checked) => document.listeners.change.find(fn => String(fn).includes("REVIEW_PICKS"))({ target: { checked, dataset: { review: id } } });
 const cat = name => workClick({ target: { closest: s => (s === "[data-cat]" ? { dataset: { cat: name } } : null) } });
@@ -2693,6 +2693,9 @@ JS
 	}
 	OUT=$(draw_machine)
 	expect "drawn false true" "the machine's summary is drawn in the status bar"
+	# The stand-in DOM finds an element by its id alone, so it cannot notice a second one.
+	TWICE=$(grep -oE '[[:space:]]id="[^"]*"' "$PKG/web/index.html" | sort | uniq -d)
+	[ -z "$TWICE" ] && pass "no id occurs twice in the page" || fail "ids that occur twice in the page: $TWICE"
 	if grep -qF 'id="machine-scrim" data-machine="close" hidden' "$PAGE_SRC" &&
 		grep -qF 'id="panel-machine" role="dialog" aria-label="Machine" hidden' "$PAGE_SRC"; then
 		pass "and the panel starts folded"
