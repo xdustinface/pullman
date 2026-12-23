@@ -2804,6 +2804,14 @@ if have node "the demo cannot be opened"; then
 FIXTURE_STATE = FIXTURE ? makeFixture(SCENARIO === "calm") : null;
 console.log(FIXTURE ? "demo" : "board", SCENARIO);
 if (HOSTED) readBoards().then(() => console.log("repos", HOST_BOARDS.length > 1, pauseTargets().includes("rocket")));
+if (FIXTURE) (async () => {
+  await loadPulls(1);
+  await loadPullCounts();
+  await loadIssues(true);
+  await loadClosedIssues(true);
+  console.log("pulls", PULLS.state, PULLS.rows.length > 0, PULL_SIDE.state);
+  console.log("issues", ISSUES.error, ISSUES.rows.length > 0, ISSUES_CLOSED.state, ISSUES_CLOSED.error, ISSUES_CLOSED.rows.length > 0);
+})();
 JS
 	}
 	OUT=$(demo 'file:///clone/pullman/web/index.html')
@@ -2812,6 +2820,8 @@ JS
 	expect "board busy" "a served page asks its board"
 	OUT=$(demo '?fixture=1&hosted=1&scenario=calm')
 	expect "repos true true" "the quiet demo has the same repos on the bar as the busy one"
+	expect "pulls done true done" "and lists pull requests with their counts"
+	expect "issues null true done null true" "and lists open and closed issues"
 fi
 
 finish

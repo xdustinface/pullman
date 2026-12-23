@@ -294,6 +294,8 @@ function makeFixture(calm) {
         verdict_detail: "there is no local worktree on this branch, so its gate state is unknown",
         bucket: "active", checks: "running" },
     ];
+    // The quiet repository answers the page's other reads as the busy one does.
+    const { host_boards, issues, issue_options, issue_details, pull_list, pull_counts, pr_detail, people, refs, ref_cards } = makeFixture(false);
     const snap = {
       now: NOW, project,
       capabilities: {
@@ -404,7 +406,8 @@ function makeFixture(calm) {
       summary: { ready: [412, 409] },
       worktrees, pulls,
       branch_prs: Object.fromEntries(pulls.filter(p => p.branch).map(p => [p.branch, { number: p.number, url: p.url, title: p.title }])),
-      host_boards: makeFixture(false).host_boards,
+      todos: [],
+      host_boards, issues, issue_options, issue_details, pull_list, pull_counts, pr_detail, people, refs, ref_cards,
     };
     return configured(Object.assign(snap, extras(), { panels: Object.assign(snap.panels, extraPanels()) }));
   }
