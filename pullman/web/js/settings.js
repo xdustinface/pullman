@@ -479,7 +479,7 @@ function settingsNavigation(sections, current) {
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icon}"/></svg><span>${esc(x.label)}</span>`
       + (unset ? `<span class="aside">${x.aside || "not set up"}</span>` : "") + "</button>";
   }
-  return html || '<div class="help">No matching settings</div>';
+  return html || '<div class="empty">No matching settings</div>';
 }
 
 el("settings-search").addEventListener("input", renderSettings);
