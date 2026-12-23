@@ -52,6 +52,7 @@ original = project.read_bytes()
 assert "command" not in str(read())
 assert read()["fields"]["appruns.lanes.ios.preferred"]["private"]
 assert "appruns.lanes.android.preferred" not in read()["fields"]
+assert not {"gate.run", "gate.labels"} & read()["fields"].keys()
 body = request("project", {"github.trunk":"next", "work.prefix":'a # "q" '})
 review = editor.edit(board, body)
 assert project.read_bytes()==original

@@ -233,7 +233,16 @@ def fields_for(cfg: config.BoardConfig) -> dict[str, Field]:
                 fields[prefix + "preferred"] = Field("", private=True)
                 fields[prefix + "platform"] = Field(lane.id)
                 fields[prefix + "pr_labels"] = Field([])
-    optional = ("github", "worktrees", "coordinator", "trunk_red", "review", "appruns", "processes")
+    optional = (
+        "github",
+        "worktrees",
+        "gate",
+        "coordinator",
+        "trunk_red",
+        "review",
+        "appruns",
+        "processes",
+    )
     return {
         k: field
         for k, field in fields.items()
