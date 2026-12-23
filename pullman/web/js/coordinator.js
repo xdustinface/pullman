@@ -23,8 +23,8 @@ const COORD_MSG = "message";
 // The question whose tab is open, by `coordKey`, or null for the first one still waiting.
 let COORD_TAB = null;
 // What the reader typed or kept on a question card, by `coordKey`. Kept out of the
-// drawn markup, so typing never causes a redraw. A redraw still replaces the inputs,
-// so `restoreCoordInputs` puts this back, with the focus and caret.
+// drawn markup, so typing never causes a redraw. `keepFields` keeps the open field through
+// a redraw, and `restoreCoordInputs` fills in one that was not kept.
 const COORD_OWN = new Map();
 const COORD_KEEP = new Set();
 const COORD_DRAWN = {};
