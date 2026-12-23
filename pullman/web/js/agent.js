@@ -412,8 +412,9 @@ function agentStep(t, m) {
   const items = t ? t.items : [];
   if (t && t.retry != null) return { word: "trying again", at: t.retry };
   if (t && t.writing) return { word: "writing", at: t.writing.at };
-  // Codex logs no end for a command it moved to the background until that command is over.
-  const running = items.filter(i => i.t === "tool" && agentToolRunning(i, m) && !agentInBackground(i, m));
+  // Codex logs no end for a command it moved to the background, or for a `detached` subagent, until
+  // that is over. The agent works on beside both.
+  const running = items.filter(i => i.t === "tool" && agentToolRunning(i, m) && !agentInBackground(i, m) && !i.detached);
   if (!running.length) return { word: "thinking", at: t ? t.beat : null };
   // A call that needed approval runs from the answer on.
   const since = running.map(tl => (tl.asked && m.reqs[tl.asked].settled) || tl.at);

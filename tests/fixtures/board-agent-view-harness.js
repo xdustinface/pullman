@@ -394,6 +394,10 @@ for (const agent of Object.keys(AGENT_SPECS)) {
   step("nor is what that command prints", "Thinking 15s", E("tool.output", { turn: "w", item: "b1", text: "a\n", at: ago(14) }));
   step("which does not end a retry either", "Trying again 14s", E("notice", { level: "warning", text: "Reconnecting... 1/5", at: ago(14) }),
     E("tool.output", { turn: "w", item: "b1", text: "b\n", at: ago(13) }));
+  const beside = { turn: "w", item: "d1", kind: "agent", title: "scan", detached: true };
+  step("a subagent working beside it is not what it is on", "Thinking 14s", E("tool.start", { ...beside, at: ago(14) }));
+  step("a command started beside that subagent has its own time", "Running 13s", E("tool.start", { ...make, item: "b2", at: ago(13) }));
+  agentEvents([E("tool.end", { ...make, item: "b2", status: "completed", exit_code: 0, at: ago(13) }), E("tool.end", { ...beside, status: "completed", at: ago(13) })]);
   step("a background task's notice does not end the reply it lands in", "Writing 13s", E("message.delta", { turn: "w", item: "m4", text: "All ", at: ago(13) }),
     E("message", { turn: "w", item: "uw5", role: "user", origin: "task", text: "The build ended", at: ago(12) }), E("message.delta", { turn: "w", item: "m4", text: "good", at: ago(12) }));
   step("a reply your message cut off is no longer written", "Thinking 12s", E("message.delta", { turn: "w", item: "m2", text: "Half", at: ago(12) }),

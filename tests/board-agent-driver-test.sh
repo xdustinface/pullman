@@ -3071,13 +3071,13 @@ end = wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
 CALL = "call_rocketsub0001"
 starts, ends = of(driver, "tool.start"), of(driver, "tool.end")
 call = next(e for e in starts if e["item"] == CALL)
-if (call["kind"], call["title"], "parent" in call) != ("agent", "echo_task", False):
+if (call["kind"], call["title"], call.get("detached"), "parent" in call) != ("agent", "echo_task", True, False):
     raise SystemExit("the agent call started as " + repr(call))
 inside = [(e["type"], e["title"], e["turn"], e.get("output")) for e in starts + ends if e.get("parent") == CALL]
 if inside != [("tool.start", "/bin/zsh -lc '"'"'echo hi'"'"'", end["turn"], None), ("tool.end", "/bin/zsh -lc '"'"'echo hi'"'"'", end["turn"], "hi\n")]:
     raise SystemExit("inside the agent call " + repr(inside))
 done = next(e for e in ends if e["item"] == CALL)
-if (done["status"], done["output"]) != ("completed", "finished") or done["seq"] < max(e["seq"] for e in ends if e.get("parent") == CALL):
+if (done["status"], done["output"], done.get("detached")) != ("completed", "finished", True) or done["seq"] < max(e["seq"] for e in ends if e.get("parent") == CALL):
     raise SystemExit("the agent call ended as " + repr(done))
 # The subagent'"'"'s own messages, turn and states stay out of the conversation.
 said = [e["text"] for e in of(driver, "message")]
@@ -3213,6 +3213,9 @@ if calls != want:
     raise SystemExit("logged " + repr(calls))
 if "finished" in [e.get("text") for e in fresh if e["type"] == "message"]:
     raise SystemExit("the subagent said its answer into the conversation")
+# The calls that stand for a subagent, read from the history or live, are the detached ones.
+if {e["item"] for e in fresh if e.get("detached")} != {"call_rocketsub0009", "call_rocketsub0001"}:
+    raise SystemExit("detached " + repr([e for e in fresh if e.get("detached")]))
 # Only the spawn ended while its subagent worked on.
 if [e["item"] for e in fresh if e.get("background")] != ["call_rocketsub0030"]:
     raise SystemExit("marked as in the background " + repr([e for e in fresh if e.get("background")]))

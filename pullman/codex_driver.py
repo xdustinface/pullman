@@ -422,8 +422,12 @@ def _next_messages(activities: list[dict]) -> dict[str, dict]:
 
 
 def _agent_call(item: dict) -> dict:
-    """Returns the agent call a `subAgentActivity` item stands for, named after the subagent."""
-    return {"kind": "agent", "title": str(item.get("agentPath") or "").rsplit("/", 1)[-1]}
+    """Returns the agent call a `subAgentActivity` item stands for, named after the subagent.
+
+    It is `detached`, since the main agent works on beside it and waits in a call of its own.
+    """
+    title = str(item.get("agentPath") or "").rsplit("/", 1)[-1]
+    return {"kind": "agent", "title": title, "detached": True}
 
 
 def _tokens(usage: dict | None) -> dict:

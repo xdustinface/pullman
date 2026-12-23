@@ -232,8 +232,8 @@ Only one Codex process can hold a conversation at a time, and the daemon keeps o
 | `item/agentMessage/delta` | `message.delta` |
 | `item/completed` for `userMessage` and `agentMessage` | `message` |
 | `item/started`, `item/completed` for tool items | `tool.start`, `tool.end` |
-| `item/started` for a `subAgentActivity` of kind `started` | `tool.start` of kind `agent`, named after the subagent's `agentPath` |
-| a `subAgentActivity` of kind `completed` or `interrupted` | `tool.end` of that `agent` call, with the subagent's last message as `output` |
+| `item/started` for a `subAgentActivity` of kind `started` | `tool.start` of kind `agent`, named after the subagent's `agentPath`, with `detached` true since the main agent works on beside it |
+| a `subAgentActivity` of kind `completed` or `interrupted` | `tool.end` of that `agent` call, also `detached`, with the subagent's last message as `output` |
 | a `collabAgentToolCall` | `tool.start` and `tool.end` of kind `agent`, named after its `tool`. A `spawnAgent` call is the `parent` of the subagents it starts, and a call that waited on subagents ends with what each said last as `output` |
 | the tool items, output and approval requests on a subagent's own thread | the same events, with `parent` |
 | `item/commandExecution/outputDelta`, `item/fileChange/outputDelta` | `tool.output` |
