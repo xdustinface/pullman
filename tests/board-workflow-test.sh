@@ -1653,6 +1653,21 @@ for number, cid4 in (('607', cid3), ('608', 'taken-cid')):
         print('outside', opened == [('rocket-pr-607-converge', sibling)], removed(number))
     else:
         print('taken', opened, removed(number), 'converge needs the branch' in replies[-1]['message'], (taken / 'note.txt').read_text())
+
+# The same goes for an unlisted merged pull request, also when another worktree took the folder.
+reused = root / '.claude/worktrees/reused'
+git(root, 'worktree', 'add', '--quiet', '-b', 'other-work', str(reused), merged)
+t5 = actions.claude._conversation_path(reused, 'reused-cid'); t5.parent.mkdir(parents=True, exist_ok=True)
+t5.write_text(json.dumps({'type': 'user', 'cwd': str(reused)}) + chr(10))
+Board.github = types.SimpleNamespace(lookup=lambda n: None, commits=lambda n: [head],
+    view=lambda n: {'state': 'MERGED', 'headRefOid': head, 'mergeCommit': {'oid': head}})
+for number, cid5, why in (('611', 'taken-cid', 'no longer a worktree'), ('612', 'reused-cid', 'Another worktree')):
+    workflow.set_claude_id(number, 'main', cid5)
+    workflow.remember_dismissed(number, 'folder reused', ['main'], '')
+    opened.clear()
+    server.BoardHandler._restore_pr(handler, {'pr': number})
+    print('merged', number, opened, removed(number), why in replies[-1]['message'])
+print('untouched', (taken / 'note.txt').read_text(), git(reused, 'branch', '--show-current'))
 Board.github = answering
 
 # A folder that is already there is used as it is, never emptied.
@@ -1692,6 +1707,9 @@ for state in open closed; do
 done
 expect "outside True []" "a conversation whose folder outside the worktree directory still exists resumes there"
 expect "taken [('open', True)] [] True mine" "and one whose worktree folder holds something else gets a new main session"
+expect "merged 611 [('open', True)] [] True" "an unlisted merged pull request whose folder is no longer a worktree gets a new main session"
+expect "merged 612 [('open', True)] [] True" "and so does one whose folder now holds another worktree"
+expect "untouched mine other-work" "and whatever took the folder is left alone"
 expect "kept True mine" "a folder already on disk is used as it is, never emptied"
 expect "nothing None" "a pull request with no remembered conversation gets no folder"
 

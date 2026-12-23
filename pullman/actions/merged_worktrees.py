@@ -98,7 +98,7 @@ def _check_merged(board, number: str, path: Path, tree: dict, pull: dict) -> Non
     # on GitHub. Ancestry would not do, since every newer branch contains the merge.
     if board.github and not set(log).isdisjoint(board.github.commits(number)):
         return
-    raise ActionError(f"Another worktree now occupies {path}", 409)
+    raise PermanentRefusal(f"Another worktree now occupies {path}", 409)
 
 
 def for_reply(
@@ -175,7 +175,7 @@ def for_reply(
                 )
             if not missing:
                 if tree is None:
-                    raise ActionError(f"{path} is no longer a worktree of this repo", 409)
+                    raise PermanentRefusal(f"{path} is no longer a worktree of this repo", 409)
                 _check_merged(board, number, path, tree, pull)
                 return path
             oid = pull.get("head_sha") if at_head else (pull.get("mergeCommit") or {}).get("oid")
