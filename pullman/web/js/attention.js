@@ -220,7 +220,7 @@ function prStanding(pr) {
       needWords(need) + (need.more ? ` +${need.more} more` : ""), need.since);
   }
   if (shown && shown.rank === 3 && shown.tone === "idle")
-    return says("idle", `Waits for ${trunkRedName()}`, capitalised(shown.label));
+    return says("idle", `Waits for ${trunkRedName()}`, esc(capitalised(unesc(shown.label))));
   // A converge session working after its question closed is acting on the answer, as `prNeed` says.
   const answered = cv.stop === "needs-input" && !cv.stale && wf.converge_session === "running";
   if ((shown && shown.rank === 3) || review.tone === "run" || answered) return prWorking(pr);
@@ -251,7 +251,7 @@ function prStanding(pr) {
   if (review.tone === "warn") return says("warn", `${review.label}: ${review.word}`, esc(review.detail));
   if (review.tone === "idle")
     return says("idle", pr.draft ? "Still a draft" : "Not reviewed yet",
-      shown ? capitalised(shown.label.replace(" — ", ", ")) : "No converge has run on it.");
+      shown ? esc(capitalised(unesc(shown.label).replace(" — ", ", "))) : "No converge has run on it.");
   const left = [gate, ...own].find(s => s && s.tone !== "ok" && !s.heldOut);
   if (left) return says(left.tone, `Reviewed, ${left.label.toLowerCase()} ${left.word}`, esc(left.detail), cv.at);
   if (pr.draft) return says("idle", "Reviewed, still a draft", "", cv.at);
