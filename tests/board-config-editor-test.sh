@@ -123,13 +123,14 @@ if page_js - <<'JS'
   STATE.settings.configuration = Object.keys(FIXTURE_FIELDS);
   const view = { ...FIXTURE_CONFIG, revision: "original",
     project: { ...FIXTURE_CONFIG.project, "actions.preset": "pullman" } };
+  let current = view;
   const requests = [];
   fetch = async (url, opts) => {
     const body = JSON.parse(opts.body);
     requests.push(body);
     if (!url.endsWith("/api/configuration")) throw Error(url);
     const answer = body.action === "review" ? {ok:true, diff:["+trunk = \"<mine>\""], confirmation:"reviewed"}
-      : body.action === "save" ? {...view, personal:body.changes, revision:"new"} : view;
+      : body.action === "save" ? {...view, personal:body.changes, revision:"new"} : current;
     return {ok:true,json:async () => answer};
   };
   function check(value, message) { if (!value) throw Error(message); }
@@ -186,7 +187,7 @@ if page_js - <<'JS'
   press("personal", "github.trunk");
   press("discard", "personal");
   check(fileRow("github.trunk").includes("Override for me only"), "discard returns to the project value");
-  FILE_EDIT.targets["github.trunk"] = "personal";
+  press("personal", "github.trunk");
   type("github.trunk", "personal", "<mine>");
   await fileRequest("review","personal");
   check(fileFooter().includes("&lt;mine&gt;") && !fileFooter().includes("<mine>"), "escaped preview");
@@ -195,8 +196,15 @@ if page_js - <<'JS'
   check(saved.scope === "personal" && saved.confirmation === "reviewed" && saved.revision === "original", "reviewed save");
   check(saved.changes["github.trunk"] === "<mine>" && !Object.keys(FILE_EDIT.drafts.personal).length, "draft saved");
   check(fileRow("github.trunk").includes("Remove my override"), "restore project value");
-  FILE_EDIT.view.paths = { personal:"/home/me/rocket.toml" };
-  check(!fileRow("github.trunk").includes("Edit project"), "personal-only board");
+  press("remove", "github.trunk");
+  check(pane().includes("Undo reset") && pane().includes('value="main"'), "a removal shows the project value");
+  press("undo", "github.trunk");
+  check(pane().includes("Remove my override") && pane().includes('value="&lt;mine&gt;"'), "undo restores the override");
+  current = { ...view, project: {}, personal: { "github.trunk": "mine" }, paths: { personal: "/home/me/rocket.toml" } };
+  press("reload");
+  await new Promise(resolve => setTimeout(resolve, 0));
+  check(pane().includes('value="mine"') && pane().includes("Use default")
+    && !pane().includes("Edit project") && !pane().includes("Override for me only"), "personal-only board");
   console.log("checked configuration view, search, typed draft, preview and save");
 })()
 JS
