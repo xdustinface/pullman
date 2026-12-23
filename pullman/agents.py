@@ -468,6 +468,16 @@ def codex_id(cid: str | None) -> str | None:
     return thread if CODEX_ID_RE.fullmatch(thread) else None
 
 
+def receipt_id(value: object) -> bool:
+    """Whether a turn or prompt ID can be kept with a sent backlog entry."""
+    return (
+        isinstance(value, str)
+        and 0 < len(value) <= 256
+        and value.isprintable()
+        and bool(value.strip())
+    )
+
+
 def skill_call(text: str, agent: str) -> str:
     """Returns `text` with a leading skill call written the way `agent` calls skills.
 

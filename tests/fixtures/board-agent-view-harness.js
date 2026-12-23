@@ -1423,7 +1423,9 @@ agentSubmit("no echo");
 agentEvents([E("turn.start", { turn: "s2" }), E("turn.end", { turn: "s2", status: "completed" }), E("state", { state: "idle" })]);
 check("a turn that ends without the echo drops the stand-in", !v.sent && v.m.turns.length === 2, v.m.turns);
 agentSubmit("first");
+sent.length = 0;
 agentSubmit("second");
+check("a second message sent before the turn starts joins that turn", JSON.stringify(sent) === '[{"command":"steer","text":"second"}]', sent);
 check("a second message sent before the turn starts leaves the first as the prompt",
   v.sent.text === "first" && v.m.turns.length === 3 && v.m.turns[2].prompt.text === "first", v.m.turns);
 agentEvents([E("turn.start", { turn: "s3" }), E("message", { turn: "s3", item: "us3", role: "user", text: "first" }),
@@ -1960,6 +1962,25 @@ for (const [item, command] of [["bc", "cargo test --workspace"], ["bd", "npm tes
 }
 agentEvents([E("state", { state: "exited" })]);
 check("tasks end with the agent's process", el("agv-tasks").hidden, tasksBox());
+mount("codex", [...tasksTurn, E("tasks", { tasks: [listed[1]] })]);
+agentAct("tasks");
+check("Codex lists the background command and links it to its turn", text(tasksBox()).includes("Run the suite command · Turn 1")
+  && !text(tasksBox()).includes("reports on each one"), text(tasksBox()));
+agentAct("task-stop", { item: "bc" });
+agentAct("task-stop", { item: "bc" });
+check("Stop sends the Codex tool call id", JSON.stringify(sent) === '[{"command":"stop_task","item":"bc"}]', sent);
+agentEvents([E("tasks", { tasks: [listed[1], { ...listed[1], item: "bd" }] })]);
+agentAct("task-stop", { item: "*" });
+agentEvents([E("tasks", { tasks: [listed[1], { ...listed[1], item: "bd" }, { ...listed[1], item: "new" }] })]);
+check("a changed list takes back the first press of Stop all", !tasksBox().includes("Stop all of them"), tasksBox());
+agentAct("task-stop", { item: "*" });
+check("Stop all asks again for the changed list", sent.length === 1 && tasksBox().includes("Stop all of them"), sent);
+agentEvents([E("tasks", { tasks: [listed[1]] })]);
+agentEvents([E("tasks", { tasks: [listed[1], { ...listed[1], item: "bd" }] })]);
+check("a list that shrank and grew again comes back unarmed", !tasksBox().includes("Stop all of them"), tasksBox());
+agentAct("task-stop", { item: "*" });
+agentAct("task-stop", { item: "*" });
+check("Codex Stop all sends the selected ids together", JSON.stringify(sent.at(-1)) === '{"command":"stop_task","items":["bc","bd"]}', sent);
 check("words for several kinds", agentTaskWords([{ kind: "agent" }, { kind: "agent" }, { kind: "command" }, { kind: "monitor" }]) === "2 agents, 1 command and 1 task",
   agentTaskWords([{ kind: "agent" }, { kind: "agent" }, { kind: "command" }, { kind: "monitor" }]));
 
@@ -2120,6 +2141,102 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   toast = (said, undo) => toasts.push({ said, undo });
   const stack = () => el("agv-upnext").innerHTML;
   const later = shortcutLabel("queue");
+  for (const agent of Object.keys(AGENT_SPECS)) {
+    box.listeners = {};
+    BACKLOG_DATA = null;
+    const skill = AGENT_SPECS[agent].sigil + "check";
+    const prompt = agent === "antigravity" ? "then check" : skill;
+    mount(agent, [E("state", { state: "working" }), E("turn.start", { turn: "running" }),
+      E("message", { turn: "running", role: "user", item: "u", text: prompt }),
+      E("skills", { skills: agent === "antigravity" ? [] : [{ name: "check" }] })]);
+    await settled();
+    box.value = prompt;
+    agentRenderSkills();
+    agentFieldKey({ key: "Enter", metaKey: KEY_MAC, ctrlKey: !KEY_MAC, target: box, preventDefault() {} });
+    await settled();
+    check(`${agent} queues with ${later} even with skill suggestions open and a busy turn`,
+      !el("agv-later").hidden && !sent.length && posted.pop()?.prompt === prompt && !box.value, [posted, box.value, sent]);
+    const queuedPrompt = agent === "codex" ? "/check" : prompt;
+    if (agent !== "antigravity") {
+      const suffix = "réviser\u0085notes";
+      check(agent + " preserves a trailing byte order mark before checking translation",
+        !upnextFits({ at: 1001, prompt: { text: skill } }, { sent_at: 1000, prompt: queuedPrompt + "\ufeff" }));
+      check(agent + " matches a translated Unicode skill in older sent records",
+        upnextFits({ at: 1001, prompt: { text: AGENT_VIEW.spec.sigil + suffix } },
+          { sent_at: 1000, prompt: (agent === "claude" ? "$" : "/") + suffix }));
+    }
+    BACKLOG_DATA = { items: [], sent: [{ id: "previous", prompt: queuedPrompt, sent_at: 1000 }] };
+    upnextRefresh();
+    check(`${agent} marks a sent prompt even when history arrived first`, all().includes("sent from Up next"), all());
+    agentEvents([E("turn.end", { turn: "running", status: "completed" }), E("turn.start", { turn: "again" }),
+      E("message", { turn: "again", role: "user", item: "u2", text: prompt })]);
+    await settled();
+    const receipt = agent === "claude" ? { message: "u2" } : { turn: "again" };
+    const resent = { id: "previous", prompt: queuedPrompt, sent_at: 1002, ...receipt };
+    BACKLOG_DATA.sent = [resent];
+    upnextRefresh();
+    const model = AGENT_VIEW.m;
+    check(agent + " links the resend to the exact turn and redraws its label",
+      upnextTurnOf(model, resent)?.id === "again" && !upnextFrom(model.turns[0]) && upnextFrom(model.turns[1])
+      && /data-msg="u2"[^]*sent from Up next/.test(all()), all());
+  }
+  for (const agent of Object.keys(AGENT_SPECS)) {
+    const taking = agentCommand;
+    let answer;
+    agentCommand = c => { sent.push(c); return new Promise(done => { answer = done; }); };
+    v = mount(agent, []);
+    sent.length = 0;
+    box.value = "first ask";
+    agentAct("send");
+    check(`${agent} empties the message box as it sends`, box.value === "" && sent[0]?.command === "send", [box.value, sent]);
+    box.value = "typed since";
+    if (agent === "antigravity") {
+      agentAct("send");
+      check("antigravity keeps a message it cannot take while a turn starts", sent.length === 1 && box.value === "typed since", [box.value, sent]);
+    }
+    answer(false);
+    await settled();
+    check(`${agent} gives a refused message back ahead of what was typed since`, box.value === "first ask\n\ntyped since", box.value);
+    v.sent = null;
+    box.value = "left behind";
+    agentAct("send");
+    const from = v.session;
+    AGENT_VIEW = { ...v, session: "elsewhere" };
+    box.value = "another draft";
+    answer(false);
+    await settled();
+    check(`${agent} keeps a refused message as the draft of the session it was for`,
+      agentDrafts()[from] === "left behind" && box.value === "another draft", [agentDrafts(), box.value]);
+    AGENT_VIEW = v;
+    v.sent = null;
+    box.value = "sent before leaving";
+    agentAct("send");
+    v = mount(agent, []);
+    box.value = "";
+    answer(false);
+    await settled();
+    check(`${agent} gives a refused message back to a view of its session opened since`,
+      box.value === "sent before leaving", [agentDrafts(), box.value]);
+    agentCommand = taking;
+    box.value = "";
+    agentKeepDraft();
+  }
+  {
+    const said = (id, at) => ({ id, at, prompt: { id: "p" + id, text: "go on" } });
+    const asked = (id, sent_at, more) => ({ id, prompt: "go on", sent_at, ...more });
+    const paired = (turns, items) => {
+      BACKLOG_DATA = { items: [], sent: items };
+      return items.map(item => upnextTurnOf({ turns }, item)?.id || null).join();
+    };
+    const [t1, t2] = [said("t1", 1001), said("t2", 1011)];
+    check("two sends of the same words each link their own turn", paired([t1, t2], [asked("b", 1010), asked("a", 1000)]) === "t2,t1");
+    check("words that fit two turns link neither", paired([said("early", 997), t1], [asked("a", 1000)]) === "");
+    check("two sends never share one turn", paired([t1], [asked("a", 1000), asked("b", 1001)]) === ",");
+    check("a receipt keeps its turn from a send known only by its words",
+      paired([t1, t2], [asked("a", 1000), asked("b", 1010, { turn: "t2" })]) === "t1,t2");
+  }
+  BACKLOG_DATA = null;
+  loads = 0;
   SEQ = 0;
   box.listeners = {};
   v = mount("claude", [E("state", { state: "working" }), E("turn.start", { turn: "b1" }),

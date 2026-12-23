@@ -527,11 +527,14 @@ def _driver_error(path: Path) -> TurnError | None:
     """Returns the error that ended a driver session's latest turn, or None.
 
     Claude names its limit in the turn's error. Codex's wording cannot be relied on, so a failed
-    turn whose `usage` events show a window used up counts as a limit too.
+    turn whose `usage` events show a window used up counts as a limit too. A turn cut off by a
+    lost agent is not an API error.
     """
     events = last_turn(path)
     end = next((e for e in reversed(events) if e.get("type") == "turn.end"), None)
     if end is None or end.get("status") != "failed" or not is_number(end.get("at")):
+        return None
+    if end.get("lost"):
         return None
     error = str(end.get("error") or "")
     limit = bool(_LIMIT_TEXT.match(error)) or _used_up(events, end["at"])

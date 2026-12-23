@@ -414,6 +414,11 @@ def controls():
         workers[0].listener({"type": "approval.request", **ask})
         assert board.facts(time.time())[parent.session][0] == "waiting_approval", rest
         workers[0].listener({"type": "approval.resolved", "request": "r1", "decision": "accept"})
+    # A pause also stops the session's own background commands, which are no part of the run.
+    parent.stop_task = Mock()
+    board.stop_task(parent.session, "exec-1")
+    parent.stop_task.assert_called_once_with("exec-1")
+    assert not host.cancel.is_set()
     del parent.state, parent.converge
     parent.listener = None
     host.command({"command": "stop_workflow", "item": host.flow.item})

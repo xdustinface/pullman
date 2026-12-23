@@ -395,6 +395,11 @@ class BoardServer(LocalServer):
         if hasattr(self, "drivers"):
             self.drivers.stop_workflows()
 
+    def service_actions(self) -> None:
+        """Refresh task streams even when no browser is polling the workflow view."""
+        super().service_actions()
+        self.drivers.poll_tasks()
+
     def forget_snapshot(self) -> None:
         self.board.forget_snapshot()
 

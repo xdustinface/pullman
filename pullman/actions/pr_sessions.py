@@ -19,7 +19,7 @@ from .. import (
     todos,
     workflow,
 )
-from ..agent_driver import BUSY_STATES, AgentError, load_meta
+from ..agent_driver import BUSY_STATES, AgentError, deliver, load_meta
 from ..config import ActionsConfig, expand, template_fields
 from ..drivers import CHECK_MODES, Starting
 from ..model import find_pull
@@ -906,16 +906,16 @@ def reopen(launch: Launch, view: str, engine: object, drivers) -> Starting | Non
         raise ActionError(f"the session could not be moved: {exc}", 409) from exc
 
 
-def send_to_driver(driver, text: str) -> None:
-    """Sends `text` to a driver session, added to the running turn when one runs."""
+def send_to_driver(driver, text: str, steer: bool = True) -> dict | None:
+    """Sends `text` to a driver session, added to the running turn when one runs.
+
+    Without `steer` it only ever starts a turn, and the driver refuses it while one runs.
+    """
     if driver is None:
         raise ActionError("the session ended before the command could reach it", 409)
     if isinstance(driver, Starting):
         driver = driver.started()
-    if driver.state() in BUSY_STATES:
-        driver.steer(text)
-    else:
-        driver.send(text)
+    return deliver(driver, text) if steer else driver.send(text)
 
 
 def park_sessions(engine: object, match, drivers=None) -> list[str]:

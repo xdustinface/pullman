@@ -616,12 +616,6 @@ def backlog_action(
     return _backlog_run(subject, bool(payload.get("force")), drivers, item_id)
 
 
-# One send at a time per subject. The autosend timer and a press of Send now can overlap, and
-# a hosted driver still reads idle while the first send is under way.
-_sending: set[str] = set()
-_sending_lock = threading.Lock()
-
-
 def _backlog_run(subject: str, force: bool, drivers=None, want: str = "") -> ActionResult:
     """Types the top prompt into the session, then takes it off the queue.
 
@@ -630,37 +624,31 @@ def _backlog_run(subject: str, force: bool, drivers=None, want: str = "") -> Act
     the session has just been given a prompt. A `want` id that is no longer the top is refused,
     so a press meant for a prompt the timer already sent does not send the next one.
     """
-    with _sending_lock:
-        if subject in _sending:
-            raise ActionError("a prompt is already on its way to that session", 409)
-        _sending.add(subject)
     try:
-        return _send_top(subject, force, drivers, want)
-    finally:
-        with _sending_lock:
-            _sending.discard(subject)
+        with backlog.sending(subject) as item:
+            if want and item["id"] != want:
+                raise ActionError("that prompt has already gone, or is no longer next", 409)
+            return _send_top(subject, item, force, drivers)
+    except backlog.BacklogError as exc:
+        raise ActionError(str(exc), 409) from exc
 
 
-def _send_top(subject: str, force: bool, drivers=None, want: str = "") -> ActionResult:
-    queued = backlog.load(subject)["items"]
-    if not queued:
-        raise ActionError("there is nothing queued to run")
-    if want and queued[0]["id"] != want:
-        raise ActionError("that prompt has already gone, or is no longer next", 409)
+def _send_top(subject: str, item: dict, force: bool, drivers=None) -> ActionResult:
     name = backlog_session(subject)
     # Not overridable by `force`: a prompt sent during a restart is lost.
     refuse_restarting(name, drivers, True, "that session")
     driver = drivers.running(name) if drivers is not None else None
     if driver is not None:
-        if not force and driver.state() in BUSY_STATES:
-            raise ActionError(f"the session is busy: {BUSY_STATES[driver.state()]}", 409)
+        state = driver.state()
+        if not force and state in BUSY_STATES:
+            raise ActionError(f"the session is busy: {BUSY_STATES[state]}", 409)
         try:
-            send_to_driver(driver, queued[0]["prompt"])
+            receipt = send_to_driver(driver, item["prompt"], steer=force)
         except AgentError as exc:
             raise ActionError(
                 f"the prompt did not reach the session, so it stays queued: {exc}", 409
             ) from exc
-        backlog.mark_sent(subject, queued[0]["id"])
+        backlog.mark_sent(subject, item["id"], receipt)
         return ActionResult(True, 0, "sent to the session", [name])
     engine = backends.current()
     if not engine.available():
@@ -673,7 +661,6 @@ def _send_top(subject: str, force: bool, drivers=None, want: str = "") -> Action
         ok, why = attention.ready_for_a_prompt(engine.screen(name), session_agent(pr, kind))
         if not ok:
             raise ActionError(f"the session is busy: {why}", 409)
-    item = queued[0]
     if not engine.send_prompt(name, item["prompt"]):
         raise ActionError("the prompt did not reach the session, so it stays queued", 409)
     backlog.mark_sent(subject, item["id"])

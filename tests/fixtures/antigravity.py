@@ -2,7 +2,9 @@
 
 import json
 import os
+import subprocess
 import sys
+import time
 
 
 def send(**message):
@@ -78,6 +80,10 @@ for line in sys.stdin:
     elif method == "session/set_config_option":
         assert params == {"sessionId": sid, "configId": "model", "value": "opaque"}
         reply(configOptions=config("hydrogen" if case == "refused" else "opaque"))
+        if case == "stuck":
+            time.sleep(60)
+        if case == "holds":
+            subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"])
     elif method == "session/prompt":
         assert params["sessionId"] == sid
         if case == "brief":
@@ -95,6 +101,9 @@ for line in sys.stdin:
             sys.exit(0)
         if case == "invalid":
             print("bad json", flush=True)
+            continue
+        if case == "nested":
+            print("[" * 200000, flush=True)
             continue
         if case == "resume":
             reply(stopReason="end_turn")
