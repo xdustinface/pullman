@@ -320,7 +320,7 @@ git -C "$P" commit -qam main
 OUT=$(PYTHONPATH="$BOARD" REPO="$P" OLD="$OLD" python3 - <<'PYSRC' 2>&1
 import http.client, json, os, threading, types
 from urllib.parse import urlencode
-from pullman import features, server
+from pullman import features, server, state
 from pullman.providers import blobs, github as gh, run
 
 git = lambda *args: run(["git", "-C", os.environ["REPO"], *args]).strip()
@@ -382,6 +382,7 @@ print("kept", len(lookups))
 
 ALL_ON = {name: True for name in features.ROUTE_FEATURES.values()}
 board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="files"), features=ALL_ON, github=g, forget_snapshot=lambda: None)
+state.adopt(state.default_dir("files"))
 httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
 def get(path, blob, number="7", span=None):

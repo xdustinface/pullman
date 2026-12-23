@@ -62,12 +62,11 @@ def read_lines(path: Path, count: int) -> list[str] | None:
     return lines
 
 
-def write_json(path: Path, value: object, *, pretty: bool = False) -> None:
-    """Atomically replaces `path` with `value` as JSON, indented when `pretty`.
+def write_text(path: Path, text: str) -> None:
+    """Atomically replaces `path` with `text`.
 
-    The temp name is unique because two threads can write one store at once.
+    The temp name is unique because two threads can write one file at once.
     """
-    text = json.dumps(value, indent=2) + "\n" if pretty else json.dumps(value)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as out:
@@ -78,6 +77,11 @@ def write_json(path: Path, value: object, *, pretty: bool = False) -> None:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def write_json(path: Path, value: object, *, pretty: bool = False) -> None:
+    """Atomically replaces `path` with `value` as JSON, indented when `pretty`."""
+    write_text(path, json.dumps(value, indent=2) + "\n" if pretty else json.dumps(value))
 
 
 class UnreadableState(Exception):

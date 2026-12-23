@@ -438,8 +438,13 @@ said = [(e["role"], e["text"], bool(e.get("backfill"))) for e in fresh if e["typ
 if said != [("assistant", "The changelog has a line for the fix.", False), ("user", "Also update the changelog.", True)]:
     raise SystemExit("logged the missed messages as " + repr(said))
 # A missed item keeps the time Codex completed it, which Codex gives in milliseconds.
-if [e["at"] for e in fresh if e.get("backfill")] != [1796650101.5]:
-    raise SystemExit("logged the missed messages at " + repr([e["at"] for e in fresh if e.get("backfill")]))
+at = [e["at"] for e in fresh if e["type"] == "message" and e.get("backfill")]
+if at != [1796650101.5]:
+    raise SystemExit("logged the missed messages at " + repr(at))
+# The turn began unheard, and its start is logged before the first of it that arrives live.
+begun = [(e["type"], e.get("turn")) for e in fresh if e["type"] in ("turn.start", "message", "turn.end")]
+if begun[0] != ("turn.start", "0b9e6a52-5e3f-7061-9c4d-7e0f9a8b3c42") or [k for k, _ in begun].count("turn.start") != 1:
+    raise SystemExit("logged the missed start as " + repr(begun))
 ends = [(e["turn"], e["status"], bool(e.get("backfill"))) for e in fresh if e["type"] == "turn.end"]
 if ends != [("0b9e6a52-5e3f-7061-9c4d-7e0f9a8b3c42", "completed", False)]:
     raise SystemExit("logged the missed turn ends as " + repr(ends))
@@ -522,6 +527,144 @@ proc = driver._proc
 driver.stop()
 if driver.state() != "exited" or proc.poll() is None or of(driver, "state")[-1]["state"] != "exited":
     raise SystemExit("stop left " + driver.state())
+print("ok")'
+
+probe "a turn that started unheard is the one a pause reads, while it runs and once it ended" '
+from pullman import sessions
+from pullman.drivers import Drivers
+sessions.adopt("rocket")
+lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
+listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line)
+missed = next(i for i, line in enumerate(lines) if line.startswith('"'"'{"dir":"in","msg":{"id":3,'"'"'))
+limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
+reply = json.loads(lines[missed])
+turn = reply["msg"]["result"]["data"][0]
+script = home / "reattach-unheard.ndjson"
+for session, status, end, dropped in (
+    ("rocket-pr-97", "inProgress", "", False),
+    ("rocket-pr-98", "completed", "completed", False),
+    # The connection to the daemon ended during the turn, which went on without it.
+    ("rocket-pr-99", "inProgress", "", True),
+):
+    left_by_a_board(session)
+    log = agent_driver.EventLog(agent_driver.log_path(session))
+    log.append(session, "turn.start", {"turn": "paused"})
+    seen = log.append(session, "turn.end", {"turn": "paused", "status": "interrupted"})["seq"]
+    if dropped:
+        log.append(session, "turn.start", {"turn": turn["id"]})
+        seen = log.append(session, "state", {"state": "exited"})["seq"]
+    turn.update(status=status, completedAt=None)
+    script.write_text("\n".join(lines[: listed + 1] + [json.dumps(reply)] + lines[limits : limits + 2]) + "\n")
+    board = Drivers({"codex": argvs(script)})
+    # A restarted board leaves an exited session alone. Opening it again joins the thread.
+    driver = CodexDriver.reattach(session, **argvs(script)) if dropped else board.reattach(session)
+    starts = [(e["turn"], e["at"], e.get("backfill")) for e in of(driver, "turn.start", seen)]
+    if starts != [(turn["id"], turn["startedAt"], True)] or board.pause_facts(session) != (turn["id"], end, set()):
+        raise SystemExit(session + " logged " + repr(starts) + " and reads " + repr(board.pause_facts(session)))
+    driver.stop()
+print("ok")'
+
+probe "a missed turn skipped for a newer live one never reads as running after its end" '
+from pullman import sessions
+from pullman.drivers import Drivers
+sessions.adopt("rocket")
+lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
+listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line)
+missed = next(i for i, line in enumerate(lines) if line.startswith('"'"'{"dir":"in","msg":{"id":3,'"'"'))
+limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
+reply = json.loads(lines[missed])
+turn, before = reply["msg"]["result"]["data"]
+turn.update(status="inProgress", completedAt=None)
+reply["msg"]["result"]["data"] = [turn, dict(turn, id="skipped", status="completed", items=[]), before]
+def item_of(name):
+    heard = json.loads(lines[listed + 1])
+    heard["msg"]["params"]["turnId"] = name
+    return json.dumps(heard)
+script = home / "reattach-skipped.ndjson"
+running, ended = ("turn.start", turn["id"]), ("turn.end", "skipped")
+# An item of `early` is heard before the history arrives, and one of the skipped turn after it.
+for session, early, want in (
+    ("rocket-pr-101", turn["id"], [running, ended]),
+    # A late item of a turn whose end is logged, and one of an ended turn the log never saw.
+    ("rocket-pr-102", T1, [("turn.start", "skipped"), ended, running]),
+    ("rocket-pr-103", "skipped", [("turn.start", "skipped"), ended, running]),
+):
+    script.write_text("\n".join(lines[: listed + 1] + [item_of(early), json.dumps(reply)] + lines[limits : limits + 2] + [item_of("skipped")]) + "\n")
+    left_by_a_board(session)
+    seen = agent_driver.EventLog(agent_driver.log_path(session)).seq
+    board = Drivers({"codex": argvs(script)})
+    driver = board.reattach(session)
+    heard = [early, "skipped"]
+    wait_for(driver, "the late item", lambda e: [m["turn"] for m in of(driver, "message", seen) if not m.get("backfill")] == heard)
+    logged = [(e["type"], e["turn"]) for e in driver.history(after=seen) if e["type"] in ("turn.start", "turn.end")]
+    if logged != want or board.pause_facts(session) != (turn["id"], "", set()):
+        raise SystemExit(session + " logged " + repr(logged) + " and reads " + repr(board.pause_facts(session)))
+    driver.stop()
+print("ok")'
+
+probe "a turn still running after its history could not be read is interrupted or steered: heard live, quiet, or waiting for an answer" '
+from pullman import sessions
+from pullman.drivers import Drivers
+sessions.adopt("rocket")
+lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
+listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line)
+limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
+refused = {"dir": "in", "msg": {"id": 3, "error": {"code": -32603, "message": "busy"}}}
+live = json.loads(lines[listed + 1])
+turn = live["msg"]["params"]["turnId"]
+# An item of a turn that already ended arrives first and is not taken for the running turn.
+late = json.loads(lines[listed + 1])
+late["msg"]["params"]["turnId"] = T1
+stop = [{"dir": "out", "msg": {"id": 9, "method": "turn/interrupt"}}, {"dir": "in", "msg": {"id": 9, "result": {}}}]
+steer = [{"dir": "out", "msg": {"id": 7, "method": "turn/steer"}}, {"dir": "in", "msg": {"id": 7, "result": {}}}]
+# With no live item, the interrupt or steer reads the running turn from the thread.
+latest = [{"dir": "out", "msg": {"id": 8, "method": "thread/turns/list"}},
+          {"dir": "in", "msg": {"id": 8, "result": {"data": [{"id": turn, "status": "inProgress", "startedAt": 5}]}}}]
+asks = {"dir": "in", "msg": {"method": "thread/status/changed", "params": {"threadId": TH, "status": {"type": "active", "activeFlags": ["waitingOnApproval"]}}}}
+request = {"dir": "in", "msg": {"id": 40, "method": "item/commandExecution/requestApproval", "params": {"threadId": TH, "turnId": turn, "itemId": "exec-1", "command": "make", "cwd": "/work/rocket"}}}
+answered = {"dir": "out", "msg": {"id": 40, "result": {"decision": "accept"}}}
+script = home / "reattach-no-history.ndjson"
+for session, logged, then in (
+    ("rocket-pr-100", True, (late, live, *stop)),
+    ("rocket-pr-104", True, (*latest, *stop)),
+    ("rocket-pr-105", False, (*latest, *stop)),
+    ("rocket-pr-106", False, (asks, *latest, *stop)),
+    ("rocket-pr-107", False, (*latest, *steer, *stop)),
+    ("rocket-pr-108", False, (asks, request, answered, *latest, *steer, *stop)),
+    # A request still waiting names the turn, so nothing asks Codex to list the turns.
+    ("rocket-pr-109", False, (asks, request, *stop)),
+    ("rocket-pr-110", False, (asks, request, *steer, *stop)),
+):
+    script.write_text("\n".join(lines[: listed + 1] + [json.dumps(refused)] + lines[limits : limits + 2] + [json.dumps(m) for m in then]) + "\n")
+    left_by_a_board(session)
+    log = agent_driver.EventLog(agent_driver.log_path(session))
+    seen = log.append(session, *(("turn.start", {"turn": turn}) if logged else ("state", {"state": "idle"})))["seq"]
+    board = Drivers({"codex": argvs(script)})
+    driver = board.reattach(session)
+    if asks in then:
+        wait_for(driver, "the approval", lambda e: e["type"] == "state" and e["state"] == "waiting_approval" and e["seq"] > seen)
+    if request in then:
+        wait_for(driver, "the request", lambda e: e["type"] == "approval.request" and e["seq"] > seen)
+    if answered in then:
+        # Answering does not look up the turn first, which would fail while Codex cannot list it.
+        board.command(session, {"command": "approve", "request": of(driver, "approval.request", seen)[0]["request"], "decision": "accept"})
+    if live in then:
+        wait_for(driver, "the live item", lambda e: e["type"] == "message" and e["turn"] == turn and e["seq"] > seen)
+    if not any("earlier history is missing" in e["text"] for e in of(driver, "notice", seen)):
+        raise SystemExit("the history was read")
+    if steer[0] in then:
+        # A message from the page joins the turn too, also while the turn waits for an answer.
+        board.command(session, {"command": "send", "text": "Keep it short."})
+        if [s["expectedTurnId"] for s in asked("turn/steer")] != [turn]:
+            raise SystemExit(session + " steered " + repr(asked("turn/steer")))
+    driver.interrupt()
+    if asked("turn/interrupt") != [{"threadId": TH, "turnId": turn}]:
+        raise SystemExit(session + " interrupted " + repr(asked("turn/interrupt")))
+    begun = [(e["turn"], e["at"] == 5) for e in of(driver, "turn.start", seen)]
+    # Only the list of turns tells when the turn started.
+    if begun != ([] if logged else [(turn, latest[0] in then)]):
+        raise SystemExit(session + " logged the starts " + repr(begun))
+    driver.stop()
 print("ok")'
 
 probe "a restarted board starts a command still running again only when the session exited meanwhile and its turn goes on" '
@@ -970,7 +1113,7 @@ driver.open(WORK)
 driver.send("Run it in the background.")
 wait_for(driver, "the turn the task started", lambda e: e["type"] == "turn.end" and len(of(driver, "turn.end")) == 2)
 call = next(e["item"] for e in of(driver, "tool.start") if e["kind"] == "command")
-want = {"item": call, "kind": "command", "title": "Sleep 4 seconds then echo done", "started": 1797156775.859}
+want = {"item": call, "task_id": "bw3nbuh7f", "kind": "command", "title": "Sleep 4 seconds then echo done", "started": 1797156775.859}
 # Claude lists the task before it says which call started it.
 listed = [e["tasks"] for e in of(driver, "tasks")]
 if listed != [[{**want, "item": None}], [want], []]:
@@ -1654,7 +1797,7 @@ board.command("rocket-pr-34", {"command": "send", "text": "in the turn"})
 log.append("rocket-pr-34", "turn.end", {"turn": "t1", "status": "completed"})
 board.command("rocket-pr-34", {"command": "send", "text": "between turns"})
 board.command("rocket-pr-34", {"command": "steer", "text": "steered between turns"})
-# Codex holds a running turn it adopted without logging its start.
+# Codex can hold a running turn before its start is logged.
 driver.turn = "t2"
 for kind in ("send", "steer"):
     board.command("rocket-pr-34", {"command": kind, "text": "adopted " + kind})

@@ -61,6 +61,12 @@ def release(name: str) -> None:
         _moving.discard(name)
 
 
+def in_progress() -> bool:
+    """Whether a background account move or a retry still owns a session."""
+    with _moving_lock:
+        return bool(_moving)
+
+
 def is_moving(name: str) -> bool:
     with _moving_lock:
         return name in _moving

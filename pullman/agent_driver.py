@@ -153,6 +153,7 @@ class AgentDriver(Protocol):
     def stop_task(self, item: str) -> None:
         """Stops the background command, subagent or workflow the tool call `item` started.
 
+        `item` can also be `task:<task_id>`, for a task whose tool call is not known yet.
         Does nothing when it already ended.
         """
 

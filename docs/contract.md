@@ -226,7 +226,7 @@ A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry"
 | `401` | The token is missing or wrong |
 | `403` | The `Host`, `Content-Type` or `Origin` is not acceptable |
 | `404` | The config gives the action no command |
-| `409` | The board will not do it now. The `error` says why: zmx is not installed, the pull request is stacked on another open one (converge only), it has no worktree (converge only), another of its sessions already works in that worktree, the command needs a branch the board has not read yet, a session is moving to another account, there is no saved conversation to bring back, `cid` names a conversation this session never replaced, `model` belongs to another agent than the conversation's, `text` did not reach the running terminal session, zmx failed, or the session is busy (with `retry`) |
+| `409` | The board will not do it now. The `error` says why: the repo is paused or still resuming (`force` does not override it), zmx is not installed, the pull request is stacked on another open one (converge only), it has no worktree (converge only), another of its sessions already works in that worktree, the command needs a branch the board has not read yet, a session is moving to another account, there is no saved conversation to bring back, `cid` names a conversation this session never replaced, `model` belongs to another agent than the conversation's, `text` did not reach the running terminal session, zmx failed, or the session is busy (with `retry`) |
 | `500` | The board hit an error of its own |
 
 ## Session environment

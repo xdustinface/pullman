@@ -50,7 +50,9 @@ async function showNoSession() {
 
   // Recent work is revived on sight, without a button. Once per pull request, so
   // the poll re-running this cannot stack a second launch.
-  const revive = reviveOnOpen(ages);
+  // A paused board refuses the launch, so a later open revives it.
+  const paused = STATE && STATE.pause && STATE.pause.phase !== "running";
+  const revive = paused ? null : reviveOnOpen(ages);
   if (revive && PRVIEW_REVIVED !== pr) {
     PRVIEW_REVIVED = pr;
     host.innerHTML = `<div class="savednote">Bringing this pull request's session back…</div>${review ? savedReview(review) : ""}`;

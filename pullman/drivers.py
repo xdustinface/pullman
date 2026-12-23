@@ -110,14 +110,18 @@ class Followed:
 
     def __init__(self, path: Path):
         self._tail = LogTail(path)
+        self.turn = ""
+        self.end = ""
+        # Why the last turn failed, when its agent said so.
+        self.error = ""
         self._clear()
 
     def _clear(self) -> None:
         # The background workflows that have not ended, and whether Claude lists any other task.
         self.runs: set[str] = set()
         self.tasks = False
-        # The running turn's id, or None between turns.
-        self.turn: str | None = None
+        self.task_items = set()
+        self.workflow_items = {}
         # Whether the agent set itself a timer. Its firing is not logged, so this stays set.
         self.timer = False
         # The requests nobody has answered, by key, oldest first.
@@ -126,15 +130,15 @@ class Followed:
     def read(self) -> Followed:
         for event in self._tail.read():
             kind, state = event.get("type"), event.get("state")
-            if kind == "workflow":
+            if kind == "turn.start":
+                self.turn, self.end, self.error = event.get("turn"), "", ""
+            elif kind == "turn.end" and event.get("turn") == self.turn:
+                self.end, self.error = event.get("status"), event.get("error") or ""
+            elif kind == "workflow":
+                self.workflow_items[event["run"]] = event.get("item")
                 (self.runs.add if event.get("status") == "running" else self.runs.discard)(
                     event["run"]
                 )
-            elif kind == "turn.start":
-                self.turn = event.get("turn")
-            elif kind == "turn.end":
-                if event.get("turn") == self.turn:
-                    self.turn = None
             elif kind == "approval.request":
                 self.requests[event["request"]] = event
             elif kind == "approval.resolved":
@@ -142,8 +146,16 @@ class Followed:
             elif kind == "state" and state in ("starting", "exited"):
                 # All of it ends with the process, which may have had no time to log that.
                 self._clear()
+                # The last turn is kept, so a resume can continue it in the next process.
+                if self.turn and not self.end:
+                    self.end = "interrupted"
             elif kind == "tasks":
                 self.tasks = bool(event.get("tasks"))
+                # Keep the same stop target when the tool call arrives in a later event.
+                self.task_items = {
+                    f"task:{t['task_id']}" if t.get("task_id") else t.get("item")
+                    for t in event.get("tasks") or []
+                }
             elif kind == "tool.start" and not event.get("backfill"):
                 self.timer = self.timer or event.get("title") in TIMER_TOOLS
         return self
@@ -487,7 +499,10 @@ class Drivers:
         # between turns, when it takes no steer. Antigravity never takes one.
         state = driver.state()
         if driver.agent != agents.ANTIGRAVITY and state in BUSY_STATES:
-            # Codex logs no start for a turn it adopted, and `ClaudeDriver` holds no turn.
+            # Only for a message, so a failed lookup never blocks an answer or a stop.
+            if state != "working" and command["command"] in ("send", "steer"):
+                self.adopt_turn(session)
+            # Codex can hold a turn before its start is logged, and `ClaudeDriver` holds no turn.
             running = (
                 state == "working"
                 or getattr(driver, "turn", None) is not None
@@ -520,7 +535,41 @@ class Drivers:
     def runs_turn(self, session: str) -> bool:
         """Whether the log of `session` holds a turn that has not ended."""
         with self._changed:
-            return self._follow(session).turn is not None
+            followed = self._follow(session)
+            return bool(followed.turn) and not followed.end
+
+    def pause_facts(self, session: str):
+        """The last turn and stop targets for running background work."""
+        with self._changed:
+            f = self._follow(session)
+            items = f.task_items | {f.workflow_items[key] for key in f.runs}
+            return f.turn, f.end, items
+
+    def turn_error(self, session: str) -> str:
+        """Returns why the last turn of `session` failed, or "" when its log does not say."""
+        with self._changed:
+            return self._follow(session).error
+
+    def adopt_turn(self, session: str) -> None:
+        """Logs the start of the running turn of a Codex session when its log lacks it."""
+        driver = self.running(session)
+        if isinstance(driver, CodexDriver):
+            driver.adopt_turn()
+
+    def main_working(self, session: str) -> bool:
+        """Whether the main thread of a Codex session works, even while a subagent waits."""
+        driver = self.running(session)
+        return isinstance(driver, CodexDriver) and driver.main_working()
+
+    def interrupt_children(self, session: str, pending: set) -> bool:
+        """Interrupts the running subagents of a Codex session. Returns whether any still runs."""
+        driver = self.running(session)
+        return isinstance(driver, CodexDriver) and driver.interrupt_children(pending)
+
+    def stop_commands(self, session: str, pending: set) -> bool:
+        """Stops the commands a Codex session left running. Returns whether any still runs."""
+        driver = self.running(session)
+        return isinstance(driver, CodexDriver) and driver.stop_commands(pending)
 
     def runs_background(self, session: str) -> bool:
         """Whether a workflow, subagent or other background task still runs in `session`."""

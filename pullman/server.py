@@ -52,6 +52,7 @@ from . import (
     error_retry,
     features,
     merge_check,
+    pause,
     restart,
     session_outputs,
     sessions,
@@ -64,7 +65,7 @@ from . import (
     workflow_poll,
 )
 from .account_mover import REASK_PROMPT
-from .actions import claude, claude_levels, titles, whats_left
+from .actions import categories, claude, claude_levels, titles, whats_left
 from .actions.accounts import account_action, take_host_switch
 from .actions.buttons import run_button
 from .actions.categories import categories_action
@@ -150,6 +151,8 @@ MOVE_ATTACH_WAIT = 15.0
 # How long a key waits for a pty attached on its behalf to print.
 INPUT_ATTACH_WAIT = 1.0
 MAX_BODY_BYTES = 64 * 1024
+# How much of an upload refused by the pause is read, so the browser gets to see the refusal.
+MAX_DISCARD_BYTES = 16 * 1024 * 1024
 # Below the body cap, so an oversized paste gets its own refusal message.
 MAX_PASTE_CHARS = 32 * 1024
 # How often an agent's event stream rereads its log without being woken, and how long it stays
@@ -358,6 +361,14 @@ class BoardServer(LocalServer):
         self.autosend = BacklogAutosend(
             self.drivers, lambda name: self.attention.rearm(name, time.time())
         )
+        self.pause = pause.Controller(self)
+        self.autosend.blocked = self.pause.blocked
+        if hasattr(board, "cache"):
+            board.cache.blocked = self.pause.blocked
+            if board.issues:
+                board.issues.blocked = self.pause.blocked
+        self.last_workflow = {}
+        self.last_state = None
         self.drivers.observers.append(self.autosend.heard)
         self.last_maintenance = 0.0
         # Sessions that printed something between the last two workflow polls.
@@ -513,6 +524,32 @@ def history_pull(board, number: str) -> dict | None:
         ) from exc
 
 
+# Local history remains available while a board is paused. State and workflow serve
+# their last readings. All requests that can start work or contact GitHub drain first.
+PAUSE_READS = {
+    "/api/healthz",
+    "/api/state",
+    "/api/workflow",
+    "/api/sessions",
+    "/api/agent",
+    "/api/agent/output",
+    "/api/term",  # A reader can stay attached for the session's entire lifetime.
+    "/api/term/history",
+    "/api/backlog",
+    "/api/saved",
+    "/api/review",
+    "/api/artifacts",
+    "/api/history",
+    "/api/coordinator/log",
+    "/api/drop",
+    "/api/drop/look",
+}
+
+
+# These start no work, so a paused terminal can still be fitted to the window and copied from.
+PAUSE_WRITES = {"/api/pause", "/api/restart", "/api/term/resize", "/api/clipboard"}
+
+
 class BoardHandler(BaseHTTPRequestHandler):
     server_version = "pullman"
     # The page served at `/`.
@@ -541,6 +578,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        if self.close_connection:
+            self.send_header("Connection", "close")
         for key, value in {"Cache-Control": "no-store", **(extra or {})}.items():
             self.send_header(key, value)
         self.end_headers()
@@ -660,7 +699,11 @@ class BoardHandler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.UNAUTHORIZED, "missing or wrong board token")
             return
         try:
-            self._get_route(route, query)
+            if route in PAUSE_READS or not route.startswith("/api/"):
+                self._get_route(route, query)
+            else:
+                with self._activity(route):
+                    self._get_route(route, query)
         except ReadBusy as exc:
             self._error(HTTPStatus.SERVICE_UNAVAILABLE, str(exc))
         except HistoryTimeout as exc:
@@ -701,6 +744,29 @@ class BoardHandler(BaseHTTPRequestHandler):
         else:
             self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
 
+    @contextlib.contextmanager
+    def _activity(self, route):
+        if not isinstance(self.server, BoardServer) or route in PAUSE_WRITES:
+            yield
+            return
+        with self.server.pause.activity() as admitted:
+            if not admitted:
+                if route in self.RAW_POST_ROUTES:
+                    self._discard_upload()
+                raise ActionError("This repo is paused. Resume it to continue.", 409)
+            yield
+
+    def _discard_upload(self) -> None:
+        """Reads and drops an upload, up to `MAX_DISCARD_BYTES`, and closes after the reply.
+
+        Bytes left unread on a kept connection would be parsed as the next request.
+        """
+        self.close_connection = True
+        length = self.headers.get("Content-Length") or ""
+        left = min(int(length), MAX_DISCARD_BYTES) if length.isdecimal() else 0
+        while left and (chunk := self.rfile.read(min(left, MAX_BODY_BYTES))):
+            left -= len(chunk)
+
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
         query = parse_qs(parsed.query)
@@ -721,14 +787,16 @@ class BoardHandler(BaseHTTPRequestHandler):
                 return
             raw = self.RAW_POST_ROUTES.get(route)
             if raw is not None:
-                raw(self, query)
+                with self._activity(route):
+                    raw(self, query)
                 return
             payload = self._body()
             handler = self.POST_ROUTES.get(route)
             if handler is None:
                 self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
             else:
-                handler(self, payload)
+                with self._activity(route):
+                    handler(self, payload)
         except ActionError as exc:
             self._error(exc.status, str(exc), exc.retry)
         except (sessions.SessionError, UnreadableState) as exc:
@@ -823,12 +891,20 @@ in <code>{path}</code>.</p></main>
         a host draws from the host's own reading.
         """
         board = self.server.board
-        state = board.snapshot()
+        with self.server.pause.activity() as admitted:
+            if admitted or self.server.last_state is None:
+                self.server.last_state = board.snapshot()
+            state = dict(self.server.last_state)
+        if not admitted:
+            # Sessions rejoin and end during a pause, and a request admitted before it can still
+            # add a card after the snapshot was taken.
+            state.update(board.session_fields())
+        state["pause"] = self.server.pause.report()
         # The page never re-fetches its own HTML, so it reloads when this changes.
         state["page_version"] = page_version()
         # Outside the cached panel, so each step of a sign-in shows on the next poll.
         state["account_sign_in"] = board.accounts and board.accounts.sign_ins.shown()
-        volatile = state.pop("now")
+        del state["now"]
         ignored = (query.get("ignore") or [""])[0].split(",")
         panels = {name: p for name, p in state["panels"].items() if name not in ignored}
         covered = {**state, "panels": panels}
@@ -836,7 +912,8 @@ in <code>{path}</code>.</p></main>
         etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
         # Added after the ETag is computed, so the ETag does not cover it.
         state["content_version"] = content_version(covered)
-        state["now"] = volatile
+        # The page's clock runs from it, and a paused board serves an old snapshot.
+        state["now"] = time.time()
         if self.headers.get("If-None-Match") == etag:
             self.send_response(HTTPStatus.NOT_MODIFIED)
             self.send_header("ETag", etag)
@@ -1469,7 +1546,23 @@ in <code>{path}</code>.</p></main>
         return Path(path) if path else None
 
     def _workflow(self, _query: dict) -> None:
-        self._json(HTTPStatus.OK, workflow_poll.poll(self.server))
+        with self.server.pause.activity() as admitted:
+            if admitted:
+                self.server.last_workflow = workflow_poll.poll(self.server)
+            result = self.server.last_workflow
+            if not admitted:
+                result = workflow_poll.over_cached(result, workflow_poll.paused(self.server))
+        self._json(HTTPStatus.OK, result)
+
+    def _read_pause(self, _query: dict) -> None:
+        self._json(HTTPStatus.OK, self.server.pause.report())
+
+    def _change_pause(self, payload: dict) -> None:
+        if payload.get("manual") is True:
+            self.server.pause.finish_manually()
+        else:
+            self.server.pause.set(payload.get("scope"), payload.get("paused"))
+        self._json(HTTPStatus.OK, {"ok": True, **self.server.pause.report()})
 
     def _artifacts(self, query: dict) -> None:
         """Read shared file names for the visible PRs and work cards, never arbitrary paths."""
@@ -2500,6 +2593,7 @@ in <code>{path}</code>.</p></main>
         "/api/agent": _agent_stream,
         "/api/agent/output": _agent_output,
         "/api/state": _state,
+        "/api/pause": _read_pause,
         "/api/history": _history,
         "/api/refs": _refs,
         "/api/ref": _ref_card,
@@ -2517,6 +2611,7 @@ in <code>{path}</code>.</p></main>
     }
     # Handed the parsed JSON body.
     POST_ROUTES: ClassVar[dict[str, Callable[[BoardHandler, dict], None]]] = {
+        "/api/pause": _change_pause,
         "/api/reprioritize": _reprioritize,
         "/api/run": _start_run,
         "/api/run/stop": _stop_run,
@@ -2651,6 +2746,10 @@ def serve(
     httpd.drivers.expect_saved()
     # Its own thread, since resuming each Codex thread takes a round trip to the daemon.
     threading.Thread(target=httpd.drivers.reattach_all, name="board-drivers", daemon=True).start()
+    if not httpd.pause.blocked():
+        titles.backfill()
+        categories.resume(httpd.pause.root)
+    threading.Thread(target=httpd.pause.watch, name="board-pause", daemon=True).start()
     if board.trunk_red is not None and board.trunk_red.cfg.lead:
         threading.Thread(
             target=_keep_trunk_red, args=(httpd,), name="board-trunk-red", daemon=True
@@ -2659,7 +2758,6 @@ def serve(
         threading.Thread(
             target=_keep_coordinator, args=(httpd,), name="board-coordinator", daemon=True
         ).start()
-    titles.backfill()
     threading.Thread(
         target=claude_levels.watch, args=(httpd.closed,), name="board-claude-levels", daemon=True
     ).start()
@@ -2683,7 +2781,9 @@ def _keep_trunk_red(httpd: BoardServer) -> None:
     """
     while not httpd.closed.wait(trunkred.TICK_SECONDS):
         try:
-            trunkred.supervise(httpd.board)
+            with httpd.pause.activity() as admitted:
+                if admitted:
+                    trunkred.supervise(httpd.board)
         except Exception as exc:  # noqa: BLE001 - a dead supervisor stops fixing the trunk for good
             print(f"board: trunk-red supervision failed: {type(exc).__name__}: {exc}", flush=True)
 
@@ -2692,6 +2792,8 @@ def _keep_coordinator(httpd: BoardServer) -> None:
     """Keeps the coordinator alive, and wakes it when a pull request moves."""
     while not httpd.closed.wait(coordinator.TICK_SECONDS):
         try:
-            coordinator.supervise(httpd.board)
+            with httpd.pause.activity() as admitted:
+                if admitted:
+                    coordinator.supervise(httpd.board)
         except Exception as exc:  # noqa: BLE001 - a dead supervisor stops coordinating for good
             print(f"board: coordinator supervision failed: {type(exc).__name__}: {exc}", flush=True)

@@ -412,13 +412,18 @@ def _pid_alive(pid: int) -> bool:
 
 
 def _gate_state(gate: dict) -> str:
-    """Returns running, passed, blocked, superseded or failed, from the exit file, then the pid.
+    """Returns the gate result, distinguishing a board pause from a failed command.
 
     The exit file is written last, so a dead pid without one means the run was killed.
     """
     exit_file = gate.get("exit_file") or ""
     try:
         code = Path(exit_file).read_text("utf-8").strip()
+        if code == "stopped":
+            return "stopped"
+        if code == "stopping":
+            # Written with the signal, while the command can still be cleaning up.
+            return "running" if _pid_alive(int(gate.get("pid") or 0)) else "stopped"
         if code == "0":
             return "passed"
         if gate.get("blocked_exit") is not None and code == str(gate["blocked_exit"]):

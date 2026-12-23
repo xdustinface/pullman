@@ -7,10 +7,15 @@ import shlex
 import shutil
 import subprocess
 
-from .. import agents, state
+from .. import agents, pause, state
 from .claude import CLAUDE_ENV_SET, CLAUDE_ENV_UNSET, account_words
+from .common import ActionError
 
 TIMEOUT = 60.0
+
+
+class Paused(ActionError):
+    """A request refused before Claude was called."""
 
 
 def installed() -> bool:
@@ -35,6 +40,13 @@ def ask(
     """
     if not installed():
         return None
+    with pause.card_request() as admitted:
+        if not admitted:
+            raise Paused("This repo is paused. Resume it to continue.", 409)
+        return _ask(system_prompt, text, tools, timeout, model)
+
+
+def _ask(system_prompt, text, tools, timeout, model):
     claude = shlex.split(agents.command(agents.CLAUDE))
     # The folder is only made by the first pasted file.
     state.DROPS_DIR.mkdir(parents=True, exist_ok=True)
