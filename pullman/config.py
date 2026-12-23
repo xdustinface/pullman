@@ -1607,12 +1607,15 @@ def _self_review_as_step(table: dict, source: Path | None) -> tuple[dict, tuple[
             offered = [*offered, bid]
         steps = [*steps[:at], {**steps[at], **held, "buttons": offered}, *steps[at + 1 :]]
     if bid not in by_id:
+        # The empty quotes keep a brace in the comment from reading as a template field.
+        body = shlex.quote(comment).replace("{", "{''")
+        said = "the self-review comment" if template_fields(comment) else comment
         button = {
             "id": bid,
             "label": "Self-reviewed",
-            "run": f"gh pr comment {{pr}} --body {shlex.quote(comment)}",
+            "run": f"gh pr comment {{pr}} --body {body}",
             "when": "waiting",
-            "confirm": f"Post {comment} on #{{pr}}? It goes out under your GitHub name.",
+            "confirm": f"Post {said} on #{{pr}}? It goes out under your GitHub name.",
         }
         buttons = [*buttons, button]
     note = (

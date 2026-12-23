@@ -1498,6 +1498,7 @@ expect "trunk_red scripts/dev-red.py True (('ROCKET_DEV_RED', '1'),) artifacts" 
 section "[github] verdict: where a pull request's verdict comes from"
 
 OUT=$(py '
+import shlex
 gate = "[gate]\nlabels = [\"test\"]\n"
 def verdict(text):
     try:
@@ -1540,6 +1541,8 @@ def migrated(button):
 print("self_review typed id", migrated("command = \"/mine\"\n"))
 print("self_review other id", migrated("run = \"mine\"\n"))
 print("self_review own id", migrated("run = \"mine\"\nwhen = \"waiting\"\n"))
+button = load(gh + self_review.replace("/self-reviewed", "/it\x27s {head} {x}")).actions.buttons[0]
+print("self_review braces", config.template_fields(button.run), shlex.split(button.run)[-1], "|", button.confirm)
 print("self_review steps", verdict("steps = 3\n" + self_review))
 print("self_review gap", verdict("self_review = { check = \"PR Hygiene\", comment = \"/self-reviewed\" }\n"))
 print("self_review blank", verdict("self_review = { check = \"PR Hygiene\", comment = \" \", waiting_label = \"x\" }\n"))
@@ -1582,6 +1585,8 @@ expect "self_review typed id (('selfreviewa',), [('selfreviewed', ''), ('selfrev
 expect "self_review other id (('selfreviewa',), [('selfreviewed', 'mine'), ('selfreviewa', 'gh pr comment {pr} --body /self-reviewed')])" \
 	"or when one that runs something else does"
 expect "self_review own id (('selfreviewed',), [('selfreviewed', 'mine')])" "but a waiting-only run button of that id is the replacement, so it is used"
+expect "self_review braces {'pr'} /it's {head} {x} | Post the self-review comment on #{pr}? It goes out under your GitHub name." \
+	"a comment with braces is posted as written, since it was never a template"
 expect "self_review steps refused: steps must be a list of [[github.steps]] tables" "steps that are not tables are still refused as such"
 expect "self_review gap refused: waiting_label must be one line of text" "a self-review missing a key is refused"
 expect "self_review blank refused: comment must be one line of text" "as is one with a blank value"
