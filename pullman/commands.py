@@ -455,7 +455,7 @@ SHELL_WORDS = frozenset({"cd", "exec", "eval", "source", ".", "if", "for", "whil
 
 def doctor(args: argparse.Namespace) -> int:
     try:
-        cfg = config.load(args.config or _session_config(args))
+        cfg = _load_config(args)
     except config.ConfigError as exc:
         if args.json:
             print(json.dumps({"config": None, "ok": False, "error": str(exc)}, indent=2))
@@ -604,7 +604,7 @@ def _converge_check(cfg: config.BoardConfig) -> dict:
 
 def check_merge(args: argparse.Namespace) -> int:
     try:
-        cfg = config.load(args.config or _session_config(args))
+        cfg = _load_config(args)
     except config.ConfigError as exc:
         _say(str(exc))
         return 2
@@ -638,7 +638,7 @@ def check_merge(args: argparse.Namespace) -> int:
 
 def context(args: argparse.Namespace) -> int:
     try:
-        cfg = config.load(args.config or _session_config(args))
+        cfg = _load_config(args)
     except config.ConfigError as exc:
         _say(str(exc))
         return 2
@@ -1010,24 +1010,32 @@ def _session_board(
     return state_dir, held
 
 
-def _session_config(args: argparse.Namespace) -> str | None:
-    """Returns the config file the board that started this session was given by path, or None.
+def _load_config(args: argparse.Namespace) -> config.BoardConfig:
+    """Loads the config of the board that started this session, or else the repo's own.
 
-    The session cannot find that file from the repo alone, and may outlive its board, so the
-    board need not run. Raises `ConfigError` when the lock cannot be read, since the repo's own
-    config can have another gate.
+    The session cannot find a file that board was given by path from the repo alone. The session
+    may outlive its board, so the board need not run. Raises `ConfigError` when the lock cannot
+    be read, since the repo's own config can have another gate. Raises `NoConfig` only when that
+    board, if any, is for another repo, since a board of this repo has a config.
     """
     state_dir = _session_dir(args)
     if state_dir is None:
-        return None
+        return config.load(args.config)
     try:
         record = state.last_record(state_dir)
     except (OSError, ValueError) as exc:
         raise config.ConfigError(f"the board lock could not be read: {exc}") from exc
+    serves = _serves(record, config.git_root(Path.cwd()))
     path = record.get("config")
-    if not isinstance(path, str) or not _serves(record, config.git_root(Path.cwd())):
-        return None
-    return path
+    try:
+        return config.load(path if serves and isinstance(path, str) else None)
+    except config.NoConfig as exc:
+        if record.get("root") and not serves:
+            raise
+        raise config.ConfigError(
+            "the config of the board that started this session cannot be found from here. "
+            "Name it with --config."
+        ) from exc
 
 
 def _board_url(args: argparse.Namespace, root: Path) -> str | int:

@@ -1186,9 +1186,17 @@ in_named "$T/named-state" context && printf '%s\n' "$out" | contains -x "gate.ru
 in_named "$T/named-state" merge-check --repo acme/other --pr 7 --head "$(printf 'a%.0s' {1..40})"
 printf '%s' "$out" | contains "does not match --repo" &&
     pass "and so does merge-check" || fail "merge-check with a named config: $out"
-in_named "$T/no-such-dir" context
+mkdir -p "$T/configless-state"
+printf '{"root": "%s"}' "$(cd "$NAMED" && pwd -P)" >"$T/configless-state/board.lock"
+for dir in no-such-dir configless-state; do
+    in_named "$T/$dir" context
+    [ $? = 2 ] && printf '%s' "$out" | contains "the config of the board that started this session cannot be found" &&
+        pass "context says the board's config is missing with $dir" || fail "context with $dir: $out"
+done
+in_named "$T/other-state" context
 [ $? = 2 ] && printf '%s' "$out" | contains "no board config found" &&
-    pass "without that board there is no config to read" || fail "context without the board: $out"
+    pass "a session of another repo's board finds no config in a repo without one" ||
+    fail "context without a config, from another repo's board: $out"
 printf 'name = "req"\n[gate]\nrun = "just default"\n' >"$NAMED/.pullman.toml"
 kill "$BOARD_PID"
 for _ in $(seq 100); do kill -0 "$BOARD_PID" 2>/dev/null || break; sleep 0.1; done
