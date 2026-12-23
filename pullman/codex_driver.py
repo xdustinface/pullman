@@ -1871,20 +1871,22 @@ class CodexDriver(Emitter):
         Codex reports the thread of a subagent from an earlier connection only after a resume. The
         call that started it does not end twice, so once that has ended, `item` stands for it.
         """
-        self._adopt(turn, item)
+        call, fresh = item.get("id"), self._adopt(turn, item)
         self._heard.update(_spawned(item))
         for child in _messaged(item):
-            if child == self.thread or child in self._heard:
+            if child == self.thread:
                 continue
-            self._heard.add(child)
-            if self._children[child][0] in self._agents_ended:
-                self._children[child] = (item.get("id"), turn)
+            if self._children[child][0] in self._agents_ended - {call}:
+                self._children[child] = (call, turn)
                 self._remember(child, turn, item)
-            call, _ = self._children[child]
-            if call == item.get("id") and item.get("type") == "subAgentActivity":
+                fresh.append(child)
+            if child in fresh and item.get("type") == "subAgentActivity":
                 extra = {"parent": parent} if parent else {}
                 self._unopened[call] = {"turn": turn, "item": call, **_agent_call(item), **extra}
-            self._ask("thread/resume", lambda _: None, {"threadId": child, "excludeTurns": True})
+            if child not in self._heard:
+                self._heard.add(child)
+                resume = {"threadId": child, "excludeTurns": True}
+                self._ask("thread/resume", lambda _: None, resume)
 
     def _open_call(self, call: str) -> None:
         """Logs the start of a call a message stands for. Not every message starts new work."""

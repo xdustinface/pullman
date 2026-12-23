@@ -3308,8 +3308,10 @@ script.write_text("\n".join(lines[:listed] + again(40) + lines[resumed : resumed
 # The last run finds a log that shows the step as failed since an `exited`, for the second time.
 for session, story in (("rocket-pr-23", activity), ("rocket-pr-24", calls), ("rocket-pr-25", calls)):
     seen = spawn_and_leave(session, [told("item/completed", MAIN, item) for item in story] + [told("item/started", CH1, dict(step, status="inProgress"))])
+    # An ended call is not used again, and only an activity reports an end.
+    call = nudge["id"] if story is activity else CALL
     recorded = agent_driver.load_meta(session)["subagents"]
-    if list(recorded) != [CH1] or recorded[CH1]["item"]["id"] != CALL:
+    if list(recorded) != [CH1] or recorded[CH1]["item"]["id"] != call:
         raise SystemExit(session + " recorded " + repr(recorded))
     if session == "rocket-pr-25":
         log = agent_driver.EventLog(agent_driver.log_path(session))
@@ -3321,7 +3323,7 @@ for session, story in (("rocket-pr-23", activity), ("rocket-pr-24", calls), ("ro
     if [p["threadId"] for p in asked("thread/resume")] != [MAIN, CH1]:
         raise SystemExit(session + " resumed " + repr(asked("thread/resume")))
     logged = [(e["type"], e["item"], e.get("parent"), e.get("status"), bool(e.get("backfill"))) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
-    want = [("tool.end", STEP, CALL, "completed", False)]
+    want = [("tool.end", STEP, call, "completed", False)]
     if session == "rocket-pr-25":
         want.insert(0, ("tool.start", STEP, CALL, None, True))
     if logged != want:
@@ -3368,8 +3370,13 @@ def arrives(rpc_id, *lines):
 LIVE = "subagent-interacted-9"
 told = arrives(60, tells(dict(acts[2], id=LIVE)), json.dumps({"dir": "out", "msg": {"id": 61, "method": "thread/resume"}}),
                json.dumps({"dir": "in", "msg": {"id": 61, "result": {}}}))
-told += arrives(62, tells({"type": "commandExecution", "id": "exec-live", "command": "make", "status": "completed"}, CH1),
-                tells({"type": "agentMessage", "id": "msg-live", "text": "built"}, CH1), tells(dict(acts[3], id="subagent-completed-9")))
+
+def works(number, answer):
+    return [tells({"type": "commandExecution", "id": f"exec-live-{number}", "command": "make", "status": "completed"}, CH1),
+            tells({"type": "agentMessage", "id": f"msg-live-{number}", "text": answer}, CH1), tells(dict(acts[3], id=f"subagent-completed-{number}"))]
+
+AGAIN = "subagent-interacted-10"
+told += arrives(62, *works(9, "built")) + arrives(63, tells(dict(acts[2], id=AGAIN)), *works(10, "built again"))
 for session, listing, replies, call_ended, want in (
     ("rocket-pr-15", lines[missed], answered_with(4, [turn]), False, [(CALL, None, "completed", "finished"), step]),
     ("rocket-pr-16", json.dumps(main), answered_with(4, [turn]), True, [step]),
@@ -3412,8 +3419,13 @@ for session, listing, replies, call_ended, want in (
         raise SystemExit(session + " did not follow it, or shows work for a mere message: " + repr(driver.history(after=seen)))
     driver.background_commands()
     calls = [(e["type"], e["item"], e.get("parent"), e.get("output")) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
-    if calls != [("tool.start", LIVE, None, None), ("tool.end", "exec-live", LIVE, None), ("tool.end", LIVE, None, "built")]:
+    if calls != [("tool.start", LIVE, None, None), ("tool.end", "exec-live-9", LIVE, None), ("tool.end", LIVE, None, "built")]:
         raise SystemExit(session + " logged its new work as " + repr(calls))
+    seen = driver.log.seq
+    driver.background_commands()
+    calls = [(e["type"], e["item"], e.get("parent"), e.get("output")) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
+    if calls != [("tool.start", AGAIN, None, None), ("tool.end", "exec-live-10", AGAIN, None), ("tool.end", AGAIN, None, "built again")]:
+        raise SystemExit(session + " logged its second follow-up as " + repr(calls))
     driver.stop()
 print("ok")'
 
