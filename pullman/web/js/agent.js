@@ -164,7 +164,7 @@ function agentFold(events, sent) {
   for (const ev of events) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
     if (m.held.length && ev.turn != null && !ev.backfill) claim(t);
-    if (t && agentBeats(ev)) { drop(t); Object.assign(t, { beat: ev.at, retry: null }); }
+    if (t && agentBeats(ev, m)) { drop(t); Object.assign(t, { beat: ev.at, retry: null }); }
     if (ev.type === "state") {
       // Notices still held when another start begins came from a start that served no turn.
       if (ev.state === "starting" && m.held.length) { (t ? t.items : m.notes).push(...m.held); m.held = []; }
@@ -290,8 +290,10 @@ function agentFold(events, sent) {
 }
 
 /* Whether `ev` is the agent itself getting on with its turn. A subagent's steps, a message sent to
-   the agent and a notice are not. Nor is a call's output, which a command in the background prints too. */
-const agentBeats = ev => ev.parent == null && (ev.type === "tool.start" || ev.type === "tool.end" || ev.type === "message.delta"
+   the agent and a notice are not. Nor is a call's output, which a command in the background prints too,
+   or the end of a background task or a `detached` subagent, which work beside the agent. */
+const agentBeats = (ev, m) => ev.parent == null && (ev.type === "tool.start" || ev.type === "message.delta"
+  || (ev.type === "tool.end" && !ev.detached && !agentInBackground({ id: ev.item }, m))
   || ev.type === "retry.over" || ev.type === "approval.resolved" || (ev.type === "message" && ev.role !== "user") || (ev.type === "usage" && !!ev.last));
 
 /* What a user message says and, when the reader did not send it, who did: another session by

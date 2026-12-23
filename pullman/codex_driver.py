@@ -1880,6 +1880,8 @@ class CodexDriver(Emitter):
             self._emit("notice", level=level, text=text)
         elif method in ("warning", "configWarning", "deprecationNotice"):
             text = params.get("message") or params.get("summary") or ""
+            # Codex sends the request again over HTTPS, so this warning is a retry too.
+            self._retrying |= text.startswith("Falling back from WebSockets")
             self._emit("notice", level="warning", text=text)
         elif method == "thread/closed":
             self.turn = None

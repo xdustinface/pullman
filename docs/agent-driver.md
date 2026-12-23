@@ -243,7 +243,7 @@ Only one Codex process can hold a conversation at a time, and the daemon keeps o
 | `account/rateLimits/read` after `open`, `account/rateLimits/updated` | `usage` with `limits` |
 | `skills/list` for the thread's directory after `open`, and again on `skills/changed` | `skills`, the enabled ones once each, described by their `interface.shortDescription`, `shortDescription` or `description` |
 | `error`, `warning`, `configWarning`, `deprecationNotice` | `notice` |
-| the main thread's next `item/started` of any type after an `error` with `willRetry` | `retry.over` |
+| the main thread's next `item/started` of any type after an `error` with `willRetry` or a `warning` that Codex is falling back from WebSockets | `retry.over` |
 
 Any other request Codex sends (`item/tool/call`, `mcpServer/elicitation/request` and the account requests) is refused with JSON-RPC error `-32601` and a `notice`, so Codex never waits on an answer that cannot come.
 

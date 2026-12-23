@@ -2293,7 +2293,7 @@ print("ok")'
 probe "Claude and Codex say once that a retry got through, and a retry that ended with its turn is not carried on" '
 from pullman.claude_driver import ClaudeSession
 def told(session):
-    texts = ("Claude is retrying", "Reconnecting")
+    texts = ("Claude is retrying", "Reconnecting", "Falling back")
     return [e.get("turn", "retry") for e in session.log.read()
             if e["type"] == "retry.over" or (e["type"] == "notice" and e["text"].startswith(texts))]
 claude = ClaudeSession("rocket-cl-retry", **fake("turn"))
@@ -2313,7 +2313,8 @@ begun = lambda *where: hear("item/started", *where, item={"type": "reasoning", "
 retries = lambda: hear("error", willRetry=True, error={"message": "Reconnecting... 1/5"})
 hear("turn/started"), begun(), retries(), retries(), begun("t1", "child"), begun(), begun()
 retries(), hear("turn/completed"), hear("turn/started", "t2"), begun("t2")
-if told(codex) != ["retry", "retry", "t1", "retry"]:
+hear("warning", "t2", message="Falling back from WebSockets to HTTPS transport"), begun("t2"), begun("t2")
+if told(codex) != ["retry", "retry", "t1", "retry", "retry", "t2"]:
     raise SystemExit("Codex told " + repr(told(codex)))
 print("ok")'
 
