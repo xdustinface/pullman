@@ -11,6 +11,23 @@
 
 set -uo pipefail
 
+# Prints the absolute entries of a colon-separated list. A relative or empty one leads into the
+# current directory, which can be an outside branch's worktree.
+absolute_entries() {
+    local rest="$1:" entry kept=""
+    while [ -n "$rest" ]; do
+        entry=${rest%%:*} rest=${rest#*:}
+        [[ "$entry" == /* ]] && kept+="${kept:+:}$entry"
+    done
+    printf '%s' "$kept"
+}
+
+PATH=$(absolute_entries "${PATH:-}")
+# An empty PATH would search the current directory too.
+export PATH="${PATH:-/usr/bin:/bin}"
+PYTHONPATH=$(absolute_entries "${PYTHONPATH:-}")
+if [ -n "$PYTHONPATH" ]; then export PYTHONPATH; else unset PYTHONPATH; fi
+
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 
 code="" python=""
@@ -19,8 +36,7 @@ if [ -n "${PULLMAN_STATE_DIR:-}" ] && [ -r "$PULLMAN_STATE_DIR/launch-code" ]; t
 fi
 
 if [ -f "$code/pullman/__main__.py" ] && [ -x "$python" ]; then
-    # The current directory can be an outside branch's worktree. `-I` keeps it off the path, and
-    # `PYTHONPATH` too, whose entries can be relative to it.
+    # `-c` puts the current directory on Python's path, and `-I` keeps it off.
     exec "$python" -I -c \
         'import sys; sys.path.insert(0, sys.argv.pop(1)); from pullman.cli import main; sys.exit(main())' \
         "$code" "$@"
@@ -28,8 +44,6 @@ fi
 
 # The list is read from another descriptor, so the `pullman` it starts keeps the caller's stdin.
 while IFS= read -r found <&3; do
-    # A relative PATH entry leads into the current directory, which can be an outside branch's.
-    [[ "$found" == /* ]] || continue
     # Another copy of this plugin would find this one on PATH and run it again, without end.
     [ -f "${found%/*}/../.claude-plugin/plugin.json" ] && continue
     [ "$found" -ef "$here/pullman" ] || exec "$found" "$@" 3<&-
