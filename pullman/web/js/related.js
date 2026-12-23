@@ -45,7 +45,8 @@ function relatedSession(t) {
 /* The files of the panel the arrows step through, in the panel's order. The board serves only
    uploads and the files it listed itself. */
 function viewableArtifacts({ cards, files }) {
-  const saved = files.filter(f => f.folder).sort(fileTreeOrder), shared = files.filter(f => !f.folder);
+  const folders = [...new Set(files.map(f => f.folder).filter(Boolean))], shared = files.filter(f => !f.folder);
+  const saved = folders.flatMap(folder => files.filter(f => f.folder === folder).sort(fileTreeOrder));
   const uploads = cards.flatMap(t => attachedIn(t.prompt || "")).filter(f => DROP_PATH_RE.test(f.path));
   return [...new Set([...saved, ...shared, ...uploads].map(f => f.path))].filter(viewerKind);
 }

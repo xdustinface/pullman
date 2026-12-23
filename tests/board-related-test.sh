@@ -388,7 +388,7 @@ noteAttached(attached);
 const shared = ["/tmp/b.md", "/tmp/build.zip", "/tmp/clip.mp4"];
 RELATED = { pulls: null, numbers: [], closed: new Set(), query: new URLSearchParams({ work: "abcd" }),
   cards: [{ id: "abcd", prompt: [upload, script, makefile, blob, gone, attached].map(p => `'${p}'`).join(" ") }],
-  files: [...shared.map(path => ({ work: "abcd", path, role: "assistant" })), { work: "abcd", folder: "/s", path: "/s/a.html", size: 5 }] };
+  files: [...shared.map(path => ({ work: "abcd", path, role: "assistant" })), ...["/s/b.txt", "/s/a.html", "/r/c.txt"].map(path => ({ work: "abcd", folder: path.slice(0, 2), path, size: 5 }))] };
 drawRelated();
 const calls = [];
 openPicture = (path, node, source) => calls.push(["open", path, source]);
@@ -405,7 +405,8 @@ const settled = () => new Promise(done => setTimeout(done));
 const pick = async path => { click("pv-related", "button[data-file]", { file: path }); await settled(); return calls.pop(); };
 const [act, path, source] = await pick("/tmp/b.md");
 assert.deepEqual([act, path], ["open", "/tmp/b.md"]);
-assert.deepEqual([...source.list], ["/s/a.html", "/tmp/b.md", "/tmp/clip.mp4", upload, script]);
+// Folders keep the order they arrived in, as in the panel, and only the files inside are sorted.
+assert.deepEqual([...source.list], ["/s/a.html", "/s/b.txt", "/r/c.txt", "/tmp/b.md", "/tmp/clip.mp4", upload, script]);
 assert.equal(source.url("/tmp/b.md"), `${API}artifact?path=%2Ftmp%2Fb.md&work=abcd`);
 for (const own of [upload, script]) assert.equal((await pick(own))[0], "open");
 assert.deepEqual(asked, []);
