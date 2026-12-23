@@ -549,6 +549,14 @@ function storeComposeDraft(draft) {
   } catch (e) { /* forgotten on reload */ }
 }
 
+/* Forgets the draft of the prompt being sent. A draft another tab stored since then stays, and
+   the next open shows it. */
+function dropSentDraft() {
+  const draft = composeDraft();
+  if (draft && draft.text === COMPOSE_SYNCED) storeComposeDraft({ text: "" });
+  COMPOSE_SYNCED = "";
+}
+
 /* The new prompt not sent yet, or "". After a reload only the draft has it. */
 function unsentPrompt() {
   return el("todo-prompt").value.trim() || (composeDraft() || { text: "" }).text;
@@ -1029,8 +1037,8 @@ async function todoAction(kind, id, confirmed = null) {
     editedId = TODO_EDITING;
     repo = TODO_EDITING ? null : COMPOSE_REPO;
     kept = { id: TODO_EDITING, repo, text: box.value, cmd: TODO_CMD, model, effort, category: payload.category };
+    if (!TODO_EDITING) dropSentDraft();
     box.value = "";
-    keepComposeDraft();
     el("compose").hidden = true;
     composeReset();
     setViewHash(shownHash());

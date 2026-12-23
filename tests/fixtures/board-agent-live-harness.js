@@ -902,6 +902,14 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   await ASK_TAB.send();
   check("a sent reply leaves no draft in this browser", posts.some(([, sent]) => sent.text === "Draft reply") && !askDraft(ask)
     && !storedDrafts().length, storedDrafts());
+  ASK_TAB.field.value = "Sent here";
+  ASK_TAB.field.oninput();
+  localStorage.setItem("board.askdrafts", JSON.stringify({ [repoKey(ask)]: { text: "Unsent elsewhere", model: "" } }));
+  ASK_TAB.sendButton.disabled = false;
+  await ASK_TAB.send();
+  check("a sent reply leaves the draft another tab stored", !askDraft(ask)
+    && storedDrafts().map(([, draft]) => draft.text).join() === "Unsent elsewhere", storedDrafts());
+  keepAskDraft(ask);
   ASK_TAB.show(sessionNames().ask, []);
   check("the old shared conversation opens read only", ASK_TAB.archive && log.querySelector(".askbox").hidden);
   ASK_TAB.show(ask, [question]);

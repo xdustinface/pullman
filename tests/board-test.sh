@@ -6851,6 +6851,13 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
     await openCompose();
     console.log(`removed elsewhere${file}`, box.value || "-", composeDraft());
   }
+  type("sent here");
+  storeElsewhere("unsent elsewhere");
+  answer(200, { ok: true, message: "Saved" });
+  await todoAction("add");
+  const unsent = composeDraft().text;
+  await openCompose();
+  console.log("sent here", unsent, "/", box.value);
   const openAt = async root => {
     reload();
     STATE = { ...FIXTURE_STATE, project: { ...FIXTURE_STATE.project, repo: null, root } };
@@ -6896,6 +6903,7 @@ expect_bar "landed late newest elsewhere / newest elsewhere / newest elsewhere" 
 expect_bar "reload held true true false" "a reload waits while a prompt is being sent and while its toast offers it back"
 expect_bar "removed elsewhere - null" "a prompt another tab sent or emptied does not come back from the closed sheet"
 expect_bar "removed elsewhere /tmp/c.png - null" "nor when a file lands in it afterwards"
+expect_bar "sent here unsent elsewhere / unsent elsewhere" "sending a prompt leaves the draft another tab stored meanwhile, and the next open shows it"
 expect_bar "no repo - / for one / for two" "boards without a GitHub repo each keep their own draft"
 OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "reloaded - /review opus c1 half a thought" "a board on its own keeps the draft too"

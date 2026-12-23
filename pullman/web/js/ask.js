@@ -57,6 +57,15 @@ function keepAskDraft(session, draft = null) {
   try { localStorage.setItem(ASK_DRAFT_KEY, JSON.stringify(kept)); } catch (e) { /* forgotten on reload */ }
 }
 
+/* Forgets the draft of `session` once `text` is sent. Newer text in this tab, or a draft another
+   tab stored, stays. */
+function dropSentAskDraft(session, text) {
+  if (askDraft(session)?.text.trim() !== text) return;
+  const id = repoKey(session), stored = storedIn(ASK_DRAFT_KEY)[id];
+  if (stored && stored.text.trim() !== text) ASK_DRAFTS.delete(id);
+  else keepAskDraft(session);
+}
+
 const askNew = () => `${sessionNames().ask}-new`;
 
 function isAskSession(name) {
@@ -370,7 +379,7 @@ class AskPane {
         session: this.session, text, model: this.select.value,
         files: [...this.field.querySelectorAll("[data-file]")].map(n => n.dataset.file).filter(Boolean),
       });
-      if (askDraft(key)?.text.trim() === text) keepAskDraft(key);
+      dropSentAskDraft(key, text);
       if (!this.mounted || this.key !== key) return;
       if (this.quick && !this.session) this.show(session, questions);
       else if (!this.session) openWorkSession(session, questions);
