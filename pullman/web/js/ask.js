@@ -161,7 +161,7 @@ class AskPane {
     this.quick = quick;
     this.questions = [];
     this.rows = [];
-    this.searchId = 0;
+    this.searchId = this.readId = 0;
     host.innerHTML = `<div class="askinner">
       <aside class="askside">
         <div class="askhead"><h2>Questions</h2><button class="btn primary" data-ask="new">＋ New question</button></div>
@@ -245,6 +245,8 @@ class AskPane {
      added to the box this question was sent from. */
   show(key, questions, chips = []) {
     this.pause();
+    // Set once the stream was cut, when a whole reply from another tab can have been missed.
+    this.cut = false;
     this.keepLanded();
     this.key = key;
     this.session = key === askNew() ? "" : key;
@@ -364,18 +366,28 @@ class AskPane {
     }
   }
 
-  async refresh() {
-    const id = ++this.searchId;
-    const query = this.search.value, before = this.questions;
+  /* Reads every question, and selects the model this conversation runs on by now. */
+  async readQuestions() {
+    const id = ++this.readId, before = this.questions;
+    const { questions } = await askRequest("list");
+    // A reply sent since then brought a newer list, with the model it was sent with.
+    if (this.mounted && id === this.readId && this.questions === before) {
+      this.questions = questions;
+      this.followModel();
+    }
+    return questions;
+  }
+
+  /* Lists the questions the search finds. `replied` also reads the ones it leaves out, since this
+     conversation can be among them. */
+  async refresh(replied = false) {
+    const id = ++this.searchId, query = this.search.value;
     try {
-      const { questions } = await askRequest("list", { query });
-      if (!this.mounted || id !== this.searchId) return;
-      // A reply sent since then brought a newer list, with the model it was sent with.
-      if (!query && this.questions === before) {
-        this.questions = questions;
-        this.followModel();
-      }
-      this.drawList(questions);
+      const [all, found] = await Promise.all([
+        replied || !query ? this.readQuestions() : null,
+        query ? askRequest("list", { query }) : null,
+      ]);
+      if (this.mounted && id === this.searchId) this.drawList(found ? found.questions : all);
     } catch (err) {
       if (this.mounted && id === this.searchId) this.notice.textContent = err.message;
     }
@@ -386,7 +398,7 @@ class AskPane {
     this.model = m;
     this.rows = askExchanges(m);
     const busy = AGENT_BUSY.has(m.state) || m.state === "starting";
-    if (wasBusy && !busy && !this.loading) this.refresh();
+    if (wasBusy && !busy && !this.loading) this.refresh(true);
     this.sendButton.disabled = !!(this.loading || busy || this.sending);
     this.sendButton.hidden = busy;
     this.stopButton.hidden = !busy;
@@ -531,6 +543,7 @@ class AskPane {
   }
 
   pause() {
+    this.cut = true;
     clearTimeout(this.poll);
     this.stream?.close();
     this.stream = null;
@@ -619,9 +632,13 @@ function followAsk(pane) {
     pane.loading = false;
     pane.error = "";
     draw();
+    if (!pane.cut) return;
+    pane.cut = false;
+    pane.refresh(true);
   });
   stream.onerror = () => {
     if (!current()) return;
+    pane.cut = true;
     pane.loading = true;
     pane.error = "Reconnecting…";
     pane.update(pane.model);

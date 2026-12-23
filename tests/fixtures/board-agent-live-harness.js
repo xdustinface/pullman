@@ -1036,6 +1036,40 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   ASK_TAB.select.value = "opus";
   ASK_TAB.select.onchange();
   check("unless one was picked here", await listWith("sonnet") === "opus", ASK_TAB.select.value);
+  // A reply that came and went while the stream was cut leaves the conversation idle on both sides.
+  const cuts = {
+    "the page was out of sight": () => { pauseSessionStream(); resumeSessionStream(); },
+    "the connection dropped": () => { const cut = streams.at(-1); cut.onerror(); cut.listeners.ready(); },
+  };
+  for (const [when, cut] of Object.entries(cuts)) {
+    for (const query of ["", "another"]) {
+      ASK_DRAFTS.clear();
+      ASK_SYNCED.clear();
+      ASK_TAB.show(ask, [question]);
+      await later(5);
+      ASK_TAB.search.value = query;
+      const reply = { ...taken, body: { ...listed, questions: [{ ...question, model: "haiku" }] } };
+      const found = [{ ...question, session: `${ask.slice(0, -1)}c`, title: "Another question" }];
+      const plainFetch = fetch;
+      fetch = (url, opts) => {
+        answer = JSON.parse(opts?.body || "{}").query ? { ...taken, body: { ...listed, questions: found } } : reply;
+        return plainFetch(url, opts);
+      };
+      cut();
+      await later(5);
+      fetch = plainFetch;
+      check(`a model another tab replied with while ${when} is selected${query ? " beside a search, which stays" : ""}`,
+        ASK_TAB.select.value === "haiku" && ASK_TAB.visibleQuestions[0].title === (query ? "Another question" : "My question"),
+        [ASK_TAB.select.value, ASK_TAB.visibleQuestions]);
+    }
+  }
+  answer = taken;
+  ASK_TAB.show(ask, [question]);
+  ASK_TAB.select.value = "opus";
+  ASK_TAB.select.onchange();
+  cuts["the page was out of sight"]();
+  await later(5);
+  check("a model picked here stays through a cut stream", ASK_TAB.select.value === "opus", ASK_TAB.select.value);
   ASK_DRAFTS.clear();
   ASK_SYNCED.clear();
   answer = { ...taken, body: { ...listed, questions: [{ ...question, model: "haiku" }] } };
