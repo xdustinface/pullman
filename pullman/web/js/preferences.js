@@ -162,9 +162,10 @@ const JOB_GROUPS = {
   pulls: ["main", "review", "converge"],
   more: ["merge", "trunkred", "titles", "filing", "remaining"],
 };
-// The jobs that exist only while their board feature is set up.
-const JOB_FEATURES = { coordinator: "coordinator", trunkred: "trunk_red" };
-const jobOffered = job => !JOB_FEATURES[job] || feature(JOB_FEATURES[job]);
+// The jobs that exist only while one of their board features is set up. `converge` is always
+// offered, because `pullman context` reports its pick even without a Converge button.
+const JOB_FEATURES = { coordinator: ["coordinator"], trunkred: ["trunk_red"], review: ["review", "fix"], merge: ["merge"] };
+const jobOffered = job => !JOB_FEATURES[job] || JOB_FEATURES[job].some(feature);
 let SETTINGS_JOB = "chat-question";
 let SETTINGS_PROVIDER = "";
 let SETTINGS_MORE = false;

@@ -457,12 +457,24 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   found("");
 
   const { features } = STATE;
-  STATE.features = { ...features, coordinator: false, trunk_red: false };
   SETTINGS_MORE = true;
-  openSettings("agents");
-  const jobs = [...pane().matchAll(/data-job="([^"]+)"/g)].map(m => m[1]);
-  check("a board without a coordinator or trunk repair offers no model for them",
-    jobs.join() === "work,chat-question,main,review,converge,merge,titles,filing,remaining", jobs);
+  const jobsWith = flags => {
+    STATE.features = { ...features, ...flags };
+    openSettings("agents");
+    return [...pane().matchAll(/data-job="([^"]+)"/g)].map(m => m[1]).join();
+  };
+  const noActions = { review: false, fix: false, converge: false, merge: false };
+  for (const [board, flags, wanted] of [
+    ["without review, fix, converge or merge commands offers no model but Converge's", noActions,
+      "work,chat-question,coordinator,main,converge,trunkred,titles,filing,remaining"],
+    ["with only a fix command offers the Review & fix model", { ...noActions, fix: true },
+      "work,chat-question,coordinator,main,review,converge,trunkred,titles,filing,remaining"],
+    ["without a coordinator or trunk repair offers no model for them", { coordinator: false, trunk_red: false },
+      "work,chat-question,main,review,converge,merge,titles,filing,remaining"],
+  ]) {
+    const jobs = jobsWith(flags);
+    check(`a board ${board}`, jobs === wanted, jobs);
+  }
   openSettings("coordinator");
   check("and its Coordinator page keeps only the merge row",
     !pane().includes('data-job="coordinator"') && pane().includes("Coordinator merges"), pane());
