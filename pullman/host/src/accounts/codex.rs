@@ -12,7 +12,7 @@ use crate::accounts::sign_ins::{Browser, open_page};
 use crate::accounts::truthy;
 
 /// Where OpenAI makes an API key.
-const KEYS_URL: &str = "https://platform.openai.com/api-keys";
+pub(super) const KEYS_URL: &str = "https://platform.openai.com/api-keys";
 /// What Codex writes in place of the middle of a key.
 const KEY_MASK: &str = "***";
 /// What a message shows in place of a key that Codex repeats.
@@ -163,17 +163,8 @@ pub(super) fn usage(call: &Call, timeout: Duration, now: f64) -> Result<Usage, S
     usage_of(&result, now)
 }
 
-/// Opens ChatGPT's sign-in for the folder of `call`, or asks for an API key with `api`, and
-/// returns once it finished.
-pub(super) fn sign_in(
-    call: &Call,
-    timeout: Duration,
-    api: bool,
-    browser: &Browser,
-) -> Result<(), String> {
-    if api {
-        return store_key(call, timeout, &browser.ask_key(KEYS_URL)?);
-    }
+/// Opens ChatGPT's sign-in for the folder of `call`, and returns once it finished.
+pub(super) fn sign_in(call: &Call, timeout: Duration, browser: &Browser) -> Result<(), String> {
     let mut server = AppServer::start(call, timeout, browser.deadline())?;
     let started = server.request("account/login/start", Some(json!({"type": "chatgpt"})))?;
     let url = if truthy(&started["authUrl"]) {
@@ -206,7 +197,7 @@ pub(super) fn sign_in(
 }
 
 /// Signs the folder of `call` in with an API key.
-fn store_key(call: &Call, timeout: Duration, key: &str) -> Result<(), String> {
+pub(super) fn store_key(call: &Call, timeout: Duration, key: &str) -> Result<(), String> {
     // The daemon sends the key it holds in memory, so one stored past it would reach no session.
     let mut server = match AppServer::daemon(call, timeout)? {
         Some(daemon) => daemon,
@@ -218,6 +209,13 @@ fn store_key(call: &Call, timeout: Duration, key: &str) -> Result<(), String> {
         .request("account/login/start", Some(params))
         .map(|_| ())
         .map_err(|why| why.replace(key, HIDDEN_KEY))
+}
+
+/// Whether Codex shows `key` as `shown`, such as `sk-proj-***wxyz1`.
+pub(super) fn shown_as(key: &str, shown: &str) -> bool {
+    shown.split_once(KEY_MASK).is_some_and(|(start, end)| {
+        !start.is_empty() && !end.is_empty() && key.starts_with(start) && key.ends_with(end)
+    })
 }
 
 /// Returns who an `account/read` result names. It has no name for an API key.

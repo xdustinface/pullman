@@ -986,6 +986,17 @@ for key, step in (("sk-refused-fake0000000host", "failed"), ("sk-proj-fake000000
     host.said(op="code", code=key)
     at = host.step(step)
     print("new key", at["error"] or at["email"], [f.read_text()[-5:] for f in held])
+# The first one's key, pasted into another account.
+host.said(op="add", provider="codex", api=True)
+until(lambda: (s := host.shown()) and s["takes_key"], "a key")
+host.said(op="code", code="sk-proj-fake0000000000host4")
+paying.insert(0, host.step("done"))
+held = [store.root() / "accounts/codex" / paying[0]["signed"] / name for name in (".key", ".daemon")]
+held[1].write_text(held[0].read_text())
+host.said(op="sign_in", provider="codex", account=paying[0]["signed"])
+until(lambda: (s := host.shown()) and s["takes_key"], "a key again")
+host.said(op="code", code="sk-proj-fake0000000000host2")
+print("taken key", host.step("already_added")["error"], [f.read_text()[-5:] for f in held])
 for paid in paying:
     host.said(op="remove", provider=paid["provider"], account=paid["signed"])
 print("paying gone", (homes("claude"), homes("codex"), listed()) == before)
@@ -1059,7 +1070,9 @@ expect "new key Codex refused: [API key] is not allowed ['host1', 'host1']" "a k
 expect "new key sk-proj-***host2 ['host2', 'host2']" "a new key also reaches the daemon that runs the account's sessions"
 expect "new key Codex could not be asked: something else than a WebSocket answered ['host2', 'host2']" \
     "a daemon that does not answer as one keeps its key, and none is stored past it"
-expect "paying gone True" "and both are removed again"
+expect "taken key sk-proj-***host2 is already added ['host4', 'host4']" \
+    "a key another account has is refused before it replaces the one held"
+expect "paying gone True" "and all are removed again"
 expect "another 200 removed page@example.org claude-aaaaaa" "removing another account keeps the one in use"
 expect "last 200 removed work@example.org None None []" "the last Claude account can be removed while in use, which leaves none in use"
 expect "terminal 409 that account is not in the list any more 409 that account is not in the list any more" \

@@ -769,8 +769,21 @@ done
         assert!(act("code", "", "sk-proj-fake0000000000new2", false).is_ok());
         assert!(until(|| accounts.sign_in_shown()["step"] == "done"));
         assert_eq!(accounts.sign_in_shown()["email"], "sk-proj-***0new2");
-        accounts.close();
         assert_eq!(accounts.listed().unwrap().len(), 1);
+
+        // A key another account has is refused before it takes the place of the one held.
+        assert!(act("add", "", "", true).is_ok());
+        assert!(asked_for(), "no key was asked for");
+        assert!(act("code", "", key, false).is_ok());
+        assert!(until(|| accounts.sign_in_shown()["step"] == "done"));
+        let second = accounts.listed().unwrap().pop().unwrap();
+        assert!(act("sign_in", &second.id, "", false).is_ok());
+        assert!(asked_for(), "no new key was asked for");
+        assert!(act("code", "", "sk-proj-fake0000000000new2", false).is_ok());
+        assert!(until(|| accounts.sign_in_shown()["step"] == "already_added"));
+        let kept = accounts.store.home(&second).join("key");
+        assert_eq!(fs::read_to_string(kept).unwrap(), key);
+        accounts.close();
     }
 
     #[test]

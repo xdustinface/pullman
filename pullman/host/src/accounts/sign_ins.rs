@@ -241,6 +241,16 @@ pub(super) struct Failure {
     already_added: bool,
 }
 
+impl Failure {
+    /// Another account in the list, called `email`, has the login.
+    fn already_added(email: &str) -> Self {
+        Self {
+            message: format!("{email} is already added"),
+            already_added: true,
+        }
+    }
+}
+
 impl From<String> for Failure {
     fn from(message: String) -> Self {
         Self {
@@ -559,16 +569,33 @@ impl Accounts {
         vendor: Provider,
         account: &Account,
         browser: &Browser,
-    ) -> Result<(), String> {
+    ) -> Result<(), Failure> {
         let call = self.call(vendor, account)?;
         let api = on_api(account);
-        match vendor {
+        let done = match vendor {
             Provider::Claude => claude::sign_in(&call, &account.email, api, browser),
             Provider::Antigravity => {
                 antigravity::sign_in(&call, browser, Instant::now() + self.timeouts.status)
             }
-            Provider::Codex => codex::sign_in(&call, self.timeouts.codex, api, browser),
-        }
+            Provider::Codex if api => {
+                let key = browser.ask_key(codex::KEYS_URL)?;
+                // Before the key is stored, since storing it takes the place of the account's own.
+                let others = self.others(account)?;
+                if let Some(other) = others.iter().find(|o| codex::shown_as(&key, &o.identity)) {
+                    return Err(Failure::already_added(&other.email));
+                }
+                codex::store_key(&call, self.timeouts.codex, &key)
+            }
+            Provider::Codex => codex::sign_in(&call, self.timeouts.codex, browser),
+        };
+        done.map_err(Failure::from)
+    }
+
+    /// The other accounts of `account`'s provider.
+    fn others(&self, account: &Account) -> Result<Vec<Account>, String> {
+        let mut others = self.listed()?;
+        others.retain(|a| a.provider == account.provider && a.id != account.id);
+        Ok(others)
     }
 
     /// Returns `account` as its folder is signed in now. Two folders on one login would be one
@@ -580,20 +607,10 @@ impl Accounts {
         if !login.signed_in {
             return Err(format!("nobody signed in to {}", vendor.label()).into());
         }
-        for other in self.listed()? {
-            if other.provider != account.provider
-                || other.id == account.id
-                || login.identity.is_empty()
-            {
-                continue;
-            }
-            if other.identity == login.identity {
-                let _ = self.sign_out(account);
-                return Err(Failure {
-                    message: format!("{} is already added", login.email),
-                    already_added: true,
-                });
-            }
+        let others = self.others(account)?;
+        if !login.identity.is_empty() && others.iter().any(|o| o.identity == login.identity) {
+            let _ = self.sign_out(account);
+            return Err(Failure::already_added(&login.email));
         }
         Ok(Account {
             email: login.email,
@@ -614,11 +631,7 @@ impl Accounts {
             .store
             .in_use(&account.provider)?
             .is_some_and(|i| i.account.id == account.id);
-        let others = self
-            .listed()?
-            .iter()
-            .any(|a| a.provider == account.provider && a.id != account.id);
-        if in_use && others {
+        if in_use && !self.others(account)?.is_empty() {
             return Err(format!(
                 "{} is in use. Switch to another account first",
                 name(account)

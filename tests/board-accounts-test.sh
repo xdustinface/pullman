@@ -843,6 +843,18 @@ waits()
 asked(op="code", code=second)
 same((step("failed")["error"], key.read_text(), daemon.read_text()),
     ("Codex\u0027s daemon could not be asked: the proxy answered \u0027HTTP/1.1 400 Bad Request\u0027", first, first), "a deaf daemon")
+# A key another account has is refused before it takes the place of the one held here.
+asked(op="add", provider="codex", api=True)
+waits()
+asked(op="code", code=second)
+other = step("done")["signed"]
+held = [key.parent.with_name(other) / name for name in (".key", ".daemon")]
+held[1].write_text(second)
+asked(op="sign_in", provider="codex", account=other)
+waits()
+asked(op="code", code=first)
+same((step("already_added")["error"], [f.read_text() for f in held]), ("sk-proj-***first is already added", [second, second]), "a key of another account")
+asked(op="remove", provider="codex", account=other)
 asked(op="remove", provider="codex", account=done["signed"])
 same(((homes("codex"), accounts.listed()), left_by(first), left_by(second)), (had, [], []), "removed again")
 print("ok")'

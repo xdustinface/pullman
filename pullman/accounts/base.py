@@ -238,7 +238,10 @@ class Provider(ABC):
         """
 
     def store_key(self, home: Path, key: str) -> None:  # noqa: ARG002 - only for a vendor that `takes_key`
-        """Signs `home` in with an API key. Raises `ProviderError`, without the key in it."""
+        """Signs `home` in with an API key. Raises `ProviderError`, without the key in it.
+
+        Raises `AlreadyAdded`, and stores nothing, when another account has that key.
+        """
         raise ProviderError(f"{self.label} takes no API key")
 
     @abstractmethod

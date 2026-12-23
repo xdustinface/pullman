@@ -15,7 +15,9 @@ from pathlib import Path
 from .. import agents
 from ..agent_driver import LIMIT_WINDOWS, AgentError, JsonLines, Pipe, is_number
 from ..codex_driver import WebSocket, client_info
+from . import store
 from .base import (
+    AlreadyAdded,
     BrowserSignIn,
     Limit,
     Login,
@@ -212,6 +214,10 @@ class CodexAccounts(Provider):
             server.sign_in(browser)
 
     def store_key(self, home: Path, key: str) -> None:
+        # Before the key is stored, since storing it takes the place of the one `home` has.
+        for other in store.added():
+            if other.provider == self.id and other.home != home and _shown_as(key, other.identity):
+                raise AlreadyAdded(f"{other.email} is already added")
         command, env = self.command(), self.env(home)
         with contextlib.ExitStack() as servers:
             try:
@@ -267,6 +273,12 @@ class CodexAccounts(Provider):
     def usage(self, home: Path) -> Usage:
         with app_server(self.command(), self.env(home)) as server:
             return usage_of(server.request("account/rateLimits/read"), time.time())
+
+
+def _shown_as(key: str, shown: str) -> bool:
+    """Whether Codex shows `key` as `shown`, such as `sk-proj-***wxyz1`."""
+    start, _, end = shown.partition(KEY_MASK)
+    return bool(start and end) and key.startswith(start) and key.endswith(end)
 
 
 def login_of(result: dict) -> Login:
