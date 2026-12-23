@@ -302,10 +302,12 @@ fn page_script() -> String {
     } else {
         format!("'{os}'")
     };
-    let script = format!("document.documentElement.classList.add({classes});\n");
+    let script = format!(
+        "document.documentElement.classList.add({classes});\nwindow.__pullmanPrepareRepo = true;\n"
+    );
     #[cfg(target_os = "macos")]
     let script = script + macos::QUIT_HOLD_SCRIPT;
-    script
+    script + "\n" + include_str!("legacy-tabs.js")
 }
 
 /// Tells `page` whether its window is fullscreen, where no window controls float over it.
@@ -373,6 +375,7 @@ pub(crate) fn build_window<M: Manager<Wry>>(
     label: &str,
     repo: &str,
     url: Url,
+    visible: bool,
 ) -> tauri::Result<WebviewWindow> {
     let name = &manager.package_info().name;
     let title = if repo.is_empty() {
@@ -382,6 +385,8 @@ pub(crate) fn build_window<M: Manager<Wry>>(
     };
     let config = WindowConfig {
         title,
+        visible,
+        focus: visible,
         width: 1440.0,
         height: 900.0,
         ..page_config(label, url)
@@ -402,18 +407,23 @@ pub(crate) fn build_window<M: Manager<Wry>>(
     )
     .build()?;
     // A page that is a child of its window takes keys only once it is the first responder.
-    let _ = window.as_ref().set_focus();
+    if visible {
+        let _ = window.as_ref().set_focus();
+    }
     Ok(window)
 }
 
-/// Adds page `label` on `url` to `window`, in front, filling the window and following its size.
+/// Load beside the visible area at the final size. Hiding a new webview outright can
+/// suspend its first paint and the reads the board makes only while visible.
 pub(crate) fn add_page(window: &Window, label: &str, url: Url) -> tauri::Result<Webview> {
     let page = page_handlers!(
         WebviewBuilder::from_config(&page_config(label, url)),
         window.app_handle()
     )
+    .focused(false)
     .auto_resize();
-    window.add_child(page, PhysicalPosition::new(0, 0), window.inner_size()?)
+    let size = window.inner_size()?;
+    window.add_child(page, PhysicalPosition::new(size.width as i32, 0), size)
 }
 
 /// Routes `SIGTERM` and `SIGINT` through the normal quit, whose default action
@@ -450,7 +460,16 @@ fn main() {
     }
 
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin({
+            // Restoring visibility would reveal a replacement main window before
+            // its first page has drawn. The host controls when to show it.
+            use tauri_plugin_window_state::{Builder, StateFlags};
+            let mut flags = StateFlags::all();
+            if host_build() {
+                flags.remove(StateFlags::VISIBLE);
+            }
+            Builder::default().with_state_flags(flags).build()
+        })
         // The plugin's own link-click script calls `open_url` from the page, which
         // holds no grant for it. Links fall through to `on_new_window` instead.
         .plugin(
@@ -473,6 +492,7 @@ fn main() {
         .manage(host::Pages::default())
         .invoke_handler(tauri::generate_handler![
             host::pop_out,
+            host::select_repo,
             host::show_repo,
             host::popped_repos
         ]);
@@ -485,7 +505,7 @@ fn main() {
     builder
         .setup(|app| {
             let blank = Url::parse("about:blank").expect("a valid URL");
-            build_window(app, WINDOW, "", blank)?;
+            build_window(app, WINDOW, "", blank, true)?;
             trap_termination_signals(app.handle().clone())?;
             #[cfg(target_os = "macos")]
             macos::watch_quit(app.handle().clone());

@@ -3,11 +3,12 @@
 //! showed loaded, hidden while another one shows, so switching back is instant.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, mpsc};
+use std::time::{Duration, Instant};
 
 use pullman_host::{APP_PARAM, Claim, Closer, TOKEN_PARAM, claim};
 use tauri::ipc::CapabilityBuilder;
-use tauri::{AppHandle, Manager, Url, Webview, Window};
+use tauri::{AppHandle, Manager, Url, Webview, Window, WindowEvent};
 
 #[cfg(target_os = "macos")]
 use crate::macos;
@@ -16,8 +17,25 @@ use crate::{WINDOW, add_page, build_window, fatal, with_app_key};
 /// The label of a repo's own window is this followed by the repo's name.
 const REPO_WINDOW: &str = "repo-";
 
+/// How long a new page may take to draw its board.
+const BOARD_WAIT: Duration = Duration::from_secs(5);
+
+/// How long the page may take to answer one check of whether its board is drawn.
+const BOARD_CALL: Duration = Duration::from_millis(100);
+
+/// The pause between two of those checks.
+const BOARD_POLL: Duration = Duration::from_millis(40);
+
+/// How long a discarded main window may take to go.
+const DESTROY_WAIT: Duration = Duration::from_secs(2);
+
 /// The commands the host's pages may call, as `build.rs` declares them.
-const COMMANDS: [&str; 3] = ["allow-pop-out", "allow-show-repo", "allow-popped-repos"];
+const COMMANDS: [&str; 4] = [
+    "allow-pop-out",
+    "allow-select-repo",
+    "allow-show-repo",
+    "allow-popped-repos",
+];
 
 /// The host's URL with its token, set once the host answers.
 #[derive(Default)]
@@ -47,6 +65,8 @@ impl Closing {
 pub(crate) struct Pages {
     /// How many were added, which numbers their labels.
     added: AtomicUsize,
+    /// All pages, including pinned windows, choose for the same main window.
+    switches: Mutex<Switches>,
     /// The label of the page the main window shows, or none for its own.
     shown: Mutex<Option<String>>,
 }
@@ -91,60 +111,363 @@ fn show(app: &AppHandle, url: &str) -> Result<(), String> {
 }
 
 /// Opens repo `name` in a window of its own, or brings that window forward on view `hash`.
+/// A page sets `keep_pick` once a stopped repo runs. It cancelled the matching pick before
+/// the start, so a pick still pending is newer.
 #[tauri::command]
-pub(crate) async fn pop_out(app: AppHandle, name: String, hash: String) -> Result<(), String> {
+pub(crate) fn pop_out(
+    app: AppHandle,
+    name: String,
+    hash: String,
+    selection: Option<usize>,
+    keep_pick: Option<bool>,
+) -> Result<(), String> {
     let url = repo_url(host_url(&app)?, &name, &hash, true)?;
+    // Run on the UI thread alongside commit_switch. A redirected tab click
+    // must still own its selection. A direct pop only replaces a matching tab.
+    {
+        let state = app.state::<Pages>();
+        let mut switches = state.switches.lock().unwrap();
+        if !switches.pop_out(&name, selection, keep_pick.unwrap_or(false)) {
+            return Ok(());
+        }
+    }
     match app.get_webview_window(&label(&name)) {
         Some(window) => {
             open_view(window.as_ref(), &hash)?;
-            bring_forward(&window.as_ref().window())
+            bring_forward(&window.as_ref().window()).map_err(|e| e.to_string())
         }
-        None => build_window(&app, &label(&name), &name, url)
+        None => build_window(&app, &label(&name), &name, url, true)
             .map(|_| ())
             .map_err(|e| e.to_string()),
     }
 }
 
-/// Shows repo `name` in the main window on view `hash`, and brings that window forward. The
-/// repo's page is loaded the first time and kept, hidden while another repo shows. Needs you lists
-/// the same repos on it as on the page shown before.
+/// Wait for the board to draw, not just for the HTML to load. A page from an older
+/// board can still signal its first render by hiding the launch screen. Bound the
+/// wait so a slow board can show its own message and controls. A page the host answers
+/// with an error has no tabs to leave it by, so its reason is returned instead.
+fn wait_for_board(page: Webview, selection: usize, name: &str) -> Result<(), String> {
+    let until = Instant::now() + BOARD_WAIT;
+    let mut loaded = false;
+    while Instant::now() < until {
+        if !page.state::<Pages>().wanted(selection, name) {
+            return Ok(());
+        }
+        let (tx, rx) = mpsc::channel();
+        page.eval_with_callback(include_str!("board-ready.js"), move |value| {
+            let _ = tx.send(value);
+        })
+        .map_err(|e| e.to_string())?;
+        match rx
+            .recv_timeout(BOARD_CALL.min(until.saturating_duration_since(Instant::now())))
+            .as_deref()
+        {
+            Ok("true") => return Ok(()),
+            Ok("false") => loaded = true,
+            Ok(answer) => {
+                if let Ok(why) = serde_json::from_str::<String>(answer) {
+                    return Err(why);
+                }
+            }
+            Err(_) => (),
+        }
+        std::thread::sleep(BOARD_POLL);
+    }
+    if loaded {
+        Ok(())
+    } else {
+        Err("the board page did not load".into())
+    }
+}
+
+/// Reserve the main window before any wait, even starting a stopped board.
+/// Selecting the current tab also advances the counter, cancelling a pending visit.
+/// A `cancel` with a `selection` spares a newer pick of the same repo.
 #[tauri::command]
-pub(crate) async fn show_repo(app: AppHandle, name: String, hash: String) -> Result<(), String> {
+pub(crate) fn select_repo(
+    app: AppHandle,
+    name: Option<String>,
+    cancel: Option<String>,
+    selection: Option<usize>,
+) -> Result<usize, String> {
+    if name.as_deref().is_some_and(|name| !board_name(name)) {
+        return Err("invalid board name".into());
+    }
+    let state = app.state::<Pages>();
+    let mut switches = state.switches.lock().unwrap();
+    if let Some(target) = cancel {
+        switches.cancel_target(&target, selection);
+        return Ok(switches.selection);
+    }
+    Ok(switches.select(name))
+}
+
+/// There is room for one load and just its latest successor. Dropping the
+/// previous sender releases a superseded IPC call without waiting for the load.
+#[derive(Default)]
+struct Switches {
+    selection: usize,
+    target: Option<String>,
+    claimed: bool,
+    active: bool,
+    next: Option<tauri::async_runtime::Sender<()>>,
+}
+
+impl Switches {
+    fn select(&mut self, name: Option<String>) -> usize {
+        self.next = None;
+        self.selection += 1;
+        self.target = name;
+        self.claimed = false;
+        self.selection
+    }
+
+    fn cancel_target(&mut self, name: &str, selection: Option<usize>) {
+        if self.target.as_deref() == Some(name) && selection.is_none_or(|id| id == self.selection) {
+            self.select(None);
+        }
+    }
+
+    fn claim(&mut self, selection: usize, name: &str) -> bool {
+        if self.claimed || self.selection != selection || self.target.as_deref() != Some(name) {
+            return false;
+        }
+        self.claimed = true;
+        true
+    }
+
+    /// Whether the load of `name` for `selection` may still be shown. A newer pick of the
+    /// same repo keeps it, and then opens its own view on the loaded page.
+    fn wanted(&self, selection: usize, name: &str) -> bool {
+        self.selection == selection || self.target.as_deref() == Some(name)
+    }
+
+    /// Whether `name` may open in its own window, which a stale `selection` may not.
+    fn pop_out(&mut self, name: &str, selection: Option<usize>, keep_pick: bool) -> bool {
+        if selection.is_some_and(|id| !self.claim(id, name)) {
+            return false;
+        }
+        if !keep_pick {
+            self.cancel_target(name, None);
+        }
+        true
+    }
+}
+
+struct Switch<'a>(&'a Pages);
+
+impl Drop for Switch<'_> {
+    fn drop(&mut self) {
+        let mut switches = self.0.switches.lock().unwrap();
+        switches.active = switches
+            .next
+            .take()
+            .is_some_and(|tx| tx.try_send(()).is_ok());
+    }
+}
+
+impl Pages {
+    fn current(&self, selection: usize) -> bool {
+        self.switches.lock().unwrap().selection == selection
+    }
+
+    fn wanted(&self, selection: usize, name: &str) -> bool {
+        self.switches.lock().unwrap().wanted(selection, name)
+    }
+
+    async fn admit(&self, name: &str, selection: Option<usize>) -> Option<(Switch<'_>, usize)> {
+        let (mut wait, selection) = {
+            let mut switches = self.switches.lock().unwrap();
+            let selection = selection.unwrap_or_else(|| switches.select(Some(name.to_string())));
+            if !switches.claim(selection, name) {
+                return None;
+            }
+            if !switches.active {
+                switches.active = true;
+                return Some((Switch(self), selection));
+            }
+            let (tx, rx) = tauri::async_runtime::channel(1);
+            switches.next = Some(tx);
+            (rx, selection)
+        };
+        wait.recv().await?;
+        let guard = Switch(self);
+        self.current(selection).then_some((guard, selection))
+    }
+}
+
+/// Claim the caller's selection or reserve one if none was supplied.
+/// Both paths share one cancellable first load.
+#[tauri::command]
+pub(crate) async fn show_repo(
+    app: AppHandle,
+    name: String,
+    hash: String,
+    selection: Option<usize>,
+) -> Result<(), String> {
+    let state = app.state::<Pages>();
+    validate_view(&name, &hash)?;
+    let Some((_guard, selection)) = state.admit(&name, selection).await else {
+        return Ok(());
+    };
     let mut url = repo_url(host_url(&app)?, &name, &hash, false)?;
-    let window = main_page(&app)?.window();
-    let all = shown_page(&window)
+    let main = app.get_window(WINDOW);
+    let existing = main.as_ref().and_then(|window| {
+        window
+            .webviews()
+            .into_iter()
+            .find(|page| page.url().ok().as_ref().and_then(shown_repo) == Some(name.as_str()))
+    });
+    let all = main
+        .as_ref()
+        .and_then(shown_page)
         .and_then(|page| page.url().ok())
         .is_some_and(|url| needs_all(&url));
-    let pages = window.webviews();
-    let kept = pages
-        .iter()
-        .find(|page| page.url().ok().as_ref().and_then(shown_repo) == Some(name.as_str()));
-    let page = match kept {
-        Some(page) => {
-            let scope = if all { "all" } else { "this" };
-            page.eval(format!("setNeedsScope('{scope}')"))
-                .map_err(|e| e.to_string())?;
-            open_view(page, &hash)?;
-            page.clone()
+    let fresh = existing.is_none();
+    let page = match (existing, main) {
+        (Some(page), _) => page,
+        (None, None) => {
+            // A pinned window outlived the main one. Load the real destination
+            // as its first page and reveal the window only on a successful switch.
+            *state.shown.lock().unwrap() = None;
+            build_window(&app, WINDOW, "", url, false)
+                .map(|window| window.as_ref().clone())
+                .map_err(|e| e.to_string())?
         }
-        None => {
+        (None, Some(window)) => {
             if all {
                 url.query_pairs_mut().append_pair("needs", "all");
             }
-            let n = app.state::<Pages>().added.fetch_add(1, Ordering::Relaxed);
-            add_page(&window, &format!("{WINDOW}-{n}"), url).map_err(|e| e.to_string())?
+            let n = state.added.fetch_add(1, Ordering::Relaxed);
+            let page =
+                add_page(&window, &format!("{WINDOW}-{n}"), url).map_err(|e| e.to_string())?;
+            // The newly inserted child is above the current page, even offscreen.
+            // Keep WebKit's file drops on the visible board until commit.
+            #[cfg(target_os = "macos")]
+            if let Some(current) = shown_page(&window)
+                && let Err(err) = macos::raise(&current)
+            {
+                let _ = page.close();
+                return Err(err.to_string());
+            }
+            page
         }
     };
-    #[cfg(target_os = "macos")]
-    macos::raise(&page).map_err(|e| e.to_string())?;
-    // Shown before the others hide, so the window never shows an empty frame.
-    page.show().map_err(|e| e.to_string())?;
-    for other in pages.iter().filter(|other| other.label() != page.label()) {
-        other.hide().map_err(|e| e.to_string())?;
+    if fresh {
+        let loading = page.clone();
+        let repo = name.clone();
+        let result =
+            tauri::async_runtime::spawn_blocking(move || wait_for_board(loading, selection, &repo))
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|result| result);
+        if let Err(err) = result {
+            discard(&page).await;
+            return if state.current(selection) {
+                Err(err)
+            } else {
+                Ok(())
+            };
+        }
     }
-    *app.state::<Pages>().shown.lock().unwrap() = Some(page.label().to_string());
-    page.set_focus().map_err(|e| e.to_string())?;
-    bring_forward(&window)
+    let window = page.window();
+    // Run the selection check, visibility changes and bookkeeping in one UI
+    // turn. Keep the switch permit until that turn has actually finished.
+    let (tx, mut rx) = tauri::async_runtime::channel(1);
+    let target = page.clone();
+    let result = window.run_on_main_thread(move || {
+        let _ = tx.try_send(commit_switch(target, selection, &name, &hash, fresh));
+    });
+    let result = match result {
+        Ok(()) => rx
+            .recv()
+            .await
+            .unwrap_or_else(|| Err("the window closed".into())),
+        Err(e) => Err(e.to_string()),
+    };
+    if fresh && !matches!(result, Ok(true)) {
+        discard(&page).await;
+    }
+    result.map(|_| ())
+}
+
+/// Drops a page that was never shown. `destroy` only queues the removal of a window, so
+/// this waits for it. Otherwise the next pick could load into the dying window.
+async fn discard(page: &Webview) {
+    if page.label() != WINDOW {
+        let _ = page.close();
+        return;
+    }
+    let window = page.window();
+    let (tx, rx) = mpsc::channel();
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            let _ = tx.send(());
+        }
+    });
+    if window.destroy().is_ok() {
+        let _ = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(DESTROY_WAIT)).await;
+    }
+}
+
+/// Returns false when another repo was picked while this one loaded.
+fn commit_switch(
+    page: Webview,
+    selection: usize,
+    name: &str,
+    hash: &str,
+    fresh: bool,
+) -> Result<bool, String> {
+    let window = page.window();
+    let state = page.state::<Pages>();
+    if !state.wanted(selection, name) {
+        return Ok(false);
+    }
+    // The initial URL is only a hint. The visible board can change scope
+    // while a pinned window is waiting for its destination to load.
+    let current = shown_page(&window);
+    let all = current
+        .as_ref()
+        .and_then(|view| view.url().ok())
+        .is_some_and(|url| needs_all(&url));
+    let previous = current.filter(|other| other.label() != page.label());
+    let scope = if all { "all" } else { "this" };
+    page.eval(format!("{}('{scope}')", include_str!("needs-scope.js")))
+        .map_err(|e| e.to_string())?;
+    // Fresh pages restore from the initial URL, including older boards whose
+    // startup continuation can finish before the first successful snapshot.
+    if !fresh {
+        open_view(&page, hash)?;
+    }
+    let present = || -> tauri::Result<()> {
+        #[cfg(target_os = "macos")]
+        macos::raise(&page)?;
+        if fresh && page.label() != WINDOW {
+            page.set_position(tauri::PhysicalPosition::new(0, 0))?;
+        }
+        // Show first so the window never displays an empty frame.
+        page.show()?;
+        if let Some(other) = &previous {
+            other.hide()?;
+        }
+        if fresh && page.label() == WINDOW {
+            window.show()?;
+        }
+        page.set_focus()?;
+        bring_forward(&window)
+    };
+    if let Err(err) = present() {
+        if let Some(other) = previous {
+            let _ = other.show();
+            #[cfg(target_os = "macos")]
+            let _ = macos::raise(&other);
+            let _ = page.hide();
+            let _ = other.set_focus();
+        }
+        return Err(err.to_string());
+    }
+    *state.shown.lock().unwrap() = Some(page.label().to_string());
+    Ok(true)
 }
 
 /// The page `window` shows: in the main window the repo the bar last chose, else its own.
@@ -192,7 +515,7 @@ fn main_page(app: &AppHandle) -> Result<Webview, String> {
         Some(page) => Ok(page),
         None => {
             let blank = Url::parse("about:blank").expect("a valid URL");
-            build_window(app, WINDOW, "", blank)
+            build_window(app, WINDOW, "", blank, true)
                 .map(|window| window.as_ref().clone())
                 .map_err(|e| e.to_string())
         }
@@ -205,13 +528,18 @@ fn open_view(page: &Webview, hash: &str) -> Result<(), String> {
         return Ok(());
     }
     // `repo_url` already checked `hash`, which holds no quote or backslash.
-    page.eval(format!("openViewForHash('{hash}')"))
-        .map_err(|e| e.to_string())
+    // Older pages restore from the address during boot.
+    page.eval(format!(
+        "if (typeof requestRepoView === 'function') requestRepoView('{hash}');
+         else if (document.getElementById('boot')?.hidden) openViewForHash('{hash}');
+         else location.hash = '{hash}'"
+    ))
+    .map_err(|e| e.to_string())
 }
 
-fn bring_forward(window: &Window) -> Result<(), String> {
+fn bring_forward(window: &Window) -> tauri::Result<()> {
     let _ = window.unminimize();
-    window.set_focus().map_err(|e| e.to_string())
+    window.set_focus()
 }
 
 fn label(name: &str) -> String {
@@ -222,15 +550,7 @@ fn label(name: &str) -> String {
 /// a window with a cookie store of its own is let in. Only a board's name and a view's hash are
 /// taken, so the URL never leaves the host.
 fn repo_url(host: &Url, name: &str, hash: &str, pinned: bool) -> Result<Url, String> {
-    if !board_name(name) {
-        return Err(format!("{name:?} is not a board's name"));
-    }
-    if !hash
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "_.=/-".contains(c))
-    {
-        return Err(format!("{hash:?} is not a view of the board"));
-    }
+    validate_view(name, hash)?;
     let mut url = host.clone();
     url.set_path(&format!("/b/{name}/"));
     url.query_pairs_mut().clear();
@@ -244,6 +564,21 @@ fn repo_url(host: &Url, name: &str, hash: &str, pinned: bool) -> Result<Url, Str
     }
     url.set_fragment(Some(hash).filter(|h| !h.is_empty()));
     Ok(url)
+}
+
+fn validate_view(name: &str, hash: &str) -> Result<(), String> {
+    if !board_name(name) {
+        return Err("invalid board name".into());
+    }
+    // Leave room for a long session label while bounding each pending request.
+    if hash.len() > 1024
+        || !hash
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_.=/-".contains(c))
+    {
+        return Err("invalid view of the board".into());
+    }
+    Ok(())
 }
 
 /// Whether `name` is a board's name as a board's config allows it, which is also a valid label.
@@ -382,6 +717,76 @@ read -r code
         assert_eq!(folders(&accounts), 0);
         closing.close();
         fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn only_the_last_selection_can_take_the_main_window() {
+        let mut switches = Switches::default();
+        let pinned = switches.select(Some("a".into()));
+        let main = switches.select(Some("b".into()));
+        assert!(!switches.claim(pinned, "a"));
+        assert!(!switches.claim(main, "wrong"));
+        assert!(switches.claim(main, "b"));
+        assert!(!switches.claim(main, "b"));
+        switches.select(None);
+        assert!(!switches.claim(main, "b"));
+        assert!(validate_view("a", &"x".repeat(1025)).is_err());
+    }
+
+    #[test]
+    fn a_repeat_pick_keeps_the_load_already_running() {
+        let mut switches = Switches::default();
+        let first = switches.select(Some("a".into()));
+        assert!(switches.claim(first, "a"));
+        let again = switches.select(Some("a".into()));
+        assert!(switches.wanted(first, "a"));
+        assert!(switches.claim(again, "a"));
+        switches.select(Some("b".into()));
+        assert!(!switches.wanted(first, "a"));
+        assert!(!switches.wanted(again, "a"));
+        let back = switches.select(Some("a".into()));
+        switches.cancel_target("a", Some(back));
+        assert!(!switches.wanted(back, "a"));
+    }
+
+    #[test]
+    fn a_pop_out_cancels_only_a_matching_tab() {
+        let mut switches = Switches::default();
+        let ticket = switches.select(Some("rocket".into()));
+        assert!(switches.pop_out("other", None, false));
+        assert!(switches.pop_out("rocket", None, true));
+        assert!(switches.claim(ticket, "rocket"));
+        assert!(!switches.pop_out("rocket", Some(ticket), false));
+        assert_eq!(switches.selection, ticket);
+        assert!(switches.pop_out("rocket", None, false));
+        assert_ne!(switches.selection, ticket);
+        let newer = switches.select(Some("newer".into()));
+        assert!(!switches.claim(ticket, "rocket"));
+        assert!(switches.claim(newer, "newer"));
+        let again = switches.select(Some("newer".into()));
+        switches.cancel_target("newer", Some(newer));
+        assert_eq!(switches.selection, again);
+        switches.cancel_target("newer", Some(again));
+        assert_ne!(switches.selection, again);
+    }
+
+    #[test]
+    fn a_later_pick_replaces_the_only_waiter() {
+        use std::task::{Context, Poll, Waker};
+        let pages = Pages::default();
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut first = std::pin::pin!(pages.admit("a", None));
+        let Poll::Ready(Some((guard, _))) = first.as_mut().poll(&mut cx) else {
+            panic!("first choice should start immediately");
+        };
+        let mut second = std::pin::pin!(pages.admit("b", None));
+        let mut third = std::pin::pin!(pages.admit("c", None));
+        assert!(second.as_mut().poll(&mut cx).is_pending());
+        assert!(third.as_mut().poll(&mut cx).is_pending());
+        assert!(matches!(second.as_mut().poll(&mut cx), Poll::Ready(None)));
+        drop(guard);
+        assert!(matches!(third.as_mut().poll(&mut cx), Poll::Ready(Some(_))));
+        assert!(!pages.switches.lock().unwrap().active);
     }
 
     fn host() -> Url {

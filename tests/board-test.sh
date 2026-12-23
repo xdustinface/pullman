@@ -3751,7 +3751,7 @@ grep -q '"withGlobalTauri": true' "$PKG/shell/tauri/tauri.conf.json" \
     && pass "the Tauri shell exposes its window API to the page and lets it start a drag" \
     || fail "the Tauri page cannot reach startDragging, or is not allowed to call it"
 # WebKit hands a dragged file to the topmost page even while that page is hidden.
-sed -n '/fn show_repo(/,/^}/p' "$PKG/shell/tauri/src/host.rs" | grep -qF 'macos::raise(&page)' \
+sed -n '/fn commit_switch(/,/^}/p' "$PKG/shell/tauri/src/host.rs" | grep -qF 'macos::raise(&page)' \
     && sed -n '/fn raise(/,/^}/p' "$PKG/shell/tauri/src/macos.rs" | grep -qF 'NSWindowOrderingMode::Above, None)' \
     && pass "the Tauri shell raises the repo it shows, so a dropped file lands on it" \
     || fail "a file dropped on the shown repo goes to a hidden one above it"
@@ -4442,6 +4442,7 @@ location = { href: "" };
   console.log("end", location.href, el("switching").hidden);
   HOST_BOARDS[1].running = false;
   const first = openRepo("slow", "pr=1");
+  location.href = "http://localhost/b/rocket/";
   returnToBoard();
   const again = openRepo("slow", "pr=2");
   openRepo("slow", "pr=3");
@@ -4450,10 +4451,28 @@ location = { href: "" };
   finish({ ok: true });
   await Promise.all([first, again]);
   console.log("again", location.href, el("switching").hidden);
+  let stopped = false;
+  window.stop = () => { stopped = true; };
+  el("switching").children.at(-1).dispatchEvent(new Event("click"));
+  console.log("cancel", stopped, el("switching").hidden);
+  stopped = false;
+  await openRepo("fast");
+  location.href = "http://localhost/b/rocket/";
+  returnToBoard();
+  console.log("running cancelled", stopped, el("switching").hidden);
   HOST_BOARDS[1].running = false;
   location.href = "kept";
   const win = { location: { href: "about:blank" }, focus() {} };
   open = () => win;
+  stopped = false;
+  await openRepo("fast");
+  popOut("rocket");
+  console.log("other pop", stopped);
+  win.location.href = "about:blank";
+  popOut("fast");
+  console.log("same pop", stopped, win.location.href);
+  win.location.href = "about:blank";
+  location.href = "kept";
   const tab = openRepo("slow");
   const pop = popOut("slow");
   console.log("popping", el("switching").hidden);
@@ -4479,7 +4498,11 @@ JS
 if [ "$OUT" = "tab Opening rocket false false
 start false Opening acme/slow
 end /b/fast/ true
-again /b/slow/#pr=3 true
+again /b/slow/#pr=3 false
+cancel true true
+running cancelled true true
+other pop false
+same pop true /b/fast/?window=pinned
 popping true
 popped kept /b/slow/?window=pinned
 tab after true
@@ -4488,6 +4511,754 @@ drawn true false" ]; then
     pass "tabs stay available, neither a slower repo nor one popped out takes the switch, a repeat click's view wins and the first render clears the splash"
 else
     fail "first board visit: $OUT"
+fi
+
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+const ready = {}, calls = [], timers = [];
+window.__pullmanPrepareRepo = true;
+setTimeout = fn => { timers.push(fn); };
+let current = 0;
+window.__TAURI__ = { core: { invoke(cmd, args) {
+  if (cmd === "select_repo") return Promise.resolve(++current);
+  if (cmd === "popped_repos") return Promise.resolve(["slow"]);
+  calls.push([cmd, args.name, args.hash, args.selection]);
+  if (cmd === "show_repo" && args.selection) return new Promise(resolve => { ready[args.name] = resolve; });
+  return Promise.resolve();
+} } };
+HOST_BOARDS = [{ name: "slow", repo: "acme/slow", running: true }, { name: "fast", running: true }];
+const box = el("switching");
+const tick = () => timers.splice(0).forEach(fn => fn());
+(async () => {
+  const slow = openRepo("slow");
+  await Promise.resolve();
+  console.log("before", box.hidden);
+  tick();
+  console.log("during", box.hidden, box.children[0].textContent);
+  const fast = openRepo("fast");
+  await Promise.resolve();
+  ready.fast();
+  await fast;
+  ready.slow();
+  await slow;
+  tick();
+  console.log("choices", box.hidden, JSON.stringify(calls));
+  const back = openRepo("slow");
+  await Promise.resolve();
+  returnToBoard();
+  ready.slow();
+  await back;
+  tick();
+  console.log("back", box.hidden, calls.at(-1)[3], current);
+  const first = openRepo("slow");
+  const last = openRepo("slow", "pr=2");
+  await Promise.resolve();
+  ready.slow();
+  await Promise.all([first, last]);
+  console.log("last", calls.at(-1).join(" "));
+  const redirected = openRepo("slow", "issues");
+  SHELL_POPPED.add("slow");
+  await redirected;
+  console.log("redirected", current, calls.at(-1).join(" "));
+  window.__pullmanPrepareRepo = false;
+  await openRepo("fast", "work=t");
+  console.log("older", calls.at(-1).slice(0, 3).join(" "));
+  window.__pullmanPrepareRepo = true;
+  toast = msg => console.log("failure", msg.includes("broken"));
+  window.__TAURI__.core.invoke = async () => { throw new Error("broken"); };
+  await openRepo("fast");
+  tick();
+  console.log("after", box.hidden);
+})();
+JS
+)
+if [ "$OUT" = 'before true
+during false Opening acme/slow
+choices true [["show_repo","slow","",1],["show_repo","fast","",2]]
+back true 3 4
+last show_repo slow pr=2 6
+redirected 7 pop_out slow issues 7
+older show_repo fast work=t
+failure true
+after true' ]; then
+    pass "the shell receives numbered picks and cancellation, and a quick switch or failure leaves no splash"
+else
+    fail "waiting for a new app page: $OUT"
+fi
+
+# Older pages call whenRunning with a continuation and restore on a failed first poll.
+OUT=$({
+    cat "$PKG/shell/tauri/src/legacy-tabs.js"
+    cat <<'JS'
+repoPageReady = undefined;
+let finish, ticket = 0, release;
+const calls = [];
+window.__TAURI__ = { core: { invoke: async (command, args) => {
+  if (command === "select_repo") return ++ticket;
+  calls.push([command, args.name, args.hash, args.selection]);
+  if (args.hash === "issues") await new Promise(done => { release = done; });
+} } };
+HOST_BOARDS = [{ name: "slow", running: false }];
+const started = new Promise(done => { finish = done; });
+whenRunning = async (name, then) => { await started; then(); return true; };
+returnToBoard = () => { cancelRepoSwitch(); if (STATE) showBoard(); };
+const settle = () => new Promise(done => require("timers").setImmediate(done));
+document.listeners.DOMContentLoaded.forEach(fn => fn());
+(async () => {
+  const slow = openRepo("slow", "issues");
+  await settle();
+  await shellWindows().invoke("select_repo", { name: "fast" });
+  const again = openRepo("slow");
+  await settle();
+  HOST_BOARDS[0].running = true;
+  finish();
+  await settle();
+  await openRepo("slow", "pulls");
+  release();
+  await Promise.all([slow, again]);
+  console.log("legacy", ticket, JSON.stringify(calls));
+  restoreView();
+  returnToBoard();
+  STATE = makeFixture(false);
+  render();
+  console.log("back", ticket, location.hash || "clear", ISSUES_ON);
+})();
+JS
+} | page_js - --search 'b/rocket/#issues' 2>&1)
+if [ "$OUT" = 'legacy 4 [["show_repo","slow","issues",3],["show_repo","slow","pulls",4]]
+back 5 clear false' ]; then
+    pass "a legacy page numbers repeated picks during startup and loading, and cancels its startup view"
+else
+    fail "legacy tab order: $OUT"
+fi
+
+OUT=$({
+    cat "$PKG/shell/tauri/src/legacy-tabs.js"
+    cat <<'JS'
+repoPageReady = undefined;
+window.__TAURI__ = { core: { invoke: async () => 1 } };
+document.listeners.DOMContentLoaded.forEach(fn => fn());
+restoreView();
+console.log("waiting", ISSUES_ON);
+STATE = makeFixture(false);
+render();
+console.log("retry", ISSUES_ON);
+JS
+} | page_js - --search 'b/rocket/#issues' 2>&1)
+if [ "$OUT" = 'waiting false
+retry true' ]; then
+    pass "a legacy page waits for a snapshot before applying a startup view"
+else
+    fail "legacy view retry: $OUT"
+fi
+
+# Run the real startup script after installing delayed host and board responses.
+startup_page() {
+    cat <<'JS'
+document.hidden = true;
+window.__pullmanPrepareRepo = true;
+setInterval = setTimeout = () => 0;
+const pending = {}, frames = [];
+const settle = () => new Promise(done => require("timers").setImmediate(done));
+requestAnimationFrame = fn => frames.push(fn);
+fetchWithin = url => new Promise(resolve => {
+  const key = url.split("?")[0].split("/").pop();
+  pending[key] = (data, status = 200) => resolve({
+    ok: status === 200, status, headers: { get: () => null }, json: async () => data,
+  });
+});
+JS
+    cat "$PKG/web/js/boot.js"
+    cat
+}
+OUT=$(startup_page <<'JS' | page_js - --search 'b/rocket/' 2>&1
+(async () => {
+  pending.state(null, 503);
+  pending.workflow({});
+  await settle();
+  requestRepoView("pulls");
+  requestRepoView("issues");
+  console.log("retry", repoPageReady(), location.hash || "none");
+  const retry = poll();
+  pending.state(makeFixture(false));
+  await retry;
+  await settle();
+  console.log("tabs pending", repoPageReady(), location.hash);
+  pending.boards({ boards: [{name: "rocket", running: true}, {name: "slow", running: true}] });
+  await settle();
+  console.log("paint pending", repoPageReady(), el("repo-segs").innerHTML.includes("slow"));
+  for (let i = 0; i < 2; i++) frames.splice(0).forEach(fn => fn());
+  console.log("ready", repoPageReady());
+  requestRepoView("pulls");
+  console.log("live", location.hash);
+})();
+JS
+)
+if [ "$OUT" = 'retry false #issues
+tabs pending false #issues
+paint pending false true
+ready true
+live #pulls' ]; then
+    pass "a hidden page loads tabs, restores the latest view after a snapshot retry and waits for paint"
+else
+    fail "hidden page startup: $OUT"
+fi
+
+OUT=$(startup_page <<'JS' | page_js - --search 'b/rocket/' 2>&1
+(async () => {
+  pending.boards({ boards: [{name: "rocket", running: true}] });
+  pending.state(makeFixture(false));
+  await settle();
+  let answer;
+  askRequest = () => new Promise(resolve => { answer = resolve; });
+  const older = openAsk(false);
+  requestRepoView("pulls");
+  answer({ questions: [] });
+  await older;
+  console.log("workflow pending", repoPageReady(), location.hash, PULLS_ON);
+  showDeck("issues");
+  pending.workflow({});
+  await settle();
+  console.log("newer", location.hash, ISSUES_ON);
+})();
+JS
+)
+if [ "$OUT" = 'workflow pending false #pulls false
+newer #issues true' ]; then
+    pass "a late workflow cannot override navigation made after a desktop request"
+else
+    fail "late workflow: $OUT"
+fi
+
+OUT=$(startup_page <<'JS' | page_js - --search 'b/rocket/#issues' 2>&1
+(async () => {
+  sessionStorage.setItem(VIEWS_KEY, JSON.stringify({ rocket: { hash: "issues", deck: "issues" } }));
+  const tabs = el("repo-segs");
+  const current = {
+    closest: key => key === "[aria-current]", matches: () => true,
+    click() { tabs.dispatchEvent({ type: "click", target: this }); },
+  };
+  tabs.dispatchEvent({ type: "click", target: current });
+  console.log("before snapshot", location.hash || "clear", keptViews().rocket || "forgotten");
+  pending.state(makeFixture(false));
+  await settle();
+  requestRepoView("pulls");
+  tabs.dispatchEvent({ type: "keydown", key: "Enter", target: current, preventDefault() {} });
+  pending.workflow({});
+  await settle();
+  console.log("after workflow", location.hash || "clear", ISSUES_ON, PULLS_ON);
+  console.log("reload", takeKeptView() || "clear", sessionStorage.getItem(DECK_KEY) || "clear");
+})();
+JS
+)
+if [ "$OUT" = 'before snapshot clear forgotten
+after workflow clear false false
+reload clear clear' ]; then
+    pass "clicking or activating the current tab clears a startup view before it opens"
+else
+    fail "return during startup: $OUT"
+fi
+
+OUT=$(page_js - --search 'b/rocket/?window=pinned' 2>&1 <<'JS'
+HOST_BOARDS = [{ name: "slow", running: false }];
+window.opener = {
+  focus() { console.log("focus"); },
+  cancelBrowserPick() {},
+  openRepo(name, hash) { console.log("main", name, hash); },
+};
+fetchWithin = () => { console.log("started in pinned window"); throw new Error("unexpected start"); };
+openRepo("slow", "issues");
+JS
+)
+if [ "$OUT" = 'focus
+main slow issues' ]; then
+    pass "a pinned browser delegates even a stopped repo to its opener before startup"
+else
+    fail "pinned browser navigation: $OUT"
+fi
+
+OUT=$(page_js - --search 'b/rocket/?window=pinned' 2>&1 <<'JS'
+let blocked = false;
+window.open = url => { console.log(blocked ? "blocked" : "new tab", url); return blocked ? null : {}; };
+readBoards = async () => { HOST_BOARDS[0].running = true; };
+(async () => {
+  const during = {
+    waits() {},
+    repeats() { openRepo("slow", "pulls"); },
+    moves(main) { delete main.PINNED_PICK; },
+    picks(main) { main.cover.hidden = false; },
+    "other pinned"(main) { main.PINNED_PICK = {}; },
+    leaves(main) { Object.defineProperty(main, "document", { get() { throw new Error("another site"); } }); },
+    closes(main) { main.closed = true; },
+  };
+  for (const [what, act] of Object.entries(during)) {
+    HOST_BOARDS = [{ name: "slow", running: false }];
+    const cover = { hidden: true };
+    const main = window.opener = {
+      cover, document: { getElementById: () => cover }, location: { pathname: "/b/main/", search: "" }, focus() {},
+    };
+    fetchWithin = async () => { act(main); return { ok: true }; };
+    await openRepo("slow", "issues");
+    console.log(what, main.location.href || "untouched");
+  }
+  console.log("no message", el("toast-text").textContent || "-");
+  HOST_BOARDS = [{ name: "slow", running: false }];
+  blocked = true;
+  await openRepo("slow", "issues");
+  console.log(el("toast-text").textContent, "|", el("toast-undo").textContent);
+  blocked = false;
+  el("toast-undo").click();
+  clearTimeout(toastTimer);
+})();
+JS
+)
+if [ "$OUT" = 'waits /b/slow/#issues
+repeats /b/slow/#pulls
+moves untouched
+picks untouched
+other pinned untouched
+leaves untouched
+new tab /b/slow/#issues
+closes untouched
+no message -
+blocked /b/slow/#issues
+The browser blocked the new tab for slow | Open
+new tab /b/slow/#issues' ]; then
+    pass "a slow start for an older main page yields to a newer pick, outlives its window and offers a blocked tab again"
+else
+    fail "slow start for an older main page: $OUT"
+fi
+
+OUT=$(page_js - --search 'b/rocket/?window=pinned' 2>&1 <<'JS'
+const { loadPage, runHarness } = require("./load-page.js");
+const main = loadPage({ search: "b/main/" });
+const other = loadPage({ search: "b/other/?window=pinned" });
+window.opener = other.opener = main;
+main.focus = () => {};
+main.location = { href: "here" };
+let stopped = 0, finish;
+main.stop = () => { stopped++; };
+main.fetchWithin = () => new Promise(resolve => { finish = resolve; });
+main.readBoards = async () => {};
+runHarness(main, 'HOST_BOARDS = [{name:"slow", running:false}, {name:"fast", running:true}]');
+(async () => {
+  const slow = openRepo("slow");
+  returnToBoard();
+  runHarness(main, "HOST_BOARDS[0].running = true");
+  finish({ ok: true });
+  await slow;
+  console.log("cancel start", main.location.href);
+  await openRepo("slow");
+  await other.openRepo("fast");
+  returnToBoard();
+  console.log("newer", stopped, main.location.href);
+  popOut("slow");
+  console.log("unrelated", stopped);
+  popOut("fast");
+  console.log("match", stopped);
+  await openRepo("slow");
+  returnToBoard();
+  console.log("cancel load", stopped);
+  const nested = loadPage({ search: "b/nested/?window=pinned" });
+  nested.opener = window;
+  window.focus = () => {};
+  await nested.openRepo("slow");
+  returnToBoard();
+  console.log("intermediate", stopped);
+  nested.returnToBoard();
+  console.log("nested", stopped);
+  await nested.openRepo("slow");
+  nested.popOut("slow");
+  console.log("nested match", stopped);
+})();
+JS
+)
+if [ "$OUT" = 'cancel start here
+newer 1 /b/fast/
+unrelated 1
+match 2
+cancel load 3
+intermediate 3
+nested 4
+nested match 5' ]; then
+    pass "pinned browsers cancel only their own pick or the matching pop-out, through any pinned window between"
+else
+    fail "browser cancellation: $OUT"
+fi
+
+# A browser points `opener` at whichever page last opened a named window.
+OUT=$(page_js - --search 'b/a/?window=pinned' 2>&1 <<'JS'
+const { loadPage, runHarness } = require("./load-page.js");
+const main = loadPage({ search: "b/main/" });
+const other = loadPage({ search: "b/b/?window=pinned" });
+main.focus = main.stop = () => {};
+main.location = { href: "here" };
+runHarness(main, 'HOST_BOARDS = [{name:"slow", running:true}]');
+other.open = () => { window.opener = other; return window; };
+window.focus = () => {};
+const opened = [];
+window.open = (url, target) => { opened.push(`${url} ${target}`); return null; };
+(async () => {
+  window.opener = main;
+  other.opener = window;
+  other.popOut("a");
+  await openRepo("slow", "issues");
+  console.log("popped again", main.location.href, opened.length);
+  returnToBoard();
+  await other.openRepo("slow", "pulls");
+  console.log("other", main.location.href, opened.length);
+  other.returnToBoard();
+  window.opener = other;
+  main.location.href = "here";
+  await openRepo("slow", "runner");
+  returnToBoard();
+  popOut("slow");
+  console.log("circle", main.location.href, opened.join(", "));
+})().catch(err => console.log(err.message));
+JS
+)
+if [ "$OUT" = 'popped again /b/slow/#issues 0
+other /b/slow/#pulls 0
+circle here /b/slow/#runner _blank,  pullman-slow' ]; then
+    pass "pinned browsers that opened each other still reach the main window, or open a tab without one"
+else
+    fail "pinned windows that opened each other: $OUT"
+fi
+
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+window.__pullmanPrepareRepo = true;
+let ticket = 0, finish;
+const calls = [];
+window.__TAURI__ = { core: { invoke: async (cmd, args) => {
+  if (cmd === "select_repo") return ++ticket;
+  if (cmd === "popped_repos") return ["slow"];
+  calls.push([cmd, args.name, args.selection]);
+} } };
+fetchWithin = () => new Promise(resolve => { finish = resolve; });
+readBoards = async () => {};
+HOST_BOARDS = [{ name: "slow", running: false }];
+(async () => {
+  await readShellPopped();
+  const slow = openRepo("slow");
+  await Promise.resolve();
+  returnToBoard();
+  HOST_BOARDS[0].running = true;
+  finish({ ok: true });
+  await slow;
+  console.log("cancel", ticket, calls.length);
+  HOST_BOARDS[0].running = false;
+  const again = openRepo("slow");
+  await Promise.resolve();
+  HOST_BOARDS[0].running = true;
+  finish({ ok: true });
+  await again;
+  console.log("pop", ticket, JSON.stringify(calls));
+})();
+JS
+)
+if [ "$OUT" = 'cancel 2 0
+pop 3 [["pop_out","slow",3]]' ]; then
+    pass "an existing pinned window keeps its tab selection through startup and can be cancelled"
+else
+    fail "stopped pinned board: $OUT"
+fi
+
+# A pinned window pops out a stopped repo, then picks it for the main window during the start.
+pick_during_pop_out() {
+    {
+        cat "$PKG/shell/tauri/src/legacy-tabs.js"
+        # An older page starts a repo with a continuation and pops it out again without the flag.
+        [ "$1" = current ] || cat <<'JS'
+repoPageReady = undefined;
+popOut = (name, hash) => {
+  if (OPENING_REPO?.name === name) cancelRepoSwitch();
+  if (!HOST_BOARDS[0].running) {
+    POPPING.set(name, hash);
+    return whenRunning(name, () => { POPPING.delete(name); popOut(name, hash); });
+  }
+  shellWindows().invoke("pop_out", { name, hash });
+};
+JS
+        cat <<'JS'
+window.__pullmanPrepareRepo = true;
+let finish, ticket = 0, target = null;
+const calls = [];
+window.__TAURI__ = { core: { invoke: async (cmd, args = {}) => {
+  if (cmd === "popped_repos") return [];
+  if (cmd === "select_repo") {
+    if (args.cancel && args.cancel !== target) return ticket;
+    target = args.name || null;
+    return ++ticket;
+  }
+  if (cmd === "pop_out" && !args.keepPick && target === args.name) { target = null; ticket++; }
+  calls.push(`${cmd} ${args.name} ${args.selection === undefined || args.selection === ticket ? "current" : "stale"}`);
+} } };
+fetchWithin = () => new Promise(resolve => { finish = resolve; });
+readBoards = async () => {};
+HOST_BOARDS = [{ name: "slow", running: false }];
+document.listeners.DOMContentLoaded.forEach(fn => fn());
+(async () => {
+  const pop = popOut("slow", "");
+  const pick = openRepo("slow");
+  await new Promise(done => require("timers").setImmediate(done));
+  HOST_BOARDS[0].running = true;
+  finish({ ok: true });
+  await Promise.all([pop, pick]);
+  console.log(calls.join(", "), target);
+  popOut("slow", "");
+  console.log("direct", target);
+})();
+JS
+    } | page_js - --search 'b/rocket/?window=pinned' 2>&1
+}
+for age in current legacy; do
+    OUT=$(pick_during_pop_out "$age")
+    if [ "$OUT" = 'pop_out slow current, show_repo slow current slow
+direct null' ]; then
+        pass "on a $age page a pop-out waiting for a start keeps a newer pick of the repo, and a direct one cancels it"
+    else
+        fail "pick during a pop-out on a $age page: $OUT"
+    fi
+done
+
+OUT=$({
+    echo 'setNeedsScope = undefined;'
+    for scope in all this; do
+        cat "$PKG/shell/tauri/src/needs-scope.js"
+        printf "('%s');\nconsole.log(location.search, location.hash);\n" "$scope"
+    done
+    echo 'setNeedsScope = scope => console.log("loaded", scope);'
+    cat "$PKG/shell/tauri/src/needs-scope.js"
+    echo "('all');"
+} | page_js - --search 'b/rocket/?pin=night#pulls' 2>&1)
+if [ "$OUT" = '?pin=night&needs=all #pulls
+?pin=night #pulls
+loaded all' ]; then
+    pass "the desktop handoff leaves the scope in the address of a page whose scripts have not run"
+else
+    fail "scope before the scripts load: $OUT"
+fi
+
+# The host answers with a page of its own, or as JSON, when a board cannot be shown.
+OUT=$({
+    echo 'const probe = () => '
+    sed '/^\/\//d' "$PKG/shell/tauri/src/board-ready.js"
+    cat <<'JS'
+;
+const say = (label) => console.log(label, JSON.stringify(probe()));
+const boot = el("boot");
+repoPageReady = () => false;
+say("loading");
+repoPageReady = undefined;
+boot.hidden = true;
+say("older board drawn");
+const byId = document.getElementById;
+document.getElementById = id => (id === "boot" ? null : byId(id));
+let reason = null;
+document.querySelector = () => reason;
+document.readyState = "loading";
+say("arriving");
+document.readyState = "complete";
+reason = { textContent: " the start failed " };
+say("host page");
+reason = null;
+document.body = { textContent: '{"error":"the slow board is not running"}' };
+say("json");
+document.body = { textContent: "" };
+say("empty");
+location.pathname = "/";
+say("elsewhere");
+JS
+} | page_js - --search 'b/slow/' 2>&1)
+if [ "$OUT" = 'loading false
+older board drawn true
+arriving null
+host page "the start failed"
+json "the slow board is not running"
+empty "the board page is empty"
+elsewhere null' ]; then
+    pass "the desktop app reads why the host could not show a board, and waits for one still arriving"
+else
+    fail "board readiness: $OUT"
+fi
+
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+setInterval = () => 0;
+readBoards = readAccounts = readMachine = () => {};
+const timers = [], failed = new Set();
+setTimeout = (fn, ms) => { timers.push([fn, ms]); return timers.length; };
+clearTimeout = () => {};
+window.stop = () => {};
+window.navigation = { addEventListener: (_type, fn) => failed.add(fn), removeEventListener: (_type, fn) => failed.delete(fn) };
+toast = text => console.log(text);
+startSysbar();
+HOST_BOARDS = [{ name: "fast", running: true }];
+const exits = {
+  back: () => windowListeners.pageshow.forEach(fn => fn({ persisted: true })),
+  failed: () => failed.forEach(fn => fn()),
+  timeout: () => timers.find(([, ms]) => ms === POLL_TIMEOUT_MS)[0](),
+};
+(async () => {
+  for (const [how, leave] of Object.entries(exits)) {
+    timers.length = 0;
+    location = { hash: "", href: "" };
+    await openRepo("fast");
+    timers.find(([, ms]) => ms === 150)[0]();
+    const covered = !el("switching").hidden;
+    leave();
+    console.log(how, covered, el("switching").hidden, REPO_NAVIGATION === null, failed.size);
+  }
+})();
+JS
+)
+if [ "$OUT" = 'back true true true 0
+failed true true true 0
+fast took too long to open
+timeout true true true 0' ]; then
+    pass "going back, a failed navigation and a timeout each end the browser's wait"
+else
+    fail "ways out of the browser's wait: $OUT"
+fi
+
+# Chromium's `stop` closes every open stream and reports the error before it returns.
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+const streams = [];
+EventSource = class {
+  static CLOSED = 2;
+  constructor(url) { this.url = url; this.readyState = 1; streams.push(this); }
+  addEventListener() {}
+  close() { this.readyState = 2; }
+};
+window.stop = () => streams.filter(s => s.readyState !== 2).forEach(s => { s.close(); s.onerror(); });
+HOST_BOARDS = [{ name: "fast", running: true }];
+TERM = { write: text => console.log("wrote", text.trim()), reset() {} };
+TERM_SESSION = "rocket-work-w";
+TERM_CURSOR = "e:7";
+(async () => {
+  attachTermStream(TERM_SESSION, el("pv-term"));
+  location = { hash: "", href: "" };
+  // A native stop closes the streams before the page hears of it.
+  for (const leave of [() => cancelRepoSwitch(), () => { window.stop(); clearNavigation(false); }]) {
+    await openRepo("fast");
+    resumeSessionStream();
+    console.log("leaving", TERM_STREAM === null);
+    leave();
+    await new Promise(r => setTimeout(r, 5));
+    console.log(streams.length, TERM_STREAM === streams.at(-1), TERM_STREAM.readyState, TERM_STREAM.url.includes("from=e%3A7"));
+  }
+})();
+JS
+)
+if [ "$OUT" = 'leaving true
+2 true 1 true
+leaving true
+3 true 1 true' ]; then
+    pass "an open terminal goes on from where it was when a browser's repo switch is cancelled or stopped"
+else
+    fail "terminal after a cancelled switch: $OUT"
+fi
+
+# The current tab, clicked before, during and after a pick, on a page of each age.
+current_tab_calls() {
+    {
+        cat "$PKG/shell/tauri/src/legacy-tabs.js"
+        [ "$1" = current ] || echo 'repoPageReady = undefined; returnToBoard = () => cancelRepoSwitch();'
+        cat <<'JS'
+window.__pullmanPrepareRepo = true;
+const calls = [];
+window.__TAURI__ = { core: { invoke: async (cmd, args = {}) => {
+  calls.push(args.cancel ? `cancel ${args.cancel} ${args.selection}` : args.name ? `pick ${args.name}` : "cancel any");
+  return 7;
+} } };
+document.listeners.DOMContentLoaded.forEach(fn => fn());
+HOST_BOARDS = [{ name: "slow", running: true }];
+(async () => {
+  returnToBoard();
+  const slow = openRepo("slow");
+  returnToBoard();
+  await slow;
+  returnToBoard();
+  console.log(calls.join(", "));
+})();
+JS
+    } | page_js - --search "b/rocket/$2" 2>&1
+}
+for age in current legacy; do
+    OUT=$(current_tab_calls "$age" '?window=pinned'; current_tab_calls "$age" '')
+    if [ "$OUT" = 'pick slow, cancel slow 7
+cancel any, pick slow, cancel any, cancel any' ]; then
+        pass "on a $age page the current tab cancels a pinned window's own pick, and any pick in the main window"
+    else
+        fail "current tab on a $age page: $OUT"
+    fi
+done
+
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+HOST_BOARDS = [{ name: "slow", running: true }];
+const show = (name, page) => {
+  const win = { location: { href: "http://127.0.0.1:8000/b/slow/?window=pinned", hash: "" }, focus() {}, ...page };
+  open = () => win;
+  popOut("slow", "pulls");
+  popOut("slow");
+  console.log(name, win.location.hash || "none");
+};
+const openNow = hash => console.log("opened", hash);
+show("starting", { requestRepoView: hash => console.log("requested", hash), openViewForHash: openNow });
+show("older", { openViewForHash: openNow });
+show("no scripts", {});
+JS
+)
+if [ "$OUT" = 'requested pulls
+starting none
+opened pulls
+older none
+no scripts pulls' ]; then
+    pass "a popup already open takes the requested view while it starts, before its scripts run and on an older page"
+else
+    fail "view for an open popup: $OUT"
+fi
+
+OUT=$(page_js - --search 'b/rocket/?window=pinned' 2>&1 <<'JS'
+const { loadPage, runHarness } = require("./load-page.js");
+const main = loadPage({ search: "b/main/" });
+window.opener = main;
+main.focus = main.stop = () => {};
+main.location = { href: "here" };
+main.open = () => { console.log("opened a window"); return null; };
+// The opener may stay in the background, where it still has to see the start finish.
+main.document.hidden = true;
+let finish;
+main.fetchWithin = async url => url.endsWith("host/api/boards")
+  ? { ok: true, json: async () => ({ boards: [{ name: "slow", running: true }] }) }
+  : new Promise(resolve => { finish = resolve; });
+runHarness(main, 'HOST_BOARDS = [{name:"slow", running:false}]; notePopped("slow", true)');
+const covered = () => !main.document.getElementById("switching").hidden;
+(async () => {
+  const own = main.openRepo("slow");
+  console.log("own pick", covered());
+  await openRepo("slow", "issues");
+  console.log("joined", covered());
+  finish({ ok: true });
+  await own;
+  console.log("started", main.location.href);
+  returnToBoard();
+  await openRepo("slow", "pulls");
+  console.log("popped out", main.location.href);
+  returnToBoard();
+  runHarness(main, 'notePopped("slow", false); POPPING.set("slow", "")');
+  await openRepo("slow", "runner");
+  console.log("popping out", main.location.href);
+  returnToBoard();
+})();
+JS
+)
+if [ "$OUT" = 'own pick false
+joined true
+started /b/slow/#issues
+popped out /b/slow/#pulls
+popping out /b/slow/#runner' ]; then
+    pass "a pick from a pinned browser shows in the main window, even a hidden one, when the repo is popped out or popping out"
+else
+    fail "pinned pick of a popped-out repo: $OUT"
 fi
 
 section "the system bar: one host's repos, then the machine"
@@ -4950,10 +5721,11 @@ expect_accounts "opened 1/1 1/1 0/0 0/0 1/1 0" "and opening the list checks old 
 section "in the desktop app the shell opens each repo's window"
 SHELL_JS='
 setInterval = () => 0;
+window.__pullmanPrepareRepo = true;
 const calls = [];
 window.__TAURI__ = { core: { invoke: async (cmd, args) => {
   calls.push(args ? `${cmd} ${JSON.stringify(args)}` : cmd);
-  return cmd === "popped_repos" ? ["acme-web"] : null;
+  return cmd === "popped_repos" ? ["acme-web"] : cmd === "select_repo" ? 1 : null;
 } } };
 const listed = [{ name: "acme-web", running: true }, { name: "rocket", running: true }, { name: "sandbox", running: false }];
 fetchWithin = async url => {
@@ -4978,7 +5750,7 @@ const settle = () => new Promise(r => setTimeout(r, 0));
     console.log("went", JSON.stringify(location.href));
     console.log("started", calls.join(" | "));
     calls.length = 0;
-    openRepo("acme-web", "pr=7");
+    await openRepo("acme-web", "pr=7");
     popOut("rocket");
   }
   await settle();
@@ -4991,6 +5763,14 @@ const settle = () => new Promise(r => setTimeout(r, 0));
     await Promise.all([pop, openRepo("sandbox", "pr=5")]);
     await settle();
     console.log("popping", calls.filter(c => c !== "popped_repos").join(" | "));
+    calls.length = 0;
+    listed[2].running = false;
+    await readBoards();
+    const first = popOut("sandbox");
+    popOut("sandbox");
+    await first;
+    await settle();
+    console.log("again", calls.filter(c => c !== "popped_repos").join(" | "));
   }
   console.log("opened", opened.length, JSON.stringify(location.href));
 })();
@@ -4999,15 +5779,17 @@ OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
 expect_bar "asked popped_repos" "the bar asks the app which repos have windows of their own"
 expect_bar "away true true" "and marks those on the tab and on its card's button, since the app's windows share no storage"
 expect_bar 'went ""' "another repo never reloads the main window"
-expect_bar 'started popped_repos | show_repo {"name":"sandbox","hash":""}' \
+expect_bar 'started select_repo {"name":"sandbox"} | popped_repos | show_repo {"name":"sandbox","hash":"","selection":1}' \
     "it asks the app to show that repo's page, once a stopped one runs"
-expect_bar 'calls pop_out {"name":"acme-web","hash":"pr=7"} | pop_out {"name":"rocket","hash":""} | popped_repos | popped_repos' \
+expect_bar 'calls select_repo {"name":"acme-web"} | pop_out {"name":"acme-web","hash":"pr=7","selection":1} | popped_repos | pop_out {"name":"rocket","hash":""} | popped_repos' \
     "a repo with a window, and the pop-out button, bring that window forward"
-expect_bar 'popping pop_out {"name":"sandbox","hash":"pr=5"}' \
+expect_bar 'popping select_repo {"cancel":"sandbox"} | select_repo | select_repo {"cancel":"sandbox"} | pop_out {"name":"sandbox","hash":"pr=5","keepPick":true}' \
     "a stopped repo being popped out opens only in its own window, though its tab is picked meanwhile"
+expect_bar 'again select_repo {"cancel":"sandbox"} | select_repo {"cancel":"sandbox"} | pop_out {"name":"sandbox","hash":"","keepPick":true}' \
+    "and popping it out again during the start cancels a pick made meanwhile in another window"
 expect_bar 'opened 0 ""' "and the page never opens a window itself"
 OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
-expect_bar 'calls popped_repos | show_repo {"name":"sandbox","hash":"pr=3"}' \
+expect_bar 'calls select_repo {"name":"sandbox"} | popped_repos | show_repo {"name":"sandbox","hash":"pr=3","selection":1}' \
     "a repo's own window asks the app to show another repo in the main window, once a stopped one runs"
 expect_bar 'opened 0 ""' "without opening one itself"
 grep -q '^const WINDOW_DRAG_BARS = "\.sysbar, ' "$PKG/web/js/terminal.js" &&
@@ -5070,6 +5852,7 @@ const wflow = WFLOW;
   console.log("shown again", otherRepoNeeds().map(i => i.repo).sort().join(" "));
   openRepo("cursors", "pr=88");
   console.log("went", location.href);
+  clearNavigation(false);
   const left = JSON.parse(sessionStorage.getItem("pullman-handoff"));
   console.log("left", left.repo, JSON.stringify(left.state) === JSON.stringify(REPO_READS.get("cursors").state),
     JSON.stringify(left.workflow) === JSON.stringify(REPO_READS.get("cursors").workflow));
@@ -5338,7 +6121,7 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
   setNeedsScope("this");
   console.log("this", scope(), sections() || "-", el("b-needs").innerHTML.includes("data-other-repo"), location.search);
   console.log("bar", /data-repo="cursors"[^>]*>(?:(?!<\/button>).)*<span class="c warn">1</.test(el("repo-segs").innerHTML));
-  const main = { location: { search: "?needs=all" }, focus() {} };
+  const main = { document: { getElementById: () => null }, location: { search: "?needs=all" }, focus() {} };
   window.opener = main;
   location = { href: "" };
   openRepo("cursors", "pr=88");
@@ -5347,11 +6130,20 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
   main.location = { search: "" };
   openRepo("cursors", "pr=88");
   console.log("all picked", location.href || main.location.href);
+  clearNavigation(false);
   const told = [];
   main.openViewForHash = hash => told.push(hash);
+  // An older main page: its own switch is dropped, and it is never handed the pick.
+  main.openRepo = () => told.push("handed");
+  main.cancelRepoSwitch = () => told.push("dropped");
   main.location = { pathname: repoUrl("cursors"), search: "" };
   openRepo("cursors", "pr=89");
   console.log("told", told.join(), location.href || main.location.href || "-");
+  main.cancelBrowserPick = () => {};
+  main.openRepo = (name, hash) => console.log("current page", name, hash, told.length);
+  openRepo("cursors", "pr=90");
+  // The timeout of the wait would otherwise hold this run open.
+  clearNavigation(false);
 })();
 '
 OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
@@ -5373,7 +6165,8 @@ OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1&window=p
 expect_bar "switch true this=true all=false" "a window of one repo starts on its own"
 expect_bar "own pick /b/cursors/?needs=all#pr=88" "a repo it shows in the main window keeps that window's pick"
 expect_bar "all picked /b/cursors/#pr=88" "and never takes its own"
-expect_bar "told pr=89 -" "a repo the main window already shows is told the view, since only its hash would change"
+expect_bar "told dropped,pr=89 -" "a repo the main window already shows is told the view, since only its hash would change"
+expect_bar "current page cursors pr=90 2" "while a current page takes the pick itself"
 OUT=$(printf '%s' "${SCOPE_JS/hosted=1/}" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "switch false " "a board on its own has no switch"
 
@@ -5580,6 +6373,10 @@ const leave = (hash, deck) => {
   location = { hash, href: "" };
   if (deck) sessionStorage.setItem(DECK_KEY, deck); else sessionStorage.removeItem(DECK_KEY);
   openRepo("acme-web");
+  // Stands in for a page that really left, which keeps its saved view.
+  REPO_NAVIGATION.cleanup();
+  REPO_NAVIGATION = null;
+  el("switching").hidden = true;
   sessionStorage.setItem(DECK_KEY, "work");
 };
 const back = () => `${takeKeptView() || "-"},${sessionStorage.getItem(DECK_KEY) || "-"}`;
@@ -5590,11 +6387,21 @@ console.log("board", back());
 leave("#work=rocket-work-w", null);
 STATE.todos = [];
 console.log("ended", back());
+for (const [how, stop] of [["cancelled", () => cancelRepoSwitch()], ["failed", () => clearNavigation(false)]]) {
+  location = { hash: "#pr=412/files", href: "" };
+  openRepo("acme-web");
+  const saved = keptViews().rocket?.hash;
+  stop();
+  location.hash = "";
+  console.log(how, saved, takeKeptView() || "-");
+}
 '
 OUT=$(printf '%s' "$KEPT_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
 expect_bar "back /b/acme-web/ pr=412/files,issues -,issues" "in a browser a repo comes back on the view it was left on, over its own panel tab, once"
 expect_bar "board -,-" "and on its board when nothing was open"
 expect_bar "ended -,-" "or when the session left open has ended since"
+expect_bar "cancelled pr=412/files -" "a cancelled switch drops the saved view, so one closed since stays closed on a reload"
+expect_bar "failed pr=412/files -" "and so does a navigation that failed"
 
 # The workflow poll fetches with a timeout, since a fetch left pending holds every card.
 grep -q 'await fetchWithin(`${API}workflow`' "$PAGE_JS" &&

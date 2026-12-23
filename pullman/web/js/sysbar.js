@@ -67,6 +67,31 @@ let SHELL_POPPED = new Set();
 const repoUrl = (name, query = "") => `${HOSTED.root}b/${encodeURIComponent(name)}/${query}`;
 const windowName = name => `pullman-${name}`;
 
+// The main window behind a pinned one, or null when none can be reached. A pinned window can be
+// opened from another, and two that opened each other have no main window behind them.
+function mainWindow() {
+  const seen = new Set();
+  let win = window;
+  do {
+    seen.add(win);
+    win = win.opener;
+    if (!win || win.closed || seen.has(win)) return null;
+  } while (showsPinned(win));
+  return win;
+}
+
+function showsPinned(win) {
+  try { return new URLSearchParams(win.location.search).get("window") === "pinned"; } catch { return false; /* it left this host */ }
+}
+
+function openPopup(name) {
+  const main = PINNED ? mainWindow() : null;
+  const win = window.open("", windowName(name), "popup");
+  // The browser makes this page the opener even of a window that was already open.
+  if (win && main) win.opener = main;
+  return win;
+}
+
 // The desktop app's commands, when it shows this host. It opens each repo's window itself,
 // since its windows share no storage and a page cannot reach another window there.
 function shellWindows() {
@@ -91,8 +116,29 @@ function notePopped(name, open) {
 }
 
 function returnToBoard() {
-  cancelRepoSwitch();
+  if (PICK_IN_OPENER) cancelInOpener();
+  cancelRepoSwitch(true);
+  takeKeptView(true);
+  // A view can still be waiting for its first snapshot or workflow, with
+  // nothing on screen for showBoard to close yet.
+  if (!STATE || !shownHash()) navigate("", []);
   if (STATE) showBoard();
+}
+
+// The desktop shell prepares a first visit beside the visible page. Wait until
+// both the tabs and the board are drawn, including the first workflow answer.
+let FIRST_WORKFLOW_SETTLED = false;
+FIRST_WORKFLOW.then(() => { FIRST_WORKFLOW_SETTLED = true; });
+let REPO_PAINT_STARTED = null, REPO_PAINTED = false;
+function repoPageReady() {
+  if (!HOST_BOARDS.length || !el("boot").hidden || !FIRST_WORKFLOW_SETTLED) return false;
+  // Give WebKit a frame to paint the completed layout. An offscreen view can
+  // suspend animation frames, so don't hold it there waiting for one.
+  if (REPO_PAINT_STARTED === null) {
+    REPO_PAINT_STARTED = performance.now();
+    requestAnimationFrame(() => requestAnimationFrame(() => { REPO_PAINTED = true; }));
+  }
+  return REPO_PAINTED || performance.now() - REPO_PAINT_STARTED >= 120;
 }
 
 function startSysbar() {
@@ -104,6 +150,8 @@ function startSysbar() {
     el("deck").classList.add("starting");
     el("deck").hidden = false;
   }
+  // A browser can restore the page just as it was when navigation began.
+  window.addEventListener("pageshow", ev => { if (ev.persisted) { clearNavigation(false); cancelRepoSwitch(); } });
   // Settings are the machine's, so the gear sits at the end of the repo tabs, above every repo.
   el("sysbar").append(el("ident-meta"), el("link"), el("settingsbtn"));
   if (PINNED) {
@@ -221,9 +269,10 @@ async function readAccounts() {
   renderSettings();
 }
 
-/* Reads the host's repos and the other repos' answers. Only a page on screen reads them. */
+/* A hidden page reads the host's list only for its first tabs or while a repo it started comes up.
+   Only a visible page polls other boards. */
 async function readBoards() {
-  if (document.hidden) return;
+  if (document.hidden && !STARTING.size && (HOST_BOARDS.length || !window.__pullmanPrepareRepo)) return;
   if (FIXTURE) {
     HOST_BOARDS = FIXTURE_STATE ? FIXTURE_STATE.host_boards : [];
   } else {
@@ -235,13 +284,14 @@ async function readBoards() {
   }
   if (PAUSE_READY && pauseTargets().some(name => !PAUSES.has(name))) readPauses();
   // Let a first visit use the other tabs without waiting on every repo's snapshot.
+  if (el("boot").classList.contains("opening")) drawSysbar();
   if (!STATE && el("deck").classList.contains("starting")) {
-    drawSysbar();
     const here = HOST_BOARDS.find(b => b.name === HOSTED.name);
     const label = el("boot").querySelector("p");
     const slug = here && repoSlug(here);
     if (slug && label) label.textContent = `Opening ${slug}`;
   }
+  if (document.hidden) return;
   // A hidden repo is not read at all, so its asks leave Needs you and the counts with it.
   const others = HOST_BOARDS.filter(b => b.running && !b.hidden && b.name !== HOSTED.name).map(b => b.name);
   for (const name of REPO_READS.keys()) if (!others.includes(name)) REPO_READS.delete(name);
@@ -710,7 +760,7 @@ async function whenRunning(name, then) {
     drawSysbar();
   }
   if (!await STARTING.get(name)) return false;
-  then();
+  if (then) then();
   return true;
 }
 
@@ -737,50 +787,193 @@ async function startRepo(name) {
 
 // A later tab choice supersedes a slow start, even if that start finishes last.
 let OPENING_REPO = null;
-function cancelRepoSwitch() {
+let REPO_NAVIGATION = null;
+let PICK_IN_OPENER = null;
+
+// A pinned browser can retract its own pick. Popping out a repo from any
+// window instead cancels whichever pick currently targets that repo.
+function cancelInOpener(name) {
+  try { mainWindow()?.cancelBrowserPick?.(PICK_IN_OPENER, name); } catch { /* it left this host */ }
+  if (!name || PICK_IN_OPENER?.name === name) PICK_IN_OPENER = null;
+}
+
+function cancelBrowserPick(pick, name) {
+  const pending = OPENING_REPO || REPO_NAVIGATION;
+  if (pending && (name ? pending.name === name : pick && pending.pick === pick)) cancelRepoSwitch();
+}
+
+// Stop can leave this document alive without a pageshow. Browsers without
+// navigateerror still offer an explicit way back and a bounded wait.
+function waitForNavigation(choice) {
+  const box = el("switching");
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "rbtn";
+  cancel.textContent = "Cancel";
+  cancel.addEventListener("click", () => cancelRepoSwitch());
+  const cover = () => {
+    if (box.hidden) drawRepoWait(choice.name);
+    box.append(cancel);
+  };
+  // A running board may also take time to deliver the next document.
+  const delay = box.hidden ? setTimeout(cover, 150) : null;
+  if (!box.hidden) cover();
+  const failed = () => clearNavigation(false);
+  window.navigation?.addEventListener("navigateerror", failed);
+  const timer = setTimeout(() => {
+    cancelRepoSwitch();
+    toast(`${choice.name} took too long to open`, null, true);
+  }, POLL_TIMEOUT_MS);
+  REPO_NAVIGATION = {
+    name: choice.name, pick: choice.pick,
+    cleanup() {
+      window.navigation?.removeEventListener("navigateerror", failed);
+      clearTimeout(delay);
+      clearTimeout(timer);
+      cancel.remove();
+    },
+  };
+  // Stopping the navigation can also end live streams, and a terminal reports that as its session ending.
+  pauseSessionStream();
+}
+
+function clearNavigation(stop) {
+  if (!REPO_NAVIGATION) return;
+  REPO_NAVIGATION.cleanup();
+  REPO_NAVIGATION = null;
+  // This page stays, so a view closed from here on must not come back on a reload.
+  takeKeptView(true);
+  el("switching").hidden = true;
+  if (stop) window.stop?.();
+  // After the browser's own stop, which could still close a stream opened here.
+  setTimeout(resumeSessionStream, 0);
+}
+
+function cancelRepoSwitch(cancelMain = false) {
+  const shell = shellWindows();
+  // A pinned window cancels only its own pick, never one made in another window.
+  if (cancelMain && shell && window.__pullmanPrepareRepo) {
+    if (!PINNED) shell.invoke("select_repo").catch(() => {});
+    else if (OPENING_REPO) {
+      const { name, ticket } = OPENING_REPO;
+      ticket.then(selection => shell.invoke("select_repo", { cancel: name, selection })).catch(() => {});
+    }
+  }
+  clearNavigation(true);
   OPENING_REPO = null;
   el("switching").hidden = true;
 }
 
-/* Shows repo `name`, on the view `hash` names when given. A stopped one is started first,
-   so the bar stays on screen until its board answers, in every window. */
-function openRepo(name, hash = "") {
+/* Keep one fan up from starting a stopped board through loading its page. A kept
+   page switches immediately, before the delayed fan can appear. */
+function showRepoWait(choice) {
+  if (OPENING_REPO !== choice || PINNED || (!choice.pick && poppedRepos().has(choice.name))) return;
+  drawRepoWait(choice.name);
+}
+
+function drawRepoWait(name) {
+  const box = el("switching");
+  if (!box.hidden) return;
   const board = HOST_BOARDS.find(b => b.name === name);
-  // The start on its way takes the last view asked for.
-  if (OPENING_REPO && OPENING_REPO.name === name) { if (hash) OPENING_REPO.hash = hash; return; }
-  cancelRepoSwitch();
-  if (!PINNED && POPPING.has(name)) { popOut(name, hash); return; }
-  if (!FIXTURE && board && !board.running) {
-    const choice = { name, hash };
-    OPENING_REPO = choice;
-    if (!PINNED && !poppedRepos().has(name)) {
-      const box = el("switching");
-      drawLaunch(box, repoSlug(board) || name);
-      box.hidden = false;
+  drawLaunch(box, (board && repoSlug(board)) || name);
+  box.hidden = false;
+}
+
+/* The shell numbers choices across all windows before any asynchronous start.
+   A browser switch stays local to this page. */
+async function openRepo(name, hash = "", pick = null) {
+  const board = HOST_BOARDS.find(b => b.name === name);
+  const shell = shellWindows();
+  const main = PINNED && !shell ? mainWindow() : null;
+  // Let a same-origin main window own the wait from the click, including any
+  // stopped-board start. Its current tab and pop-out controls can then stop it.
+  if (main) {
+    let takesPicks = false;
+    try {
+      takesPicks = typeof main.cancelBrowserPick === "function";
+      // An older page takes no pick from another window, so this one runs it and replaces the older page's own.
+      if (!takesPicks) main.cancelRepoSwitch?.();
+    } catch { /* The main window left this host. */ }
+    if (takesPicks) {
+      main.focus();
+      PICK_IN_OPENER = { name };
+      return main.openRepo(name, hash, PICK_IN_OPENER);
     }
-    return whenRunning(name, () => {
-      if (OPENING_REPO !== choice) return;
-      cancelRepoSwitch();
-      openRepo(name, choice.hash);
-    }).finally(() => { if (OPENING_REPO === choice) cancelRepoSwitch(); });
   }
-  const url = scope => repoUrl(name, `${scope === "all" ? "?needs=all" : ""}${hash && `#${hash}`}`);
-  if (!PINNED && poppedRepos().has(name)) { popOut(name, hash); return; }
-  // The app keeps each repo's page loaded in the main window, and shows the one asked for.
-  if (shellWindows()) { shellWindows().invoke("show_repo", { name, hash }).catch(() => {}); return; }
-  if (PINNED) {
-    // The main window shows it, so this one keeps its own repo.
-    const main = window.opener && !window.opener.closed ? window.opener : null;
-    if (!main) { window.open(url("this"), "_blank"); return; }
-    // An open page reads its hash only when it loads, so it is told the view directly.
-    if (hash && windowShows(main, name)) main.openViewForHash(hash);
-    else main.location.href = url(windowNeedsScope(main));
-    main.focus();
+  if (pick && name === HOSTED.name) {
+    cancelRepoSwitch();
+    if (hash) requestRepoView(hash); else returnToBoard();
     return;
   }
-  handOff(name);
-  keepView();
-  location.href = url(NEEDS_SCOPE);
+  const numbered = shell && window.__pullmanPrepareRepo;
+  if (OPENING_REPO && OPENING_REPO.name === name) {
+    if (!numbered) {
+      OPENING_REPO.pick = pick;
+      if (hash) OPENING_REPO.hash = hash;
+      if (main) notePick(main, OPENING_REPO);
+      if (pick) showRepoWait(OPENING_REPO);
+      return;
+    }
+    hash = hash || OPENING_REPO.hash;
+  }
+  // A pick from a pinned window shows here even when the repo has a window of its own.
+  if (!PINNED && !pick && POPPING.has(name)) {
+    cancelRepoSwitch(true);
+    popOut(name, hash);
+    return;
+  }
+  cancelRepoSwitch();
+  const choice = { name, hash, pick };
+  OPENING_REPO = choice;
+  if (main) notePick(main, choice);
+  let timer;
+  try {
+    const stopped = !FIXTURE && board && !board.running;
+    if (stopped) showRepoWait(choice);
+    if (numbered) choice.ticket = shell.invoke("select_repo", { name });
+    // Without a shell there is nothing to wait for, so the browser switches within the click.
+    const selection = numbered ? await choice.ticket : undefined;
+    if (OPENING_REPO !== choice) return;
+    if (stopped) {
+      if (!await whenRunning(name) || OPENING_REPO !== choice) return;
+    }
+    if (!PINNED && !choice.pick && poppedRepos().has(name)) { popOut(name, choice.hash, selection); return; }
+    if (shell) {
+      timer = setTimeout(() => showRepoWait(choice), 150);
+      await shell.invoke("show_repo", { name, hash: choice.hash, selection });
+      return;
+    }
+    const url = scope => repoUrl(name, `${scope === "all" ? "?needs=all" : ""}${choice.hash && `#${choice.hash}`}`);
+    if (PINNED) {
+      // The main window shows it, so this one keeps its own repo.
+      // It may have closed, or moved on to a newer choice, while a stopped board started.
+      const target = mainWindow();
+      if (!target) {
+        // A browser blocks a new tab once the click is too long ago, so a fresh click opens it.
+        if (!window.open(url("this"), "_blank")) {
+          toast(`The browser blocked the new tab for ${name}`, () => openRepo(name, choice.hash), true, "Open");
+        }
+        return;
+      }
+      // An open page reads its hash only when it loads, so it is told the view directly.
+      if (choice.hash && windowShows(target, name)) target.openViewForHash(choice.hash);
+      else if (target === main && pickReplaced(main, choice)) return;
+      else target.location.href = url(windowNeedsScope(target));
+      target.focus();
+      return;
+    }
+    handOff(name);
+    keepView();
+    waitForNavigation(choice);
+    location.href = url(NEEDS_SCOPE);
+    // Keep the cover through navigation, without leaving a pending choice.
+    OPENING_REPO = null;
+  } catch (err) {
+    if (OPENING_REPO === choice) toast(`${name} could not be opened: ${err}`, null, true);
+  } finally {
+    clearTimeout(timer);
+    if (OPENING_REPO === choice) cancelRepoSwitch();
+  }
 }
 
 /* Opens the pull request or issue a GitHub link names in the board of its repo, and returns whether
@@ -807,6 +1000,21 @@ function windowNeedsScope(win) {
   try { return addressNeedsScope(win.location.search); } catch { return "this"; }
 }
 
+/* Leaves this window's pick on older main page `win`, for `pickReplaced`. */
+function notePick(win, choice) {
+  try { win.PINNED_PICK = choice; choice.noted = true; } catch { /* it left this host */ }
+}
+
+/* Whether older main page `win` got a newer pick than `choice`. Another pinned window replaces
+   the noted pick, a page change drops it, and a pick of the page's own that waits for its board
+   shows its cover. A window on another site counts only if it went there after the pick. */
+function pickReplaced(win, choice) {
+  try {
+    const cover = win.document.getElementById("switching");
+    return win.PINNED_PICK !== choice || Boolean(cover && !cover.hidden);
+  } catch { return Boolean(choice.noted); }
+}
+
 /* Whether window `win` has repo `name`'s page open. */
 function windowShows(win, name) {
   try { return win.location.pathname === repoUrl(name) && typeof win.openViewForHash === "function"; } catch { return false; }
@@ -827,12 +1035,13 @@ function keepView() {
 
 /* The view-hash this repo was left on, or "". It is forgotten once read, so a reload never brings
    back a view closed since. */
-function takeKeptView() {
+function takeKeptView(discard = false) {
   if (!HOSTED) return "";
   const { [HOSTED.name]: view, ...rest } = keptViews();
   if (!view) return "";
   try {
     sessionStorage.setItem(VIEWS_KEY, JSON.stringify(rest));
+    if (discard) return "";
     if (view.deck) sessionStorage.setItem(DECK_KEY, view.deck); else sessionStorage.removeItem(DECK_KEY);
   } catch { return ""; }
   return sessionEnded(view.hash) ? "" : view.hash;
@@ -877,20 +1086,36 @@ function takeHandoff() {
 }
 
 // Opens `name` in a window of its own, or brings that window forward without reloading it.
-// A stopped one is started first, as openRepo does.
-function popOut(name, hash = "") {
-  if (OPENING_REPO && OPENING_REPO.name === name) cancelRepoSwitch();
+// A stopped one is started first, as openRepo does. The call after that start sets `keepPick`,
+// since the matching pick was cancelled before it and one pending now is newer.
+function popOut(name, hash = "", selection, keepPick) {
+  if (!keepPick) {
+    if (PINNED && !shellWindows()) cancelInOpener(name);
+    if (OPENING_REPO?.name === name || REPO_NAVIGATION?.name === name) cancelRepoSwitch();
+  }
+  const shell = shellWindows();
+  // A direct pop-out replaces a pick of this repo made earlier in any window.
+  const cancelPick = () => {
+    if (keepPick || selection !== undefined || !shell || !window.__pullmanPrepareRepo) return;
+    shell.invoke("select_repo", { cancel: name }).catch(() => {});
+  };
   // The window on its way takes the last view asked for.
-  if (POPPING.has(name)) { if (hash) POPPING.set(name, hash); return; }
+  if (POPPING.has(name)) {
+    cancelPick();
+    if (hash) POPPING.set(name, hash);
+    return;
+  }
   const board = HOST_BOARDS.find(b => b.name === name);
   if (!FIXTURE && board && !board.running) {
+    // A pending tab in another window must stop before this board starts.
+    cancelPick();
     // A browser opens a window only during the click, so it opens now and loads the board once it runs.
-    const win = shellWindows() ? null : window.open("", windowName(name), "popup");
+    const win = shell ? null : openPopup(name);
     POPPING.set(name, hash);
     return whenRunning(name, () => {
       const view = POPPING.get(name);
       POPPING.delete(name);
-      if (!win) { popOut(name, view); return; }
+      if (!win) { popOut(name, view, undefined, true); return; }
       win.location.href = repoUrl(name, `?window=pinned${view && `#${view}`}`);
       win.focus();
     }).then(ran => {
@@ -899,15 +1124,19 @@ function popOut(name, hash = "") {
       if (!ran && win && !win.closed) win.close();
     });
   }
-  const shell = shellWindows();
   if (shell) {
-    shell.invoke("pop_out", { name, hash }).then(readShellPopped, () => {}).then(drawSysbar);
+    shell.invoke("pop_out", { name, hash, selection, keepPick }).then(readShellPopped, () => {}).then(drawSysbar);
     return;
   }
-  const win = window.open("", windowName(name), "popup");
+  const win = openPopup(name);
   if (!win) return;
   if (win.location.href === "about:blank") win.location.href = repoUrl(name, `?window=pinned${hash && `#${hash}`}`);
-  // An open page reads its hash only when it loads, so it is told the view directly.
-  else if (hash && typeof win.openViewForHash === "function") win.openViewForHash(hash);
+  // An open page is told the view directly. One whose scripts have not run yet reads it from its
+  // address when they do.
+  else if (hash) {
+    if (typeof win.requestRepoView === "function") win.requestRepoView(hash);
+    else if (typeof win.openViewForHash === "function") win.openViewForHash(hash);
+    else win.location.hash = hash;
+  }
   win.focus();
 }
