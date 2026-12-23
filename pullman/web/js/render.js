@@ -154,7 +154,8 @@ document.addEventListener("input", () => { LAST_TYPED = performance.now(); }, tr
 document.addEventListener("keydown", ev => {
   if (ev.target?.closest?.(".xterm")) LAST_TYPED = performance.now();
 }, true);
-// These boxes bring their text back after a reload by themselves.
+// These boxes bring their text back after a reload from storage, so `holdsUnstoredDraft` compares
+// them with it.
 const DRAFT_BOXES = "#agv-in, [data-pvr-draft]";
 const WRITING_BOXES = "textarea, prompt-field, input.askinput, input[data-agown], input[data-coown], #acct-code";
 // Prompt boxes that come back with their tab or drawer. A closed Up next has none left.
@@ -170,6 +171,20 @@ function holdsOwnAnswer() {
   const typed = text => !!String(text || "").trim();
   if (waitingRequests().some(r => Object.values((AGENT_VIEW.asks[r.request] || {}).own || {}).some(typed))) return true;
   return waitingNeeds().some(n => typed(COORD_OWN.get(coordKey(n))));
+}
+
+/* Whether the agent composer, or a review box on screen, holds text that a reload would not bring
+   back. Another tab can have replaced or dropped its stored draft, or storing it failed. */
+function holdsUnstoredDraft() {
+  // A text box turns the CRLF of a comment from GitHub into a plain newline.
+  const plain = text => String(text || "").replace(/\r\n?/g, "\n").trim();
+  const unstored = (text, stored) => !!plain(text) && plain(text) !== plain(stored);
+  const v = AGENT_VIEW;
+  // A recalled message is never stored, only the draft it took the place of.
+  if (v && unstored(v.recall ? v.recall.draft : el("agv-in")?.value, agentDrafts()[v.session])) return true;
+  const drafts = storedIn(REVIEW_DRAFT_KEY);
+  return [...document.querySelectorAll("[data-pvr-draft]")].some(box =>
+    box.getClientRects().length && unstored(box.value, drafts[repoKey(box.dataset.pvrDraft)]));
 }
 
 /* Whether `box` has a file that did not arrive, which only this page can send again. */
@@ -190,7 +205,7 @@ function isWriting() {
   if (performance.now() - LAST_TYPED < TYPING_PAUSE_MS) return true;
   if (document.querySelector("[data-attaching]") || [...CHIPS.values()].some(c => c.state === "sending")) return true;
   if (PROMPTS_HELD || TOAST_STAYS) return true;
-  if (holdsOwnAnswer()) return true;
+  if (holdsOwnAnswer() || holdsUnstoredDraft()) return true;
   // Text of a Chat box that is not in storage, on screen or not.
   if ([...ASK_DRAFTS.values()].some(draft => draft.text.trim())) return true;
   // A draft keeps only text, and the New task sheet keeps its file while shut.

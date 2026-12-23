@@ -7189,12 +7189,13 @@ const ask = async () => {
   await poll();
   return reloads;
 };
-let boxes = [], looked = "", tabBoxes = [];
+let boxes = [], looked = "", tabBoxes = [], openReviews = [];
 document.querySelectorAll = wanted => {
   if (wanted.includes("[data-upedit]")) {
     return tabBoxes.filter(box => wanted.includes(`#${box.pane} ${box.as}`)
       || (wanted.includes(`#${box.pane}:not([hidden]) ${box.as}`) && !el(box.pane).hidden));
   }
+  if (wanted === "[data-pvr-draft]") return openReviews;
   if (!wanted.includes("prompt-field")) return [];
   looked = wanted;
   return boxes;
@@ -7297,6 +7298,26 @@ const field = (value, { shown = true, drafts = false, chip = null } = {}) => ({ 
   const landedChat = isWriting();
   dropSentAskDraft("chat", "/tmp/a.png");
   console.log("landed in Chat", landedChat, isWriting());
+  AGENT_VIEW.session = "rocket-pr-412";
+  const keepComposer = text => agentSaveDraft(AGENT_VIEW.session, text);
+  const keepReview = text => localStorage.setItem(REVIEW_DRAFT_KEY, JSON.stringify(text ? { [repoKey("new:412")]: text } : {}));
+  const showReview = (text, shown = true) => { openReviews = [Object.assign(field(text, { shown }), { dataset: { pvrDraft: "new:412" } })]; };
+  for (const [name, store, show] of [["composer", keepComposer, text => { el("agv-in").value = text; }], ["review", keepReview, showReview]]) {
+    show("line one\nline two");
+    const holds = ["line one\r\nline two", "replaced elsewhere", ""].map(text => { store(text); return isWriting(); });
+    show("");
+    console.log(`draft in ${name}`, holds.join(" "), isWriting());
+  }
+  showReview("in a closed view", false);
+  console.log("closed review box", isWriting());
+  openReviews = [];
+  keepComposer("typed before");
+  el("agv-in").value = "an older message";
+  AGENT_VIEW.recall = { draft: "typed before", at: 0 };
+  const recalled = isWriting();
+  keepComposer("");
+  console.log("recalled message", recalled, isWriting());
+  el("agv-in").value = "";
   el("start-text").value = "start with the tests";
   // A closed view leaves its markup in the page.
   el("cv-msg").value = "after the release";
@@ -7329,6 +7350,10 @@ expect_bar "hidden pv-backlog 0 false true" "nor one with a backlog prompt behin
 expect_bar "hidden agv-upnext 0 false false" "nor one with an edited Up next prompt behind another tab, unless nothing is up next"
 expect_bar 'hidden failed file {"tab":true,"todo-prompt":true,"agv-in":true,"cv-msg":true,"coordinator":true,"answered":false,"agent answered":false,"agent":true} false' "nor one with a file that did not arrive in a box out of sight or in the agent composer, unless its question is answered"
 expect_bar "landed in Chat true false" "nor one with a file that landed in Chat beside another tab's draft, until it is sent"
+expect_bar "draft in composer false true true false" "nor one with a message to an agent whose stored draft another tab replaced or removed"
+expect_bar "draft in review false true true false" "nor one with such a review comment"
+expect_bar "closed review box false" "unless its view is closed"
+expect_bar "recalled message false true" "a recalled message holds no reload, only the draft behind it once that is not stored"
 expect_bar "done 1 1" "it reloads once when the writing is done, even if the board has nothing new to say"
 
 section "the repo tabs stay above every view, in an order of the reader's own"
