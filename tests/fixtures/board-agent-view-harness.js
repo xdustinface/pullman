@@ -2590,6 +2590,23 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("a model without the effort it ran at asks for the default one", started.model === "haiku" && started.effort === ""
     && levels("agv-effort") === "Default Low = none", [started, levels("agv-effort")]);
   check("a refused start gives the message back", box.value === "go on" && note().startsWith("not running") && !text(open()).includes("go on"), [box.value, note()]);
+  agentAct("send");
+  box.value = "typed since";
+  await settled();
+  check("ahead of what was typed during the start", box.value === "go on\n\ntyped since" && agentDrafts()[AGENT_VIEW.session] === box.value,
+    [box.value, agentDrafts()]);
+  const starter = AGENT_VIEW;
+  box.value = "sent before leaving";
+  agentAct("send");
+  AGENT_VIEW = { ...starter, session: "elsewhere" };
+  box.value = "another draft";
+  await settled();
+  check("and keeps it as the session's draft once the reader left the view",
+    agentDrafts()[starter.session] === "sent before leaving" && box.value === "another draft", [agentDrafts(), box.value]);
+  AGENT_VIEW = starter;
+  box.value = "";
+  agentKeepDraft();
+  await shut();
 
   agentAct("rest-new");
   check("a new conversation starts from an empty view with a way back", text(open()).includes("Nothing is running on #431") && note().includes("Back to the last conversation"), note());
