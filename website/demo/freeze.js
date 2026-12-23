@@ -26,7 +26,6 @@ function freezePage() {
   if (!el("prview").hidden) body.querySelectorAll("#deckmain, .band").forEach(node => node.remove());
   const comments = document.createNodeIterator(body, NodeFilter.SHOW_COMMENT);
   while (comments.nextNode()) comments.referenceNode.remove();
-  // The app's own sample data has another owner for the repository.
-  const html = body.innerHTML.replace(/>\s*\n\s*</g, "><").replaceAll("acme/", "mintkite/");
+  const html = body.innerHTML.replace(/>\s*\n\s*</g, "><");
   return `<app-body class="${document.body.className}">${html}</app-body>`;
 }

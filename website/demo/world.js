@@ -285,7 +285,7 @@ const REPORT_LOG = [
 
 // The state of the page for one repository, on top of the app's own fixture so no field is missing.
 function demoState(repo, state) {
-  const { owner } = DEMO_REPOS[repo];
+  const { owner, merged = {} } = DEMO_REPOS[repo];
   const pulls = demoPulls(repo);
   const rocket = repo === "rocket";
   const others = Object.keys(DEMO_REPOS).filter(name => name !== repo);
@@ -301,6 +301,7 @@ function demoState(repo, state) {
     demoAccount("antigravity", "Antigravity", "AI Pro", [12, H(4)], [22, D(5)]),
   ];
   state.pulls = pulls;
+  Object.keys(merged).forEach(number => { state.refs[`${owner}/${repo}#${number}`] = "merged"; });
   state.summary = { ready: pulls.filter(p => p.review === "APPROVED").map(p => p.number) };
   state.branch_prs = Object.fromEntries(pulls.map(p => [p.branch, { number: p.number, url: p.url, title: p.title }]));
   state.todos = demoTasks(repo);
