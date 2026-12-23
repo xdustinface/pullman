@@ -14,7 +14,7 @@ Yes. Leave out `[github]` and the board shows what is left: worktrees, build lan
 
 ## Does it run on Windows?
 
-Not today. Pullman runs on macOS and Linux. It relies on Unix file locks and pseudo-terminals, and sessions need zmx, which has no Windows equivalent yet.
+Not today. Pullman runs on macOS and Linux. It relies on Unix file locks and pseudo-terminals, and the terminal view needs zmx, which has no Windows equivalent yet.
 
 ## Why is a pull request in progress when its checks are green?
 
@@ -50,7 +50,7 @@ Claude Code deletes conversations that were not used for 30 days. Pullman keeps 
 
 ## How do I start over?
 
-Stop the board and delete its state directory, `~/.local/state/pullman/<name>`. That drops saved prompts, verdicts and conversation ids. The sessions themselves live in zmx: list them with `zmx list` and end the ones named `<name>-...` that you no longer want.
+First end the sessions that still run: **Park** is in a task card's menu and at the top of a pull request, and deleting a recent question in **Chat** ends its session. Then stop the board and delete its state directory, `~/.local/state/pullman/<name>`. That drops saved prompts, verdicts and conversation ids. Terminals you left running stay in `zmx list`, named `<name>-...`.
 
 ## What do the buttons in the pull request view type?
 
