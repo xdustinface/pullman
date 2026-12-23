@@ -442,12 +442,137 @@ for (const act of ["reveal", "copy"]) {
 more();
 more();
 assert(menu.hidden);
+// The popup on a row, for each kind of file.
+(async () => {
+  const asked = [];
+  const answer = (status, text) => {
+    fetch = async (url, { headers }) => { asked.push(headers.Range); return { ok: status < 400, status, text: async () => text }; };
+  };
+  answer(206, Array.from({ length: 40 }, (_, i) => `<${i}>`).join("\n") + "\n");
+  const look = { ...source, list: ["/s/a.md", "/s/a.log", "/s/a.html", "/s/a.mp4", "/s/a.pdf"], look: async () => ({ size: 9000 }) };
+  const peek = async path => peekHTML(path, await artifactPeek(path, look), false);
+  const start = await peek("/s/a.md"), end = await peek("/s/a.log");
+  assert.match(start, /<pre class="wrap">&lt;0&gt;\n&lt;1&gt;/);
+  assert(end.includes("&lt;39&gt;") && end.includes("&lt;28&gt;") && !end.includes("&lt;27&gt;"));
+  assert.deepEqual(asked, ["bytes=0-3999", "bytes=-4001"]);
+  assert.match(await peek("/s/a.html"), /<iframe sandbox="" /);
+  assert.match(await peek("/s/a.mp4"), /<video /);
+  const broken = { tagName: "VIDEO", outerHTML: "" };
+  el("filepeek").dispatchEvent({ type: "error", target: broken });
+  assert.equal(broken.outerHTML, `<p>${VIDEO_UNSHOWN}</p>`);
+  // The path is under every name. A file without a preview has nothing else.
+  const pathLine = path => `<p class="peekpath mono">${path}</p>`;
+  for (const path of [...look.list, "/s/unlisted.md"]) assert.equal((await peek(path)).split(pathLine(path)).length, 2);
+  for (const path of ["/s/a.pdf", "/s/unlisted.md"]) assert((await peek(path)).endsWith(`</div>${pathLine(path)}`));
+  assert(peekHTML("/s/a.png", { path: "/s/a.png", size: 5 }, false, { w: 60, h: 30 }).endsWith(pathLine("/s/a.png")));
+  // The first line is dropped unless the read began at a line break or held the whole file.
+  for (const [size, text] of [[9000, "cut\r\none\rtwo\r\n"], [9000, "\none\ntwo\n"], [4001, "one\ntwo\n"]]) {
+    answer(206, text);
+    assert.deepEqual((await artifactPeek("/s/a.log", { ...look, look: async () => ({ size }) })).tail, ["one", "two"]);
+  }
+  answer(416, "");
+  assert((await peek("/s/a.md")).includes(FILE_EMPTY));
+  look.look = async () => ({ gone: FILE_UNREAD });
+  assert((await peek("/s/a.md")).includes(FILE_UNREAD));
+  // One that is there but holds no text has only its path, though its name says it is a log.
+  look.look = async () => ({ unshown: "/s/a.log" });
+  const binary = await peek("/s/a.log");
+  assert(binary.endsWith(`</div>${pathLine("/s/a.log")}`) && !binary.includes(FILE_UNREAD));
+  // It sits left of the panel when it fits there, else above the row. One too tall for either side
+  // goes where there is more room and is cut to it. A click on it opens the file.
+  const popup = el("filepeek"), panel = RELATED, opened = [];
+  let at;
+  const rowOf = file => {
+    const row = { dataset: { file }, isConnected: true, matches: () => false, click: () => opened.push(row.dataset.file),
+      getBoundingClientRect: () => at, closest: sel => (sel.includes("#pv-related") ? row : null) };
+    return row;
+  };
+  const row = rowOf("/s/a.md");
+  let tall;
+  Object.assign(popup, { offsetWidth: 440, hidden: true });
+  Object.defineProperty(popup, "offsetHeight", { get: () => Math.min(tall, parseFloat(popup.style.maxHeight) || Infinity) });
+  Object.assign(PEEK, { node: row, path: row.dataset.file });
+  for (const [height, box, left, top, most] of [
+    [600, { left: 300, top: 500, bottom: 520 }, "300px", "10px", "482px"],
+    [600, { left: 300, top: 300, bottom: 320 }, "300px", "328px", "562px"],
+    [200, { left: 1000, top: 300, bottom: 320 }, "552px", "300px", ""],
+    [200, { left: 1000, top: 800, bottom: 820 }, "552px", "690px", ""],
+    [200, { left: 300, top: 300, bottom: 320 }, "300px", "92px", "282px"]]) {
+    [tall, at] = [height, box];
+    await showPeek(row);
+    assert.deepEqual([popup.hidden, popup.style.left, popup.style.top, popup.style.maxHeight], [false, left, top, most]);
+  }
+  popup.dispatchEvent({ type: "click", target: { closest: sel => (sel === "[data-chipact]" ? { dataset: { chipact: "open" } } : null) } });
+  assert.deepEqual(opened, ["/s/a.md"]);
+  PRVIEW = "415";
+  hidePRView();
+  assert(popup.hidden && PEEK.node === null);
+  RELATED = panel;
+  // A redraw that moves the row closes it, unless the pointer is in it.
+  Object.assign(PEEK, { node: row, path: row.dataset.file });
+  await showPeek(row);
+  const placed = at;
+  for (const [by, hovered, stays] of [[0, false, true], [40, true, true], [40, false, false]]) {
+    at = { ...placed, top: placed.top + by, bottom: placed.bottom + by };
+    popup.matches = () => hovered;
+    drawRelated();
+    assert.equal(!popup.hidden, stays);
+  }
+  // It opens once the pointer rests on the row, and closes on a click.
+  const timers = [], shown = [];
+  setTimeout = fn => timers.push(fn);
+  clearTimeout = () => { timers.length = 0; };
+  showPeek = node => { shown.push(node.dataset.file); popup.hidden = false; };
+  const fire = (type, target = row) => document.listeners[type].forEach(fn => fn({ type, target }));
+  fire("mouseover");
+  const early = timers[0];
+  fire("mousemove");
+  assert(timers.length === 1 && timers[0] !== early);
+  timers[0]();
+  assert.deepEqual(shown, ["/s/a.md"]);
+  timers.length = 0;
+  fire("mousemove");
+  assert.equal(timers.length, 0);
+  click("pv-related", "none", {});
+  assert.equal(PEEK.node, null);
+  // A redraw closes it when the row is gone or has another file.
+  for (const [stays, change] of [[true, () => {}], [false, () => { row.dataset.file = "/s/b.txt"; }],
+    [false, () => { row.isConnected = false; }], [false, () => { RELATED = null; }]]) {
+    fire("mouseover");
+    change();
+    drawRelated();
+    assert.equal(PEEK.node === row, stays);
+    RELATED = panel;
+    Object.assign(row, { dataset: { file: "/s/a.md" }, isConnected: true });
+  }
+  // Nothing opens once the pointer has left the window.
+  fire("mouseover");
+  document.documentElement.dispatchEvent({ type: "mouseleave" });
+  assert.equal(timers.length, 1);
+  timers[0]();
+  assert.equal(PEEK.node, null);
+  assert.equal(shown.length, 1);
+  // Another row crossed on the way to the popup leaves it open, and one the pointer rests on takes it over.
+  const next = rowOf("/s/b.txt");
+  fire("mouseover");
+  timers[0]();
+  fire("mouseover", next);
+  assert(PEEK.node === row && !popup.hidden);
+  fire("mouseover", popup);
+  fire("mousemove", popup);
+  assert(PEEK.node === row && !popup.hidden && !timers.length);
+  fire("mouseover", next);
+  fire("mousemove", next);
+  timers[0]();
+  assert(PEEK.node === next && shown.pop() === "/s/b.txt");
+  console.log("peek checked");
+})().catch(err => { console.error(err); process.exit(1); });
 STATE.capabilities = { desktop: { reveal: false } };
 more();
 assert.doesNotMatch(menu.innerHTML, /reveal/);
 })().catch(err => { console.error(err); process.exit(1); });
 JS
-    pass "a file opens in the viewer when the board can show it, and its menu shows it in its folder or copies its path"
+    pass "a file opens in the viewer when the board can show it, and its menu shows it in its folder or copies its path, and it previews once the pointer rests on it"
     page_js - <<'JS'
 const assert = require("node:assert/strict");
 (async () => {

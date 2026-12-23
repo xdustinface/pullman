@@ -1011,6 +1011,7 @@ function hidePRView() {
   el("prview").hidden = true;
   RELATED = null;
   closeArtifactMenu();
+  hidePeek();
   if (el("picview").open) closePicture();
   // An armed override stays with its view, so it never fires on a pull request
   // nobody is looking at.
