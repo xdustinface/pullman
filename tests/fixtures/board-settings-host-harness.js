@@ -149,6 +149,14 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
     && toasts.at(-1).message === "shop: saved", toasts.at(-1));
   openSettings("repo/rocket");
   check("with the question gone from the others", !pane().includes("Turn prompts off?"), null);
+  STATE.settings.prompts = "on";
+  for (const section of ["repo/rocket", "general"]) {
+    openSettings(section);
+    await pick("prompts", "off");
+    check(`turning this repo's prompts off asks on ${section}, where it was picked`,
+      SETTINGS_SECTION === section && pane().includes("Turn prompts off?") && !posted.length, SETTINGS_SECTION);
+    await act("cancel");
+  }
 
   openSettings("repo/sandbox");
   check("a stopped repo's page says how to start it",

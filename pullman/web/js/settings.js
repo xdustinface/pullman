@@ -557,7 +557,9 @@ function settingsEscape() {
 
 /* Turning prompts off asks first, under its row. `key` names the repo's setting. */
 function askPromptsOff(key) {
-  openSettings(settingAt(key).repo ? repoSection(settingAt(key).repo) : "general");
+  const { repo } = settingAt(key);
+  const own = HOSTED && repoSection(HOSTED.name);
+  openSettings(repo ? repoSection(repo) : SETTINGS_SECTION === own ? own : "general");
   SETTINGS_FOLD = { kind: "prompts", key };
   renderSettings();
 }
