@@ -583,6 +583,12 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
     && body("a.md", "[".repeat(20000)).startsWith("<pre") && body("a.md", `${"[".repeat(2000)}\n`.repeat(30)).startsWith("<pre"));
   check("a video plays, and an empty, missing or unknown file says so", body("a.mp4").includes("<video") && body("a.txt", "").includes("empty")
     && body("a.txt", null).includes(FILE_UNREAD) && body("a.txt", null, { gone: true }).includes(FILE_GONE) && body("/x/a.zip", null, { unshown: "/x/a.zip" }).includes("/x/a.zip"));
+  const unplayed = tagName => {
+    const target = { tagName, outerHTML: "" };
+    box.dispatchEvent({ type: "error", target });
+    return target.outerHTML;
+  };
+  check("a video that cannot be played says so, and a thumbnail that fails is left alone", unplayed("VIDEO") === `<p>${VIDEO_UNSHOWN}</p>` && unplayed("IMG") === "", unplayed("VIDEO"));
   let answer;
   const asks = [];
   fetch = (at, options) => { asks.push(options.headers.Range); return new Promise(done => { answer = done; }); };

@@ -674,6 +674,7 @@ async function fileLook(path) {
 const FILE_GONE = "The board keeps a dropped file for a week, so this one is gone.";
 const FILE_UNREAD = "This file could not be read. It may have been moved or deleted.";
 const PICTURE_UNSHOWN = "This browser cannot show this picture.";
+const VIDEO_UNSHOWN = "This video could not be shown. It may have been moved, or this browser does not know its format.";
 const PEEK_EXPAND_SVG = chipSvg(`<path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9"/>`);
 
 /* The size in pixels of the picture at `url`, or null when the browser cannot show it. */
