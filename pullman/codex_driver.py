@@ -365,6 +365,18 @@ def _last_words(turn: dict | None) -> str | None:
     return said[-1] if said and said[-1] else None
 
 
+def _sent_after(item: dict, turn: dict | None) -> bool:
+    """Whether `item` is a message to a subagent that was sent after `turn` ended.
+
+    False when that is unclear. Codex dates the end of a turn in whole seconds.
+    """
+    if item.get("type") != "subAgentActivity" or item.get("kind") != "interacted":
+        return False
+    sent = next((item[k] for k in ("startedAtMs", "completedAtMs") if is_number(item.get(k))), None)
+    ended = (turn or {}).get("completedAt")
+    return sent is not None and is_number(ended) and ended < sent // 1000
+
+
 def _agent_call(item: dict) -> dict:
     """Returns the agent call a `subAgentActivity` item stands for, named after the subagent."""
     return {"kind": "agent", "title": str(item.get("agentPath") or "").rsplit("/", 1)[-1]}
@@ -1469,7 +1481,8 @@ class CodexDriver(Emitter):
         )
 
     def _remember(self, child: str, turn: str | None, item: dict) -> None:
-        started = {key: item[key] for key in ("type", "id", "agentPath") if key in item}
+        kept = ("type", "id", "agentPath", "kind", "startedAtMs", "completedAtMs")
+        started = {key: item[key] for key in kept if key in item}
         with self._meta_lock:
             self._running[child] = {"turn": turn, "item": started}
             self._idle_children.discard(child)
@@ -1978,7 +1991,11 @@ class CodexDriver(Emitter):
         for child in _messaged(item):
             if child in self._children:
                 call, spawned_in = self._children[child]
-                self._remember(child, spawned_in, {**item, "id": call})
+                held = self._running.get(child, {}).get("item", {})
+                # `_follow` has to tell the call that started a subagent from a later message.
+                if held.get("id") != call:
+                    held = item if item.get("id") == call else {**item, "id": call, "kind": None}
+                self._remember(child, spawned_in, held)
 
     def _known_turns(self) -> tuple[set[str | None], set[str | None]]:
         """Returns the ids of the turns whose start must not be logged again, and of the ended ones.
@@ -2279,7 +2296,8 @@ class CodexDriver(Emitter):
 
         A running one is resumed, so its events reach this connection, and what it finished
         unheard is logged under its call. A `subAgentActivity` call whose subagent is done ends
-        with its last message, since no completion will arrive.
+        with its last message, since no completion will arrive. A message that gave its subagent
+        no work gets no call.
         """
         call, turn = self._children[child]
         opened = item.get("type") == "subAgentActivity" and call not in self._agents_ended
@@ -2291,6 +2309,10 @@ class CodexDriver(Emitter):
             latest = self._latest_turn(child)
             if (latest or {}).get("status") != "inProgress":
                 self._forget(child)
+                if opened and _sent_after(item, latest) and call not in self._shown():
+                    # A later message then stands for a call of its own.
+                    self._agents_ended.add(call)
+                    return
                 if opened:
                     self._agents_ended.add(call)
                     answer = self._answers.pop(call, None) or _last_words(latest)

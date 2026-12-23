@@ -3427,6 +3427,37 @@ for session, listing, replies, call_ended, want in (
     if calls != [("tool.start", AGAIN, None, None), ("tool.end", "exec-live-10", AGAIN, None), ("tool.end", AGAIN, None, "built again")]:
         raise SystemExit(session + " logged its second follow-up as " + repr(calls))
     driver.stop()
+# A message that gave the finished subagent no work is no call, whether it was missed or heard live.
+SENT = 1796738010
+mere = dict(acts[2], startedAtMs=SENT * 1000, completedAtMs=SENT * 1000)
+unheard = json.loads(lines[missed])
+unheard["msg"]["result"]["data"].insert(0, dict(again, items=[mere]))
+for session, listing, story, held, want in (
+    ("rocket-pr-41", json.dumps(unheard), acts[:2], [], []),
+    ("rocket-pr-42", lines[missed], [*acts[:2], mere], [mere["id"]], []),
+    # The third messages it before its first call ended, and the log shows that call as failed since an `exited`.
+    ("rocket-pr-43", lines[missed], [acts[0], mere], [CALL], [(CALL, None, "completed", "finished"), step]),
+):
+    seen = spawn_and_leave(session, [tells(item) for item in story])
+    recorded = [record["item"]["id"] for record in agent_driver.load_meta(session)["subagents"].values()]
+    if recorded != held:
+        raise SystemExit(session + " recorded " + repr(recorded))
+    if session == "rocket-pr-43":
+        seen = agent_driver.EventLog(agent_driver.log_path(session)).append(session, "state", {"state": "exited"})["seq"]
+    script.write_text("\n".join(lines[:missed] + [listing] + lines[missed + 1 : listed]
+        + answered_with(4, [dict(turn, completedAt=SENT - 2)]) + lines[limits : limits + 2] + told) + "\n")
+    driver = CodexDriver.reattach(session, **argvs(script))
+    settled(driver, "idle")
+    calls = [(e["item"], e.get("parent"), e.get("status"), e.get("output")) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
+    if calls != want or len(asked("thread/turns/list")) != 2 or agent_driver.load_meta(session)["subagents"] != {}:
+        raise SystemExit(session + " logged " + repr(calls) + " and recorded " + repr(agent_driver.load_meta(session)))
+    seen = driver.log.seq
+    driver.background_commands()
+    driver.background_commands()
+    calls = [(e["type"], e["item"], e.get("parent"), e.get("output")) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
+    if calls != [("tool.start", LIVE, None, None), ("tool.end", "exec-live-9", LIVE, None), ("tool.end", LIVE, None, "built")]:
+        raise SystemExit(session + " logged the work of a later message as " + repr(calls))
+    driver.stop()
 print("ok")'
 
 probe "a restarted board drops a recorded subagent whose thread Codex no longer has, and ends the step it was on" '
