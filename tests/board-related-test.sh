@@ -478,7 +478,8 @@ assert(menu.hidden);
   look.look = async () => ({ unshown: "/s/a.log" });
   const binary = await peek("/s/a.log");
   assert(binary.endsWith(`</div>${pathLine("/s/a.log")}`) && !binary.includes(FILE_UNREAD));
-  // It sits left of the panel when it fits there, else above the row. A click on it opens the file.
+  // It sits left of the panel when it fits there, else above the row. One too tall for either side
+  // goes where there is more room and is cut to it. A click on it opens the file.
   const popup = el("filepeek"), panel = RELATED, opened = [];
   let at;
   const rowOf = file => {
@@ -487,13 +488,19 @@ assert(menu.hidden);
     return row;
   };
   const row = rowOf("/s/a.md");
-  Object.assign(popup, { offsetWidth: 440, offsetHeight: 200, hidden: true });
+  let tall;
+  Object.assign(popup, { offsetWidth: 440, hidden: true });
+  Object.defineProperty(popup, "offsetHeight", { get: () => Math.min(tall, parseFloat(popup.style.maxHeight) || Infinity) });
   Object.assign(PEEK, { node: row, path: row.dataset.file });
-  for (const [box, left, top] of [[{ left: 1000, top: 300, bottom: 320 }, "552px", "300px"],
-    [{ left: 1000, top: 800, bottom: 820 }, "552px", "690px"], [{ left: 300, top: 300, bottom: 320 }, "300px", "92px"]]) {
-    at = box;
+  for (const [height, box, left, top, most] of [
+    [600, { left: 300, top: 500, bottom: 520 }, "300px", "10px", "482px"],
+    [600, { left: 300, top: 300, bottom: 320 }, "300px", "328px", "562px"],
+    [200, { left: 1000, top: 300, bottom: 320 }, "552px", "300px", ""],
+    [200, { left: 1000, top: 800, bottom: 820 }, "552px", "690px", ""],
+    [200, { left: 300, top: 300, bottom: 320 }, "300px", "92px", "282px"]]) {
+    [tall, at] = [height, box];
     await showPeek(row);
-    assert.deepEqual([popup.hidden, popup.style.left, popup.style.top], [false, left, top]);
+    assert.deepEqual([popup.hidden, popup.style.left, popup.style.top, popup.style.maxHeight], [false, left, top, most]);
   }
   popup.dispatchEvent({ type: "click", target: { closest: sel => (sel === "[data-chipact]" ? { dataset: { chipact: "open" } } : null) } });
   assert.deepEqual(opened, ["/s/a.md"]);

@@ -812,10 +812,11 @@ async function showPeek(node) {
   const box = el("filepeek"), at = node.getBoundingClientRect();
   box.innerHTML = peekHTML(path, look, isChip(node), pic, url);
   box.classList.toggle("pic", !!pic);
-  box.style.width = "";
+  box.style.width = box.style.maxHeight = "";
   box.hidden = false;
   const room = { above: at.top - PEEK_GAP - PEEK_EDGE, below: innerHeight - at.bottom - PEEK_GAP - PEEK_EDGE };
-  let above = room.above >= box.offsetHeight;
+  // Above when it fits there, else below. When it fits on neither side, where there is more room.
+  let above = room.above >= Math.min(box.offsetHeight, room.below);
   // Left of the panel when the popup fits there, so it does not cover the rows around this one.
   const left = at.left - PEEK_GAP - PEEK_EDGE, beside = source && left >= box.offsetWidth;
   if (pic) {
@@ -838,6 +839,7 @@ async function showPeek(node) {
     box.style.top = `${Math.max(PEEK_EDGE, Math.min(at.top, innerHeight - box.offsetHeight - PEEK_EDGE))}px`;
     return;
   }
+  if (!pic) box.style.maxHeight = `${above ? room.above : room.below}px`;
   box.style.left = `${Math.max(PEEK_EDGE, Math.min(at.left, innerWidth - box.offsetWidth - PEEK_EDGE))}px`;
   box.style.top = `${above ? at.top - box.offsetHeight - PEEK_GAP : at.bottom + PEEK_GAP}px`;
 }
