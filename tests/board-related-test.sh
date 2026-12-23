@@ -445,19 +445,22 @@ assert(menu.hidden);
 // The popup on a row, for each kind of file.
 (async () => {
   const asked = [];
-  loadText = async (url, range) => { asked.push(range); return Array.from({ length: 40 }, (_, i) => `<${i}>`).join("\n") + "\n"; };
+  const answer = (status, text) => {
+    fetch = async (url, { headers }) => { asked.push(headers.Range); return { ok: status < 400, status, text: async () => text }; };
+  };
+  answer(206, Array.from({ length: 40 }, (_, i) => `<${i}>`).join("\n") + "\n");
   const look = { ...source, list: ["/s/a.md", "/s/a.log", "/s/a.html", "/s/a.mp4", "/s/a.pdf"], look: async () => ({ size: 9000 }) };
   const peek = async path => peekHTML(path, await artifactPeek(path, look), false);
   const start = await peek("/s/a.md"), end = await peek("/s/a.log");
   assert.match(start, /<pre class="wrap">&lt;0&gt;\n&lt;1&gt;/);
   assert(end.includes("&lt;39&gt;") && end.includes("&lt;28&gt;") && !end.includes("&lt;27&gt;"));
-  assert.deepEqual(asked, ["0-3999", "-4000"]);
+  assert.deepEqual(asked, ["bytes=0-3999", "bytes=-4000"]);
   assert.match(await peek("/s/a.html"), /<iframe sandbox="" /);
   assert.match(await peek("/s/a.mp4"), /<video /);
   for (const path of ["/s/a.pdf", "/s/unlisted.md"]) assert((await peek(path)).includes(`<p class="mono">${path}</p>`));
-  loadText = async () => "cut\r\none\rtwo\r\n";
+  answer(206, "cut\r\none\rtwo\r\n");
   assert.deepEqual((await artifactPeek("/s/a.log", look)).tail, ["one", "two"]);
-  loadText = async () => "";
+  answer(416, "");
   assert((await peek("/s/a.md")).includes(FILE_EMPTY));
   look.look = async () => ({ gone: FILE_UNREAD });
   assert((await peek("/s/a.md")).includes(FILE_UNREAD));
