@@ -604,11 +604,9 @@ function reviewChanges() {
 /* A suggested column change as what it does and, for one that says what belongs there, that note. */
 function reviewColumn(c) {
   const name = id => `“${esc((REVIEW.was.find(w => w.id === id) || {}).name || "")}”`, was = REVIEW.was.find(w => w.id === c.id);
-  if (c.op === "merge") {
-    const along = ((STATE && STATE.todos) || []).filter(t => t.category === c.id).length;
-    return [`Merge ${name(c.id)} into ${name(c.into)}`, along ? `${reviewCount(along, "card")} in it` : ""];
-  }
-  if (c.op === "remove") return [`Remove ${name(c.id)}`, "it is empty"];
+  const held = ((STATE && STATE.todos) || []).filter(t => t.category === c.id).length, holds = held ? `${reviewCount(held, "card")} in it` : "";
+  if (c.op === "merge") return [`Merge ${name(c.id)} into ${name(c.into)}`, holds];
+  if (c.op === "remove") return [`Remove ${name(c.id)}`, holds || "it is empty"];
   if (c.op === "add") return [`Add “${esc(c.name)}”`, "", c.note];
   return [c.name === was.name ? `Describe ${name(c.id)} better` : `Rename ${name(c.id)} to “${esc(c.name)}”`, "", c.note === was.note ? "" : c.note];
 }

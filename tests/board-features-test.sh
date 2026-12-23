@@ -2414,6 +2414,10 @@ closeInnermostView(true);
 console.log("escape", el("reviewdim").hidden, button());
 cat("review");
 console.log("again", sent.length, el("reviewdim").hidden);
+STATE.todos.push({ id: "5", title: "Late", prompt: "x", category: "dddd" });
+renderReview();
+console.log("filled", flat().match(/Remove 'Old'\|[^|]*/)[0]);
+STATE.todos.pop();
 tick("aaaa", false); tick("2", false);
 answer = { error: "the columns changed" };
 cat("applyreview"); cat("applyreview"); await settle();
@@ -2448,6 +2452,7 @@ JS
 	expect "ticked Apply 7 changes true" "and with it back the card is ticked again"
 	expect "escape true Show suggestions" "Escape shuts the sheet and keeps the suggestions"
 	expect "again 1 false" "which the bar's button opens again without asking Claude"
+	expect "filled Remove 'Old'|1 card in it" "a column to remove that got a card since says so"
 	expect "refused 2 the columns changed false Apply 5 changes" "a refused save is sent once and keeps the sheet as it was"
 	expect "applied apply Billing,Docs,Search 1:aaaa>nnnn,4:cccc>aaaa,3:cccc>bbbb" "only what is ticked is sent, and a merged column's other cards go along"
 	expect "said Columns updated. 1 card changed since and stayed true Review columns" "the toast says which cards stayed"

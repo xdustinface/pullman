@@ -293,8 +293,9 @@ def _why(raw: dict) -> str:
 def apply(payload: dict) -> dict:
     """Saves the user's picks of a review: the new `categories` and the `moves` between them.
 
-    Refused once the categories are no longer `was`, the ones the review read. Returns how many
-    cards were `skipped` because they changed since, and in `undo` the payload that reverses it.
+    Refused once the categories are no longer `was`, the ones the review read, or when one that
+    ends holds a card that no move takes out. Returns how many cards were `skipped` because they
+    changed since, and in `undo` the payload that reverses it.
     """
     moves = payload.get("moves")
     with _applying:
@@ -313,10 +314,18 @@ def apply(payload: dict) -> dict:
         ):
             raise ActionError("a card can only move into a category that stays")
         going = {c["id"]: c["name"] for c in was if c["id"] not in ids}
-        for card in todos.load():
-            if card["placed"] and card["category"] in going:
+        leaving = {m["id"]: m["from"] for m in moves}
+        ending = [c for c in todos.load() if c["category"] in going]
+        for card in ending:
+            if card["placed"]:
                 name = going[card["category"]]
                 raise ActionError(f"“{name}” holds a card you placed, so nothing was applied", 409)
+        for card in ending:
+            if leaving.get(card["id"]) != card["category"]:
+                name = going[card["category"]]
+                raise ActionError(
+                    f"“{name}” got a card since the review, so nothing was applied", 409
+                )
         settings.set_categories(wanted)
         try:
             made = todos.regroup(moves)

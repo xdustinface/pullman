@@ -2811,10 +2811,20 @@ print('malformed', [refused(lambda: ask('apply', was=was, categories=was, moves=
 print('names', refused(lambda: ask('apply', was=was, categories=[was[0], {**was[1], 'name': 'billing'}], moves=[]))[:3])
 print('placed', refused(lambda: ask('apply', was=was, categories=[was[0]], moves=[])).encode('ascii', 'ignore').decode())
 print('unchanged', where() == before, settings.categories() == was)
+# The last card is filed into the column before the call and put back after it.
+def late(column, **payload):
+    todos.file_unsorted(ids[5], column, categories.unsorted)
+    held = where(), settings.categories()
+    said = refused(lambda: ask('apply', **payload)).encode('ascii', 'ignore').decode()
+    print('late', said, held == (where(), settings.categories()))
+    todos.regroup([{'id': ids[5], 'from': column, 'to': 'gone'}])
+late('cccc', was=was, categories=wanted, moves=moves)
+late('eeee', was=was, categories=was[:4], moves=[{'id': ids[4], 'from': 'eeee', 'to': 'bbbb'}])
 todos.place(ids[2], 'bbbb')
 done = ask('apply', was=was, categories=wanted, moves=moves)
 print('applied', names(), where().replace(new, 'NEW'), done['skipped'])
 print('stale', refused(lambda: ask('apply', was=was, categories=was, moves=[])))
+late(new, **done['undo'])
 back = ask('apply', **done['undo'])
 print('undone', names(), where(), back['skipped'])
 
@@ -2853,8 +2863,11 @@ malformed ['400', '400', '400', '400', '400']
 names 400
 placed 409 Mine holds a card you placed, so nothing was applied
 unchanged True True
+late 409 Old got a card since the review, so nothing was applied True
+late 409 Manuals got a card since the review, so nothing was applied True
 applied Payments,Docs,Mine,Manuals,Search NEW bbbb bbbb* dddd* eeee gone 1
 stale 409 the columns changed in the meantime, so nothing was applied
+late 409 Search got a card since the review, so nothing was applied True
 undone Billing,Docs,Old,Mine,Manuals aaaa bbbb bbbb* dddd* eeee gone 0
 failed disk full True True
 fits [] []
