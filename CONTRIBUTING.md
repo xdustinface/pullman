@@ -124,7 +124,7 @@ The skills the board's buttons type live in `plugin/`, one per directory as `plu
 
 - A skill reads the board's settings, such as the trunk and the gate command, from `pullman context --json`. It never hard-codes a project's branch, gate or paths.
 - `${CLAUDE_PLUGIN_ROOT}` is replaced in a skill's text, but it is not set in the shell the Bash tool runs. A helper script goes in `plugin/bin/`, which is on that shell's `PATH` while the plugin is enabled.
-- To try a change, start a session with the plugin loaded from the clone: `claude --plugin-dir plugin`. An installed plugin is a copy and does not see your edits.
+- To try a change, start a session with the plugin loaded from the clone: `claude --plugin-dir plugin`. A plugin installed from a clone is read from that clone, so an edit there shows in the next session or after `/reload-plugins`. One installed from a git host is a copy.
 - `plugin.json` carries the same version as `pyproject.toml`. `tests/board-plugin-test.sh` checks that, the manifests and every skill's frontmatter.
 
 ## Commits and pull requests
