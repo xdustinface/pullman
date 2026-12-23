@@ -299,20 +299,28 @@ function needRow({ pr, todo, need, repo }) {
     + `<span class="chev" aria-hidden="true">›</span></button>`;
 }
 
+// When a busy session in the worktree refused `askAgain`, by its `api` and `pr`.
+const ASK_AGAIN_ARMED = new Map();
+
 /* Has pull request `pr`'s converge session ask its run's question again, through the board
-   whose API is at `api`. Kept alive past a page change, since another repo's row also leaves
-   for that repo. */
+   whose API is at `api`. A second press within `VIEW_SWITCH_FORCE_MS` of a refusal forces it.
+   Kept alive past a page change, since another repo's row also leaves for that repo. */
 async function askAgain(api, pr) {
   if (FIXTURE) return;
+  const key = `${api} ${pr}`;
+  const force = performance.now() - (ASK_AGAIN_ARMED.get(key) ?? -Infinity) < VIEW_SWITCH_FORCE_MS;
+  ASK_AGAIN_ARMED.delete(key);
   try {
     const res = await fetch(`${api}pr/ask-again`, {
       method: "POST",
       keepalive: true,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pr }),
+      body: JSON.stringify({ pr, force }),
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok || !body.ok) toast(body.error || `the question could not be asked again (${res.status})`, null, true);
+    if (res.ok && body.ok) return;
+    if (body.retry) ASK_AGAIN_ARMED.set(key, performance.now());
+    toast(body.error || `the question could not be asked again (${res.status})`, null, true);
   } catch (err) {
     toast(`the question could not be asked again: ${err}`, null, true);
   }

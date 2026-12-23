@@ -710,7 +710,8 @@ def ask_converge_again(
 
     Sends `text` to the session, bringing its conversation back first when it ended. Sends
     nothing to a session already asking, and refuses one that is busy, so a second click
-    or another window never types `text` twice.
+    or another window never types `text` twice. `force` in `payload` ends busy sessions in
+    the way of the converge, never the converge itself.
     """
     pr = pr_number(payload.get("pr"))
     run = (find_pull(pulls or [], pr) or {}).get("pr_run") or {}
@@ -730,7 +731,7 @@ def ask_converge_again(
             )
         result = session_action(
             repo_root,
-            {"pr": pr, "action": "reopen-converge"},
+            {"pr": pr, "action": "reopen-converge", "force": bool(payload.get("force"))},
             cwd=cwd,
             engine=engine,
             pulls=pulls,

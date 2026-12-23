@@ -1120,7 +1120,7 @@ class Drivers:
 
 sent, nested = [], []
 def opened(root, payload, cwd=None, engine=None, pulls=None, actions=None, drivers=None, prompt=None, restore=None):
-    sent.append((payload['action'], prompt == account_mover.REASK_PROMPT))
+    sent.append((payload['action'], payload['force'], prompt == account_mover.REASK_PROMPT))
     if nested == ['armed']:
         nested[0] = ask(Engine(), Drivers('idle'))
     return pullman.actions.common.ActionResult(ok=True, exit_code=0, message='opened', command=['rocket-pr-80-converge', prompt])
@@ -1128,9 +1128,9 @@ real = pr_sessions.session_action
 pr_sessions.session_action = opened
 
 stopped = {'number': 80, 'pr_run': {'stop': 'needs-input', 'at': 150.0}}
-def ask(engine, drivers, pull=stopped):
+def ask(engine, drivers, pull=stopped, **extra):
     try:
-        return pr_sessions.ask_converge_again(Path('/main'), {'pr': '80'}, account_mover.REASK_PROMPT,
+        return pr_sessions.ask_converge_again(Path('/main'), {'pr': '80', **extra}, account_mover.REASK_PROMPT,
             cwd=Path('$WORK'), engine=engine, pulls=[pull], drivers=drivers).message
     except pullman.actions.common.ActionError as exc:
         return 'refused ' + str(exc.status) + ' ' + str(exc)
@@ -1139,10 +1139,10 @@ for label, run in (('answered', {'stop': 'ready', 'at': 150.0}), ('running', {'s
                    ('stale', {'stop': 'needs-input', 'stale': True})):
     print(label, ask(Engine(), Drivers('idle'), {'number': 80, 'pr_run': run}))
 print('asking', ask(Engine(), Drivers('waiting_input')), '|', ask(Engine(MENU), Drivers()))
-print('busy', ask(Engine(), Drivers('working')), '|', ask(Engine('⏺ Reading'), Drivers()))
+print('busy', ask(Engine(), Drivers('working'), force=True), '|', ask(Engine('⏺ Reading'), Drivers(), force=True))
 print('nothing yet', sent, workflow.reasked('80'))
 print('idle', ask(Engine(), Drivers('idle')), workflow.reasked('80'))
-print('ended', ask(Engine(), Drivers()), '|', ask(Engine(RESTING), Drivers()))
+print('ended', ask(Engine(), Drivers()), '|', ask(Engine(RESTING), Drivers(), force=True))
 nested.append('armed')
 ask(Engine(), Drivers('idle'))
 print('twice', nested[0])
@@ -1170,7 +1170,7 @@ echo "$out" | contains -x "asking #80's converge already asks | #80's converge a
 	&& pass "a session already asking, in the agent view or at a terminal's menu, is sent nothing" \
 	|| fail "asking: $out"
 echo "$out" | contains -x "busy refused 409 #80's converge cannot be asked now: it is working | refused 409 #80's converge cannot be asked now: it is working" \
-	&& pass "and a busy one is refused, so the prompt never lands in its turn" || fail "busy: $out"
+	&& pass "and a busy one is refused however hard it is pressed, so the prompt never lands in its turn" || fail "busy: $out"
 echo "$out" | contains -x "nothing yet \[\] None" \
 	&& pass "none of those opened the session or recorded the stop" || fail "nothing yet: $out"
 echo "$out" | contains -x "idle #80's converge asks its question again 150.0" \
@@ -1180,8 +1180,8 @@ echo "$out" | contains -x "ended #80's converge asks its question again | #80's 
 	&& pass "an ended session and one resting at its terminal prompt are asked too" || fail "ended: $out"
 echo "$out" | contains -x "twice refused 409 #80's converge is being asked again already" \
 	&& pass "a second click while the first is sent is refused" || fail "twice: $out"
-echo "$out" | contains -x "sent \[('reopen-converge', True), ('reopen-converge', True), ('reopen-converge', True), ('reopen-converge', True)\]" \
-	&& pass "each ask brings the converge conversation back with the prompt to ask again" || fail "sent: $out"
+echo "$out" | contains -x "sent \[('reopen-converge', False, True), ('reopen-converge', False, True), ('reopen-converge', True, True), ('reopen-converge', False, True)\]" \
+	&& pass "each ask brings the converge conversation back with the prompt to ask again, forced only when the press was" || fail "sent: $out"
 echo "$out" | contains -x "typed \['ask again'\]" \
 	&& pass "the prompt is typed into the session as a command would be" || fail "typed: $out"
 

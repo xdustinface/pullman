@@ -6383,11 +6383,26 @@ fetch = async (url, opts) => { posted.push(`${url} ${opts.method} ${opts.keepali
   await askAgain("/b/x/api/", "5");
   console.log("posted", posted[0]);
   console.log("toasts", toasts.join(" | "));
+  const busy = { ok: false, status: 409, json: async () => ({ error: "busy. Press again", retry: true }) };
+  const done = { ok: true, status: 200, json: async () => ({ ok: true }) };
+  posted.length = 0;
+  replies.push(busy, done, busy, busy, done);
+  let clock = performance.now();
+  performance.now = () => clock;
+  await askAgain("/b/x/api/", "5");
+  await askAgain("/b/x/api/", "6");
+  await askAgain("/b/x/api/", "5");
+  clock += VIEW_SWITCH_FORCE_MS;
+  await askAgain("/b/x/api/", "5");
+  await askAgain("/b/x/api/", "5");
+  delete performance.now;
+  console.log("forced", posted.map(p => JSON.parse(p.split(" ").pop())).map(b => `${b.pr}:${b.force}`).join(" "));
 })();
 '
 OUT=$(printf '%s' "$ASK_JS" | page_js - 2>&1)
-expect_bar 'posted /b/x/api/pr/ask-again POST true {"pr":"5"}' "asking again posts the pull request to that board, kept alive past the page change"
+expect_bar 'posted /b/x/api/pr/ask-again POST true {"pr":"5","force":false}' "asking again posts the pull request to that board, kept alive past the page change"
 expect_bar "toasts bad #5 is working | bad the question could not be asked again: Error: gone" "a refusal or a failure says why, and a success says nothing"
+expect_bar "forced 5:false 6:false 5:true 5:false 5:true" "a press soon after a refusal that may be overridden forces it, for that pull request only, and a later one asks again"
 
 section "Needs you lists this repo or every repo, a section per repo"
 SCOPE_JS='
