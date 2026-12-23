@@ -570,8 +570,8 @@ function showReview() {
   if (!REVIEW) return;
   renderReview();
   el("reviewdim").hidden = false;
-  // Not on Apply, since it can open while the reader is typing.
-  el("review-card").focus();
+  // The focus is not on Apply, since it can open while the reader is typing. A dialog over the sheet keeps it.
+  if (frontView() === "review") el("review-card").focus();
 }
 
 /* Shuts the sheet and keeps its suggestions, which the bar's button opens again. */

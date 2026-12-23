@@ -78,6 +78,19 @@
     <div class="link" id="link"></div>
   </div>
 
+  <!-- What Claude suggests to change about the task categories, drawn by `renderReview`. -->
+  <div class="composedim" id="reviewdim" hidden>
+    <div class="composecard wide catreview" id="review-card" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="review-head">
+      <div class="crhead"><b id="review-head"></b><span>Nothing changes until you apply. Cards you placed yourself are left alone.</span></div>
+      <div class="crbody" id="review-list"></div>
+      <div class="composeacts composefoot">
+        <span class="sp"></span>
+        <button class="rbtn" data-cat="dropreview">Cancel</button>
+        <button class="rbtn go" data-cat="applyreview" id="review-ok"></button>
+      </div>
+    </div>
+  </div>
+
   <!-- Writing a new task prompt, saved on disk so it is never lost. -->
   <div class="composedim" id="compose" hidden>
     <div class="composecard" id="compose-card" role="dialog" aria-modal="true" aria-label="New task">
@@ -116,19 +129,6 @@
         <span class="sp"></span>
         <button class="rbtn" id="todo-save" data-todo="add">Save</button>
         <button class="rbtn go" id="todo-start" data-todo="addstart">Start <span class="mono" data-keycap="start"></span></button>
-      </div>
-    </div>
-  </div>
-
-  <!-- What Claude suggests to change about the task categories, drawn by `renderReview`. -->
-  <div class="composedim" id="reviewdim" hidden>
-    <div class="composecard wide catreview" id="review-card" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="review-head">
-      <div class="crhead"><b id="review-head"></b><span>Nothing changes until you apply. Cards you placed yourself are left alone.</span></div>
-      <div class="crbody" id="review-list"></div>
-      <div class="composeacts composefoot">
-        <span class="sp"></span>
-        <button class="rbtn" data-cat="dropreview">Cancel</button>
-        <button class="rbtn go" data-cat="applyreview" id="review-ok"></button>
       </div>
     </div>
   </div>

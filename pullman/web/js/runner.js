@@ -432,7 +432,7 @@ document.addEventListener("input", ev => {
 });
 // The views that cover the board, innermost first, each with the element that shows it.
 // The machine drawer opens from the status bar, over the full-window views but under the palette.
-const FRONT_VIEWS = [["issueask", "issuedlg"], ["compose", "compose"], ["category", "catdim"], ["review", "reviewdim"], ["trash", "trashdim"],
+const FRONT_VIEWS = [["issueask", "issuedlg"], ["compose", "compose"], ["category", "catdim"], ["trash", "trashdim"], ["review", "reviewdim"],
   ["palette", "palette"], ["machine", "panel-machine"], ["settings", "settings"], ["runner", "runner"], ["issue", "issueview"], ["prview", "prview"]];
 
 /* The name of the view in front, or null when only the board shows. */

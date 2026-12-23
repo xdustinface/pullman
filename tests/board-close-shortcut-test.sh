@@ -42,6 +42,10 @@ closeAccounts = () => { closed.push("accounts"); ACCOUNT_OPEN = false; };
 shut(); el("palette").hidden = false; el("settings").hidden = false; ACCOUNT_OPEN = true; closed.length = 0;
 closeInnermostView(true); el("palette").hidden = true; closeInnermostView(true); closeInnermostView(true);
 console.log("accounts", closed.join(" "));
+todoAction = act => { closed.push(act); el(act === "close" ? "compose" : "trashdim").hidden = true; };
+shut(); el("reviewdim").hidden = false; closed.length = 0;
+for (const id of ["compose", "trashdim"]) { el(id).hidden = false; closeInnermostView(true); closed.push(frontView()); }
+console.log("over the review", closed.join(" "));
 console.log("ctrl", shortcutIs("close", { key: "w", code: "KeyW", ctrlKey: true }),
   shortcutIs("close", { key: "w", code: "KeyW", metaKey: true }));
 shut(); closed.length = 0; closeInnermostView(); console.log("board", closed.length);
@@ -53,6 +57,8 @@ JS
     fail "close shuts the pull request view under the machine drawer rather than the drawer in front of it: $OUT"
   printf '%s\n' "$OUT" | contains -xF "accounts palette accounts settings" ||
     fail "Escape does not close the palette, then the account list, then Settings under them: $OUT"
+  printf '%s\n' "$OUT" | contains -xF "over the review close review trashclose review" ||
+    fail "Escape shuts the column review under the composer or the trash rather than the dialog in front of it: $OUT"
   printf '%s\n' "$OUT" | contains -xF "ctrl false true" ||
     fail "close answers Ctrl-W, which is delete-word-backwards in the terminal: $OUT"
   printf '%s\n' "$OUT" | contains -xF "board 0" ||
