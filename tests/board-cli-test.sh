@@ -536,7 +536,8 @@ time.sleep(300)
     HOLDER=$!
     disown "$HOLDER"
     on_exit "kill $HOLDER 2>/dev/null"
-    for _ in $(seq 100); do [ -e "$T/held" ] && break; sleep 0.1; done
+    # A waiting `stop` can end the holder before it writes $T/held.
+    for _ in $(seq 100); do [ -e "$T/held" ] || ! kill -0 "$HOLDER" 2>/dev/null && break; sleep 0.1; done
 }
 
 URL="http://127.0.0.1:4321/?token=abcdefghijklmnop"
@@ -582,13 +583,19 @@ start_holder "$URL"
 wait "$asked" && [ "$(cat "$T/opened" 2>/dev/null)" = "$URL" ] && pass "open waits for a board that is mid-restart" ||
     fail "open in the restart gap: $(cat "$T/gap.out")"
 in_repo stop >/dev/null
+# A stop that waits for the URL takes the whole gap, so a long gap tells it from a slow machine.
 began=$SECONDS
-in_repo stop >"$T/gap.out" &
+(cd "$GHREPO" && PYTHONPATH="$BOARD" exec python3 -c '
+import sys
+from pullman import commands
+commands.RESTART_GAP_SECONDS = 60.0
+sys.exit(commands.main(["stop"]))
+') >"$T/gap.out" 2>&1 &
 asked=$!
 sleep 1
 start_holder ""
 wait "$asked" && contains "stopped the board named rocket-app (pid $HOLDER)" <"$T/gap.out" &&
-    [ $((SECONDS - began)) -lt 5 ] && pass "and so does stop, without waiting for its URL" || fail "stop in the restart gap took $((SECONDS - began))s: $(cat "$T/gap.out")"
+    [ $((SECONDS - began)) -lt 30 ] && pass "and so does stop, without waiting for its URL" || fail "stop in the restart gap took $((SECONDS - began))s: $(cat "$T/gap.out")"
 
 section "a bare pullman still serves, and stop ends it"
 
