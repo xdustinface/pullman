@@ -438,22 +438,24 @@ function settingsSections() {
         id: "accounts", label: "Agent accounts", help: "Which account sessions run on, and how much of each account's limits is used.",
         off: { why: "Accounts are turned off in this board's config.", fix: SETTINGS_FIX.accounts } })] },
     { id: "lanes", group: "Machine", label: "Build lanes", blurb: "How many builds may run at once on this machine.", rows: lanesRows() },
-    { id: "general", group: "Repository", label: "General", blurb: "Permissions for your sessions in this repo.", rows: [promptsRow(null, s, now)] },
+    { id: "general", group: "Repository", label: "General", blurb: "Choose how sessions work and which branches this board tracks.", rows: [promptsRow(null, s, now)] },
     { id: "coordinator", group: "Repository", label: "Coordinator", keywords: "merge agent",
       blurb: "Only for you in this repo.", rows: [...(feature("coordinator") ? [settingRow({
         id: "coordinator-model", label: "Next fresh conversation", help: "Running and resumed sessions keep their model.",
         control: jobSummary("coordinator", "repo") + '<button class="linkbtn" data-job="coordinator">Change in Models →</button>',
       })] : []), merge] },
+    ...configurationSections(),
     ...(HOSTED ? barOrder().map(board => ({ ...repoPage(board, now), group: "Repo shortcuts" })) : []),
   ];
 }
 
 /* The section on screen. Appearance stands in for a repo's page until the bar lists that repo,
-   and for Board layout while `[github]` is off. */
+   for Board layout while `[github]` is off, and for a configuration section with no keys. */
 function shownSection() {
   const unlisted = HOSTED && SETTINGS_SECTION.startsWith(repoSection(""))
     && !barOrder().some(b => repoSection(b.name) === SETTINGS_SECTION);
-  return unlisted || (SETTINGS_SECTION === "layout" && !feature("github")) ? "appearance" : SETTINGS_SECTION;
+  const empty = Object.hasOwn(FILE_SECTIONS, SETTINGS_SECTION) && !sectionKeys(SETTINGS_SECTION).length;
+  return unlisted || empty || (SETTINGS_SECTION === "layout" && !feature("github")) ? "appearance" : SETTINGS_SECTION;
 }
 
 const SETTINGS_ICONS = {
@@ -472,7 +474,7 @@ const searchText = text => text.replace(/’/g, "'").replace(/\s+/g, " ").trim()
 
 /* What a section says on screen, plus its keywords. */
 function sectionText(x) {
-  const drawn = [x.group || "Personal", x.label, x.keywords, ...(x.rows || []), x.pane ? x.pane() : ""];
+  const drawn = [x.group || "Personal", x.label, x.keywords, configurationKeywords(x.id), ...(x.rows || []), x.pane ? x.pane() : ""];
   return searchText(unesc(drawn.join(" ").replace(/<[^>]*>/g, " ")));
 }
 
@@ -518,8 +520,9 @@ function renderSettings() {
   const current = sections.find(x => x.id === shown);
   const nav = settingsNavigation(sections, current);
   const pane = `<h1>${esc(current.label)}</h1><p class="blurb">${esc(current.blurb)}</p>`
-    + (current.rows ? `<div class="rows">${current.rows.join("")}</div>` : current.pane());
+    + (current.rows ? `<div class="rows">${current.rows.join("")}</div>` : current.pane()) + configurationPane(current.id);
   if (nav + pane === SETTINGS_DRAWN) return;
+  if (document.activeElement?.dataset?.fileKey && !FILE_EDIT.busy && sectionKeys(current.id).includes(document.activeElement.dataset.fileKey)) return;
   SETTINGS_DRAWN = nav + pane;
   // A limit read meanwhile redraws the accounts, which must not lose a half-pasted code.
   const typed = el("acct-code"), code = typed && typed.value, focused = typed && typed === document.activeElement;
@@ -547,6 +550,10 @@ function openSettings(section) {
     SETTINGS_PALETTES = Object.fromEntries(Object.keys(SETTINGS_INITIAL)
       .filter(key => settingAt(key).name === "palette").map(key => [key, ownPalette(key)]));
     PERSONAL_SCOPE = "repo";
+    // Refresh externally edited files on reopen, keeping any unsaved work.
+    if (!FILE_EDIT.busy && Object.values(FILE_EDIT.drafts).every(d => !Object.keys(d).length)) {
+      Object.assign(FILE_EDIT, { view: null, targets: {}, error: "", saved: "" });
+    }
     el("settings-search").value = "";
     // A terminal left focused under the view would take every key pressed in Settings.
     const focused = document.activeElement;

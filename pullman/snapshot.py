@@ -19,6 +19,7 @@ from pathlib import Path
 from . import (
     backends,
     backlog,
+    config_editor,
     conversations,
     coordinator,
     efforts,
@@ -665,6 +666,9 @@ class Board:
                 # the page never offers an option that would be ignored.
                 "settings": {
                     "personal": settings.personal(),
+                    "configuration": list(config_editor.fields_for(self.cfg))
+                    if self.cfg.source
+                    else [],
                     "coordinator_model": self.cfg.coordinator and self.cfg.coordinator.model,
                     "converge_model": self.cfg.converge.model,
                     "model": settings.model(),

@@ -1,4 +1,7 @@
 # Every key Pullman reads, with its default.
+# In Settings > Repository, search by key to edit common fields. Project edits
+# this file. Only me writes your personal file. Review each diff before saving,
+# then restart the board. Pullman never commits the changes.
 #
 # Copy this to your repo root as `.pullman.toml`, or keep it out of the repo as
 # `~/.config/pullman/<repo>.toml`, where `<repo>` is the main checkout's directory
