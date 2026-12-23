@@ -235,13 +235,14 @@ section "the pullman command the plugin brings"
 
 # Each Pullman it can find prints its own name.
 P="$PULLMAN_TEST_HOME/finds"
-mkdir -p "$P/clone/plugin/bin" "$P/clone/bin" "$P/alone/bin" "$P/path" "$P/reads" "$P/board/pullman" "$P/cwd" "$P/state" "$P/stale"
+mkdir -p "$P/clone/plugin/bin" "$P/clone/bin" "$P/alone/bin" "$P/path" "$P/reads" "$P/board/pullman" "$P/cwd/bin" "$P/state" "$P/stale"
 cp "$ROOT/plugin/bin/pullman" "$P/clone/plugin/bin/"
 cp "$ROOT/plugin/bin/pullman" "$P/alone/bin/"
 printf '#!/usr/bin/env python3\nimport json, sys\nprint("clone", *sys.argv[1:])\n' >"$P/clone/bin/pullman"
 printf '#!/bin/bash\necho "path $*"\n' >"$P/path/pullman"
 printf '#!/bin/bash\nread -r line\necho "read $line"\n' >"$P/reads/pullman"
-chmod +x "$P/clone/bin/pullman" "$P/path/pullman" "$P/reads/pullman"
+printf '#!/bin/bash\necho "ran a pullman from the current directory"\n' | tee "$P/cwd/pullman" >"$P/cwd/bin/pullman"
+chmod +x "$P/clone/bin/pullman" "$P/path/pullman" "$P/reads/pullman" "$P/cwd/pullman" "$P/cwd/bin/pullman"
 touch "$P/board/pullman/__init__.py" "$P/board/pullman/__main__.py"
 printf 'import json, sys\ndef main():\n    print("board", *sys.argv[1:])\n' >"$P/board/pullman/cli.py"
 # Each case that starts Python has a `PYTHONPATH` that leads to this file.
@@ -259,6 +260,12 @@ OUT=$(echo "a key" | found "$P/alone/bin:$P/reads:$P/path" "$P/alone/bin/pullman
 [ "$OUT" = "read a key" ] && pass "and the one on PATH reads what the caller pipes in" || fail "PATH stdin: $OUT"
 [ "$(found "$P/clone/plugin/bin" "$P/clone/plugin/bin/pullman" PYTHONPATH=.)" = "clone context a b" ] &&
     pass "and then to the clone the plugin sits in, with nothing from the current directory" || fail "clone third"
+for relative in "" . bin; do
+    [ "$(found "$relative:$P/path" "$P/clone/plugin/bin/pullman")" = "path context a b" ] &&
+        [ "$(found "$relative" "$P/clone/plugin/bin/pullman")" = "clone context a b" ] &&
+        pass "a PATH entry of '$relative' runs nothing from the current directory" ||
+        fail "PATH entry '$relative': $(found "$relative:$P/path" "$P/clone/plugin/bin/pullman")"
+done
 for copy in one two; do
     mkdir -p "$P/$copy/bin" "$P/$copy/.claude-plugin"
     cp "$ROOT/plugin/bin/pullman" "$P/$copy/bin/"
