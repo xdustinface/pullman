@@ -167,7 +167,7 @@ function holdsOwnAnswer() {
   const requests = AGENT_VIEW ? agentPending(AGENT_VIEW.m) : [];
   if (requests.some(r => Object.values((AGENT_VIEW.asks[r.request] || {}).own || {}).some(typed))) return true;
   const needs = ((coordState() || {}).report || {}).needs_you || [];
-  return needs.some(n => !COORD_ANSWERED.has(coordKey(n)) && typed(COORD_OWN.get(coordKey(n))));
+  return needs.some(n => coordAnswered(n) == null && typed(COORD_OWN.get(coordKey(n))));
 }
 
 /* Whether a reload now would interrupt typing, stop an upload, empty an open form or lose a

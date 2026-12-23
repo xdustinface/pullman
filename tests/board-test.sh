@@ -7056,7 +7056,8 @@ const field = (value, { shown = true, drafts = false } = {}) => ({ value, getCli
   coordinator = { report: { needs_you: [need, { pr: 413, question: "And this?" }] } };
   COORD_OWN.set(coordKey(need), "after the release");
   console.log("coordinator tab", await ask());
-  COORD_ANSWERED.set(coordKey(need), "after the release");
+  // Answered in another tab, so the text left here no longer counts.
+  need.answered = "Yes";
   PRVIEW = PRVIEW_BUILT = "work:coordinator";
   el("start-cmd").hidden = true;
   el("cv-msg").value = "after the release";
