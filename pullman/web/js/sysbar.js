@@ -803,6 +803,7 @@ async function showOnBar(name, shown) {
   board.hidden = !shown;
   if (shown && HOST_PEEK && HOST_PEEK.name === name) HOST_PEEK = null;
   drawSysbar();
+  renderSettings();
   if (!FIXTURE) {
     await postJson(`${HOSTED.root}host/api/hidden`, { name, hidden: !shown }, `${name} could not be ${shown ? "shown" : "hidden"}`);
   }

@@ -3180,7 +3180,7 @@ div.agworkh:hover { background: none; }
 .paddbar .btn { display: inline-flex; align-items: center; gap: 7px; }
 .paddbar svg { width: 14px; height: 14px; }
 .srow.off .lbl { color: var(--mut); }
-.srow .rbtn:disabled { opacity: .45; cursor: default; }
+:is(.srow, .addrepo) .rbtn:disabled { opacity: .45; cursor: default; }
 
 .linkbtn { border: 0; padding: 0; background: none; color: var(--accent); font: inherit; font-size: 11px;
   cursor: pointer; white-space: nowrap; }
