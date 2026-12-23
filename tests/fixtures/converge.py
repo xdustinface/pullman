@@ -579,8 +579,10 @@ ORPHANS = [
 ]
 
 
-def crashed(provider):
+def crashed(provider, disk_full=False):
     """A board that died mid-run leaves a log whose run and request nobody can answer."""
+    from unittest.mock import patch
+
     parent = Parent(provider)
     calls = []
     host = converge.Host(parent, root, "41", lambda _listener: Orphan(calls), None)
@@ -602,7 +604,14 @@ def crashed(provider):
         )
     parent._emit("approval.request", turn="t", request="flow-i-1-7", kind="command")
     parent._emit("approval.request", turn="t", request="own", kind="command")
-    host.attach("c1", seen=rejoined(parent) if provider == agents.ANTIGRAVITY else None)
+    seen = rejoined(parent) if provider == agents.ANTIGRAVITY else None
+    refusal = OSError("disk full") if disk_full else None
+    with patch("pullman.converge.write_json", wraps=converge.write_json, side_effect=refusal):
+        host.attach("c1", seen=seen)
+    assert converge.of(parent) is host
+    assert converge.hosted(parent.session, "c1")["stop"] == (
+        "running" if disk_full else "interrupted"
+    )
     events = parent.log.read(before)
     # The roles that could not be stopped stay recorded, each with a notice.
     assert host.saved["roles"] == roles[:-1]
@@ -662,6 +671,7 @@ def crashed(provider):
 
 for provider in (agents.CODEX, agents.ANTIGRAVITY):
     crashed(provider)
+    crashed(provider, disk_full=True)
 
 
 def leftovers():
