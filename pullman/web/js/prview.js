@@ -2008,19 +2008,33 @@ async function backlogAdd() {
   renderBacklog();
 }
 
+/* Runs one of the drawer's buttons. A save returns whether the board stored it. */
 async function backlogAction(what, id) {
   if (what === "sent") { BACKLOG_SENT_OPEN = !BACKLOG_SENT_OPEN; renderBacklog(); return; }
-  if (what === "edit") { BACKLOG_EDITING = id; renderBacklog(); return; }
+  if (what === "edit") {
+    const open = document.querySelector("[data-bl-box]");
+    // Opening another row removes this field, and a save that waits for its file with it.
+    if (open && open.held) {
+      const next = async () => { if (await backlogAction("save", open.dataset.blBox)) await backlogAction("edit", id); };
+      open.release();
+      if (!awaitsFiles(open, next)) await next();
+      return;
+    }
+    BACKLOG_EDITING = id;
+    renderBacklog();
+    return;
+  }
   if (what === "canceledit") { BACKLOG_EDITING = null; renderBacklog(); return; }
   if (what === "add") { await backlogAdd(); return; }
   if (what === "save") {
     const box = document.querySelector(`[data-bl-box="${CSS.escape(id)}"]`);
-    if (box && box.holdFor(document.querySelector("[data-bl=save]"), () => backlogAction(what, id))) return;
+    if (box && box.holdFor(document.querySelector("[data-bl=save]"), () => backlogAction(what, id))) return false;
     const prompt = ((box && box.value) || "").trim();
-    if (!prompt) { toast("write the prompt first", null, true); return; }
-    BACKLOG_EDITING = null;
-    if (await backlogPost({ action: "edit", id, prompt })) renderBacklog();
-    return;
+    if (!prompt) { toast("write the prompt first", null, true); return false; }
+    if (!await backlogPost({ action: "edit", id, prompt })) return false;
+    if (BACKLOG_EDITING === id) BACKLOG_EDITING = null;
+    renderBacklog();
+    return true;
   }
   if (what === "up" || what === "down") {
     if (await backlogPost({ action: "move", id, delta: what === "up" ? -1 : 1 })) renderBacklog();

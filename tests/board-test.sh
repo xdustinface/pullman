@@ -3488,13 +3488,33 @@ console.log("rows", el("pv-backlog").innerHTML.split(`class="filechip" data-file
   box.value = "next";
   await backlogAdd();
   console.log("pasted", box.value === "next ");
+  const row = Object.assign(document.createElement("prompt-field"), { value: "new a", release() { this.held = null; } });
+  row.dataset.blBox = "a";
+  globalThis.CSS = { escape: s => s };
+  document.querySelector = sel => (sel.startsWith("[data-bl-box") ? row : null);
+  BACKLOG_DATA.items.push({ id: "c", prompt: "then this" });
+  for (const stored of [false, true]) {
+    posted.length = 0;
+    backlogPost = async payload => { posted.push(payload); return stored; };
+    BACKLOG_EDITING = "a";
+    row.holdFor = (button, go) => { row.held = {}; landed = go; return true; };
+    await backlogAction("save", "a");
+    await backlogAction("edit", "c");
+    const waits = BACKLOG_EDITING === "a" && !posted.length;
+    row.release();
+    row.holdFor = () => false;
+    await landed();
+    console.log("switch", waits, posted.map(p => `${p.action} ${p.id} ${p.prompt}`).join(), BACKLOG_EDITING);
+  }
 })();
 JS
 )
     [ "$OUT" = "rows 2
 add true 1 true true
-pasted true" ] \
-        && pass "the backlog shows a file as a chip, and Add waits for one on its way and then empties its box, but not of one pasted since" \
+pasted true
+switch true edit a new a a
+switch true edit a new a c" ] \
+        && pass "the backlog shows a file as a chip, Add and Save wait for one on its way, and Edit on another row waits for the save" \
         || fail "backlog files: $OUT"
 fi
 grep -q 'window.addEventListener(type, refuseStrayFile)' "$PKG/web/js/boot.js" \
