@@ -175,6 +175,9 @@ function isWriting() {
   if (document.querySelector("[data-attaching]") || [...CHIPS.values()].some(c => c.state === "sending")) return true;
   if (PROMPTS_HELD || TOAST_STAYS) return true;
   if (holdsOwnAnswer()) return true;
+  // Hidden behind the coordinator's terminal or another tab, these boxes keep their text.
+  // The markup of a closed view stays in the page, but its text can never come back.
+  if (PRVIEW_BUILT && (startCardUsed() || el("cv-msg")?.value.trim())) return true;
   return [...document.querySelectorAll(WRITING_BOXES)].some(box =>
     box.value.trim() && box.getClientRects().length && !box.matches(DRAFT_BOXES) && !box.closest(".xterm"));
 }

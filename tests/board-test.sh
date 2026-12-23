@@ -6981,6 +6981,16 @@ const field = (value, { shown = true, drafts = false } = {}) => ({ value, getCli
   COORD_OWN.set(coordKey(need), "after the release");
   console.log("coordinator tab", await ask());
   COORD_ANSWERED.set(coordKey(need), "after the release");
+  PRVIEW = PRVIEW_BUILT = "work:coordinator";
+  el("start-cmd").hidden = true;
+  el("cv-msg").value = "after the release";
+  console.log("hidden message", await ask());
+  el("cv-msg").value = "";
+  el("start-text").value = "start with the tests";
+  console.log("hidden start card", await ask());
+  // A closed view leaves its markup in the page.
+  el("cv-msg").value = "after the release";
+  PRVIEW = PRVIEW_BUILT = null;
   boxes = [field(""), field("shut", { shown: false }), field("kept", { drafts: true })];
   unchanged = true;
   console.log("done", await ask(), await ask());
@@ -6998,6 +7008,8 @@ expect_bar "uploading 0" "nor one with a file on its way"
 expect_bar "attaching 0" "nor one with a file on its way into a terminal or a plain text box"
 expect_bar "agent tab 0" "nor one with an own answer to an agent on a question tab that is not open"
 expect_bar "coordinator tab 0" "nor one with such an answer to the coordinator"
+expect_bar "hidden message 0" "nor one with a message to the coordinator behind its terminal"
+expect_bar "hidden start card 0" "nor one with a first message on a start card behind another tab"
 expect_bar "done 1 1" "it reloads once when the writing is done, even if the board has nothing new to say"
 
 section "the repo tabs stay above every view, in an order of the reader's own"
