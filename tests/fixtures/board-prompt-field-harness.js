@@ -191,6 +191,12 @@ const drop = (f, ...files) => f.attach({ files, getData: () => "" }, false);
 const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
 
 (async () => {
+  shown = null;
+  const saved = new PromptField();
+  saved.innerHTML = "run the tests";
+  saved.connectedCallback();
+  saved.value = "run them twice";
+  check("a field remembers the text it was drawn with", saved.defaultValue === "run the tests" && saved.value === "run them twice", saved.defaultValue);
   const worded = newField();
   worded.placeholder = "Continue the conversation.";
   check("a new placeholder shows and names the field",

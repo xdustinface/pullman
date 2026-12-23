@@ -263,6 +263,8 @@ class PromptField extends HTMLElement {
     this.setAttribute("aria-multiline", "true");
     this.placeholder = this.placeholder;
     this.value = this.textContent;
+    // What it was drawn with, as a text box has it.
+    this.defaultValue = this.value;
     this.addEventListener("beforeinput", ev => this.beforeInput(ev));
     this.addEventListener("input", ev => { if (!ev.isComposing) this.settle(ev.inputType); });
     this.addEventListener("compositionstart", () => { this.keepCaret(); this.composing = true; });
