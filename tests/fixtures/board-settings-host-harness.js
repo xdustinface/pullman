@@ -171,6 +171,16 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
     pane().includes("board is not running. Open the repo from its tab") && nav().includes(">stopped<"), null);
   openSettings("repo/not-listed-yet");
   check("a repo the host has not listed yet keeps its page for when it does", SETTINGS_SECTION === "repo/not-listed-yet", SETTINGS_SECTION);
+  STATE.settings.personal = personalChange(STATE.settings.personal, "repo", { labels: "flat" });
+  PERSONAL_SCOPE = "all";
+  await pick("mode", "system");
+  await pick("labels", "themed");
+  check("Appearance stands in for it and saves its picks for the chosen scope",
+    JSON.stringify(posted) === '[["/b/rocket/api/settings",{"personal":{"mode":"system"},"scope":"all"}],'
+      + '["/b/rocket/api/settings",{"personal":{"labels":"themed"},"scope":"all"}]]'
+      && SETTINGS_SECTION === "repo/not-listed-yet", posted.splice(0));
+  check("and previews that scope", document.documentElement.getAttribute("data-labels") === "themed",
+    document.documentElement.getAttribute("data-labels"));
 
   // -- a damaged shared file -----------------------------------------------------
   answer = { ok: false, status: 409, json: async () => ({ error: "the board cannot read /state/.host/settings.json (it is not valid JSON)." }) };

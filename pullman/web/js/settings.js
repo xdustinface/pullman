@@ -443,6 +443,13 @@ function settingsSections() {
   ];
 }
 
+/* The section on screen. Appearance stands in for a repo's page until the bar lists that repo. */
+function shownSection() {
+  const missing = HOSTED && SETTINGS_SECTION.startsWith(repoSection(""))
+    && !barOrder().some(b => repoSection(b.name) === SETTINGS_SECTION);
+  return missing ? "appearance" : SETTINGS_SECTION;
+}
+
 const SETTINGS_ICONS = {
   appearance: "M12 3a9 9 0 1 0 0 18c3 0-1-5 2-5h3a5 5 0 0 0 4-5c0-4-4-8-9-8ZM7 11h1m2-4h1m4 1h1",
   agents: "M5 7h14v12H5zM12 3v4m-4 5h1m6 0h1M2 11v4m20-4v4",
@@ -493,7 +500,8 @@ function renderSettings() {
   const node = el("settings");
   if (!node || node.hidden || !STATE) return;
   const sections = settingsSections();
-  const current = sections.find(x => x.id === SETTINGS_SECTION) || sections[0];
+  const shown = shownSection();
+  const current = sections.find(x => x.id === shown);
   const nav = settingsNavigation(sections, current);
   const pane = `<h1>${esc(current.label)}</h1><p class="blurb">${esc(current.blurb)}</p>`
     + (current.rows ? `<div class="rows">${current.rows.join("")}</div>` : current.pane());
@@ -686,7 +694,7 @@ function settingsAction(act) {
     el("settings-body").scrollTop = 0;
   } else if (what === "pick") {
     const key = act.dataset.key, value = act.dataset.value;
-    if (SETTINGS_SECTION === "appearance" && ["mode", "palette", "labels", "density"].includes(key) && boardSetting("personal")) {
+    if (shownSection() === "appearance" && ["mode", "palette", "labels", "density"].includes(key) && boardSetting("personal")) {
       return savePersonal({ [key]: value });
     }
     const current = settingAt(key).name === "palette" ? ownPalette(key) : settingsNow()[key];

@@ -252,7 +252,7 @@ function labelTone(name) {
 function previewSettings() {
   const layers = boardSetting("personal");
   if (!layers) return;
-  const editing = !el("settings").hidden && SETTINGS_SECTION === "appearance";
+  const editing = !el("settings").hidden && shownSection() === "appearance";
   const p = personalValues(editing ? PERSONAL_SCOPE : "repo", layers);
   const held = BOARD_SETTING_HELD.has("personal");
   const mode = editing || held ? p.mode || "system" : boardSetting("mode");
