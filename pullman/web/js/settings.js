@@ -298,14 +298,15 @@ function paletteRow(repo, now) {
 }
 
 /* The colour the repo's file sets, or no row when it sets none. */
-function accentRows(state) {
+function accentRows(repo, state) {
   const accent = (state.project || {}).accent || {};
   if (!accent.day && !accent.night) return [];
+  const override = repo ? "open this repo to override it in its Appearance" : "override it in Appearance";
   return [settingRow({
     id: "accent", label: "Project colour",
     help: "Part of the project's identity, so it lives in the repo's file. It replaces the theme's own accent.",
     control: `<span class="mono t-mut">${esc([accent.day && `${accent.day} day`, accent.night && `${accent.night} night`].filter(Boolean).join(", "))}</span>`,
-    meta: [`${fromConfig("[theme] accent_day, accent_night")}, override it in Appearance`],
+    meta: [`${fromConfig("[theme] accent_day, accent_night")}, ${override}`],
   })];
 }
 
@@ -363,7 +364,7 @@ function repoPage(board, now) {
   }
   const s = state.settings || {};
   return { ...page, blurb: "What applies to this repo alone, kept with its board.",
-    rows: [paletteRow(repo, now), ...accentRows(state), promptsRow(repo, s, now), ...workflowRows(repo, s, now)] };
+    rows: [paletteRow(repo, now), ...accentRows(repo, state), promptsRow(repo, s, now), ...workflowRows(repo, s, now)] };
 }
 
 function shortcutsPane() {

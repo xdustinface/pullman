@@ -69,6 +69,7 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
   check("this repo's page holds its theme, colour, prompts, Tasks tab and coordinator",
     SETTINGS_SECTION === "repo/rocket" && ["Theme", "Project colour", "Permission prompts", "Task columns", "Task categories",
       "Claude files new cards", "Coordinator merges"].every(w => pane().includes(`>${w}<`)), SETTINGS_SECTION);
+  check("and says Appearance overrides the project colour", pane().includes(", override it in Appearance"), pane());
   await pick("palette", "heather");
   check("and saves with its own board", saved() === '[["/b/rocket/api/settings",{"palette":"heather"}]]', null);
   check("without touching another repo's", REPO_READS.get("cursors").state.settings.palette === "nord", null);
@@ -77,6 +78,8 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
   check("another repo's page shows that repo's values",
     picked("cursors/palette", "nord") && picked("cursors/prompts", "off") && picked("cursors/coordinator_merge", "off")
       && pane().includes("no task categories yet") && !pane().includes("Claude files new cards"), null);
+  check("and says to open that repo to override its project colour",
+    pane().includes("open this repo to override it in its Appearance") && !pane().includes(", override it in Appearance"), pane());
   check("the repo on screen keeps its own theme", settingsNow().palette === "heather", settingsNow().palette);
   await pick("cursors/palette", "umber");
   check("a change there goes to that repo's board", saved() === '[["/b/cursors/api/settings",{"palette":"umber"}]]', null);
