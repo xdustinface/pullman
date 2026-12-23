@@ -206,10 +206,12 @@ el("picview").addEventListener("click", ev => {
   } else if (!PICTURE.dragged && !ev.target.closest(".picfile, .picnone, .picdock, .pictools")) closePicture();
 });
 
-// Capture phase, since a media error does not bubble.
-el("picview").addEventListener("error", ev => {
+/* Puts the reason in place of a video that cannot be played. */
+function videoFailed(ev) {
   if (ev.target.tagName === "VIDEO") ev.target.outerHTML = `<p>${VIDEO_UNSHOWN}</p>`;
-}, true);
+}
+// Capture phase, since a media error does not bubble.
+for (const id of ["picview", "filepeek"]) el(id).addEventListener("error", videoFailed, true);
 
 el("picview").addEventListener("pointerdown", ev => {
   PICTURE.dragged = !!ev.target.closest(".picfile, .picnone");
