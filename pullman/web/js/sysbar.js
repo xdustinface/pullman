@@ -862,6 +862,12 @@ async function openRepo(name, hash = "", pick = null) {
   // Let a same-origin main window own the wait from the click, including any
   // stopped-board start. Its current tab and pop-out controls can then stop it.
   if (main) {
+    // An older page reads its hash only when it loads, so it is told the view directly.
+    if (hash && windowShows(main, name) && typeof main.requestRepoView !== "function") {
+      main.openViewForHash(hash);
+      main.focus();
+      return;
+    }
     let switchInMain;
     try { switchInMain = main.openRepo; } catch { /* The main window left this host. */ }
     if (typeof switchInMain === "function") {
@@ -915,9 +921,7 @@ async function openRepo(name, hash = "", pick = null) {
     if (PINNED) {
       // The main window shows it, so this one keeps its own repo.
       if (!main) { window.open(url("this"), "_blank"); return; }
-      // An open page reads its hash only when it loads, so it is told the view directly.
-      if (choice.hash && windowShows(main, name)) main.openViewForHash(choice.hash);
-      else main.location.href = url(windowNeedsScope(main));
+      main.location.href = url(windowNeedsScope(main));
       main.focus();
       return;
     }

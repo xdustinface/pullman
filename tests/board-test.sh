@@ -5984,9 +5984,13 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
   clearNavigation(false);
   const told = [];
   main.openViewForHash = hash => told.push(hash);
+  main.openRepo = (name, hash) => { main.location.href = `${repoUrl(name)}#${hash}`; };
   main.location = { pathname: repoUrl("cursors"), search: "" };
   openRepo("cursors", "pr=89");
   console.log("told", told.join(), location.href || main.location.href || "-");
+  main.requestRepoView = () => {};
+  main.openRepo = (name, hash) => console.log("current page", name, hash, told.length);
+  openRepo("cursors", "pr=90");
 })();
 '
 OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
@@ -6009,6 +6013,7 @@ expect_bar "switch true this=true all=false" "a window of one repo starts on its
 expect_bar "own pick /b/cursors/?needs=all#pr=88" "a repo it shows in the main window keeps that window's pick"
 expect_bar "all picked /b/cursors/#pr=88" "and never takes its own"
 expect_bar "told pr=89 -" "a repo the main window already shows is told the view, since only its hash would change"
+expect_bar "current page cursors pr=90 1" "while a current page takes the pick itself"
 OUT=$(printf '%s' "${SCOPE_JS/hosted=1/}" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "switch false " "a board on its own has no switch"
 
