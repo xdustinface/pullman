@@ -421,6 +421,8 @@ def refused():
         assert before == (len(sent), len(launched))
         return str(exc)
     raise SystemExit("sent into an unavailable worktree")
+second = home / "second"
+second.mkdir()
 for agent in ("antigravity", "codex", "claude"):
     if agent == "antigravity":
         # Google keeps the transcript. The session record alone names the folder.
@@ -447,6 +449,9 @@ for agent in ("antigravity", "codex", "claude"):
     assert gone in reopen_refused()
     pull["state"] = "OPEN"
     assert not resumable()
+    pull["worktree"] = str(second)
+    assert resumable() == (agent == "antigravity"), "only Antigravity resumes in another worktree"
+    del pull["worktree"]
     assert started_in() is None, "an open PR without its worktree starts normally"
     assert gone in reopen_refused()
     with patch.object(github, "view", unreachable):

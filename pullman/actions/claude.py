@@ -270,8 +270,11 @@ def conversation_age(
         path = None if found is None else _conversation_path(found, cid)
     if path is None:
         return None
+    agent = agents.of_conversation(cid)
+    # Antigravity resumes in the PR's current worktree, wherever it ran before.
+    movable = agent == agents.ANTIGRAVITY and cwd != home and cwd.is_dir()
     # `conversation_home` already checked the folder of a Claude conversation.
-    if not read_only and agents.of_conversation(cid) != agents.CLAUDE:
+    if not read_only and agent != agents.CLAUDE and not movable:
         ran_in = recorded_cwd(pr, kind, cid)
         if ran_in and not ran_in.is_dir():
             return None
