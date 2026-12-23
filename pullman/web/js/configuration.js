@@ -10,7 +10,7 @@ const FILE_SECTIONS = {
   resources: ["Process alerts", "Adjust resource warnings for this board on your machine."],
 };
 const FILE_FIELDS = {
-  "github.repo": ["general", "Repository", "GitHub owner and repository, such as acme/rocket."],
+  "github.repo": ["general", "Repository", "GitHub owner and repository, such as mintkite/rocket."],
   "github.trunk": ["general", "Base branch", "Pull requests targeting this branch are treated as independent."],
   "github.trunk_patterns": ["general", "Other base branches", "Patterns like release-* also count as base branches."],
   "accounts.enabled": ["general", "Show agent accounts", "Show account switching and usage on this board. Manage sign-ins in Accounts."],

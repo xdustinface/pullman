@@ -1610,7 +1610,7 @@ const FIXTURE_FIELDS = {
 };
 const FIXTURE_CONFIG = {
   ok: true, paths: { project: "/Users/dev/repo/.pullman.toml", personal: "~/.config/pullman/rocket.toml" },
-  project: { "github.repo": "acme/rocket", "github.trunk": "main", "github.required_checks": ["test", "lint"] },
+  project: { "github.repo": "mintkite/rocket", "github.trunk": "main", "github.required_checks": ["test", "lint"] },
   personal: { "coordinator.every_minutes": 20 },
   fields: Object.fromEntries(Object.entries(FIXTURE_FIELDS).map(([k, [value, local, choices = []]]) =>
     [k, { default: value, private: local, choices }])),

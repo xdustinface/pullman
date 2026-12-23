@@ -18,7 +18,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Start the board in a checkout of acme/rocket.
+        1. Start the board in a checkout of mintkite/rocket.
         2. Open a pull request whose check fails.
         3. The card shows ...
     validations:
