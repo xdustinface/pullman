@@ -572,9 +572,8 @@ class CodexDriver(Emitter):
         # The subagents not known to have ended, kept in the meta so a reattach follows them
         # whatever turn started them. Each holds its turn and the item that started it.
         self._running: dict[str, dict] = {}
-        # The subagents that ended but may have left commands running, or were messaged again by a
-        # board that does not follow them. Kept in the meta as well. Each entry has an object of
-        # its own, which tells a later one from the one a check began with.
+        # The ended subagents that may have left commands running, kept in the meta as well. Each
+        # end has an object of its own, which tells a later end from the one a check began with.
         self._finished: dict[str, object] = {}
         # The subagents `interrupt_children` found idle, and nothing was heard from since.
         self._idle_children: set[str] = set()
@@ -888,7 +887,7 @@ class CodexDriver(Emitter):
             except AgentError as exc:
                 self._idle_children.discard(child)
                 if any(word in str(exc) for word in THREAD_GONE):
-                    self._forget(child, gone=True)
+                    self._forget(child)
                 else:
                     failed = failed or exc
         if failed:
@@ -1339,8 +1338,7 @@ class CodexDriver(Emitter):
             except AgentError as exc:
                 if not any(word in str(exc) for word in THREAD_GONE):
                     raise
-            if thread in finished and not self._works(thread):
-                self._drop_finished(thread, finished[thread])
+            self._drop_finished(thread, finished.get(thread))
         return False
 
     def runs_subagents(self) -> bool:
@@ -1349,19 +1347,18 @@ class CodexDriver(Emitter):
         Codex is asked about each, since nothing reports the end of a collab tool's subagent.
         """
         with self._meta_lock:
-            recorded = [*self._running, *self._finished]
-        return any(self._works(child) for child in recorded)
-
-    def _works(self, child: str) -> bool:
-        """Whether Codex says the latest turn of a subagent is in progress."""
-        try:
-            latest = self._latest_turn(child, items="notLoaded")
-        except AgentError as exc:
-            if any(word in str(exc) for word in THREAD_GONE):
-                self._forget(child, gone=True)
-                return False
-            raise
-        return (latest or {}).get("status") == "inProgress"
+            recorded = list(self._running)
+        for child in recorded:
+            try:
+                latest = self._latest_turn(child, items="notLoaded")
+            except AgentError as exc:
+                if any(word in str(exc) for word in THREAD_GONE):
+                    self._forget(child)
+                    continue
+                raise
+            if (latest or {}).get("status") == "inProgress":
+                return True
+        return False
 
     def history(self, after: int = 0) -> list[dict]:
         return self.log.read(after)
@@ -1475,24 +1472,21 @@ class CodexDriver(Emitter):
             self._commandless.discard(child)
             self._resave()
 
-    def _forget(self, child: str | None, gone: bool = False) -> None:
-        """Records that a subagent ended. A `gone` thread has no command left to ask about."""
+    def _forget(self, child: str | None) -> None:
         with self._meta_lock:
             self._idle_children.discard(child or "")
-            changed = self._running.pop(child or "", None) is not None
-            if gone:
-                changed |= self._finished.pop(child or "", None) is not None
-            elif child:
-                changed |= child not in self._finished
+            tracked = self._running.pop(child or "", None) is not None
+            if child:
+                fresh = child not in self._finished
                 self._finished[child] = object()
-            if changed:
-                self._resave()
+                if tracked or fresh:
+                    self._resave()
 
-    def _drop_finished(self, child: str, end: object) -> None:
-        """Stops tracking an ended subagent that runs nothing, unless it ended or was messaged
-        again since `end` was read."""
+    def _drop_finished(self, child: str, end: object | None) -> None:
+        """Stops tracking an ended subagent that left no command running, unless it ended again
+        since `end` was read."""
         with self._meta_lock:
-            if self._finished.get(child) is end:
+            if end is not None and self._finished.get(child) is end:
                 del self._finished[child]
                 self._resave()
 
@@ -1940,8 +1934,19 @@ class CodexDriver(Emitter):
                 call, spawned_in = self._children[child]
                 self._remember(child, spawned_in, {**item, "id": call})
             elif child != self.thread:
-                # Not followed, so a check has to ask Codex whether it works.
-                self._forget(child)
+                self._follow_messaged(child, turn, item)
+
+    def _follow_messaged(self, child: str, turn: str | None, item: dict) -> None:
+        """Follows a subagent that ended before this connection, once `item` gives it more work.
+
+        Codex reports its thread here only after a resume. The call that started it has ended and
+        does not end again, so its steps go under the message.
+        """
+        call = item.get("id")
+        self._children[child] = (call, turn)
+        self._agents_ended.add(call)
+        self._remember(child, turn, {"id": call})
+        self._ask("thread/resume", lambda _: None, {"threadId": child, "excludeTurns": True})
 
     def _known_turns(self) -> tuple[set[str | None], set[str | None]]:
         """Returns the ids of the turns whose start must not be logged again, and of the ended ones.
@@ -2270,7 +2275,7 @@ class CodexDriver(Emitter):
         except AgentError as exc:
             self._emit("notice", level="warning", text=f"A subagent cannot be followed: {exc}")
             if any(word in str(exc) for word in THREAD_GONE):
-                self._forget(child, gone=True)
+                self._forget(child)
                 if opened and call not in self._agents_ended:
                     self._agents_ended.add(call)
                     fields = {"status": "failed", **_agent_call(item), "backfill": True}
