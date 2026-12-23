@@ -1767,7 +1767,7 @@ div.agworkh:hover { background: none; }
 .agworkh .s { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agworkh .s .bad { color: var(--bad); }
 .agworkh .m { font-family: var(--mono); font-size: 10.5px; color: var(--faint); white-space: nowrap; }
-.agnote { padding: 7px 12px; font-size: 13.5px; line-height: 21px; color: var(--ink);
+.agnote { padding: 7px 12px; font-size: calc(13.5px * var(--reading-size-scale, 1)); line-height: calc(21px * var(--reading-size-scale, 1)); color: var(--ink);
   background: color-mix(in srgb, var(--ink) 4%, var(--surf)); border: 1px solid var(--line); border-radius: var(--r); }
 /* The steps after a note, kept small so the notes carry the reading. */
 .agrow.sub.steps > .body > .grp > .grph, .agrow.sub.steps > .body > .tl:not(.k-agent) > .tlh { padding: 1px 6px; font-size: 11px; color: var(--faint); }
@@ -1798,7 +1798,7 @@ div.agworkh:hover { background: none; }
 .agview .tlh .m { flex: none; margin-left: auto; padding-left: 8px; font-family: var(--mono); font-size: 10.5px; color: var(--faint); white-space: nowrap; }
 .agview .tlh .m.bad { color: var(--bad); }
 .agview .tlb { margin: 2px 0 6px 70px; }
-.agout { margin: 0; max-height: 220px; overflow: auto; padding: 8px 10px; font-family: var(--mono); font-size: 11px;
+.agout { margin: 0; max-height: 220px; overflow: auto; padding: 8px 10px; font-family: var(--mono); font-size: calc(11px * var(--code-size-scale, 1));
   line-height: 1.5; color: var(--ink2); background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
   white-space: pre-wrap; word-break: break-word; }
 .agcwd { margin-top: 3px; font-family: var(--mono); font-size: 10.5px; color: var(--faint); }
@@ -4066,7 +4066,7 @@ button.step { cursor: pointer; } button.step:hover { background: var(--surf3); }
 .askbox { margin: 12px var(--gutter) 22px; border: 1px solid var(--line2); border-radius: 18px; padding: 14px;
   background: var(--surf); box-shadow: var(--shadow); }
 .askbox:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
-.askbox prompt-field { padding: 1px 3px; min-height: 48px; max-height: 30vh; font-size: 15px; }
+.askbox prompt-field { padding: 1px 3px; min-height: 48px; max-height: 30vh; font-size: calc(15px * var(--reading-size-scale, 1)); }
 .askbox .composechip, .askbox .attachbtn { height: 32px; border-radius: 9px; }
 .askbox .composechip { margin-right: auto; }
 .askbox .btn { padding-inline: 16px; }
