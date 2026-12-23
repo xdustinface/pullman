@@ -273,6 +273,13 @@ class AskPane {
   /* Writes `text` in the box. `held` is what the box last held, which a landing file adds to. */
   write(text) { this.held = this.field.value = text; }
 
+  /* Empties the box when it still holds `text`, which was sent. */
+  clearSent(text) {
+    if (this.field.value.trim() !== text) return;
+    this.field.release();
+    this.write("");
+  }
+
   /* Puts the question's draft and its model in the box. */
   fillDraft() {
     const saved = askDraft(this.key);
@@ -425,11 +432,18 @@ class AskPane {
         files: [...this.field.querySelectorAll("[data-file]")].map(n => n.dataset.file).filter(Boolean),
       });
       dropSentAskDraft(key, text);
+      // The Chat tab and the popup can show the same question.
+      for (const pane of [ASK_TAB, QUICK_ASK]) {
+        if (!pane || pane === this || pane.key !== key || pane.sending) continue;
+        // Writing a box that remembers its caret would take the focus from the one in use.
+        pane.field.caret = null;
+        pane.clearSent(text);
+      }
       if (!this.mounted || this.key !== key) return;
       if (this.quick && !this.session) this.show(session, questions);
       else if (!this.session && opening === BOARD_OPEN) openWorkSession(session, questions);
       else {
-        if (this.field.value.trim() === text) this.write("");
+        this.clearSent(text);
         this.questions = questions;
         if (this.search.value) this.refresh();
         else this.drawList(questions);

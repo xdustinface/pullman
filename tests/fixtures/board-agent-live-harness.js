@@ -984,6 +984,28 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   storeElsewhere("");
   hear();
   check("an open box empties when another tab sends its reply", !ASK_TAB.field.value, ASK_TAB.field.value);
+  const sendFromPopup = (text, reply) => {
+    QUICK_ASK.show(ask, [question]);
+    QUICK_ASK.field.value = text;
+    QUICK_ASK.field.oninput();
+    QUICK_ASK.sendButton.disabled = false;
+    answer = reply;
+    return QUICK_ASK.send();
+  };
+  const taken = { ok: true, status: 200, body: { ...listed, session: ask } };
+  for (const [what, reply, left] of [
+    ["taken after the popup closed leaves the box under it empty", taken, ""],
+    ["refused after the popup closed stays in the box under it", { ok: false, status: 409, body: { error: "Refused" } }, "From the popup"],
+  ]) {
+    ASK_TAB.show(ask, [question]);
+    await openQuickAsk();
+    const replying = sendFromPopup("From the popup", reply);
+    closeQuickAsk();
+    const under = ASK_TAB.field.value;
+    await replying;
+    check(`a reply ${what}`, under === "From the popup" && ASK_TAB.field.value === left, [under, ASK_TAB.field.value]);
+  }
+  answer = taken;
   storeElsewhere("Emptied here");
   ASK_TAB.show(ask, [question]);
   ASK_TAB.field.value = "";
