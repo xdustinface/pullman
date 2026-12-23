@@ -3585,7 +3585,10 @@ a.pvsha:hover { color: var(--accent); }
 /* While code is selected, the comments between its lines and the other side stay out. */
 [data-diff-side] .pvtrow, [data-diff-side="new"] .pvdiff.split td.pvc.lhalf, [data-diff-side="old"] .pvdiff.split td.pvc:not(.lhalf) {
   -webkit-user-select: none; user-select: none; }
-[data-diff-side] .pvtrow :is(textarea, input):focus { -webkit-user-select: text; user-select: text; }
+/* While quoted lines are selected, everything else on the page stays out. */
+[data-diff-side="quote"] body { -webkit-user-select: none; user-select: none; }
+[data-diff-side="quote"] .pvexcerpt td.pvc, [data-diff-side] :is(textarea, input, [contenteditable="true"]):focus {
+  -webkit-user-select: text; user-select: text; }
 /* Writing to GitHub: the + on a hovered line, the rows under a line, the comment boxes
    and the review popover. */
 .pvfiles { position: relative; }

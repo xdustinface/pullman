@@ -970,6 +970,13 @@ const split = (anchorNode, anchorOffset) => {
   return `${range.startContainer.name}-${range.endContainer.name} from ${start.name}`;
 };
 console.log("split selection", split(c, 0), "and", split(b, 1));
+const quote = { nodeType: 1, closest: s => (s === ".pvexcerpt" ? {} : null) }, note = { nodeType: 1, closest: () => null };
+const thread = { nodeType: 1, closest: () => null, querySelectorAll: s => (s === ".pvexcerpt td.pvc" ? [quote] : []) };
+const reached = (from, to, anchorNode, anchorOffset) => {
+  const range = Object.assign(part(from, to), { commonAncestorContainer: thread, intersectsNode: () => true });
+  return selectedCode({ rangeCount: 1, getRangeAt: () => range, anchorNode, anchorOffset }).length;
+};
+console.log("quoted lines into a comment", reached(quote, note, quote, 0), "and back", reached(quote, note, note, 1));
 document.createRange = () => ({ setStart() {}, setEnd() {}, cloneContents: () => ({ querySelectorAll: () => [], textContent: "+one\n" }) });
 console.log("crlf", JSON.stringify(selectedLine({ childNodes: [], closest: () => null, contains: () => false }, {})));
 const rows = parsePatch("@@ -1,2 +1,3 @@\n one\n-two\n+TWO\n+");
@@ -989,6 +996,7 @@ ends before code "one"
 empty line last "-one\n+"
 starts after a line "\ntwo\nthree"
 split selection a-d from a and a-d from d
+quoted lines into a comment 1 and back 0
 crlf {"text":"+one","changed":false,"from":0,"to":4}
 cells [" one","-two","+TWO","+"]
 excerpt [" one","+TWO"]'

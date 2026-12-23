@@ -344,7 +344,7 @@ function diffSide(node) {
   return cell && cell.cellIndex < 2 ? "old" : "new";
 }
 
-const CODE_CELL = ".pvexcerpt td.pvc, .pvdiff tr.pvline > td.pvc:not(.empty)";
+const QUOTED_CELL = ".pvexcerpt td.pvc", DIFF_CELL = ".pvdiff tr.pvline > td.pvc:not(.empty)";
 
 /* All of `sel` as one range, and the element where the drag began. Firefox splits a selection
    around text that cannot be selected, and its anchor belongs to only one of the parts. */
@@ -356,17 +356,17 @@ function selectedRange(sel) {
   return { range, start: elementAt(forward ? range.startContainer : range.endContainer) };
 }
 
-/* The cells of code that `sel` reaches. None when it starts or stays in a comment, or starts
-   outside a diff, so that text is copied as usual. */
+/* The cells of code that `sel` reaches, only quoted ones when it starts on a quoted line. None
+   when it starts in a comment or outside a diff, so that text is copied as usual. */
 function selectedCode(sel) {
   if (!sel || sel.isCollapsed || !sel.rangeCount) return [];
   const { range, start } = selectedRange(sel), shared = elementAt(range.commonAncestorContainer);
   if (!start || !shared) return [];
-  const excerpt = shared.closest(".pvexcerpt");
-  if (!excerpt && (!start.closest(".pvdiff") || start.closest(".pvtrow"))) return [];
-  const side = diffSide(start), only = shared.closest(CODE_CELL);
-  return (only ? [only] : [...shared.querySelectorAll(CODE_CELL)]).filter(c => range.intersectsNode(c)
-    && (excerpt || !c.closest(".pvtrow, [hidden]")) && (!c.closest(".split") || diffSide(c) === side));
+  const quoted = start.closest(".pvexcerpt");
+  if (!quoted && (!start.closest(".pvdiff") || start.closest(".pvtrow"))) return [];
+  const code = quoted ? QUOTED_CELL : DIFF_CELL, side = diffSide(start), only = shared.closest(code);
+  return (only ? [only] : [...shared.querySelectorAll(code)]).filter(c => range.intersectsNode(c)
+    && !c.closest(".pvtrow, [hidden]") && (!c.closest(".split") || diffSide(c) === side));
 }
 
 /* One cell's line, its mark first, and which part of it `range` holds. */
@@ -415,8 +415,9 @@ document.addEventListener("copy", ev => {
 document.addEventListener("pointerdown", ev => {
   // Shift extends the selection, which stays on the side where it began.
   if (ev.button || ev.shiftKey) return;
-  const code = ev.target.closest(".pvdiff") && !ev.target.closest(".pvtrow");
-  if (code) document.documentElement.dataset.diffSide = diffSide(ev.target);
+  const quoted = ev.target.closest(".pvexcerpt");
+  const code = quoted || (ev.target.closest(".pvdiff") && !ev.target.closest(".pvtrow"));
+  if (code) document.documentElement.dataset.diffSide = quoted ? "quote" : diffSide(ev.target);
   else delete document.documentElement.dataset.diffSide;
 });
 
