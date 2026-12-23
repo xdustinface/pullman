@@ -55,6 +55,40 @@ const DEMO_SESSIONS = {
   ] },
 };
 
+// The files of `rocket-work-s1`. The viewer shows the first one, `DEMO_REPORT`.
+const DEMO_FILES = ["search-report.md", "search-before-after.mp4", "search-latency.pdf", "search-pages.html", "bench.log"]
+  .map(name => ({ path: `~/artifacts/rocket-work-s1/${name}` }));
+const DEMO_REPORT = `## Why search was slow, and what changed
+
+Search on an account with 48,212 hits took 9.8 seconds. It now shows the first results in **72 ms**.
+
+### What we measured
+
+| Account | Hits | Before | First page now |
+|---|---|---|---|
+| Small | 310 | 64 ms | 58 ms |
+| Medium | 6,940 | 1.4 s | 66 ms |
+| Large | 48,212 | 9.8 s | 72 ms |
+
+### The cause
+
+\`search\` built the whole list before it answered, so the wait grew with the account.
+
+### The fix
+
+- The API answers with 50 results and a cursor for the next page (#412).
+- The web app asks for the next page as you scroll (#417).
+
+\`\`\`rust
+let limit = query.limit.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT) as usize;
+let start = query.cursor.as_deref().map(decode_cursor).unwrap_or(0);
+\`\`\`
+
+### Still open
+
+The export endpoint reads the index in the same way. It is next in line.
+`;
+
 // The finished review run of #412.
 function convergeRun(turn, item, started) {
   const [opus, sonnet] = ["Opus 5.6", "Sonnet 5.6"];
