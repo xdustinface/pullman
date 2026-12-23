@@ -23,6 +23,7 @@ from .. import (
     workflow,
 )
 from ..agent_driver import BUSY_STATES, AgentError
+from ..config import on_trunk
 from ..providers import UnreadableState
 from . import categories, titles
 from .claude import (
@@ -200,11 +201,13 @@ def _queue(payload: dict) -> list[str]:
     return [prompt.strip() for prompt in queue]
 
 
-def handover(card_id: str, board: str) -> dict:
+def handover(card_id: str, board: str, trunk: str = "main", patterns: tuple[str, ...] = ()) -> dict:
     """Returns what another board's card needs to carry on this one's work.
 
     `note` goes after the prompt and points a new session at the earlier conversation, its branch
     and its saved files. It is empty for a card with none of them, such as one never started.
+    It leaves out a branch that is `trunk` or matches one of `patterns`, so the new session never
+    commits to the trunk of its repo.
     `queue` holds the prompts still queued behind the session, and `held` whether they wait.
     """
     card = next((i for i in todos.load() if i["id"] == card_id), None)
@@ -212,13 +215,13 @@ def handover(card_id: str, board: str) -> dict:
         raise ActionError("no saved prompt with that id")
     queued = backlog.load(f"work-{card_id}")
     return {
-        "note": _handover_note(card, board),
+        "note": _handover_note(card, board, trunk, patterns),
         "queue": [item["prompt"] for item in queued["items"]],
         "held": queued["held"],
     }
 
 
-def _handover_note(card: dict, board: str) -> str:
+def _handover_note(card: dict, board: str, trunk: str, patterns: tuple[str, ...]) -> str:
     session = card.get("session")
     if not session:
         return ""
@@ -231,7 +234,7 @@ def _handover_note(card: dict, board: str) -> str:
             "latest messages first."
         )
     branch = labels.work_branch(card)
-    if branch:
+    if branch and not on_trunk(branch, trunk, patterns):
         lines.append(
             f"- It worked on the branch `{branch}`. If this repository has that branch, continue "
             "on it, in its worktree if there is one. Otherwise its code is only a reference."

@@ -1318,7 +1318,10 @@ in <code>{path}</code>.</p></main>
     def _handover(self, query: dict) -> None:
         """Returns what a task card takes along when it moves to another repo's board."""
         card = (query.get("id") or [""])[0]
-        self._json(HTTPStatus.OK, handover(card, self.server.board.cfg.name))
+        cfg = self.server.board.cfg
+        gh = cfg.github
+        trunk, patterns = (gh.trunk, gh.trunk_patterns) if gh else ("main", ())
+        self._json(HTTPStatus.OK, handover(card, cfg.name, trunk, patterns))
 
     def _categories(self, payload: dict) -> None:
         """Has Claude file the task cards or suggest how to sort them, or save what was picked."""

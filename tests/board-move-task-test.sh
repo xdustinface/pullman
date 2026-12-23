@@ -67,6 +67,17 @@ print("google bare", repr(note(started("google task", google))))
 said = note(started("google task", google, "feat/g"))
 print("google branch", "conversation" in said, "`feat/g`" in said)
 
+answers = []
+asked = types.SimpleNamespace(
+    server=types.SimpleNamespace(board=types.SimpleNamespace(cfg=types.SimpleNamespace(
+        name="patchly", github=types.SimpleNamespace(trunk="develop", trunk_patterns=("release/*",))))),
+    _json=lambda status, body: answers.append(body["note"]))
+for branch in ("develop", "release/2", "feat/g"):
+    server.BoardHandler._handover(asked, {"id": [started("trunk task", google, branch)]})
+asked.server.board.cfg.github = None
+server.BoardHandler._handover(asked, {"id": [started("trunk task", google, "main")]})
+print("trunk", ["branch" in a for a in answers])
+
 subject = f"work-{card}"
 backlog.add(subject, "then the docs")
 backlog.add(subject, "then the site")
@@ -122,6 +133,7 @@ expect "claude True True True True" "a Claude card names its conversation, its b
 expect "codex True False False" "a Codex card names its rollout, and leaves out what it has not got"
 expect "google bare ''" "a Gemini card has no conversation to read, so it says nothing"
 expect "google branch False True" "but still names its branch"
+expect "trunk [False, False, True, False]" "a card on the trunk or a trunk pattern names no branch to continue on"
 expect "queue ['then the docs', 'then the site'] True" "the queued prompts come along in order, held as they were"
 expect "unknown no saved prompt with that id" "a card that is gone is refused"
 expect "made ['then the docs', 'then the site'] True None Add repos []" "the new card takes the queue and the title, and is not named again"
