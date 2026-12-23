@@ -13,6 +13,7 @@ import contextlib
 import copy
 import difflib
 import fcntl
+import itertools
 import json
 import math
 import os
@@ -447,21 +448,59 @@ HELD_EVENTS = 10_000
 
 
 class _LogState:
-    """What the `EventLog` objects of one path share. `lock` guards the rest and the file."""
+    """What all users of the log at one path share. `lock` guards the rest and the file."""
 
     def __init__(self):
         self.lock = threading.Lock()
         # The highest number given to an event, held ones included.
         self.seq = 0
+        # The events the disk has not taken, oldest first. For a Claude session the board keeps
+        # copies here of those the host holds.
         self.held: collections.deque[dict] = collections.deque(maxlen=HELD_EVENTS)
         self.retry: threading.Timer | None = None
         # Whether the file ends in a line cut short, which the next event must not extend.
         self.torn = False
 
+    def hold(self, event: dict) -> None:
+        """Keeps an event the disk has not taken. The caller holds `lock`."""
+        self.held.append(event)
+        _holding.add(self)
 
-# The state of each open log by its resolved path. A pending retry keeps it while events are held.
+    def written(self, seq: int) -> None:
+        """Lets go of the held events up to `seq`, which the file has. The caller holds `lock`."""
+        while self.held and self.held[0]["seq"] <= seq:
+            self.held.popleft()
+        if not self.held:
+            _holding.discard(self)
+
+    def copy(self, events: list[dict]) -> None:
+        """Keeps copies of `events`, which the session's Claude host holds."""
+        with self.lock:
+            for event in events:
+                if not self.held or event["seq"] > self.held[-1]["seq"]:
+                    self.hold(event)
+                    self.seq = max(self.seq, event["seq"])
+
+    def after(self, seq: int) -> list[dict] | None:
+        """Returns the held events numbered above `seq`, or None when no event is held at all."""
+        with self.lock:
+            if not self.held:
+                return None
+            newer = itertools.takewhile(lambda event: event["seq"] > seq, reversed(self.held))
+            return list(newer)[::-1]
+
+
+# The state of each log in use, by its resolved path.
 _log_states: weakref.WeakValueDictionary[Path, _LogState] = weakref.WeakValueDictionary()
 _log_states_lock = threading.Lock()
+# The states that hold events, kept here so none is lost with the last user of its log.
+_holding: set[_LogState] = set()
+
+
+def shared_log(path: Path) -> _LogState:
+    """Returns the state this process shares for the log at `path`."""
+    with _log_states_lock:
+        return _log_states.setdefault(path.resolve(), _LogState())
 
 
 class EventLog:
@@ -476,16 +515,16 @@ class EventLog:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with _log_states_lock:
-            self._shared = _log_states.setdefault(self.path.resolve(), _LogState())
+        self._shared = shared_log(self.path)
         with self._shared.lock:
             try:
                 raw = self.path.read_bytes()
             except FileNotFoundError:
                 raw = b""
             # A Claude host in another process may have written the file since the last open.
-            for event in _parse_events(raw):
-                self._shared.seq = max(self._shared.seq, event["seq"])
+            logged = max((event["seq"] for event in _parse_events(raw)), default=0)
+            self._shared.seq = max(self._shared.seq, logged)
+            self._shared.written(logged)
             self._shared.torn = bool(raw) and not raw.endswith(b"\n")
 
     @property
@@ -505,21 +544,26 @@ class EventLog:
             event = {"seq": shared.seq, "at": round(time.time(), 3), "session": session}
             event["type"] = kind
             event.update(fields)
-            shared.held.append(event)
             try:
                 self._write_held()
+                self._keep(event)
             except OSError:
                 if not hold:
-                    shared.held.pop()
                     raise
+                shared.hold(event)
                 self._retry_later()
             return event
 
+    def held_after(self, seq: int) -> list[dict] | None:
+        """Returns the held events numbered above `seq`, or None when no event is held at all."""
+        return self._shared.after(seq)
+
     def _write_held(self) -> None:
-        held = self._shared.held
-        while held:
-            self._keep(held[0])
-            held.popleft()
+        shared = self._shared
+        while shared.held:
+            event = shared.held[0]
+            self._keep(event)
+            shared.written(event["seq"])
 
     def _retry_later(self) -> None:
         """Tries the held events again after `HELD_RETRY`. The caller holds the lock."""
@@ -551,11 +595,7 @@ class EventLog:
         self._shared.torn = False
 
     def read(self, after: int = 0) -> list[dict]:
-        with self._shared.lock:
-            held = list(self._shared.held)
-        events = read_events(self.path, after)
-        last = events[-1]["seq"] if events else after
-        return events + [event for event in held if event["seq"] > last]
+        return LiveTail(self.path).read(after)
 
 
 class LogCopy(EventLog):
@@ -627,6 +667,30 @@ class LogTail:
         return list(self.events(after))
 
 
+class LiveTail(LogTail):
+    """Reads like `LogTail`, and also takes the events the disk has not taken yet.
+
+    Each event is read once, though a held one reaches the file later.
+    """
+
+    def __init__(self, path: Path):
+        super().__init__(path)
+        self._shared = shared_log(self.path)
+        # The last event read, and the last one read before the file had it.
+        self._last = self._ahead = 0
+
+    def events(self, after: int = 0) -> Iterator[dict]:
+        # Taken before the file is read, so an event that leaves memory meanwhile is in the file.
+        held = self._shared.after(max(after, self._last)) or []
+        for event in super().events(max(after, self._ahead)):
+            self._last = max(self._last, event["seq"])
+            yield event
+        for event in held:
+            if event["seq"] > self._last:
+                self._last = self._ahead = event["seq"]
+                yield event
+
+
 # The most characters of a command's output a history holds. The page fetches the rest.
 OUTPUT_PREVIEW = 2000
 
@@ -671,6 +735,9 @@ def trimmed_history(events: Iterable[dict], logged: int | None = None) -> list[d
 
 def logged_output(path: Path, seq: int) -> str | None:
     """Returns the whole output the event numbered `seq` holds, or None when there is none."""
+    for event in shared_log(path).after(seq - 1) or []:
+        if event["seq"] == seq:
+            return event.get("output")
     mark = f'"seq":{seq},'.encode()
     try:
         with path.open("rb") as log:

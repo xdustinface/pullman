@@ -36,6 +36,7 @@ from .agent_driver import (
     EventLog,
     JsonLines,
     Listener,
+    LiveTail,
     Pipe,
     Replies,
     WriteCut,
@@ -53,10 +54,10 @@ from .agent_driver import (
     lock_path,
     log_path,
     question_option,
-    read_events,
     ready,
     save_meta,
     settle_exited,
+    shared_log,
     skill_entry,
     socket_path,
     start_child,
@@ -1761,7 +1762,7 @@ class ClaudeDriver:
             raise AgentError(f"the Claude host of {self.session} did not exit")
 
     def history(self, after: int = 0) -> list[dict]:
-        return read_events(log_path(self.session), after)
+        return LiveTail(log_path(self.session)).read(after)
 
     def state(self) -> str:
         return self._state
@@ -1957,8 +1958,15 @@ class ClaudeDriver:
         if sock is not self._sock:
             # A line still in flight on a connection `detach` dropped.
             return
-        event = message.get("event")
+        event, held = message.get("event"), message.get("held")
+        log = shared_log(log_path(self.session))
+        if isinstance(held, list):
+            log.copy(held)
         if isinstance(event, dict):
+            if held is None:
+                # The host has written everything up to this event.
+                with log.lock:
+                    log.written(event.get("seq", 0))
             if event.get("type") == "state":
                 self._state = event.get("state") or self._state
             if self.listener is not None:

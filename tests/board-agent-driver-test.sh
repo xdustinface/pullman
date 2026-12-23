@@ -2404,6 +2404,14 @@ time.sleep(0.6)
 second.append(name, "state", {"state": "idle"})
 if [(e["seq"], e.get("state") or e["text"]) for e in agent_driver.read_events(first.path)] != [(1, "idle"), (2, "held"), (3, "exited"), (4, "starting"), (5, "idle")]:
     raise SystemExit("a session opened again logged " + first.path.read_text())
+# What a Claude host held when it died is written from the copies of the board.
+name = "rocket-host-died"
+first = agent_driver.EventLog(agent_driver.log_path(name))
+first.append(name, "state", {"state": "idle"})
+agent_driver.shared_log(first.path).copy([{"seq": 2, "at": 1.0, "session": name, "type": "state", "state": "working"}])
+agent_driver.log_starting(name)
+if [(e["seq"], e["state"]) for e in agent_driver.read_events(first.path)] != [(1, "idle"), (2, "working"), (3, "starting")]:
+    raise SystemExit("after its host died, the session logged " + first.path.read_text())
 agent_driver.HELD_RETRY = 0.05
 log.append("s", "notice", {"text": "after"})
 if [e["text"] for e in agent_driver.read_events(log.path)] != ["before", "one", "two", "after"] or log.read() != agent_driver.read_events(log.path):
@@ -2564,6 +2572,10 @@ event = {"seq": 7, "at": 1.5, "session": "s", "type": "tool.output", "text": "x"
 shown = json.loads(agenthost._line({"event": event}))["event"]
 if (shown["seq"], shown["type"], shown["level"]) != (7, "notice", "warning"):
     raise SystemExit("the host sent " + repr(shown))
+agenthost.WIRE_LIMIT = 500
+if json.loads(agenthost._line({"event": event, "held": [event]})) != {"event": shown, "held": [shown]}:
+    raise SystemExit("an oversized held event no longer counts as held")
+agenthost.WIRE_LIMIT = 300
 if "too large" not in json.loads(agenthost._line({"id": 3, "result": "x" * 400}))["error"]:
     raise SystemExit("an oversized answer went out")
 say(b"x" * 400)
@@ -3280,6 +3292,70 @@ for name in ("rocket-cl-9", "rocket-pr-9"):
 if not {"rocket-cl-7", "rocket-pr-4"} <= set(board.facts(time.time())):
     raise SystemExit("holds " + repr(board.facts(time.time())))
 joined.stop()
+print("ok")'
+
+probe "an approval asked on a full disk shows in Agent view and on the card, and can be answered there" '
+import http.client, threading, types
+from pullman import server, sessions
+from pullman.drivers import Drivers
+sessions.adopt("rocket")
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root=WORK), features={}, accounts=None)
+httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+for make, name, prompt in (
+    (lambda name: ClaudeDriver(name, **fake("turn")), "rocket-pr-81", ("Run the tests.",)),
+    (lambda name: CodexDriver(name, **argvs("turn", refuse=True)), "rocket-pr-82", ("7", "check")),
+):
+    driver = make(name)
+    driver.open(WORK)
+    httpd.drivers.add(name, driver)
+    log = agent_driver.log_path(name)
+    conn = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=30)
+    conn.request("GET", "/api/agent?session=" + name, headers={"X-Board-Token": "tok"})
+    res = conn.getresponse()
+    while res.fp.readline() != b"event: ready\n":
+        pass
+    got = []
+    def read_until(test):
+        while not got or not test(got[-1]):
+            if not (line := res.fp.readline()):
+                raise SystemExit("the stream ended after " + repr(got[-3:]))
+            if line.startswith(b"data: {\"seq\""):
+                got.append(json.loads(line[6:]))
+    # A log nobody can write stands in for the full disk, as the Claude host is another process.
+    log.chmod(0o400)
+    before = log.read_bytes()
+    driver.send(*prompt)
+    read_until(lambda e: e["type"] == "approval.request")
+    ask = got[-1]
+    if (httpd.drivers.asked(name) or {}).get("at") != ask["at"]:
+        raise SystemExit("the card of " + name + " says " + repr(httpd.drivers.asked(name)))
+    if driver.agent == "claude":
+        # A restarted board has no copies, and gets them from the host.
+        shared = agent_driver.shared_log(log)
+        driver.detach()
+        with shared.lock:
+            shared.written(shared.seq)
+        driver = ClaudeDriver.rejoin(name)
+        httpd.drivers.add(name, driver)
+        for _ in range(500):
+            if card := Drivers().asked(name):
+                break
+            time.sleep(0.02)
+        if not card or card["at"] != ask["at"]:
+            raise SystemExit("a restarted board shows " + repr(card))
+    httpd.drivers.command(name, {"command": "approve", "request": ask["request"], "decision": "accept"})
+    read_until(lambda e: e["type"] == "turn.end")
+    if log.read_bytes() != before or driver.history()[-1]["seq"] < got[-1]["seq"]:
+        raise SystemExit("the disk was not full for " + name + ", or its history lacks what is held")
+    log.chmod(0o600)
+    driver.stop()
+    read_until(lambda e: e.get("state") == "exited")
+    conn.close()
+    kept = agent_driver.read_events(log)
+    if [e["seq"] for e in kept] != list(range(1, len(kept) + 1)) or got != kept[-len(got):]:
+        raise SystemExit(name + " streamed " + repr([e["seq"] for e in got]) + " and logged " + repr([e["seq"] for e in kept]))
 print("ok")'
 
 probe "the board streams a session's history then its live events, runs each command and a move through its route, and the card waits on the driver's state" '

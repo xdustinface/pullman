@@ -110,7 +110,7 @@ from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import BacklogAutosend, backlog_action, backlog_subject, todo_action
 from .agent_driver import (
     AgentError,
-    LogTail,
+    LiveTail,
     code_changed,
     log_path,
     logged_output,
@@ -2282,8 +2282,9 @@ in <code>{path}</code>.</p></main>
         """Streams a driver session's events as server-sent events: its history, then live.
 
         Each event's id is its `seq`, so a browser that reconnects resumes after the last one it
-        got. The log is the source, so the stream is in order and holds no event twice. The
-        history is trimmed to what a page draws. A `ready` event follows it, even an empty one.
+        got. The log is the source, with the events a full disk has not taken yet, so the stream
+        is in order and holds no event twice. The history is trimmed to what a page draws. A
+        `ready` event follows it, even an empty one.
         """
         name = self._wanted_session((query.get("session") or [""])[0])
         resume = self.headers.get("Last-Event-ID") or (query.get("after") or ["0"])[0]
@@ -2291,7 +2292,7 @@ in <code>{path}</code>.</p></main>
             after = max(0, int(resume))
         except ValueError as exc:
             raise ActionError("after must be a number") from exc
-        tail = LogTail(log_path(name))
+        tail = LiveTail(log_path(name))
         board = self.server.drivers
         seen = board.version(name)
 

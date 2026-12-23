@@ -21,7 +21,7 @@ from .agent_driver import (
     PAGE_COMMANDS,
     AgentDriver,
     AgentError,
-    LogTail,
+    LiveTail,
     agents_dir,
     deliver,
     dispatch,
@@ -112,7 +112,7 @@ class Followed:
     """What a session's log says still runs or waits, read on from where the last read stopped."""
 
     def __init__(self, path: Path):
-        self._tail = LogTail(path)
+        self._tail = LiveTail(path)
         self.turn = ""
         self.end = ""
         # Why the last turn failed, when its agent said so.
