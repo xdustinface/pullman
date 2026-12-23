@@ -593,9 +593,8 @@ function composeSplit(item) {
    prefix. A command alone is a prompt, the work prefix alone is not. */
 function composePrompt(text) {
   if (composeAgent() === "antigravity") {
-    // A card on Default gets its agent only when it starts, so it keeps the work prefix.
-    const picked = !!(el("todo-model") || { value: "" }).value;
-    return { prompt: text.trim(), plain: picked || composeCall(TODO_CMD) !== composeCall(workPrefixCommand()) };
+    // The board leaves the work prefix off a Google session itself, so the card keeps it for another model.
+    return { prompt: text.trim(), plain: composeCall(TODO_CMD) !== composeCall(workPrefixCommand()) };
   }
   const prefix = workPrefixCommand(), cmd = composeCall(TODO_CMD), body = text.trim();
   const asPrefix = !!prefix && cmd === composeCall(prefix);

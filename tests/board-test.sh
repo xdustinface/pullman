@@ -3093,6 +3093,9 @@ const save = async (text, how = "add") => { type(text); posted.length = 0; await
   console.log("gemini default without prefix", await save("x"));
   await todoAction("open"); el("todo-model").value = "antigravity:neon"; el("todo-model").dispatchEvent({ type: "change" });
   console.log("gemini picked", await save("x"));
+  STATE.todos = [{ id: "a", plain: false, prompt: "x", model: "antigravity:neon" }];
+  await todoAction("edit", "a"); el("todo-model").value = ""; el("todo-model").dispatchEvent({ type: "change" });
+  console.log("gemini picked, back to default", await save("y"));
   delete STATE.settings.personal;
   STATE.todos = [{ id: "a", plain: true, prompt: "/converge 12" }, { id: "b", plain: true, prompt: "/Users/me/a.png why" },
     { id: "c", plain: false, prompt: "do it" }, { id: "d", plain: true, prompt: "/pr\nsplit lines" }];
@@ -3184,7 +3187,8 @@ JS
     expect 'gemini default none "x" plain=false' "a prompt left on a Gemini default keeps the work prefix for a later default, even after Backspace at the start"
     expect 'gemini default edited "y" plain=false' "and so does an edited work-prefix card"
     expect 'gemini default without prefix "x" plain=true' "unless the work prefix was removed"
-    expect 'gemini picked "x" plain=true' "a prompt that picks Gemini itself skips the work prefix"
+    expect 'gemini picked "x" plain=false' "a prompt that picks Gemini itself keeps the work prefix for another model"
+    expect 'gemini picked, back to default "y" plain=false' "and still has it once edited back to the default model"
     expect 'edit a /converge "12"' "a saved card's command shows as the command"
     expect 'edit b none "/Users/me/a.png why"' "a path in a saved card is never read as a command"
     expect 'edit c /pr "do it"' "a work-prefix card opens on the work prefix"
