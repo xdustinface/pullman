@@ -202,6 +202,8 @@ document.addEventListener("input", ev => {
   else drafts[scope][key] = raw === "" && view.fields[key].choices.length ? null : value;
   FILE_EDIT.error = FILE_EDIT.saved = "";
   el("file-footer").innerHTML = fileFooter();
+  // The field and footer no longer match the markup last drawn, so the next draw must not be skipped.
+  SETTINGS_DRAWN = "";
 });
 
 document.addEventListener("click", ev => {

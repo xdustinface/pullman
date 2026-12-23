@@ -122,20 +122,35 @@ if page_js - <<'JS'
     return {ok:true,json:async () => answer};
   };
   function check(value, message) { if (!value) throw Error(message); }
+  // The page's click listener checks its target with `instanceof Element`.
+  globalThis.Element = document.createElement("button").constructor;
+  const fileClick = document.listeners.click.find(fn => String(fn).includes("[data-file-action]"));
+  function press(fileAction, field = "") {
+    const target = Object.assign(document.createElement("button"), { dataset: { fileAction, field } });
+    target.closest = selector => selector === "[data-file-action]" ? target : null;
+    fileClick({ target });
+  }
+  function type(fileKey, scope, value) {
+    const target = Object.assign(document.createElement("input"), { dataset: { fileKey, scope }, value });
+    for (const listener of document.listeners.input) listener({ target });
+  }
+  const pane = () => el("settings-pane").innerHTML;
   el("settings").hidden = true;
   openSettings("general");
   await new Promise(resolve => setTimeout(resolve, 0));
   check(FILE_EDIT.view, FILE_EDIT.error || "read");
+  type("github.trunk", "project", "next");
+  check(el("file-footer").innerHTML.includes("1 pending"), "pending edit");
+  el("settings-pane").innerHTML = "";
+  press("discard", "project");
+  check(pane().includes('value="main"') && !pane().includes("1 pending"), "discard redraws the saved value");
   el("settings-search").value = "github.trunk";
   renderSettings();
   check(el("settings-nav").innerHTML.includes('data-section="general"'), "search by TOML key");
   check(fileRow("github.trunk").includes("Override for me only"), "visible override");
   check(!fileRow("coordinator.every_minutes").includes("Edit project"), "personal timing");
   FILE_EDIT.targets["github.trunk"] = "personal";
-  const target = document.createElement("input");
-  target.dataset = { fileKey:"github.trunk", scope:"personal" };
-  target.value = "<mine>";
-  for (const listener of document.listeners.input) listener({target});
+  type("github.trunk", "personal", "<mine>");
   await fileRequest("review","personal");
   check(fileFooter().includes("&lt;mine&gt;") && !fileFooter().includes("<mine>"), "escaped preview");
   await fileRequest("save");
