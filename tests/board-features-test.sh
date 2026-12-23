@@ -739,7 +739,7 @@ print("script", sent)
 expect "cold system pullman {}" "with nothing stored the mode follows the system, the palette is Pullman and every shortcut is on its default"
 expect "night the board stays night night" "a mode is stored with the board"
 expect "system the board follows the system appearance False" "and System, the default, is stored as nothing"
-expect "palette theme saved False" "and so is the default palette"
+expect "palette theme saved True" "while the default palette is kept as the repo's own pick"
 expect "retired pullman" "a stored palette the board no longer has shows the default"
 expect "view {'by': 'stage', 'show': {}} {'by': 'time', 'show': {'prs': False}} True" "what the Tasks tab shows is stored, its stages by default"
 expect "page parts True" "the board accepts every card part the Tasks tab offers"
@@ -834,6 +834,9 @@ try:
 except UnreadableState as exc:
     print("refused", str(shared) in str(exc), shared.read_text())
 print("repo still saves", settings_action({"palette": "umber"}).ok, settings.palette())
+settings_action({"palette": "pullman"})
+settings_action({"personal": {"palette": "nord"}, "scope": "all"})
+print("own default", settings.palette())
 ')
 expect "apart system () False" "where no host ever ran, each board keeps its own settings"
 expect "no file yet {'mode': 'day'} False" "and still does while the host has not made the shared file"
@@ -846,6 +849,7 @@ expect "lost ['0', '0'] night haiku" "two boards saving different settings at th
 expect "damaged system None pullman" "a damaged shared file reads as nothing set"
 expect "refused True {" "and a save names the file and leaves it as it is"
 expect "repo still saves True umber" "while a repo's own settings still save"
+expect "own default pullman" "a repo that picked the default theme keeps it when the All repos theme changes"
 
 PAGE_HEAD=$(sed -n '/<head>/,/<\/head>/p' "$PKG/web/index.html")
 if printf '%s\n' "$PAGE_HEAD" | grep -A1 'src="board-theme.js"' | contains -F 'src="js/theme.js"'; then

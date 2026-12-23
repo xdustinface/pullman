@@ -390,10 +390,8 @@ def set_palette(value: object) -> str:
     chosen = clean_palette(value)
     if chosen is None:
         raise ValueError(f"palette must be one of {', '.join(palettes())}")
-    store(
-        "palette",
-        None if chosen == palettes()[0] and not personal()["all"].get("palette") else chosen,
-    )
+    # Kept even when it is the default, so a later All repos theme does not replace it.
+    store("palette", chosen)
     return chosen
 
 
