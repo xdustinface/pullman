@@ -2796,4 +2796,19 @@ JS
 	expect "blank false" "and a pull request with no login names nobody"
 fi
 
+section "the demo opens without a board"
+
+if have node "the demo cannot be opened"; then
+	demo() {
+		page_js - --search "$1" 2>&1 <<'JS'
+FIXTURE_STATE = FIXTURE ? makeFixture(SCENARIO === "calm") : null;
+console.log(FIXTURE ? "demo" : "board", SCENARIO);
+JS
+	}
+	OUT=$(demo 'file:///clone/pullman/web/index.html')
+	expect "demo busy" "a page opened from disk is the demo, also when the browser got the address without its query"
+	OUT=$(demo '')
+	expect "board busy" "a served page asks its board"
+fi
+
 finish
