@@ -1903,17 +1903,29 @@ rows = [
     {'pid': 36, 'ppid': 31, 'command': 'npm exec @playwright/mcp@latest'},
     {'pid': 37, 'ppid': 31, 'command': os.environ['WATCHER']},
     {'pid': 38, 'ppid': 31, 'command': '/bin/bash /opt/tools/mcp-server.sh --stdio'},
+    {'pid': 39, 'ppid': 31, 'command': '/bin/bash -c run-db | tee log'},
+    {'pid': 390, 'ppid': 31, 'command': 'sh -c serve-docs'},
     {'pid': 40, 'ppid': 0, 'command': 'bash -lc claude'},
     {'pid': 41, 'ppid': 40, 'command': 'claude --resume jkl'},
     {'pid': 42, 'ppid': 41, 'command': '/bin/zsh -c source ~/.claude/shell-snapshots/snapshot-zsh-1.sh && eval git fsmonitor--daemon run && pwd -P'},
     {'pid': 43, 'ppid': 41, 'command': 'npm exec @playwright/mcp@latest'},
     {'pid': 44, 'ppid': 41, 'command': os.environ['WATCHER']},
 ]
+import json
+from pathlib import Path
+project = Path('$WORK/mcp-project')
+project.mkdir()
+(project / '.mcp.json').write_text(json.dumps({'mcpServers': {'docs': {'command': 'sh', 'args': ['-c', 'serve-docs']}}}))
+state = Path.home() / '.claude.json'
+print('unlisted server', m.agent_under(rows, 30)[1])
+state.write_text(json.dumps({'mcpServers': {'db': {'command': 'bash', 'args': ['-c', 'run-db | tee log']}, 'web': {'type': 'http'}},
+                             'projects': {str(project): {}, '/gone': None}}))
 c, busy = m.agent_under(rows, 1); print('quiet', c['pid'], busy)
 c, busy = m.agent_under(rows, 10); print('busy', c['pid'], busy)
 c, busy = m.agent_under(rows, 20); print('none', c, busy)
 c, busy = m.agent_under(rows, 30); print('helpers', c['pid'], busy)
 c, busy = m.agent_under(rows, 40); print('shell', c['pid'], busy)
+state.unlink()
 print('model', *(m.flag_of(c, '--model') for c in (rows[1]['command'], 'claude --model=sonnet', 'claude')), m.flag_of('claude --effort max', '--effort'))
 ")
 expect "empty False" "an empty input box is not a draft"
@@ -1927,7 +1939,8 @@ expect "menu False" "a menu's highlighted option is not a draft, since a menu ha
 expect "quiet 2 False" "a Claude with nothing under it is at rest"
 expect "busy 11 True" "a Claude with a build running under it is not, and is found by its path too"
 expect "none None False" "a shell with no Claude in it is recognised as such"
-expect "helpers 31 False" "a language server, an MCP server, even one a shell script runs, caffeinate or Claude's own git watcher under a Claude is not work, or the session would never move"
+expect "helpers 31 False" "a language server, an MCP server, even one a shell runs, caffeinate or Claude's own git watcher under a Claude is not work, or the session would never move"
+expect "unlisted server True" "while one started with a shell command that Claude's config does not name counts as work"
 expect "shell 41 True" "a background shell beside an MCP server and the git watcher is work, even one that names the watcher"
 expect "model opus sonnet None max" "the model and effort a running Claude was launched with are carried over"
 

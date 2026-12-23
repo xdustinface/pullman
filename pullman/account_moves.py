@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import agents, attention, conversations, sessions, todos
+from .accounts import claude
 from .agent_driver import BUSY_STATES, is_number, last_turn, newest_held
 from .providers import write_json
 from .providers.processes import subtree_pids
@@ -688,7 +689,8 @@ def process_table() -> list[dict] | None:
 # Claude runs every command, foreground or background, through the user's shell. Its
 # other children (MCP servers, language servers, `caffeinate`) are its own, live as long as
 # it does and come back with a restart, so only a shell child counts as work. A shell without
-# `-c` runs a script file, as an MCP server's launcher does.
+# `-c` runs a script file, as an MCP server's launcher does. A server launched with `-c` is
+# told apart by Claude's config.
 SHELLS = frozenset({"bash", "dash", "fish", "ksh", "sh", "zsh"})
 # How the command of Claude's own git file watcher ends. Claude starts it through a shell, and it
 # lives as long as the session.
@@ -705,8 +707,9 @@ def _is_work(command: str, agent: str) -> bool:
     if agent == agents.CODEX:
         # Codex's `zsh -lc <command>` replaces itself with the command, so no shell is left to see.
         return not agents.codex_helper(command)
-    runs_command = command.split()[1:2] == ["-c"]
-    return _program(command) in SHELLS and runs_command and not command.endswith(GIT_WATCHER)
+    if _program(command) not in SHELLS or command.split()[1:2] != ["-c"]:
+        return False
+    return not command.endswith(GIT_WATCHER) and not claude.runs_mcp_server(command)
 
 
 def started_before(rows: list[dict], roots: dict[str, int | None], at: float) -> list[str]:

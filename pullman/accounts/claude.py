@@ -228,6 +228,32 @@ def _state(home: Path | None) -> dict:
     return state if isinstance(state, dict) else {}
 
 
+def runs_mcp_server(command: str) -> bool:
+    """Whether `command`, a line of the process table, starts an MCP server Claude is set up with.
+
+    Only an exact match counts, so a server whose arguments use variables is not recognised.
+    """
+    state = _state(None)
+    projects = state.get("projects")
+    projects = projects if isinstance(projects, dict) else {}
+    configs = [state, *projects.values()]
+    for folder in projects:
+        with contextlib.suppress(OSError, ValueError):
+            configs.append(json.loads((Path(folder) / ".mcp.json").read_text("utf-8")))
+    held = [c.get("mcpServers") for c in configs if isinstance(c, dict)]
+    servers = [s for named in held if isinstance(named, dict) for s in named.values()]
+    return any(_starts(server, command) for server in servers)
+
+
+def _starts(server: object, command: str) -> bool:
+    if not isinstance(server, dict) or not server.get("command"):
+        return False
+    args = server.get("args")
+    line = [Path(str(server["command"])).name, *(args if isinstance(args, list) else [])]
+    program, *rest = command.split() or [""]
+    return " ".join(map(str, line)).split() == [Path(program).name, *rest]
+
+
 def _share_state(home: Path) -> None:
     """Copies the operator's answers and MCP servers into `home`'s state. Never a login.
 
