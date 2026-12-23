@@ -581,6 +581,7 @@ PAUSE_READS = {
     "/api/review",
     "/api/artifacts",
     "/api/artifact",
+    "/api/pr-file",  # `_pr_file` drains its GitHub read itself, so an open video holds no pause.
     "/api/history",
     "/api/coordinator/log",
     "/api/drop",
@@ -1859,7 +1860,8 @@ in <code>{path}</code>.</p></main>
         content_type = PREVIEW_TYPES.get(Path(path).suffix.lower())
         github = self.server.board.github
         try:
-            data = github.blob(number, path, blob) if github and content_type else None
+            with self._activity("/api/pr-file"):
+                data = github.blob(number, path, blob) if github and content_type else None
         except (RuntimeError, OSError) as exc:
             raise ActionError(
                 f"GitHub did not send the file: {exc}", status=HTTPStatus.BAD_GATEWAY

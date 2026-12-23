@@ -588,7 +588,7 @@ fi
 
 if out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
 import http.client, json, os, threading, time, urllib.request, urllib.error
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import urlencode
 from pullman import config, server, state
 from pullman.snapshot import Board
@@ -615,6 +615,24 @@ def call(route="pause", data=None, code=200):
     except urllib.error.HTTPError as e:
         assert e.code == code, (e.code, e.read())
 
+def pr_file():
+    """Returns the reply for a pull request's video, and the activity while it was read and sent."""
+    seen, send = [], server.BoardHandler._send_file
+    def blob(*_args):
+        seen.append(("read",httpd.pause.active))
+        return b"clip"
+    def sending(handler, *args):
+        seen.append(("sent",httpd.pause.active))
+        send(handler,*args)
+    with patch.object(board,"github",Mock(blob=blob)), patch.dict(board.features,{"github":True}), \
+         patch.object(server.BoardHandler,"_send_file",sending):
+        kept = http.client.HTTPConnection("127.0.0.1",httpd.server_address[1],timeout=5)
+        kept.request("GET","/api/pr-file?number=2&path=clip.mp4&blob=b1",headers={"X-Board-Token":httpd.token})
+        reply = kept.getresponse()
+        body = reply.read()
+        kept.close()
+    return reply.status, body, seen
+
 def wait(phase):
     for _ in range(60):
         seen = call()
@@ -633,6 +651,8 @@ try:
     start_gate({"pr": 7}, root, config.GateConfig(run="sleep 30"))
     gate = workflow._load("7")["gate"]
     call(data={"scope":"repo","paused":"yes"},code=400)
+    # Only the GitHub read holds up a pause, since a video left open is never sent to its end.
+    assert pr_file() == (200,b"clip",[("read",1),("sent",0)])
     with httpd.pause.activity() as admitted:
         assert admitted
         call(data={"scope":"all","paused":True})
@@ -661,6 +681,8 @@ try:
     with patch.dict(server.BoardHandler.GET_ROUTES, {"/api/term":stream}):
         assert call("term") == {"active":0}
     call("term/input",{},409)
+    status, _, seen = pr_file()
+    assert (status,seen) == (409,[]), (status,seen)
     with patch.dict(server.BoardHandler.POST_ROUTES, {"/api/restart":stream}):
         assert call("restart",{}) == {"active":0}
     # Neither starts work, and the terminal stays readable.
@@ -845,7 +867,6 @@ try:
     log = EventLog(log_path(name))
     log.append(name,"turn.start",{"turn":"a"})
     from pullman.claude_driver import ClaudeSession
-    from unittest.mock import Mock
     agent = ClaudeSession.__new__(ClaudeSession)
     agent._runs, agent._task_items = {}, {}
     agent._listed = [{"task_id":"bg"}]
