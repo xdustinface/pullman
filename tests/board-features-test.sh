@@ -739,7 +739,7 @@ print("script", sent)
 expect "cold system pullman {}" "with nothing stored the mode follows the system, the palette is Pullman and every shortcut is on its default"
 expect "night the board stays night night" "a mode is stored with the board"
 expect "system the board follows the system appearance False" "and System, the default, is stored as nothing"
-expect "palette theme saved False" "and so is the default palette"
+expect "palette theme saved True" "while the default palette is kept as the repo's own pick"
 expect "retired pullman" "a stored palette the board no longer has shows the default"
 expect "view {'by': 'stage', 'show': {}} {'by': 'time', 'show': {'prs': False}} True" "what the Tasks tab shows is stored, its stages by default"
 expect "page parts True" "the board accepts every card part the Tasks tab offers"
@@ -834,6 +834,9 @@ try:
 except UnreadableState as exc:
     print("refused", str(shared) in str(exc), shared.read_text())
 print("repo still saves", settings_action({"palette": "umber"}).ok, settings.palette())
+settings_action({"palette": "pullman"})
+settings_action({"personal": {"palette": "nord"}, "scope": "all"})
+print("own default", settings.palette())
 ')
 expect "apart system () False" "where no host ever ran, each board keeps its own settings"
 expect "no file yet {'mode': 'day'} False" "and still does while the host has not made the shared file"
@@ -846,6 +849,32 @@ expect "lost ['0', '0'] night haiku" "two boards saving different settings at th
 expect "damaged system None pullman" "a damaged shared file reads as nothing set"
 expect "refused True {" "and a save names the file and leaves it as it is"
 expect "repo still saves True umber" "while a repo's own settings still save"
+expect "own default pullman" "a repo that picked the default theme keeps it when the All repos theme changes"
+
+OUT=$(PULLMAN_STATE_ROOT="$WORK/first-host" py '
+import json, threading
+from pullman import settings
+state.adopt(state.default_dir("acme"))
+host = state.state_root() / ".host"
+settings.set_personal("all", {"mode": "day"})
+print("no host", settings.mode(), json.loads((host / "preferences.json").read_text()))
+saving = threading.Thread(target=settings.set_personal, args=("all", {"mode": "night"}))
+with state.locked(host / "settings.lock"):
+    saving.start()
+    saving.join(0.5)
+    print("waits", saving.is_alive())
+    (host / "settings.json").write_text(json.dumps({"mode": "day"}))
+saving.join(30)
+print("first host", saving.is_alive(), settings.mode(), json.loads((host / "settings.json").read_text()))
+try:
+    settings.set_personal("all", {"mode": "day", "labels": "flat"})
+except ValueError as exc:
+    print("mixed", exc, settings.mode())
+')
+expect "no host day {'mode': 'day'}" "an All repos mode is kept with the personal defaults while no host has run"
+expect "waits True" "saving one waits for a host that is making the shared file"
+expect "first host False night {'mode': 'night'}" "and then lands in that file"
+expect "mixed Save the shared mode separately night" "a shared mode sent with another preference is refused"
 
 PAGE_HEAD=$(sed -n '/<head>/,/<\/head>/p' "$PKG/web/index.html")
 if printf '%s\n' "$PAGE_HEAD" | grep -A1 'src="board-theme.js"' | contains -F 'src="js/theme.js"'; then
@@ -2313,6 +2342,11 @@ console.log("narrowed", cols());
 el("wq").value = ""; renderWork();
 const bar = () => [...el("work-cats").innerHTML.matchAll(/data-cat="(\w+)"/g)].map(m => m[1]).join(" ") + " " + (el("work-cats").innerHTML.match(/File \d+/) || ["-"])[0];
 console.log("buttons", bar());
+const filers = () => [...el("work-cats").innerHTML.matchAll(/title=.Claude (.+?) puts/g)].map(m => m[1]).join();
+const filedBy = filers(), personal = STATE.settings.personal;
+STATE.settings.personal = { all: { job_filing: "opus" }, repo: {} }; renderWork();
+console.log("filers", filedBy === [modelName("haiku"), modelName("haiku")].join(), filers());
+STATE.settings.personal = personal; renderWork();
 placeWork("5e6f708192a3", "d4e5f6");
 console.log("moved", cols());
 press("menu", { workMenu: "card", id: "5e6f708192a3" });
@@ -2407,6 +2441,7 @@ JS
 	expect "categories Billing:3|Public API:12|Docs:6|Desktop:|Unsorted:45 true" "the user's categories keep their order, an empty one included, with the rest under Unsorted"
 	expect "narrowed Billing:3|Unsorted:5" "a search leaves out the columns with nothing in them"
 	expect "buttons add file filing File 2" "the bar adds a column, files the unsorted cards and turns filing on and off"
+	expect "filers true Opus 5.5,Opus 5.5" "their tooltips name the model picked for filing, else Haiku"
 	expect "moved Billing:3|Public API:12|Docs:6|Desktop:5|Unsorted:4" "a card moves at once"
 	expect "places a1b2c3 b2c3d4 c3d4e5 d4e5f6*" "and its menu moves it too, the place it has ticked"
 	expect "dialog Billing Invoices and payments true false category" "a column's name opens what it is called and what belongs there"

@@ -260,6 +260,7 @@ def new_agent(kind: str, model: object) -> str:
     """Returns the agent a new conversation of this kind starts in."""
     if kind in sessions.FIXED or kind == sessions.QUESTION_KIND:
         return agents.CLAUDE
+    model = model or settings.session_model(kind)
     if kind in (sessions.WORK_KIND, "converge") and model == agents.NEON:
         return agents.ANTIGRAVITY
     return agents.of_model(_chosen_model(model))
@@ -800,7 +801,8 @@ def _plan_conversation(
                 workflow.set_claude_id(pr, kind, found)
         elif new_agent(kind, model) == agents.CODEX:
             # Codex never wrote it, so it starts again under the same launch record.
-            return plan(agents.CODEX, cwd, model=model, effort=effort)
+            picked = model or settings.session_model(kind)
+            return plan(agents.CODEX, cwd, model=picked, effort=effort)
         else:
             # Claude is picked now. The id recorded before that launch is older than the
             # launch, so a new Claude conversation starts instead of resuming it.
@@ -822,10 +824,15 @@ def _plan_conversation(
     elif cid:
         found = conversation_home(cid, cwd, home)
         if found is not None:
-            # A resumed conversation keeps its model and effort. The card's only start one.
+            # A resumed conversation keeps its model and effort. The card's and the job's only
+            # start one, or stand in when no reply named a model yet.
             kept, level = account_moves.conversation_model(_conversation_path(found, cid))
-            chosen = (kept or model, level or effort)
+            picks = (model, settings.session_model(kind))
+            # Another agent's model would hide the board's default Claude model.
+            stand_in = next((m for m in picks if m and agents.of_model(m) == agents.CLAUDE), None)
+            chosen = (kept or stand_in, level or effort)
             return plan(agents.CLAUDE, found, cid, True, *chosen, record=forget_launch)
+    model = model or settings.session_model(kind)
     if new_agent(kind, model) == agents.ANTIGRAVITY:
         return plan(agents.ANTIGRAVITY, cwd, model=agents.NEON)
     if new_agent(kind, model) == agents.CODEX:

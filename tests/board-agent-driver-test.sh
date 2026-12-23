@@ -3845,6 +3845,23 @@ pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, restart=True)
 back = board.running("rocket-pr-7")
 if back.conversation != cid or len(started()) != before + 4 or "--effort" in started()[-1]["argv"]:
     raise SystemExit("the restart replaced the picked default effort: " + repr(started()[-1]["argv"]))
+# Until a reply names a model, a restart keeps the one the session started on over its job model.
+meta = agent_driver.load_meta("rocket-pr-7")
+whole = saved.read_text()
+settings.set_personal("repo", {"job_main": "sonnet"})
+reply = json.dumps({"type": "assistant", "message": {"id": "m", "model": "claude-opus-5-5", "content": []}}) + "\n"
+for start, text, want in (("opus", whole, "opus"), (None, whole, None), ("opus", None, "opus"), ("haiku", whole + reply, "claude-opus-5-5")):
+    saved.unlink(missing_ok=True)
+    if text:
+        saved.write_text(text)
+    agent_driver.save_meta("rocket-pr-7", {**meta, "model": start, "model_picked": False})
+    pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, force=True, restart=True)
+    if flag(started()[-1]["argv"], "--model") != want:
+        raise SystemExit("a session started on " + repr(start) + " restarted with " + repr(started()[-1]["argv"]))
+saved.write_text(whole)
+settings.set_personal("repo", {"job_main": None})
+agent_driver.save_meta("rocket-pr-7", meta)
+back = board.running("rocket-pr-7")
 for name, view in (("rocket-pr-9", "agent"), ("rocket-coordinator", "agent"), ("rocket-trunk-red-lead", "agent"), ("rocket-pr-7", "tui")):
     try:
         pr_sessions.switch_view(WORK, name, view, term, board)
@@ -3861,6 +3878,18 @@ if f"{allow} --permission-mode plan " not in term.lines[-1] or "bypassPermission
     raise SystemExit("the terminal dropped the picked mode: " + term.lines[-1])
 if "--effort" in term.lines[-1]:
     raise SystemExit("the terminal replaced the picked default effort: " + term.lines[-1])
+# Until a reply names a model, a terminal session keeps the one its Claude runs with over its job model.
+from pullman import account_moves
+term.launched = lambda name: (term.held.get(name), 10)
+settings.set_personal("repo", {"job_main": "sonnet"})
+for view, command, want in (("terminal", "claude -- try --model haiku", None), ("terminal", "vim", "sonnet"), ("terminal", "claude --model opus", "opus"), ("agent", "claude --model opus", "opus")):
+    account_moves.process_table = lambda: [{"pid": 10, "ppid": 1, "command": "-zsh"}, {"pid": 11, "ppid": 10, "command": command}]
+    pr_sessions.switch_view(WORK, "rocket-pr-7", view, term, board, force=True, restart=True)
+    args = started()[-1]["argv"] if view == "agent" else term.lines[-1].split()
+    if flag(args, "--model") != want:
+        raise SystemExit("a terminal running " + repr(command) + " reopened in " + view + " with " + repr(args))
+settings.set_personal("repo", {"job_main": None})
+board.end("rocket-pr-7")
 print("ok")'
 
 probe "an account switch ends a cut-off Claude host, waits for it, and resumes the conversation in a new one told to carry on" "$LAUNCH"'
@@ -4102,6 +4131,16 @@ if [e["type"] for e in agent_driver.read_events(agent_driver.log_path(work))].co
 args = started()[-1]["argv"]
 if flag(args, "--resume") != ran or flag(args, "--permission-mode") != "plan":
     raise SystemExit("the parked task card reopened with " + repr(args))
+# A model set on the card since wins over the one its unanswered session started on.
+settings.set_personal("repo", {"job_work": "sonnet"})
+for model, want in ((None, "opus"), ("haiku", "haiku")):
+    board.end(work)
+    agent_driver.save_meta(work, {**agent_driver.load_meta(work), "model": "opus"})
+    todos.edit(card["id"], card["prompt"], False, model)
+    working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board)
+    if flag(started()[-1]["argv"], "--model") != want:
+        raise SystemExit("a card on " + repr(model) + " reopened with " + repr(started()[-1]["argv"]))
+settings.set_personal("repo", {"job_work": None})
 board.end(work)
 # Prompts turned on leave a running session in its mode, and hold for one that ended.
 never = {"permission_mode": "bypassPermissions"}
@@ -4240,6 +4279,15 @@ refused(lambda: ask("send", session=first, text="gone"))
 ask("delete", session=second)
 if questions._summaries:
     raise SystemExit("a deleted question left its summary behind")
+settings.set_personal("repo", {"job_chat-question": "haiku"})
+for model in ("", "haiku"):
+    name = ask("send", text="Which model?", model=model)["session"]
+    wait_for(board.running(name), "the reply", lambda e: e["type"]=="turn.end")
+    settled(board.running(name), "idle")
+    if (flag(started()[-1]["argv"], "--model") == "haiku") != bool(model):
+        raise SystemExit("a question sent with model " + repr(model) + " ran " + repr(started()[-1]["argv"]))
+    ask("delete", session=name)
+settings.set_personal("repo", {"job_chat-question": None})
 # Listing again reads only the logs that changed, however many questions there are.
 logs = [agent_driver.log_path(f"rocket-ask-{n:012x}") for n in range(300)]
 def write(log, seq, text):

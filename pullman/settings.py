@@ -348,7 +348,7 @@ def clean_mode(value: object) -> str | None:
 
 def mode() -> str:
     """Returns the board's mode, `system` when none is chosen."""
-    return clean_mode(load().get("mode")) or "system"
+    return clean_mode(preference("mode")) or "system"
 
 
 def set_mode(value: object) -> str:
@@ -383,15 +383,158 @@ def clean_palette(value: object) -> str | None:
 
 def palette() -> str:
     """Returns the board's palette, the first one when none is chosen."""
-    return clean_palette(load().get("palette")) or palettes()[0]
+    return clean_palette(preference("palette")) or palettes()[0]
 
 
 def set_palette(value: object) -> str:
     chosen = clean_palette(value)
     if chosen is None:
         raise ValueError(f"palette must be one of {', '.join(palettes())}")
-    store("palette", None if chosen == palettes()[0] else chosen)
+    # Kept even when it is the default, so a later All repos theme does not replace it.
+    store("palette", chosen)
     return chosen
+
+
+# Preferences that can follow a person across boards or be set for just one repo.
+# Separate from the host's migration file: choosing a font on a standalone board
+# must not opt all boards into sharing their existing settings.
+SIZES = {
+    "ui_size": (12, 20),
+    "reading_size": (12, 24),
+    "code_size": (10, 22),
+    "term_size": (10, 24),
+}
+OPTIONS = {
+    "labels": ("github", "themed", "flat"),
+    "density": ("compact", "roomy"),
+    "font": ("system", "humanist", "serif", "mono"),
+    "heading": ("system", "Georgia", "Optima", "Arial"),
+    "mono": ("system", "Menlo", "Monaco", "Consolas"),
+    "mode": MODES,
+}
+JOBS = ("work", "main", "review", "converge", "merge")
+# Jobs that run without a session. A configured button may still use one of these ids.
+BACKGROUND_JOBS = ("titles", "filing", "remaining")
+CLAUDE_JOBS = ("chat-question", "coordinator", "trunkred", *BACKGROUND_JOBS)
+
+
+def _defaults_path() -> Path:
+    return _shared_path().with_name("preferences.json")
+
+
+def _valid_pick(key: str, value: object) -> bool:
+    if key in SIZES:
+        low, high = SIZES[key]
+        return isinstance(value, (int, float)) and low <= value <= high and value * 2 % 1 == 0
+    if not isinstance(value, str):
+        return False
+    if key in OPTIONS:
+        return value in OPTIONS[key]
+    if key == "palette":
+        return value in palettes()
+    if key in ("accent_day", "accent_night"):
+        return bool(re.fullmatch(r"#[0-9a-fA-F]{6}", value))
+    if key.startswith("job_"):
+        job = key[4:]
+        check = work_model if job in ("work", "converge") else clean_model
+        return check(value) == value and (
+            job in JOBS or job in CLAUDE_JOBS and agents.of_model(value) == agents.CLAUDE
+        )
+    return False
+
+
+def personal() -> dict[str, dict]:
+    """Return only validated choices. Old board palettes remain local overrides."""
+    local = _read(_path)
+    overrides = local.get("personal")
+    here = dict(overrides) if isinstance(overrides, dict) else {}
+    defaults = _read(_defaults_path)
+    if "palette" in local:
+        here["palette"] = local["palette"]
+    if shared():
+        defaults["mode"] = _read(_shared_path).get("mode")
+    elif "mode" in local and "mode" not in here:
+        here["mode"] = local["mode"]
+    return {
+        scope: {key: value for key, value in values.items() if _valid_pick(key, value)}
+        for scope, values in (("all", defaults), ("repo", here))
+    }
+
+
+def preference(key: str) -> object:
+    choices = personal()
+    return choices["repo"].get(key, choices["all"].get(key))
+
+
+def job_model(kind: str) -> str | None:
+    """An explicit job choice. With none, PR actions follow PR sessions."""
+    if kind not in JOBS and kind not in CLAUDE_JOBS:
+        return None
+    choices = personal()
+    picks = choices["all"] | choices["repo"]
+    chosen = picks.get(f"job_{kind}")
+    if chosen is None and kind in ("review", "converge", "merge"):
+        return picks.get("job_main")
+    return chosen
+
+
+def session_model(kind: str) -> str | None:
+    """Returns the job choice for a session of this kind, or None for a background job's id."""
+    return None if kind in BACKGROUND_JOBS else job_model(kind)
+
+
+def converge_model(configured: str | None) -> str | None:
+    """Returns the model picked for Converge, else the `configured` one from `[converge] model`."""
+    # Not `job_model`, whose PR sessions fallback would win over `[converge] model`.
+    return preference("job_converge") or configured
+
+
+def set_personal(scope: str, changes: dict) -> None:
+    """Patch one layer without replacing other windows' changes. Null means inherit."""
+    if scope not in ("all", "repo") or not isinstance(changes, dict) or not changes:
+        raise ValueError("Choose a preference and where it applies")
+    known = set(SIZES) | set(OPTIONS) | {"palette", "accent_day", "accent_night"}
+    known.update(f"job_{kind}" for kind in (*JOBS, *CLAUDE_JOBS))
+    for key, value in changes.items():
+        if key not in known or (value is not None and not _valid_pick(key, value)):
+            raise ValueError(f"Invalid preference for {key}")
+    shares_mode = scope == "all" and "mode" in changes
+    if shares_mode:
+        # `_shared_turn` takes no lock without the directory.
+        state.private_dir(_shared_path().parent)
+    with _STORE_LOCK, _shared_turn("mode") if shares_mode else contextlib.nullcontext():
+        # A host starting now takes the mode from `preferences.json` under the same lock.
+        if not (shares_mode and shared()):
+            _patch_layer(scope, changes)
+            return
+    if len(changes) != 1:
+        raise ValueError("Save the shared mode separately")
+    set_mode(changes["mode"] or "system")
+
+
+def _patch_layer(scope: str, changes: dict) -> None:
+    """Writes checked `changes` to the file that holds `scope`. Needs `_STORE_LOCK` held."""
+    path = _defaults_path() if scope == "all" else _path()
+    with state.locked(path.with_suffix(".lock")):
+        values = read_state(path, dict)
+        picks = values if scope == "all" else values.setdefault("personal", {})
+        if not isinstance(picks, dict):
+            raise UnreadableState(
+                f"the board cannot read {path} (`personal` is not a JSON object). "
+                "Fix the file or move it aside."
+            )
+        for key, value in changes.items():
+            target = picks
+            if scope == "repo" and key == "mode":
+                # Keep new local mode picks out of the host's one-off import.
+                values.pop("mode", None)
+            if scope == "repo" and key == "palette":
+                target = values
+            if value is None:
+                target.pop(key, None)
+            else:
+                target[key] = value
+        save(values, path)
 
 
 # The commands a shortcut can be moved to other keys for. The page's keymap holds

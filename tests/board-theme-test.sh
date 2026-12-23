@@ -333,8 +333,10 @@ if grep -n -i -w -E 'eucalypt|sage|ochre|Instrument Sans|Spline Sans|Darker Grot
 else
     pass "nothing of another project's palette or brand fonts is left in the page"
 fi
-grep -q '^  --ui:   system-ui, ' "$PKG/web/board.css" &&
-    grep -q '^  --mono: ui-monospace, ' "$PKG/web/board.css" &&
+grep -q '^  --system:      system-ui, ' "$PKG/web/board.css" &&
+    grep -q '^  --system-mono: ui-monospace, ' "$PKG/web/board.css" &&
+    grep -q '^  --ui:   var(--system);' "$PKG/web/board.css" &&
+    grep -q '^  --mono: var(--system-mono);' "$PKG/web/board.css" &&
     grep -q '^  --disp: var(--ui);' "$PKG/web/board.css" \
     && pass "the page's faces default to the system's own" \
     || fail "a default font is no longer the system's own"

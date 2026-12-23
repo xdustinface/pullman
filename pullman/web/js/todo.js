@@ -102,7 +102,7 @@ function defaultModel(settings) {
 /* The model and effort a card asks for, or "" when it leaves both to the board. */
 function cardPick(t) {
   if (!t.model && !t.effort) return "";
-  const s = (STATE && STATE.settings) || {}, id = t.model || defaultModel(s);
+  const s = (STATE && STATE.settings) || {}, id = t.model || personalValues().job_work || defaultModel(s);
   return withEffort(id ? modelName(id) : s.default_model_label || "Claude default", t.effort);
 }
 
@@ -141,13 +141,21 @@ function boardSetting(key) {
   return ((repoState(repo) || {}).settings || {})[name];
 }
 
+/* `settings` with a saved `change` in it. A palette is also the repo's own pick in `personal`. */
+function settingsWith(settings, { personal, scope, ...change }) {
+  const next = { ...settings, ...change };
+  if (personal) applyPersonal(next, scope, personal);
+  else if (next.personal && "palette" in change) applyPersonal(next, "repo", { palette: change.palette });
+  return next;
+}
+
 /* Puts a saved `change` into the snapshots read of the other repos: `repo`'s own, or every one
    for a setting they share. Their next read can be seconds away. */
 function noteSaved(change, repo) {
   const shared = ((STATE && STATE.settings) || {}).shared || [];
   for (const [name, read] of REPO_READS) {
     if (!read.state || !(repo ? name === repo : Object.keys(change).some(key => shared.includes(key)))) continue;
-    read.state.settings = { ...read.state.settings, ...change };
+    read.state.settings = settingsWith(read.state.settings, change);
     // Read in full next time, since the tag names the snapshot from before the save.
     if (read.tags) read.tags.state = null;
   }
@@ -164,7 +172,7 @@ function refreshModelLabels(select) {
   let changed = false;
   for (const option of select?.options || []) {
     const label = option.value ? boardModels().find(m => m.id === option.value)?.label
-      : option.textContent.startsWith(boardDefaultLabel()) ? boardDefaultLabel(boardSetting("model")) : "";
+      : option.textContent.startsWith(boardDefaultLabel()) ? boardDefaultLabel(personalValues().job_main || boardSetting("model")) : "";
     if (label && option.textContent !== label) {
       option.textContent = label;
       changed = true;
@@ -184,13 +192,14 @@ function renderModels(editModel = null) {
   refreshModelLabels(el("agv-model"));
   refreshModelLabels(el("start-model"));
   refreshStarterAgents();
+  followChatDefault();
   for (const pane of [ASK_TAB, QUICK_ASK]) {
     if (pane && refreshModelLabels(pane.select)) pane.drawList(pane.visibleQuestions);
   }
   const cardSel = el("todo-model");
   if (cardSel) {
     // Built around the current pick, so a poll mid-edit keeps it.
-    const board = composeSetting("model"), models = boardModels(composeState());
+    const board = taskDefault(), models = boardModels(composeState());
     const selected = editModel ?? cardSel.value;
     let wanted = modelOptions(selected, boardDefaultLabel(board, models), models);
     // A model the board no longer lists must never turn a saved prompt into a board-default prompt.
@@ -212,7 +221,7 @@ async function postSetting(change, earlier, repo = null) {
   await earlier;
   // The demo has no server, so a pick lasts until the page is loaded again.
   if (FIXTURE) {
-    if (!repo) Object.assign(STATE.settings, change);
+    if (!repo) STATE.settings = settingsWith(STATE.settings, change);
     noteSaved(change, repo);
     return { ok: true, message: "saved" };
   }
@@ -237,11 +246,12 @@ async function postSetting(change, earlier, repo = null) {
    sent as null, the setting's "no preference". `said` replaces the board's message, `undo` replaces
    putting the previous value back, and `extra` is sent along with the setting. `quiet` says
    nothing when it worked, for a pick that shows on screen at once. `post` saves it somewhere
-   other than the board, taking and answering what `postSetting` does. */
-async function setBoardSetting(key, value, render, { said, undo, extra, quiet, post = postSetting } = {}) {
+   other than the board, taking and answering what `postSetting` does. `own` is the repo's own
+   pick behind a value that can be inherited, held for `ownPalette`. */
+async function setBoardSetting(key, value, render, { said, undo, extra, quiet, own, post = postSetting } = {}) {
   const previous = boardSetting(key) || "";
   const earlier = BOARD_SETTING_HELD.get(key);
-  const held = { value: value === false ? value : value || null, after: null };
+  const held = { value: value === false ? value : value || null, own, after: null };
   const { repo, name } = settingAt(key);
   held.saved = post({ [name]: held.value, ...extra }, earlier && earlier.saved, repo);
   BOARD_SETTING_HELD.set(key, held);
@@ -250,7 +260,7 @@ async function setBoardSetting(key, value, render, { said, undo, extra, quiet, p
   if (ok) {
     held.after = POLL_SEQ;
     if (!quiet) toast(said || message,
-      previous === value ? null : undo || (() => setBoardSetting(key, previous, render)));
+      previous === value && own === undefined ? null : undo || (() => setBoardSetting(key, previous, render)));
   } else {
     // A newer pick stays on screen. Otherwise the last confirmed value comes back.
     if (BOARD_SETTING_HELD.get(key) === held) {
@@ -539,13 +549,20 @@ function modelAgent(id, models = boardModels(), standard = boardSetting("model")
   return wanted === "antigravity:neon" ? "antigravity" : /^codex(:|$)/.test(wanted) ? "codex" : "claude";
 }
 
+/* The model a new task gets when its card picks none, or "" without a default. */
+function taskDefault() {
+  // Without the fallback `personalValues` would read the layers of the repo on screen.
+  const layers = composeSetting("personal") || { all: {}, repo: {} };
+  return personalValues("repo", layers).job_work || composeSetting("model");
+}
+
 /* The model the sheet's prompt would run on, or "" for Claude's own default. */
 const composeModel = () => (el("todo-model") || { value: "" }).value
-  || defaultModel({ model: composeSetting("model"), config_model: composeSetting("config_model") });
+  || defaultModel({ model: taskDefault(), config_model: composeSetting("config_model") });
 
 /* The agent the sheet's model runs on. */
 const composeAgent = () => modelAgent((el("todo-model") || { value: "" }).value,
-  boardModels(composeState()), composeSetting("model"));
+  boardModels(composeState()), taskDefault());
 
 function composeSigil() {
   return (AGENT_SPECS[composeAgent()] || AGENT_SPECS.claude).sigil;
@@ -575,7 +592,6 @@ function composeSplit(item) {
 /* The prompt to store for `text` under the sheet's command, and whether it skips the work
    prefix. A command alone is a prompt, the work prefix alone is not. */
 function composePrompt(text) {
-  if (composeAgent() === "antigravity") return { prompt: text.trim(), plain: true };
   const prefix = workPrefixCommand(), cmd = composeCall(TODO_CMD), body = text.trim();
   const asPrefix = !!prefix && cmd === composeCall(prefix);
   if (asPrefix || !cmd) return { prompt: body, plain: !!prefix && !asPrefix };
@@ -691,8 +707,11 @@ function returnPrompt(kept, why, offer) {
    removed, and the command list. */
 function renderCompose() {
   renderComposeRepos();
-  const google = composeAgent() === "antigravity";
-  const cmd = google ? "" : composeCall(TODO_CMD), prefix = google ? "" : workPrefixCommand();
+  // The board leaves the work prefix off a Google session, so the sheet hides it. The card still
+  // keeps it for another model.
+  const google = composeAgent() === "antigravity", call = composeCall(TODO_CMD);
+  const cmd = google && call === composeCall(workPrefixCommand()) ? "" : call;
+  const prefix = google ? "" : workPrefixCommand();
   el("todo-cmd").hidden = !cmd;
   el("todo-cmd-name").textContent = cmd;
   el("todo-cmd-add").hidden = !!cmd || !prefix;
@@ -712,7 +731,8 @@ const COMPOSE_CMD_ACTS = {
     const list = composeSkillMatches() || [];
     if (TODO_SKILLS_ALL && !list.length) {
       TODO_SKILLS_ALL = false;
-      toast("No commands to pick yet. They show once a session on this board has started.");
+      toast(composeAgent() === "antigravity" ? "Commands can't be picked for Gemini."
+        : "No commands to pick yet. They show once a session on this board has started.");
     }
     TODO_SKILL = Math.max(0, list.findIndex(s => composeCall(`/${s.name}`) === composeCall(TODO_CMD)));
     renderComposeSkills();
@@ -760,7 +780,7 @@ function composeKey(ev) {
     if (ev.key === "Escape") { TODO_SKILLS_ALL = false; el("todo-skills").hidden = true; ev.stopPropagation(); return; }
   }
   const box = ev.target;
-  if (ev.key === "Backspace" && TODO_CMD && box.atStart()) {
+  if (ev.key === "Backspace" && !el("todo-cmd").hidden && box.atStart()) {
     ev.preventDefault();
     COMPOSE_CMD_ACTS.cmdclear();
   }

@@ -742,6 +742,9 @@ def flag_of(command: str, flag: str) -> str | None:
     keeps it."""
     words = command.split()
     for i, word in enumerate(words):
+        # The first prompt follows, and can name flags of its own.
+        if word == "--":
+            break
         if word == flag and i + 1 < len(words):
             return words[i + 1]
         if word.startswith(f"{flag}="):

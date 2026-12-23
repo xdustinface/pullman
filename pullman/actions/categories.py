@@ -87,7 +87,15 @@ def suggest() -> list[dict]:
     if not cards:
         raise ActionError("there is no card to suggest categories from")
     try:
-        answer = haiku.ask(SUGGEST_PROMPT, _numbered(cards), timeout=BATCH_TIMEOUT) or ""
+        answer = (
+            haiku.ask(
+                SUGGEST_PROMPT,
+                _numbered(cards),
+                timeout=BATCH_TIMEOUT,
+                model=settings.job_model("filing") or "haiku",
+            )
+            or ""
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         raise ActionError(f"Claude did not answer: {type(exc).__name__}", 502) from exc
     found = re.search(r"\[.*\]", answer, re.DOTALL)
@@ -132,7 +140,15 @@ def _file(cards: list[dict] | None) -> None:
                 batch = cards[at : at + BATCH]
                 text = f"<categories>\n{listed}\n</categories>\n{_numbered(batch)}"
                 try:
-                    answer = haiku.ask(FILE_PROMPT, text, timeout=BATCH_TIMEOUT) or ""
+                    answer = (
+                        haiku.ask(
+                            FILE_PROMPT,
+                            text,
+                            timeout=BATCH_TIMEOUT,
+                            model=settings.job_model("filing") or "haiku",
+                        )
+                        or ""
+                    )
                 except haiku.Paused:
                     # Preserve manual batches too. Never re-file all unplaced cards on resume.
                     pending = set() if retry else set(read_state(path, list))

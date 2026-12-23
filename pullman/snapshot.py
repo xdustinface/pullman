@@ -664,6 +664,9 @@ class Board:
                 # The preferences set on the page, with the models the launcher accepts, so
                 # the page never offers an option that would be ignored.
                 "settings": {
+                    "personal": settings.personal(),
+                    "coordinator_model": self.cfg.coordinator and self.cfg.coordinator.model,
+                    "converge_model": self.cfg.converge.model,
                     "model": settings.model(),
                     "models": settings.model_choices(claude.model_labels(self.cache)),
                     "effort": settings.effort(),

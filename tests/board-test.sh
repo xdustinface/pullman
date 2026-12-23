@@ -2757,7 +2757,7 @@ chmod +x "$STATE_HOME/leftbin/claude"
 OUT=$(PATH="$STATE_HOME/leftbin:$PATH" LEFT_LOG="$STATE_HOME/left.log" LEFT_SAYS="$STATE_HOME/left.says" \
     PYTHONPATH="$BOARD" python3 -u -c "
 import json, os, pathlib
-from pullman import conversations, digest, state, todos, workflow
+from pullman import conversations, digest, settings, state, todos, workflow
 from pullman.actions import haiku, whats_left
 from pullman.actions.common import ActionError
 state.adopt(pathlib.Path('$STATE_HOME/left'))
@@ -2797,6 +2797,8 @@ tell('thanks'); print(check({'items': []}))
 tell('or not?'); print(check({'items': [item(), item(kind='decision', what='Or not', evidence='[user] or not?')]}))
 argv = log.read_text().splitlines()[-1]
 print('call', '--tools  --model sonnet' in argv, '--no-session-persistence' in argv)
+settings.set_personal('repo', {'job_remaining': 'opus'})
+print('new model', check({'items': []}), '--model opus' in log.read_text().splitlines()[-1])
 haiku.shutil.which = lambda _: None
 print(check({'items': []}))
 " 2>&1)
@@ -2824,6 +2826,7 @@ held ('left', [('unanswered', 'The docs')]) 13
 ('done', [])
 ('decide', [('unanswered', 'The docs'), ('decision', 'Or not')])
 call True True
+new model ('done', []) True
 409 Claude is not installed on this machine"
 [ "$OUT" = "$EXPECTED" ] \
     && pass "What's left? names only what Claude can quote from the session, never reads a bad answer as done, and asks once per unchanged session" \
@@ -3080,6 +3083,30 @@ const save = async (text, how = "add") => { type(text); posted.length = 0; await
   await todoAction("open"); await todoAction("cmdset", "converge");
   el("todo-model").value = "codex"; el("todo-model").dispatchEvent({ type: "change" });
   console.log("codex call", cmd(), await save("x"));
+  STATE.settings.personal = { all: { job_work: "antigravity:neon" }, repo: {} };
+  await todoAction("open"); box.selectionStart = box.selectionEnd = 0; key("Backspace");
+  console.log("gemini default", cmd(), await save("x"));
+  STATE.todos = [{ id: "a", plain: false, prompt: "x" }];
+  await todoAction("edit", "a");
+  console.log("gemini default edited", await save("y"));
+  await todoAction("open"); await todoAction("cmdclear");
+  console.log("gemini default without prefix", await save("x"));
+  await todoAction("open"); el("todo-model").value = "antigravity:neon"; el("todo-model").dispatchEvent({ type: "change" });
+  console.log("gemini picked", await save("x"));
+  STATE.todos = [{ id: "a", plain: false, prompt: "x", model: "antigravity:neon" }];
+  await todoAction("edit", "a"); el("todo-model").value = ""; el("todo-model").dispatchEvent({ type: "change" });
+  console.log("gemini picked, back to default", await save("y"));
+  STATE.todos = [{ id: "a", plain: true, prompt: "/converge 12", model: "opus" }, { id: "b", plain: true, prompt: "/converge", model: "opus" }];
+  for (const [id, model] of [["a", "antigravity:neon"], ["a", ""], ["b", "antigravity:neon"]]) {
+    await todoAction("edit", id); el("todo-model").value = model; el("todo-model").dispatchEvent({ type: "change" });
+    console.log("to gemini", id, model || "default", cmd(), await save(box.value));
+  }
+  await todoAction("edit", "a"); el("todo-model").value = "antigravity:neon"; el("todo-model").dispatchEvent({ type: "change" });
+  await todoAction("cmdpick");
+  console.log("to gemini lists", rows(), /Commands can.t be picked for Gemini/.test(toasts.at(-1)));
+  box.selectionStart = box.selectionEnd = 0; key("Backspace");
+  console.log("to gemini, removed", cmd(), await save(box.value));
+  delete STATE.settings.personal;
   STATE.todos = [{ id: "a", plain: true, prompt: "/converge 12" }, { id: "b", plain: true, prompt: "/Users/me/a.png why" },
     { id: "c", plain: false, prompt: "do it" }, { id: "d", plain: true, prompt: "/pr\nsplit lines" }];
   for (const id of ["a", "b", "c", "d"]) { await todoAction("edit", id); console.log("edit", id, cmd(), JSON.stringify(box.value)); }
@@ -3167,6 +3194,16 @@ JS
     expect 'codex $pr "x" plain=false' "on a Codex model the work prefix reads the way Codex calls a skill"
     expect 'codex lists shut true' "and the list is Codex's own, which says when it has nothing yet"
     expect 'codex call $converge "$converge x" plain=true' "a picked command is sent the way the prompt's agent calls it"
+    expect 'gemini default none "x" plain=false' "a prompt left on a Gemini default keeps the work prefix for a later default, even after Backspace at the start"
+    expect 'gemini default edited "y" plain=false' "and so does an edited work-prefix card"
+    expect 'gemini default without prefix "x" plain=true' "unless the work prefix was removed"
+    expect 'gemini picked "x" plain=false' "a prompt that picks Gemini itself keeps the work prefix for another model"
+    expect 'gemini picked, back to default "y" plain=false' "and still has it once edited back to the default model"
+    expect 'to gemini a antigravity:neon /converge "/converge 12" plain=true' "a card's own command stays when the card moves to Gemini"
+    expect 'to gemini a default /converge "/converge 12" plain=true' "and when it moves to a Gemini default"
+    expect 'to gemini b antigravity:neon /converge "/converge" plain=true' "and when the command is the whole prompt"
+    expect 'to gemini lists shut true' "and a click on it keeps the list shut and says Gemini has no commands to pick"
+    expect 'to gemini, removed none "12" plain=true' "and Backspace at the start removes it there"
     expect 'edit a /converge "12"' "a saved card's command shows as the command"
     expect 'edit b none "/Users/me/a.png why"' "a path in a saved card is never read as a command"
     expect 'edit c /pr "do it"' "a work-prefix card opens on the work prefix"

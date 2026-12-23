@@ -464,6 +464,12 @@ assert got == {
 }, got
 ' "$CTX_ROOT" "$CTX_OVERLAY" "$T/ctx-state" && pass "--json takes --config and --state-dir" ||
     fail "context --json: $out"
+[ ! -e "$T/ctx-state" ] && pass "and creates no state directory" || fail "context created $T/ctx-state"
+mkdir "$T/ctx-state"
+printf '{"personal": {"job_main": "haiku", "job_converge": "codex:gpt-6"}}' >"$T/ctx-state/settings.json"
+out="$(cd "$CTX" && pullman context --state-dir "$T/ctx-state" 2>&1)"
+printf '%s\n' "$out" | contains -x "converge.model: codex:gpt-6" &&
+    pass "a Converge model picked in Settings wins over the config" || fail "context with a pick: $out"
 rm "$CTX_OVERLAY"
 
 printf 'name = "bare"\n' >"$CTX/.pullman.toml"
@@ -481,6 +487,21 @@ assert got["converge"] == {"model": None, "push": "each-fix"}, got
 out="$(cd "$CTX" && pullman context 2>&1)"
 printf '%s\n' "$out" | contains -x "gate.run:" && printf '%s\n' "$out" | contains -x "trunk:" &&
     pass "and as an empty value in the text" || fail "context bare: $out"
+printf '{"model": "codex:gpt-6"}' >"$T/ctx-state/settings.json"
+out="$(cd "$CTX" && pullman context --state-dir "$T/ctx-state" 2>&1)"
+printf '%s\n' "$out" | contains -x "converge.model: codex:gpt-6" &&
+    pass "Converge follows the default model in Settings when no job sets one" ||
+    fail "context with a default model: $out"
+printf '{"model": "codex:gpt-6", "personal": {"job_main": "haiku"}}' >"$T/ctx-state/settings.json"
+out="$(cd "$CTX" && pullman context --state-dir "$T/ctx-state" 2>&1)"
+printf '%s\n' "$out" | contains -x "converge.model: haiku" &&
+    pass "a PR sessions pick wins over the default model when nothing else sets Converge's" ||
+    fail "context with a PR sessions pick: $out"
+printf 'name = "bare"\n[claude]\nmodel = "sonnet"\n' >"$CTX/.pullman.toml"
+out="$(cd "$CTX" && pullman context 2>&1)"
+printf '%s\n' "$out" | contains -x "converge.model: sonnet" &&
+    pass "Converge follows [claude] model when nothing else sets one" ||
+    fail "context with only a Claude model: $out"
 
 printf 'name = "bare"\n[converge]\npush = "never"\n' >"$CTX/.pullman.toml"
 out="$(cd "$CTX" && pullman context 2>&1)"
@@ -937,6 +958,17 @@ PULLMAN_STATE_DIR="$T/refusing-state" req
 PULLMAN_STATE_DIR="$T/no-such-dir" req
 [ "$rc" = 0 ] && posted_to "$MAIN_PORT" && pass "a PULLMAN_STATE_DIR no board holds falls back to the config" ||
     fail "empty PULLMAN_STATE_DIR: $rc $out"
+printf '{"personal": {"job_main": "haiku"}}' >"$T/session-state/settings.json"
+ctx_in() { out="$(cd "$WT" && PULLMAN_STATE_DIR="$1" pullman context 2>&1)"; }
+ctx_in "$T/session-state" && printf '%s\n' "$out" | contains -x "state_dir: $T/session-state" &&
+    printf '%s\n' "$out" | contains -x "converge.model: haiku" &&
+    pass "context reads the picks of the board PULLMAN_STATE_DIR names" || fail "context in a session: $out"
+# The last one is a file, so its lock cannot be opened.
+for dir in "$T/no-such-dir" "$T/gh-pr.json"; do
+    ctx_in "$dir" && printf '%s\n' "$out" | contains -x "state_dir: $PULLMAN_STATE_ROOT/req" &&
+        pass "context falls back to the config from $(basename "$dir")" || fail "context from $dir: $out"
+done
+[ ! -e "$T/no-such-dir" ] && pass "and creates no directory there" || fail "context created $T/no-such-dir"
 PULLMAN_STATE_DIR="$T/session-state" req --state-dir "$PULLMAN_STATE_ROOT/req"
 [ "$rc" = 0 ] && posted_to "$MAIN_PORT" && pass "an explicit --state-dir wins over PULLMAN_STATE_DIR" ||
     fail "--state-dir in a session: $rc $out"
@@ -945,6 +977,8 @@ fake_board "$T/other-state" "$T"
 PULLMAN_STATE_DIR="$T/other-state" req
 [ "$rc" = 0 ] && posted_to "$MAIN_PORT" && pass "a PULLMAN_STATE_DIR board of another repo falls back to the config" ||
     fail "PULLMAN_STATE_DIR of another repo: $rc $out"
+ctx_in "$T/other-state" && printf '%s\n' "$out" | contains -x "state_dir: $PULLMAN_STATE_ROOT/req" &&
+    pass "and so does context" || fail "context from another repo's board: $out"
 
 for s in req-pr-7-converge other-pr-7-converge; do
     ZMX_SESSION="$s" req

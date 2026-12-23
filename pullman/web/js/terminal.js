@@ -252,13 +252,24 @@ function openTerm(host, readOnly = false) {
     // resolve a CSS custom property.
     fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--mono").trim()
       || "ui-monospace, SFMono-Regular, Menlo, monospace",
-    fontSize: 12,
+    fontSize: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--term-size")) || 12,
     // The wheel scrolls this buffer, so it is the reader's only scrollback.
     scrollback: 50000,
     // Read from the stylesheet, so the terminal follows the page's theme.
     theme: termTheme(),
   });
-  applyTermTheme = () => { TERM.options.theme = termTheme(); };
+  applyTermTheme = () => {
+    if (!TERM) return;
+    TERM.options.theme = termTheme();
+    const css = getComputedStyle(document.documentElement);
+    const size = parseFloat(css.getPropertyValue("--term-size")) || 12;
+    const family = css.getPropertyValue("--mono").trim();
+    if (size !== TERM.options.fontSize || (family && family !== TERM.options.fontFamily)) {
+      TERM.options.fontSize = size;
+      if (family) TERM.options.fontFamily = family;
+      fitTerminal();
+    }
+  };
   if (window.FitAddon) { TERM_FIT = new window.FitAddon.FitAddon(); TERM.loadAddon(TERM_FIT); }
   if (window.WebLinksAddon) {
     TERM.loadAddon(new window.WebLinksAddon.WebLinksAddon((ev, uri) => openTranscriptLink(uri, ev)));

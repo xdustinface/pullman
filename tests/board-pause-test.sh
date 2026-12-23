@@ -664,7 +664,7 @@ try:
     from pullman.actions import haiku, whats_left
     with patch.object(haiku, "installed", return_value=True):
         try:
-            whats_left._ask("paused")
+            whats_left._ask("paused", "haiku")
         except haiku.Paused as exc:
             assert exc.status == 409
         else:

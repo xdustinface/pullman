@@ -486,6 +486,7 @@ checkGoogle(el("todo-model").innerHTML.includes('value="codex:gpt-x" selected di
 el("todo-model").value = "codex:gpt-x";
 checkGoogle(composeAgent() === "codex", "wrong agent for an unlisted Codex model");
 el("todo-model").value = neon.id;
+workPrefixCommand = () => "/pr";
 TODO_CMD = "/pr";
 checkGoogle(composePrompt("Hello").prompt === "Hello", "extra prefix");
 const idle = {id:"1", session:"work-1"};

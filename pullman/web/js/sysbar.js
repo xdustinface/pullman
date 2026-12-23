@@ -429,8 +429,12 @@ function needsByRepo(items) {
 function repoScheme(name) {
   if (name === HOSTED.name) return null;
   const state = (REPO_READS.get(name) || {}).state || {};
-  const palette = (state.settings || {}).palette;
-  return { palette: knownPalette(palette) ? palette : PALETTES[0].id, tokens: projectTokens(state.project) };
+  const { palette, personal } = state.settings || {};
+  const tokens = projectTokens(state.project);
+  // Without the fallback `personalValues` would read the layers of the repo on screen.
+  const custom = personalValues("repo", personal || { all: {}, repo: {} })[`accent_${shownTheme()}`];
+  if (custom) tokens.accent = custom;
+  return { palette: knownPalette(palette) ? palette : PALETTES[0].id, tokens };
 }
 
 const tokenStyle = tokens => Object.entries(tokens).map(([name, value]) => `--${name}: ${value}`).join("; ");

@@ -286,11 +286,11 @@ A task session starts in the main checkout, so a prefix that creates its own wor
 
 ## `[converge]`
 
-How Converge runs on this repo. The board selects the model, and `pullman context` reports the configured `model` and `push`.
+How Converge runs on this repo. The board selects the model, and `pullman context` reports the `push` set here and the model Converge would use: the Converge model picked in Settings, else the `model` set here, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `model` | Board default | Model for new Converge sessions, including runs requested by the coordinator. Accepts a Claude model, `codex`, `codex:<model>` or `antigravity:neon`. A single `pullman request converge --model` overrides this pick |
+| `model` | Board default | Model for new Converge sessions, including runs requested by the coordinator. Accepts a Claude model, `codex`, `codex:<model>` or `antigravity:neon`. A Converge model picked in Settings wins over it, and `pullman request converge --model` wins over both for one run |
 | `push` | `"each-fix"` | When converge pushes its fix commits. `"each-fix"` pushes after every fix, so the pull request always shows them. `"ready"` keeps them in the worktree and pushes once, after a `READY` verdict and a passing gate |
 
 The board hosts `/converge` and `/pullman:converge` (also spelled with `$`) for Codex and Antigravity. This requires Node.js. The selected model handles each role in a separate conversation. A paired review runs two independent reads on that model. Claude keeps its native workflow and model tiers. A custom command keeps its own behavior and cannot use Antigravity.
@@ -511,25 +511,26 @@ Every key of the output is optional:
 
 ## Settings every repo shares
 
-What you change in Settings is kept by Pullman, never in a config file. Some of it belongs to you or to the machine, and the rest to one repo.
+Open **Settings → Appearance** to choose a palette, mode, fonts, text sizes, card spacing and label colours. **All repos** sets your personal defaults. The repo button changes only your view of the current board. Use **Use my default** to remove an override. Neither choice writes to the checkout.
 
-| Setting | Belongs to |
-|---------|------------|
-| Mode (system, day or night), shortcuts, editor, default model, default effort, session view | The machine. One value for every repo |
-| Theme, permission prompts, Task columns and categories, whether Claude files new cards, whether the coordinator merges, what the cards show | The repo, kept with its board |
+**Models** lists the jobs that can start a new conversation. A model on a card wins, followed by your choice for that job in this repo, then your choice for that job across repos. Review, Converge and Merge follow PR sessions unless you choose their own model. The coordinator and Converge use their configured model when you have not chosen one for that job, so `[converge] model` wins over your PR sessions choice. Chat, Coordinator, trunk repair and background requests currently support Claude. Google Antigravity is for tasks and Converge in Agent view. Resuming a conversation keeps its provider.
 
-The theme stays with the repo so you can tell repos apart by it. Permission prompts stay with it because turning them off is a decision about one repo's code and who may send it pull requests.
+| Setting | Where it applies |
+|---------|------------------|
+| Appearance and model choices by job | Personal defaults and optional overrides for each repo |
+| Shortcuts, editor, default model, default effort, session view | Across boards once a host has run |
+| Permission prompts, task columns, categories, filing, coordinator merges and card fields | Your own board for this repo |
 
-Under `pullman host`, Settings lists the machine's pages first, then one page for each repo on the bar. A change on a repo's page goes to that repo's board, whichever repo is on screen.
+Personal defaults for appearance and jobs live in `.host/preferences.json` under the state root. The board keeps local choices in its own `settings.json`. Existing board palettes still apply. Hosted repo shortcuts let you reach another board’s settings from the current tab.
 
-The shared values are in `.host/settings.json` under the state root. The first host to start makes the file from what each board held, and never makes it again:
+The host keeps its shared values, including the default mode, in `.host/settings.json` under the state root. The first host to start makes the file from what each board held, and never makes it again:
 
 - Each value comes from the board whose settings were saved last, among the boards that had picked one.
-- The mode is kept only when every board had the same one. Otherwise every repo follows the system.
+- An explicit default mode wins. Without one the mode is kept only when every board had the same one. Otherwise every repo follows the system.
 - Settings says which repo a value came from and what the others had, until you change it.
 - The boards' own files are only read.
 
-From then on every board reads and writes the shared file, also when no host runs. On a machine where no host ever ran there is no such file, and each board keeps all of its settings itself. If the file is damaged, the shared settings read as not set, and a save says which file to fix or move aside. With the file gone, each board goes back to its own old values until the next host start makes it again.
+From then on every board reads and writes the shared file, also when no host runs. On a machine where no host ever ran there is no such file, and each board keeps its original settings alongside the new personal defaults. If the file is damaged, the shared settings read as not set, and a save says which file to fix or move aside. With the file gone, each board goes back to its own old values until the next host start makes it again.
 
 ## The machine's file: `machine.toml`
 

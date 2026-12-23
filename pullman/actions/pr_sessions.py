@@ -29,6 +29,7 @@ from .claude import (
     CLAUDE_BOOT_TIMEOUT,
     Launch,
     _brief,
+    _conversation_path,
     _terminal_line,
     launch_driver,
     mark_fresh,
@@ -403,7 +404,7 @@ def converge_launch(
     portable = False
     if action == "converge":
         cfg = getattr(drivers, "cfg", None)
-        model = model or (cfg.converge.model if cfg else None)
+        model = model or settings.converge_model(cfg and cfg.converge.model)
         portable = send in converge.COMMANDS and new_agent("converge", model) != agents.CLAUDE
         if model == agents.NEON and not portable:
             raise ActionError("Antigravity needs the built-in Converge command", 409)
@@ -826,24 +827,41 @@ def switch_view(
 def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) -> Launch:
     """Returns the launch that resumes the conversation of a session in the folder it ran in.
 
-    A session the agent view runs, or ran last, keeps what `keep_settings` says. Refused when the
-    session has no conversation to resume yet.
+    A session the agent view runs, or ran last, keeps what `keep_settings` says. One in a terminal
+    keeps the model its Claude runs with until a reply names one. Refused when the session has no
+    conversation to resume yet.
     """
     name = sessions.session_name(pr, kind)
     home = todos.main_checkout(repo_root)
     in_terminal = drivers.running(name) is None and engine.exists(name)
     # A driver's saved directory outlives its process, so an exited driver still resumes there.
-    where = engine.launched(name)[0] if in_terminal else drivers.launched(name)
+    where, root = engine.launched(name) if in_terminal else (drivers.launched(name), None)
     launch = plan_launch(pr, kind, where or home, False, home, brief=_brief(kind))
     # A launch on any other id would start a new conversation rather than move this one.
     if not launch.conversation or launch.conversation != workflow.claude_id(pr, kind):
         raise ActionError("that session has no conversation to move yet", 409)
-    return launch if in_terminal else keep_settings(launch, drivers)
+    if not in_terminal:
+        return keep_settings(launch, drivers)
+    if launch.agent == agents.CLAUDE and not _answered(launch):
+        running, _ = account_moves.agent_under(account_moves.process_table() or [], root)
+        if running:
+            # No flag stands for Claude's own default, which the job's model must not replace.
+            return replace(launch, model=account_moves.flag_of(running["command"], "--model"))
+    return launch
 
 
-def keep_settings(launch: Launch, drivers) -> Launch:
+def _answered(launch: Launch) -> bool:
+    """Whether a reply in the Claude conversation of `launch` names its model."""
+    transcript = _conversation_path(launch.cwd, launch.conversation)
+    return account_moves.conversation_model(transcript)[0] is not None
+
+
+def keep_settings(launch: Launch, drivers, asked: str | None = None) -> Launch:
     """Returns `launch` with the permission mode its conversation last had in the agent view, and
     with a picked model or effort that has not replied yet.
+
+    A Claude conversation without a reply also keeps the model it started on, unless `launch` is
+    on the model the caller `asked` for.
 
     A picked effort that is the agent's own level becomes `efforts.OWN`. A session that ended keeps
     no mode that never asks, since prompts may be on by now.
@@ -855,7 +873,17 @@ def keep_settings(launch: Launch, drivers) -> Launch:
         raise ActionError(str(exc), 409) from exc
     if meta.get("conversation") != launch.conversation:
         return launch
-    model = meta.get("model") if meta.get("model_picked") else launch.model
+    model = launch.model
+    if meta.get("model_picked") or (
+        "model" in meta
+        and not (asked and asked == model)
+        and launch.agent == agents.CLAUDE
+        # Claude writes no transcript before the first message, so a running session may not resume.
+        and (launch.resume or drivers.running(name) is not None)
+        and not _answered(launch)
+    ):
+        # A saved None stands for Claude's own default, which the job's model must not replace.
+        model = meta.get("model")
     effort = (meta.get("effort") or efforts.OWN) if meta.get("effort_picked") else launch.effort
     mode = meta.get("mode")
     if mode and never_asks(mode) and drivers.running(name) is None:

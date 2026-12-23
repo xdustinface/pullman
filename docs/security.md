@@ -113,7 +113,7 @@ A session is Claude Code, Codex or Antigravity running in your checkout, as you.
 
 By default a session starts with Claude's normal prompting: it asks before it runs a command or changes a file, and the request shows in its terminal, which the board flags as waiting on you. `[claude] permission_mode` sets another mode for every session the board starts, such as `acceptEdits`, which lets Claude edit files without asking but still asks before running commands.
 
-**Permission prompts** in Settings, under Agents or on the repo's own page under a host, switches prompts off or on for this board, over the config. No other repo's sessions follow it:
+**Permission prompts** in Settings, under General or on the repo's own page under a host, switches prompts off or on for this board, over the config. No other repo's sessions follow it:
 
 - **Google Antigravity** uses its own permission rules in either setting. Pullman only offers one-time approvals and never sends a flag to skip permission prompts.
 - **Off** starts later sessions with `bypassPermissions`. Claude then runs commands and changes files without asking. Codex starts without its approvals and its sandbox.

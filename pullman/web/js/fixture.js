@@ -161,6 +161,7 @@ function makeFixture(calm) {
       prompts: "off", permission_mode: "bypassPermissions", config_permission_mode: null,
       editor: "zed", editors: [{ id: "zed", label: "Zed" }, { id: "default", label: "System default" }],
       ...(features.lanes ? { lanes: 4, lanes_max: 6, lanes_min: 2, lanes_agents: 3 } : {}),
+      personal: { all: {}, repo: {} }, coordinator_model: "sonnet",
       mode: "system", palette: "pullman", keys: {}, session_view: "agent", filing: "on", coordinator_merge: true,
       // Only a host makes the settings shared, and says where each came from.
       ...(HOSTED ? { shared: ["mode", "keys", "editor", "model", "effort", "session_view"], moved: {
