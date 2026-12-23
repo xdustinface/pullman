@@ -173,9 +173,10 @@ function holdsOwnAnswer() {
   return waitingNeeds().some(n => typed(COORD_OWN.get(coordKey(n))));
 }
 
-/* Whether the agent composer, or a review box on screen, holds text that a reload would not bring
-   back. Another tab can have replaced or dropped its stored draft, or storing it failed. The open
-   line box counts even when stored, since its line can be gone from the diff after a push. */
+/* Whether the agent composer, or a review box typed in, holds text that a reload would not bring
+   back. Another tab can have replaced or dropped its stored draft, or storing it failed. A review
+   box counts off screen too, since it is drawn again from `REVIEW_DRAFTS`. The open line box
+   counts even when stored, since its line can be gone from the diff after a push. */
 function holdsUnstoredDraft() {
   // A text box turns the CRLF of a comment from GitHub into a plain newline.
   const plain = text => String(text || "").replace(/\r\n?/g, "\n").trim();
@@ -185,8 +186,7 @@ function holdsUnstoredDraft() {
   if (v && unstored(v.recall ? v.recall.draft : el("agv-in")?.value, agentDrafts()[v.session])) return true;
   if (REVIEW_BOX && reviewDraft(lineBoxKey(REVIEW_BOX)).trim()) return true;
   const drafts = storedIn(REVIEW_DRAFT_KEY);
-  return [...document.querySelectorAll("[data-pvr-draft]")].some(box =>
-    box.getClientRects().length && unstored(box.value, drafts[repoKey(box.dataset.pvrDraft)]));
+  return [...REVIEW_TYPED].some(id => unstored(REVIEW_DRAFTS.get(id), drafts[id]));
 }
 
 /* Whether `box` has a file that did not arrive, which only this page can send again. */

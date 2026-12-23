@@ -8,6 +8,9 @@ const REVIEW_DRAFT_KEY = "board.reviewdrafts";
 // What each review text box holds, by `repoKey` of its `data-pvr-draft` key. A redraw
 // reads it from here, and the copy in this browser brings it back after a reload.
 const REVIEW_DRAFTS = new Map(Object.entries(storedIn(REVIEW_DRAFT_KEY)));
+// The drafts typed in this page, by the same key. The others came from storage, where another
+// tab may have sent them since.
+const REVIEW_TYPED = new Set();
 // The comment box open under a diff line, as { number, head, path, line, side }, or null.
 let REVIEW_BOX = null;
 // Threads whose reply box is open, by thread id.
@@ -47,7 +50,10 @@ function keepReviewDraft(key, text) {
   if (text) {
     REVIEW_DRAFTS.set(id, text);
     drafts[id] = text;
-  } else REVIEW_DRAFTS.delete(id);
+  } else {
+    REVIEW_DRAFTS.delete(id);
+    REVIEW_TYPED.delete(id);
+  }
   // The latest draft goes last, so the ones dropped first are the longest untouched.
   const kept = Object.fromEntries(Object.entries(drafts).slice(-AGENT_DRAFT_MAX));
   try { localStorage.setItem(REVIEW_DRAFT_KEY, JSON.stringify(kept)); } catch (e) {}
@@ -476,6 +482,7 @@ function reviewClick(ev) {
 function reviewInput(ev) {
   const key = ev.target.dataset.pvrDraft;
   if (!key) return;
+  REVIEW_TYPED.add(repoKey(key));
   keepReviewDraft(key, ev.target.value);
   for (const b of reviewBoxes(key)) if (b !== ev.target) b.value = ev.target.value;
 }

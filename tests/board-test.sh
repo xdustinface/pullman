@@ -7243,13 +7243,12 @@ const ask = async () => {
   await poll();
   return reloads;
 };
-let boxes = [], looked = "", tabBoxes = [], openReviews = [];
+let boxes = [], looked = "", tabBoxes = [];
 document.querySelectorAll = wanted => {
   if (wanted.includes("[data-upedit]")) {
     return tabBoxes.filter(box => wanted.includes(`#${box.pane} ${box.as}`)
       || (wanted.includes(`#${box.pane}:not([hidden]) ${box.as}`) && !el(box.pane).hidden));
   }
-  if (wanted === "[data-pvr-draft]") return openReviews;
   if (!wanted.includes("prompt-field")) return [];
   looked = wanted;
   return boxes;
@@ -7355,22 +7354,27 @@ const field = (value, { shown = true, drafts = false, chip = null } = {}) => ({ 
   AGENT_VIEW.session = "rocket-pr-412";
   const keepComposer = text => agentSaveDraft(AGENT_VIEW.session, text);
   const keepReview = text => localStorage.setItem(REVIEW_DRAFT_KEY, JSON.stringify(text ? { [repoKey("new:412")]: text } : {}));
-  const showReview = (text, shown = true) => { openReviews = [Object.assign(field(text, { shown }), { dataset: { pvrDraft: "new:412" } })]; };
-  for (const [name, store, show] of [["composer", keepComposer, text => { el("agv-in").value = text; }], ["review", keepReview, showReview]]) {
+  const typeReview = (text, key = "new:412") => reviewInput({ target: { dataset: { pvrDraft: key }, value: text } });
+  for (const [name, store, show] of [["composer", keepComposer, text => { el("agv-in").value = text; }], ["review", keepReview, typeReview]]) {
     show("line one\nline two");
     const holds = ["line one\r\nline two", "replaced elsewhere", ""].map(text => { store(text); return isWriting(); });
     show("");
     console.log(`draft in ${name}`, holds.join(" "), isWriting());
   }
-  showReview("in a closed view", false);
-  console.log("closed review box", isWriting());
-  openReviews = [];
+  // Nothing draws a review box here, as after its view was closed.
+  typeReview("in a closed view");
+  const storedReview = isWriting();
+  keepReview("");
+  const lostReview = isWriting();
+  typeReview("");
+  keepReviewDraft("new:412", "typed before this page");
+  keepReview("");
+  console.log("closed review box", storedReview, lostReview, isWriting());
   const lineBox = { number: "412", head: "", path: "a.py", line: 3, side: "RIGHT" };
-  const typeLine = text => reviewInput({ target: { dataset: { pvrDraft: lineBoxKey(lineBox) }, value: text } });
-  typeLine("why this line?");
+  typeReview("why this line?", lineBoxKey(lineBox));
   const lineHolds = [lineBox, null].map(box => { REVIEW_BOX = box; return isWriting(); });
   REVIEW_BOX = lineBox;
-  typeLine("");
+  typeReview("", lineBoxKey(lineBox));
   console.log("line box", lineHolds.join(" "), isWriting());
   REVIEW_BOX = null;
   keepComposer("typed before");
@@ -7414,7 +7418,7 @@ expect_bar 'hidden failed file {"tab":true,"todo-prompt":true,"agv-in":true,"cv-
 expect_bar "landed in Chat true false" "nor one with a file that landed in Chat beside another tab's draft, until it is sent"
 expect_bar "draft in composer false true true false" "nor one with a message to an agent whose stored draft another tab replaced or removed"
 expect_bar "draft in review false true true false" "nor one with such a review comment"
-expect_bar "closed review box false" "unless its view is closed"
+expect_bar "closed review box false true false" "also once its view is closed, but not with one that is stored or was not typed in this page"
 expect_bar "line box true false false" "a comment open on a line holds the reload although it is stored, until it is closed or empty"
 expect_bar "recalled message false true" "a recalled message holds no reload, only the draft behind it once that is not stored"
 expect_bar "done 1 1" "it reloads once when the writing is done, even if the board has nothing new to say"
