@@ -92,8 +92,8 @@ IN_QUALIFIER = re.compile(r"(?:^|[\s(])in:\S", re.IGNORECASE)
 # A pull request number or a commit SHA. GitHub finds neither with `in:title`. A SHA needs a
 # digit here, so that a word such as `defaced` stays a word.
 PULL_ID = re.compile(r"#?\d+|(?=[a-f]*\d)[0-9a-f]{7,40}", re.IGNORECASE)
-# Search syntax around the words: operators (only in capitals), grouping and quotes.
-SEARCH_SYNTAX = re.compile(r'[(),"]|\b(?:AND|OR|NOT)\b')
+# Search syntax around words: a leading minus, operators (only in capitals), grouping and quotes.
+SEARCH_SYNTAX = re.compile(r'(?<![^\s(])-|[(),"]|\b(?:AND|OR|NOT)\b')
 # The files of one pull request with the viewer's Viewed state. The patches come
 # from REST, since GraphQL has none.
 FILES_QUERY = """
