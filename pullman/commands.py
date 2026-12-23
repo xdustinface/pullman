@@ -946,7 +946,7 @@ def _board_url(args: argparse.Namespace, root: Path) -> str | int:
     try:
         explicit = args.config or args.state_dir
         held = None
-        # A board that restarts itself holds no lock for a moment, then one without a URL.
+        # A board that is restarting holds no lock for a moment, then one without a URL.
         if env_dir and not explicit:
             gap_ends = time.monotonic() + RESTART_GAP_SECONDS
             held = await_board(Path(env_dir), gap_ends) or state.holder(Path(env_dir))

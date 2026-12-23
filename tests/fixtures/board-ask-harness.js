@@ -412,7 +412,12 @@ fetch = async (url, opts) => {
   el("updatebtn").click();
   check("its click opens the panel, which names no cut when there is none", panel() && el("update-cuts").hidden);
   STATE.update.cuts = ["a phone <being> paired"];
+  let placed = 0;
+  const placing = placeMenu;
+  placeMenu = () => { placed++; };
   renderUpdate();
+  placeMenu = placing;
+  check("an open panel follows its button when the header is drawn again", placed === 1);
   check("what a restart would cut off is named while the panel is open", panel() && !el("update-cuts").hidden
     && el("update-cut-list").innerHTML === "<li>a phone &lt;being&gt; paired</li>");
   press("Escape");

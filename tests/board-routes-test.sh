@@ -197,7 +197,7 @@ cut = {}
 def holds(what):
     cut[what] = httpd.update()["cuts"]
 account_moves.claim("routes-pr-1")
-holds("moving to another account")
+holds("being moved, restarted")
 account_moves.release("routes-pr-1")
 signing[0] = True
 holds("sign-in")
@@ -213,6 +213,9 @@ with categories._filing:
 httpd.autosend._waits["w"] = (0.0, None)
 holds("queued prompt")
 httpd.autosend._waits.clear()
+httpd.autosend._deferred.add("w")
+holds("about to be sent")
+httpd.autosend._deferred.clear()
 
 state = ["starting"]
 class Agy(AntigravityDriver):

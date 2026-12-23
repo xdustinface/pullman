@@ -72,11 +72,6 @@ def is_moving(name: str) -> bool:
         return name in _moving
 
 
-def any_moving() -> bool:
-    with _moving_lock:
-        return bool(_moving)
-
-
 def _path() -> Path:
     return todos.state_dir() / "account-move.json"
 

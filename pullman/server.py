@@ -479,7 +479,7 @@ class BoardServer(LocalServer):
     def _restart_cuts(self) -> list[str]:
         accounts = self.board.accounts
         cuts = {
-            "a session moving to another account": account_moves.any_moving(),
+            "a session being moved, restarted or sent a prompt": account_moves.in_progress(),
             "a sign-in waiting for its browser page": accounts and accounts.sign_ins.waiting(),
             "a phone being paired": adbpair.active(),
             "Claude filing cards into categories": categories.busy(),

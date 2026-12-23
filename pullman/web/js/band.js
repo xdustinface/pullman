@@ -187,12 +187,16 @@ function renderUpdate() {
   el("update-cut-list").innerHTML = cuts.map(cut => `<li>${esc(cut)}</li>`).join("");
   el("update-keeps").textContent = `${cuts.length ? "Everything else keeps" : "Running sessions keep"} running. `
     + "Idle Claude sessions then restart onto the new version, one by one.";
+  // The header can shift under an open panel.
+  if (!el("update-panel").hidden) placeUpdate();
 }
+
+const placeUpdate = () => placeMenu(el("update-panel"), el("updatebtn"), true);
 
 function openUpdate() {
   el("update-panel").hidden = false;
   el("updatebtn").setAttribute("aria-expanded", "true");
-  placeMenu(el("update-panel"), el("updatebtn"), true);
+  placeUpdate();
   el("update-restart").focus();
 }
 

@@ -46,7 +46,7 @@ _filing = threading.Lock()
 
 
 def busy() -> bool:
-    """Whether Claude is filing cards. Nothing resumes it after a restart."""
+    """Whether Claude is filing cards. A restart cuts that off."""
     return _filing.locked()
 
 

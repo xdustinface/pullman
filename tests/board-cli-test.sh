@@ -801,9 +801,10 @@ branch_with 'seq 1 60 >>src/app.py'
 
 # Serves `/api/session` and holds the lock in <state dir> as a board does. Each post
 # is logged to $REQ_LOG, and answered with $T/req-reply ("<status> <json>") when it exists.
-# With URL_AFTER set, the lock gets its URL only after that many seconds.
+# With URL_AFTER set, the lock gets its URL only after that many seconds. With SERVE_AFTER, the
+# port refuses connections for that long.
 cat >"$T/fake-board.py" <<'PY'
-import http.server, json, os, pathlib, sys, threading
+import http.server, json, os, pathlib, sys, threading, time
 from pullman import state
 state_dir, root, log, reply = (pathlib.Path(a) for a in sys.argv[1:5])
 url_after = float(os.environ.get("URL_AFTER") or 0)
@@ -824,13 +825,16 @@ class Board(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
     def log_message(self, *_):
         pass
-httpd = http.server.HTTPServer(("127.0.0.1", 0), Board)
+httpd = http.server.HTTPServer(("127.0.0.1", 0), Board, bind_and_activate=False)
+httpd.server_bind()
 port = httpd.server_port
 url = f"http://127.0.0.1:{port}/?t=tok{port}"
 state.hold(state_dir, "req", root, url=None if url_after else url)
 if url_after:
     threading.Timer(url_after, state.note_url, [url]).start()
 (state_dir / "port").write_text(str(port))
+time.sleep(float(os.environ.get("SERVE_AFTER") or 0))
+httpd.server_activate()
 httpd.serve_forever()
 PY
 # Starts a fake board holding <state dir> for <root> (default $REQ), and sets BOARD_PORT to its port.
@@ -918,6 +922,11 @@ URL_AFTER=2 fake_board "$T/late-state"
 PULLMAN_STATE_DIR="$T/late-state" req
 [ "$rc" = 0 ] && posted_to "$BOARD_PORT" && pass "a PULLMAN_STATE_DIR board whose URL comes late is waited for" ||
     fail "PULLMAN_STATE_DIR with a late URL: $rc $out"
+mkdir -p "$T/refusing-state"
+SERVE_AFTER=2 fake_board "$T/refusing-state"
+PULLMAN_STATE_DIR="$T/refusing-state" req
+[ "$rc" = 0 ] && posted_to "$BOARD_PORT" && pass "a board that refuses connections at first gets the request once" ||
+    fail "a board that refuses at first: $rc $out $(cat "$REQ_LOG" 2>&1)"
 PULLMAN_STATE_DIR="$T/no-such-dir" req
 [ "$rc" = 0 ] && posted_to "$MAIN_PORT" && pass "a PULLMAN_STATE_DIR no board holds falls back to the config" ||
     fail "empty PULLMAN_STATE_DIR: $rc $out"
