@@ -109,6 +109,16 @@ function chipPaths(html, open = false) {
   }).join("");
 }
 
+/* `text` with each attached file it names as its label, for a place that can hold no chip. */
+function labelPaths(text) {
+  let at = 0, out = "";
+  for (const { start, end, path } of attachedIn(text)) {
+    out += text.slice(at, start) + fileLabel(path);
+    at = end;
+  }
+  return out + text.slice(at);
+}
+
 // ---------------------------------------------------------------------------
 // The field's contents
 // ---------------------------------------------------------------------------
@@ -242,7 +252,7 @@ function landChip(id, path) {
 
 class PromptField extends HTMLElement {
   connectedCallback() {
-    if (this.wired) return;
+    if (this.wired) { document.addEventListener("selectionchange", this.onSelection); return; }
     this.wired = true;
     this.caret = null;
     this.held = null;
@@ -274,9 +284,13 @@ class PromptField extends HTMLElement {
 
   disconnectedCallback() {
     document.removeEventListener("selectionchange", this.onSelection);
-    // Before the uploads stop, since a stopped one would send what was held.
-    this.release();
-    this.stopSending(() => true);
+    // A redraw can take the field out and put it back at once, which must not stop its files.
+    queueMicrotask(() => {
+      if (this.isConnected) return;
+      // Before the uploads stop, since a stopped one would send what was held.
+      this.release();
+      this.stopSending(() => true);
+    });
   }
 
   // The last line break only holds the caret's line open.
@@ -601,9 +615,10 @@ class PromptField extends HTMLElement {
   // -- sending a prompt whose files are on their way ------------------------
 
   /* Whether the prompt has to wait. `go` is called once every file has landed, and until then
-     `button` says so. Pressed again, it calls the wait off. */
+     `button` says so. Pressed again, it calls the wait off. Without a button a toast says so,
+     and only leaving the field or its files calls the wait off. */
   holdFor(button, go) {
-    const again = this.held && this.held.button === button;
+    const waiting = !!this.held, again = !!button && waiting && this.held.button === button;
     this.release();
     if (again) return true;
     if (this.files("failed").length) {
@@ -612,13 +627,17 @@ class PromptField extends HTMLElement {
     }
     const left = this.files("sending").length;
     if (!left) return false;
-    this.held = { button, go, label: button.innerHTML };
+    this.held = { button, go, label: button && button.innerHTML };
+    if (!button) {
+      if (!waiting) toast(`This goes on once ${left === 1 ? "the file has" : "the files have"} arrived`);
+      return true;
+    }
     button.textContent = `Waiting for ${left === 1 ? "the file" : `${left} files`}. Cancel`;
     return true;
   }
 
   release() {
-    if (this.held) this.held.button.innerHTML = this.held.label;
+    if (this.held && this.held.button) this.held.button.innerHTML = this.held.label;
     this.held = null;
   }
 
@@ -631,6 +650,37 @@ class PromptField extends HTMLElement {
   }
 }
 customElements.define("prompt-field", PromptField);
+
+/* Whether `go` has to wait for files on their way into `field`, which can be missing or a plain
+   input. It is called once they have landed. */
+const awaitsFiles = (field, go) => !!field && !!field.holdFor && field.holdFor(null, go);
+
+/* Runs `draw`, which draws `box` again, and keeps each prompt field in it that has a `data-keep`
+   key. One the redraw took out goes back where the same key is drawn, with its text, caret and
+   files on their way. */
+function keepFields(box, draw) {
+  const fields = () => [...box.querySelectorAll("prompt-field[data-keep]")];
+  const kept = fields().map(field => ({ field, caret: document.activeElement === field && [field.selectionStart, field.selectionEnd] }));
+  draw();
+  for (const { field, caret } of kept) {
+    if (field.isConnected) continue;
+    const fresh = fields().find(f => f.dataset.keep === field.dataset.keep);
+    if (!fresh) continue;
+    Object.assign(field.dataset, fresh.dataset);
+    fresh.replaceWith(field);
+    // `data-empty` came along from the fresh field.
+    field.settle();
+    if (!caret) continue;
+    field.focus();
+    field.setSelectionRange(...caret);
+  }
+}
+
+// A click beside the field of an answer row puts the caret in it.
+document.addEventListener("click", ev => {
+  const row = ev.target.closest && ev.target.closest(".agopt.own"), field = row && row.querySelector("prompt-field, input");
+  if (field && !field.contains(ev.target)) field.focus();
+});
 
 /* Opens the file picker for `field`. */
 function pickFiles(field) {

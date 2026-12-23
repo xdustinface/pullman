@@ -3443,17 +3443,50 @@ grep '^\.fcname > span {' "$PKG/web/board.css" | contains -F -e '-webkit-line-cl
     && grep '^\.fcname > :empty {' "$PKG/web/board.css" | contains -F 'display: none' \
     && pass "a chip's name is no line of a message cut to a few, and a short name stays level" \
     || fail "Safari counts a chip's name as a line of the message around it, or a short name lifts its chip"
-grep -q '<prompt-field id="todo-prompt"' "$PKG/web/index.html" && grep -q '<prompt-field id="agv-in"' "$PKG/web/js/agent.js" \
-    && pass "the new task prompt and the message box show a file as a chip" \
-    || fail "the new task prompt or the message box is not a prompt field"
-grep -A 5 -F 'mountPathTarget(el("agv-tx")' "$PKG/web/js/agent.js" | contains -F '}, "[data-agown]");' \
-    && pass "a question's own answer takes pasted and dropped files" \
-    || fail "a question's own answer no longer takes pasted files"
-for field in '#bl-new' '[data-bl-box]' '#issue-form textarea[name=prompt]'; do
-    grep -A 1 -F 'mountPathTarget(document,' "$PKG/web/js/boot.js" | contains -F "$field" \
-        && pass "the prompt box $field takes pasted and dropped files" \
-        || fail "the prompt box $field no longer takes pasted files"
-done
+while IFS='|' read -r file field; do
+    contains -F "$field" <"$PKG/web/$file" \
+        && pass "a file shows as a chip in the box $field" \
+        || fail "the box $field in $file is no prompt field, so a pasted file shows as a path"
+done <<'FIELDS'
+index.html|<prompt-field id="todo-prompt"
+js/agent.js|<prompt-field id="agv-in"
+js/agent.js|<prompt-field ${attrs} data-keep=
+js/coordinator.js|<prompt-field id="cv-msg"
+js/coordinator.js|<prompt-field data-coown=
+js/prview.js|<prompt-field id="bl-new"
+js/prview.js|<prompt-field class="bledit"
+js/upnext.js|<prompt-field data-upedit
+js/notrunning.js|<prompt-field id="start-text"
+js/issueact.js|<prompt-field placeholder="The card's prompt"
+FIELDS
+if command -v node >/dev/null 2>&1; then
+    OUT=$(page_js - 2>&1 <<'JS'
+const shot = "/s/drops/1797500002-a1b2c3d4/pasted-2026-12-17-200135.png", posted = [];
+backlogPost = async payload => { posted.push(payload); return true; };
+BACKLOG_SUBJECT = "7";
+BACKLOG_DATA = { items: [{ id: "a", prompt: `see ${shot}` }], sent: [{ id: "b", prompt: `see ${shot}` }] };
+BACKLOG_SENT_OPEN = true;
+el("pv-backlog").hidden = false;
+renderBacklog();
+console.log("rows", el("pv-backlog").innerHTML.split(`class="filechip" data-file="${shot}"`).length - 1);
+(async () => {
+  let landed = null;
+  const box = el("bl-new");
+  box.holdFor = (button, go) => { landed = go; return true; };
+  await backlogAdd();
+  const waited = !!landed && !posted.length;
+  box.holdFor = () => false;
+  box.value = `look at ${shot}`;
+  await landed();
+  console.log("add", waited, posted.length, posted[0].prompt === `look at ${shot}`, box.value === "");
+})();
+JS
+)
+    [ "$OUT" = "rows 2
+add true 1 true true" ] \
+        && pass "the backlog shows a file as a chip, and Add waits for one on its way and then empties its box" \
+        || fail "backlog files: $OUT"
+fi
 grep -q 'window.addEventListener(type, refuseStrayFile)' "$PKG/web/js/boot.js" \
     && pass "a file dropped beside every target does not replace the board" \
     || fail "a file dropped beside every target is left to the window"

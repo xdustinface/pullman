@@ -390,6 +390,40 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("a field taken off the page sends nothing more", uploads[0].aborted && uploads.length === 1 && !called && !f.held,
     [uploads.length, called]);
 
+  // --- a redraw around the field ---
+  {
+    const m = newField(), fresh = newField();
+    m.dataset.keep = fresh.dataset.keep = "q1";
+    m.value = "look at ";
+    uploads = [];
+    drop(m, file("shot.png"));
+    m.isConnected = false;
+    let went = 0;
+    toasts = [];
+    check("without a button a toast says that the file is waited for", m.holdFor(null, () => { went += 10; }) && toasts.length === 1, toasts);
+    check("and asking again waits on without saying so twice", m.holdFor(null, () => { went++; }) && !!m.held && toasts.length === 1, toasts);
+    let inBox = [m];
+    const redrawn = { querySelectorAll: () => inBox };
+    fresh.replaceWith = field => { inBox = [field]; field.isConnected = true; field.connectedCallback(); };
+    document.activeElement = m;
+    m.setSelectionRange(2, 4);
+    keepFields(redrawn, () => { m.disconnectedCallback(); shown = null; document.activeElement = null; inBox = [fresh]; });
+    await turn();
+    check("a field a redraw took out goes back with its text, its caret and the file on its way",
+      inBox[0] === m && document.activeElement === m && m.selectionStart === 2 && m.selectionEnd === 4
+      && states(m) === "sending" && !uploads[0].aborted && !!m.held, [m.value, states(m), m.selectionStart, m.selectionEnd]);
+    uploads[0].answer(200, { path: SHOT });
+    await turn();
+    check("and what waited for the file goes once", went === 1 && m.value.includes(SHOT), [went, m.value]);
+    uploads = [];
+    drop(m, file("more.png"));
+    keepFields(redrawn, () => { m.isConnected = false; m.disconnectedCallback(); inBox = []; });
+    await turn();
+    check("one that is inBox no more stops its upload", uploads[0].aborted, m.value);
+    check("a missing field or a plain input has no files to wait for", !awaitsFiles(null) && !awaitsFiles({}));
+    check("a file reads as its label where no chip fits", labelPaths(`see ${SHOT} and ${LOG}.`) === "see Screenshot 20:01 and drive.log.", labelPaths(`see ${SHOT} and ${LOG}.`));
+  }
+
   const p = newField();
   uploads = [];
   copied = ["/Users/me/notes one.txt", "/Users/me/two.txt"];

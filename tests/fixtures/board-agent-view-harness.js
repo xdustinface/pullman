@@ -1236,6 +1236,23 @@ check("Review says what is left, and Submit waits for it",
   text(open()).includes("Check your answers Timeout 30s Name Not answered yet") && /data-agact="asksend"[^>]*disabled/.test(open()), text(open()));
 check("Enter sends nothing while a question is unanswered", key("Enter") && !sent.length, sent);
 check("the left arrow opens the question before", key("ArrowLeft") && text(open()).includes("Its name?"), text(open()));
+{
+  // A file on its way holds the question's field in place, and what was asked for happens once it landed.
+  const find = v.host.querySelector;
+  let go = null;
+  const busyField = Object.assign(ownField("r9", 1, ""), { holdFor(button, then) { go = then; return true; } });
+  v.host.querySelector = sel => (sel === '[data-agown="r9"]' ? busyField : null);
+  const waits = act => { go = null; act(); return !!go && !sent.length && text(open()).includes("Its name?"); };
+  check("Enter, a tab and Send wait for a file on its way", waits(() => agentFieldKey({ key: "Enter", target: busyField, preventDefault() {} }))
+    && waits(() => agentAct("asksend", { req: "r9" })) && waits(() => agentAct("asktab", { req: "r9", tab: "2" })), text(open()));
+  busyField.holdFor = () => false;
+  go();
+  check("and the tab opens once it landed", text(open()).includes("Check your answers"), text(open()));
+  agentAct("asktab", { req: "r9", tab: "1" });
+  agentFieldKey({ key: "Enter", shiftKey: true, target: busyField, preventDefault() {} });
+  check("Shift-Enter in an own answer starts a new line", text(open()).includes("Its name?"), text(open()));
+  v.host.querySelector = find;
+}
 typeOwn("r9", 1, "rocket");
 enterOwn("r9", 1);
 check("Enter in an own answer opens the next tab instead of sending",
@@ -2035,6 +2052,17 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("a node of another tag is replaced", box.childNodes[3] !== tag && box.childNodes[3].nodeName === "I", box.childNodes[3].nodeName);
   check("a new trailing node is added and nothing is left over",
     box.childNodes.length === 5 && box.childNodes[4].nodeName === "P" && box.childNodes[4].childNodes[0].nodeValue === "next", box.childNodes.length);
+  const prompts = (key, words) => H("#fragment", {}, Object.assign(H("PROMPT-FIELD", { "data-keep": key }), { dataset: { keep: key }, textContent: words }));
+  const typing = prompts("r1:0", ""), live = Object.assign(typing.childNodes[0], { value: "look at " });
+  let sets = 0;
+  Object.defineProperty(live, "value", { get: () => "look at ", set() { sets++; } });
+  live.setAttribute("contenteditable", "true");
+  patchChildren(typing, prompts("r1:0", "look at "));
+  check("a prompt field keeps its node and its own attributes through a redraw", typing.childNodes[0] === live && live.hasAttribute("contenteditable") && !sets, sets);
+  patchChildren(typing, prompts("r1:0", "other"));
+  check("and takes a text that changed", typing.childNodes[0] === live && sets === 1, sets);
+  patchChildren(typing, prompts("r1:1", ""));
+  check("but gives way to another question's field", typing.childNodes[0] !== live, typing.childNodes[0].attrs);
   const same = box.childNodes[2];
   patchChildren(box, H("#fragment", {}, H("DIV", { class: "ask" }, T("Fix the copy bug"))));
   check("a shorter redraw drops the rest and keeps the first", box.childNodes.length === 1 && box.childNodes[0] === said && same.parent === null,
@@ -2353,6 +2381,17 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     posted.splice(0).length === 2 && v.upEdit === "a" && editField().value === "typed while the board restarts", [v.upEdit, stack()]);
   backlogPost = stored;
   agentAct("up-cancel");
+  agentAct("up-edit", { id: "a" });
+  let arrive = null;
+  editField().holdFor = (button, go) => { arrive = go; return true; };
+  agentAct("up-save");
+  await settled();
+  check("saving an edit waits for a file on its way", !!arrive && !posted.length && v.upEdit === "a", posted);
+  editField().holdFor = () => false;
+  editField().value = "see /a/shot.png";
+  arrive();
+  await settled();
+  check("and saves it once the file landed", JSON.stringify(posted.splice(0)) === '[{"action":"edit","id":"a","prompt":"see /a/shot.png"}]' && !v.upEdit, posted);
   agentAct("up-edit", { id: "a" });
   BACKLOG_DATA.sends_at = Date.now() / 1000 + 4;
   upnextRefresh();
@@ -2678,7 +2717,14 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   first.dispatchEvent({ type: "input" });
   check("a card with a message in it does not", sessionBoxInUse());
   check("a command typed out becomes the tag", first.value === "the diff" && el("start-cmd-name").textContent === "/check" && !el("start-cmd").hidden, first.value);
+  let fileLanded = null;
+  first.holdFor = (button, go) => { fileLanded = button === el("start-word") ? go : null; return true; };
+  started = null;
   el("start-go").click();
+  await settled();
+  check("Start waits for a file on its way", !!fileLanded && !started, started);
+  first.holdFor = () => false;
+  fileLanded();
   await settled();
   check("the card sends the command, the message and nothing unpicked", started.text === "/check the diff" && !started.model && !started.mode && !("effort" in started), started);
   check("a refused start leaves the card as it was", first.value === "the diff" && !el("start-go").disabled, first.value);

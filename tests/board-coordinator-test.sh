@@ -380,24 +380,36 @@ STATE = { coordinator: { report: { needs_you: q } } };
 // A redraw put a new question first, so the box typed in moved down one card.
 STATE.coordinator.report.needs_you = [{ pr: 9, question: "New?", options: [] }, ...q];
 COORD_OWN.set(coordKey(q[1]), "after #7");
-let focused = null;
-const field = (attr, i, need) => Object.assign(document.createElement("input"), {
-  dataset: { [attr]: String(i), cokey: coordKey(need) }, focus() { focused = this; } });
+const field = i => Object.assign(document.createElement("prompt-field"), { dataset: { coown: String(i) } });
 const needs = STATE.coordinator.report.needs_you;
-const owns = needs.map((n, i) => field("coown", i, n));
-const node = { querySelectorAll: () => owns };
-const typed = Object.assign(document.createElement("input"), { dataset: { coown: "1", cokey: coordKey(q[1]) }, selectionStart: 3, selectionEnd: 5 });
-restoreCoordInputs(node, typed);
-console.log("restored", owns.map(o => o.value || "-").join(","),
-  focused === owns[2], owns[2].selectionStart, owns[2].selectionEnd);
-focused = null;
-restoreCoordInputs(node, el("cv-msg"));
-console.log("message-box", focused);
+const owns = needs.map((n, i) => field(i));
+let sets = 0;
+const kept = Object.defineProperty(field(2), "value", { get: () => "after #7", set() { sets++; } });
+restoreCoordInputs({ querySelectorAll: () => [...owns, kept] });
+console.log("restored", owns.map(o => o.value || "-").join(","), sets);
+const drawn = coordNeeds(STATE.coordinator);
+console.log("field", drawn.includes(`<prompt-field data-coown="0" data-keep="${esc(coordKey(needs[0]))}"`), !drawn.includes("<label"));
+const shot = "/s/drops/1797500002-a1b2c3d4/pasted-2026-12-17-200135.png";
+COORD_ANSWERED.set(coordKey(needs[0]), `see ${shot}`);
+COORD_TAB = coordKey(needs[0]);
+COORD_LOG = [{ at: 1, kind: "message", woke: [`look at ${shot}`], lines: [] }];
+console.log("chips", [coordNeeds(STATE.coordinator), coordPasses()].map(html => html.split(`data-file="${shot}"`).length - 1).join(" "));
+COORD_ANSWERED.clear(); COORD_TAB = null; COORD_LOG = [];
 
 // Only the board's own view is in front, with no dialog over it.
 for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
 el("askdim").hidden = true; el("pairdim").hidden = true;
 const did = [];
+let landed = null;
+const waiting = value => ({ value, holdFor(button, go) { landed = go; return true; } });
+tellCoordinator = async text => { did.push(`told ${text}`); return true; };
+const message = Object.assign(el("cv-msg"), waiting(""));
+sendCoordMessage();
+const held = !!landed && !did.length;
+message.holdFor = () => false;
+message.value = "see it";
+landed();
+console.log("message-waits", held, did.join());
 answerCoordinator = (i, text) => did.push(`answer ${i} ${text}`);
 sendCoordMessage = () => did.push("message");
 const opt = k => ({ click: () => did.push(`pick ${k}`) });
@@ -414,6 +426,8 @@ const press = (key, target = page, extra = {}) => {
   return did.join(",") || "none";
 };
 console.log("keys", [press("2"), press("3"), press("o"), press("Enter", box), press("Enter", msg), press("Enter", msg, { shiftKey: true }), press("ArrowRight"), press("ArrowLeft")].join(" | "));
+const slow = Object.assign({}, box, waiting(""));
+console.log("answer-waits", press("Enter", slow), (slow.value = "with file", landed(), did.join()), press("Enter", box, { shiftKey: true }));
 console.log("typing", [press("1", { dataset: {}, closest: () => true }), press("1", page, { metaKey: true }), press("o", box)].join(" | "));
 console.log("composing", press("Enter", box, { isComposing: true }), press("Enter", box, { keyCode: 229 }));
 el("askdim").hidden = false;
@@ -424,16 +438,17 @@ el("settings").hidden = true; el("pv-coord").hidden = true;
 console.log("terminal", press("1"));
 PAGEJS
 OUT=$(page_js "$JS" 2>&1)
-expect "restored -,-,after #7 true 3 5" "a redraw keeps what was typed on each question, and the caret, found by its question when the cards shift"
-expect "message-box null" "and takes no focus for a box outside the questions"
+expect "restored -,-,after #7 0" "a redraw keeps what was typed on each question, and leaves a field that still holds it alone"
+expect "field true true" "an own answer is a prompt field kept through a redraw by its question"
+expect "chips 1 2" "a file in an answer or a message to the coordinator shows as a chip"
+expect "message-waits true told see it" "a message waits for a file on its way, also when it holds nothing else"
+expect "answer-waits none answer 0 with file none" "so does an own answer, and Shift-Enter starts a new line in it"
 expect "keys pick 1 | none | own | answer 0 Later | message | none | tab 2 | tab 0" "number keys pick an answer, o goes to own words, Enter sends them or the message, Shift-Enter starts a new line, and the arrows move between questions"
 expect "typing none | none | none" "keys typed into a field or with a modifier are left alone"
 expect "composing none none" "and an Enter that ends an IME composition sends nothing"
-# The message box is a plain text box in the session composer's markup, styled by the composer's text box rules.
-grep -qF '<div class="composefield"><textarea id="cv-msg"' "$PKG/web/js/coordinator.js" && grep -q '^\.agview \.cp textarea {' "$PKG/web/board.css" &&
-	grep -q '^\.agview \.cp textarea\[data-attaching\]' "$PKG/web/board.css" &&
-	pass "the message box is a text box the composer's rules style, with the sweep while a file is sent" ||
-	fail "nothing styles the coordinator's message box: it is a text box in .cp and board.css has no .agview .cp textarea rules"
+grep -qF '<div class="composefield"><prompt-field id="cv-msg"' "$PKG/web/js/coordinator.js" &&
+	pass "the message box is the session composer's own field" ||
+	fail "the coordinator's message box is no prompt field, so a pasted file shows as a path"
 expect "dialog none none" "nothing is picked or sent while a dialog is open"
 expect "behind none none" "or while another view is in front"
 expect "terminal none" "or while the terminal shows instead of the briefing"

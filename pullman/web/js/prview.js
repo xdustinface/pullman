@@ -1937,7 +1937,7 @@ function renderBacklog() {
   const rows = items.map((item, at) => {
     if (BACKLOG_EDITING === item.id) {
       return `<div class="blrow editing">
-        <textarea class="bledit" data-bl-box="${esc(item.id)}">${esc(item.prompt)}</textarea>
+        <prompt-field class="bledit" data-bl-box="${esc(item.id)}" data-keep="${esc(item.id)}" placeholder="Edit the prompt">${esc(item.prompt)}</prompt-field>
         <span class="acts">
           <button class="rbtn tiny go" data-bl="save" data-id="${esc(item.id)}">Save</button>
           <button class="rbtn tiny" data-bl="canceledit" data-id="${esc(item.id)}">Cancel</button>
@@ -1945,7 +1945,7 @@ function renderBacklog() {
     }
     return `<div class="blrow">
       <span class="blpos mono">${at + 1}</span>
-      <span class="blwhat">${esc(item.prompt)}</span>
+      <span class="blwhat">${chipPaths(esc(item.prompt))}</span>
       <span class="acts">
         <button class="rbtn tiny" data-bl="up" data-id="${esc(item.id)}"
           title="Move it earlier"${at === 0 ? " disabled" : ""}>&uarr;</button>
@@ -1957,14 +1957,14 @@ function renderBacklog() {
   }).join("");
 
   const sentRows = sent.map(item => `<div class="blrow sent">
-      <span class="blwhat">${esc(item.prompt)}</span>
+      <span class="blwhat">${chipPaths(esc(item.prompt))}</span>
       <span class="acts">
         <span class="age">${item.sent_at ? ageSpan(item.sent_at) : ""}</span>
         <button class="rbtn tiny" data-bl="restore" data-id="${esc(item.id)}"
           title="Put it back at the top of the queue">Put back</button>
       </span></div>`).join("");
 
-  pane.innerHTML = `
+  keepFields(pane, () => { pane.innerHTML = `
     <div class="blhead">
       <b>Backlog</b>
       <span class="sp"></span>
@@ -1977,19 +1977,19 @@ function renderBacklog() {
     ${rows || `<div class="empty">Nothing queued.
       <br>Write what this session should be asked next, and it waits here until you send it.</div>`}
     <div class="bladd">
-      <textarea id="bl-new" placeholder="What should this session do next?"></textarea>
+      <prompt-field id="bl-new" data-keep="new:${esc(BACKLOG_SUBJECT)}" placeholder="What should this session do next?"></prompt-field>
       <button class="rbtn go" data-bl="add">Add</button>
     </div>
     ${sent.length ? `<button class="rbtn tiny blsent" data-bl="sent"
       >${BACKLOG_SENT_OPEN ? "Hide" : "Show"} sent (${sent.length})</button>` : ""}
-    ${BACKLOG_SENT_OPEN ? sentRows : ""}`;
+    ${BACKLOG_SENT_OPEN ? sentRows : ""}`; });
 
   const box = el("bl-new");
   if (box) {
     box.onkeydown = ev => {
       if (shortcutIs("queue", ev)) {
         ev.preventDefault();
-        backlogAdd();
+        if (!box.held) backlogAdd();
       }
     };
   }
@@ -1998,9 +1998,13 @@ function renderBacklog() {
 
 async function backlogAdd() {
   const box = el("bl-new");
+  if (box && box.holdFor(document.querySelector("[data-bl=add]"), backlogAdd)) return;
   const prompt = ((box && box.value) || "").trim();
   if (!prompt) { toast("write the prompt first", null, true); return; }
-  if (await backlogPost({ action: "add", prompt })) renderBacklog();
+  if (!await backlogPost({ action: "add", prompt })) return;
+  // What the reader typed while the board answered stays.
+  if (box.value.trim() === prompt) box.value = "";
+  renderBacklog();
 }
 
 async function backlogAction(what, id) {
@@ -2010,6 +2014,7 @@ async function backlogAction(what, id) {
   if (what === "add") { await backlogAdd(); return; }
   if (what === "save") {
     const box = document.querySelector(`[data-bl-box="${CSS.escape(id)}"]`);
+    if (box && box.holdFor(document.querySelector("[data-bl=save]"), () => backlogAction(what, id))) return;
     const prompt = ((box && box.value) || "").trim();
     if (!prompt) { toast("write the prompt first", null, true); return; }
     BACKLOG_EDITING = null;
@@ -2022,7 +2027,8 @@ async function backlogAction(what, id) {
   }
   if (what === "remove") {
     const item = ((BACKLOG_DATA && BACKLOG_DATA.items) || []).find(i => i.id === id);
-    const what_ = item ? `\n\n“${item.prompt.slice(0, 160)}${item.prompt.length > 160 ? "…" : ""}”` : "";
+    const text = item ? labelPaths(item.prompt) : "";
+    const what_ = item ? `\n\n“${text.slice(0, 160)}${text.length > 160 ? "…" : ""}”` : "";
     if (!await askConfirm(`Remove this queued prompt?${what_}`, { ok: "Remove", danger: true })) return;
     if (await backlogPost({ action: "remove", id })) renderBacklog();
     return;

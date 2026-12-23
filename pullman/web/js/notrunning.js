@@ -290,7 +290,7 @@ async function restStart(v, text) {
 /* Whether the start card is open with something written in it, which closing it would lose. */
 function startCardUsed() {
   const box = el("start-text");
-  return !!box && (!!box.value.trim() || !el("start-cmd").hidden);
+  return !!box && (!!box.value.trim() || !!box.querySelector("[data-chip]") || !el("start-cmd").hidden);
 }
 
 /* The card a terminal session starts from, built like the New task dialog. */
@@ -304,7 +304,7 @@ function startCard(host, rest) {
     <div class="composefield"><span class="composecmd" id="start-cmd" hidden><b class="mono" id="start-cmd-name"></b><button class="composecmd-x"
         id="start-cmd-x" title="Remove the command" aria-label="Remove the command"><svg viewBox="0 0 16 16" fill="none"
         stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button></span>
-      <textarea id="start-text" rows="3"></textarea><div class="sk" id="start-skills" hidden></div></div>
+      <prompt-field id="start-text"></prompt-field><div class="sk" id="start-skills" hidden></div></div>
     <div class="composeprops">
       <label class="composechip" title="Which model the session runs on"><span id="start-logo"></span><select id="start-model" aria-label="Model">${restModels(rest)}</select></label>
       <label class="composechip" id="start-effort-chip" title="Effort: how long the model thinks before it answers" hidden>${GAUGE_SVG}<select id="start-effort" aria-label="Effort"></select></label>
@@ -324,6 +324,8 @@ function startCard(host, rest) {
     if (found.length) renderSkillList(list, found, spec().sigil, at, s => `data-start-cmd="${esc(s.name)}"`);
   };
   const draw = () => {
+    // The button's words are about to change, so a prompt waiting for its files waits no more.
+    box.release();
     el("start-logo").innerHTML = providerLogo(rest.agent, spec().name);
     el("start-word").textContent = `${rest.starting ? "Starting" : "Start"} ${spec().name}`;
     go.disabled = rest.starting;
@@ -339,9 +341,15 @@ function startCard(host, rest) {
     el("start-mode").innerHTML = agentModeOptions(spec());
     el("start-mode").value = spec().modeValue(rest.picks.mode || rest.modes[rest.agent]);
   };
-  const setCmd = (name, text) => { cmd = name; box.value = text; draw(); box.focus(); };
+  const setCmd = (name, text) => {
+    cmd = name;
+    // Setting an equal text would drop a file still on its way.
+    if (box.value !== text) box.value = text;
+    draw();
+    box.focus();
+  };
   const start = async () => {
-    if (rest.starting) return;
+    if (rest.starting || box.holdFor(el("start-word"), start)) return;
     rest.starting = true;
     draw();
     const text = `${cmd ? `${spec().sigil}${cmd} ` : ""}${box.value}`.trim();
@@ -354,11 +362,17 @@ function startCard(host, rest) {
     // A command typed out becomes the tag, once the agent is known to have it.
     const typed = cmd ? null : /^[/$]([\w:-]+)\s/.exec(box.value);
     if (typed && typed[0][0] === spec().sigil && composeSkills(rest.agent, STATE).some(s => s.name === typed[1])) {
-      setCmd(typed[1], box.value.slice(typed[0].length));
+      cmd = typed[1];
+      // Only the command goes, since a file behind it can still be on its way.
+      const caret = Math.max(0, box.selectionStart - typed[0].length);
+      box.setSelectionRange(0, typed[0].length);
+      insertText(box, "");
+      box.setSelectionRange(caret, caret);
+      draw();
     } else drawSkills();
   });
   box.addEventListener("keydown", ev => {
-    if (shortcutIs("start", ev)) { ev.preventDefault(); ev.stopPropagation(); start(); return; }
+    if (shortcutIs("start", ev)) { ev.preventDefault(); ev.stopPropagation(); if (!box.held) start(); return; }
     const found = list.hidden || ev.isComposing ? [] : matches();
     const step = found.length && { ArrowDown: 1, ArrowUp: found.length - 1 }[ev.key];
     if (step) { ev.preventDefault(); at = (at + step) % found.length; drawSkills(); }
@@ -384,7 +398,6 @@ function startCard(host, rest) {
   el("start-mode").addEventListener("change", ev => { rest.picks.mode = spec().modeOf(ev.target.value); });
   if (rest.anew) el("start-back").addEventListener("click", showNoSession);
   go.addEventListener("click", start);
-  mountPathTarget(box, text => insertAtCaret(box, text));
   drawModes();
   draw();
   if (caretFreeFor(host)) box.focus({ preventScroll: true });
