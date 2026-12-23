@@ -1720,6 +1720,8 @@ button.cvpass:hover { background: var(--surf2); }
 .agrow.sub.steps { --y: 1px; --lh: 18px; }
 .agrow.sub.steps > .body { padding-bottom: 2px; }
 .agrow.sub:not(:has(+ .agrow.sub)) > .body { padding-bottom: 14px; }
+.agrow.now .agnow { align-items: center; padding: 0 6px; color: var(--mut); }
+.agview .agrow.now .ckglyph [stroke="var(--warn)"] { stroke: var(--accent); }
 /* A line beside the rail that is no entry: a pause, a request, a notice. */
 .agrow.aside > .rail::before { top: 0; bottom: 0; }
 .agrow.aside > .body { padding-bottom: 14px; }

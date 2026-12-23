@@ -355,6 +355,47 @@ whole("w");
 check("five notes show in full, since hiding one would save nothing", !stretch("p0") && has("Note 0.", "Note 2.", "Note 4.")
   && !has("more notes"), text(open()));
 
+// --- the row that ends a running turn --------------------------------------------
+for (const agent of Object.keys(AGENT_SPECS)) {
+  SEQ = 0;
+  const ago = n => now() - n;
+  const make = { turn: "w", item: "s1", kind: "command", title: "make a", cwd: "/w" };
+  // The row's words when it is the last thing in the history, else "".
+  const last = () => (open().includes('class="agrow sub now"') ? text(open().slice(open().lastIndexOf('<div class="agrow'))) : "");
+  const step = (name, want, ...events) => {
+    agentEvents(events);
+    check(`${agent}: ${name}`, last() === want, text(open()));
+  };
+  mount(agent, [E("state", { state: "working" }), E("turn.start", { turn: "w", at: ago(301) }),
+    E("message", { turn: "w", item: "uw", role: "user", text: "Go", at: ago(300) })]);
+  step("before the first step the history ends with what the agent is on", "Thinking 5m");
+  step("a running step says for how long", "Running 4m", E("tool.start", { ...make, at: ago(240) }));
+  check(`${agent}: the row spins and its time ticks`, /class="agrow sub now"[^]*ckspin[^]*class="age-live/.test(open()), open());
+  step("once the step ends the agent thinks", "Thinking 3m", E("tool.end", { ...make, status: "completed", exit_code: 0, at: ago(180) }));
+  step("a message sent while it works takes no place at the end", "Thinking 3m", E("message", { turn: "w", item: "uw2", role: "user", text: "Also", at: ago(170) }));
+  step("a report does not end the turn", "Thinking 2m", said("w", "r1", "One.\n\nTwo.", ago(120)));
+  step("nor does a notice", "Thinking 2m", E("notice", { level: "warning", text: "Something to know.", at: ago(110) }));
+  step("a reply streams in", "Writing 50s", E("message.delta", { turn: "w", item: "m1", text: "So ", at: ago(50) }));
+  agentEvents([said("w", "m1", "So it goes.\n\nOn.", ago(45))]);
+  for (const words of ["Claude is retrying: unknown", "Reconnecting... 2/5", "Falling back from WebSockets to HTTPS transport. request timed out"]) {
+    step(`"${words}" says it tries again, counted from the first notice`, "Trying again 40s",
+      E("notice", { level: "warning", text: words, at: ago(40) }), E("notice", { level: "warning", text: words, at: ago(30) }));
+    step("until it is heard from", "Thinking 20s", E("usage", { turn: "w", last: { total: 10 }, at: ago(20) }));
+  }
+  step("a subagent's step is not the agent's own", "Thinking 20s", E("tool.start", { turn: "w", item: "x1", parent: "s1", kind: "command", title: "ls", at: ago(5) }));
+  step("a command in the background is not what it is on", "Thinking 15s", E("tool.start", { ...make, item: "b1", at: ago(15) }),
+    E("tasks", { tasks: [{ task_id: "k", item: "b1", kind: "command", title: "make a", started: ago(15) }] }));
+  step("a reply your message cut off is no longer written", "Thinking 12s", E("message.delta", { turn: "w", item: "m2", text: "Half", at: ago(12) }),
+    E("message", { turn: "w", item: "uw4", role: "user", text: "Stop that", at: ago(11) }));
+  step("a request that waits on you takes its place", "", E("tool.start", { ...make, item: "s9", title: "make b", at: ago(9) }), E("approval.request", { turn: "w", request: "rn", item: "s9", kind: "command", title: "make b", choices: ["accept"], at: ago(4) }));
+  step("an approved step runs from your answer on", "Running 3s", E("approval.resolved", { request: "rn", decision: "accept", at: ago(3) }));
+  step("an agent that is gone does nothing", "", E("state", { state: "exited" }));
+  step("a turn that never ended leaves the row to the next one", "Thinking 2s", E("state", { state: "working" }), E("turn.start", { turn: "w2", at: ago(2) }),
+    E("message", { turn: "w2", item: "uw3", role: "user", text: "Again", at: ago(2) }));
+  check(`${agent}: only one row shows`, all().split('class="agrow sub now"').length === 2, text(all()));
+  step("a turn that ended has no row", "", said("w2", "m3", "Done.", ago(1)), E("turn.end", { turn: "w2", status: "completed", at: ago(1) }), E("state", { state: "idle" }));
+}
+
 // --- messages sent to the agent --------------------------------------------------
 const peer = (name, words, tag = "cross-session-message", attr = "from-name", lead = "Another Claude session sent a message:\n") => lead
   + `<${tag}${attr === "from" ? "" : ' from="uds:/tmp/x.sock"'} ${attr}="${name}" from-mode="bypass">\n${words}\n</${tag}>\n\n`
@@ -429,7 +470,8 @@ agentEvents([
   E("message", { turn: "e", item: "ue", role: "user", text: "And now", at: 9842 }),
 ]);
 check("the history's own rail writes no pause, since each message carries its time", !onRail(past()).includes("agrow aside gap") && !open().includes("gap"), past());
-check("a turn with only your message is that message alone, with no card and no link", text(open()) === `You ${fmtClock(9842)} And now`, text(open()));
+check("a turn with only your message is that message and what the agent is on, with no card and no link",
+  text(open()) === `You ${fmtClock(9842)} And now Thinking ${fmtShort(now() - 9842)}`, text(open()));
 
 // --- turns a background task started --------------------------------------------
 SEQ = 0;
@@ -2096,11 +2138,13 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   };
   const col = el("agv-col"), note = el("agv-note");
   let chip = { chip: 1 };
-  col.querySelector = () => chip;
+  const asked = [];
+  col.querySelector = sel => { asked.push(sel); return chip; };
   const told = () => note.classList.contains("told");
   const scrolled = (intersectionRatio, target = chip) => watch.report([{ target, intersectionRatio }]);
   mount("claude", base);
-  check("the status line watches the running turn's chip in the transcript", watch.on === chip && watch.opts.root === el("agv-tx"), watch.opts);
+  check("the status line watches the running turn's own line in the transcript", watch.on === chip && watch.opts.root === el("agv-tx"), watch.opts);
+  check("the row that ends the turn is the line it watches first", asked[0] === ".agrow.now", asked);
   scrolled(1);
   check("the status line hides while the running turn's line is in view", told() && text(note.innerHTML).includes("working"), note.className);
   agentRender();
