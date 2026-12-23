@@ -58,6 +58,8 @@ EVENTS = (
     "tasks",
     "queued",
 )
+# The events that stream a message or an output piece by piece.
+PIECES = ("message.delta", "tool.output")
 COMMANDS = (
     "send",
     "steer",
@@ -443,8 +445,12 @@ def load_meta(session: str) -> dict:
         raise AgentError(str(exc)) from exc
 
 
-# How many events a log holds while the disk takes none. Past that the oldest are dropped.
+# How many events a log holds while the disk takes none, and how many bytes of them. The bytes
+# stay below `MESSAGE_LIMIT`, since a Claude host sends all it holds in one message.
 HELD_EVENTS = 10_000
+HELD_BYTES = 16 * 1024 * 1024
+# The part of each limit that dropping events leaves in use, so not every next event drops more.
+HELD_KEPT = 0.9
 
 
 class _LogState:
@@ -456,20 +462,69 @@ class _LogState:
         self.seq = 0
         # The events the disk has not taken, oldest first. For a Claude session the board keeps
         # copies here of those the host holds.
-        self.held: collections.deque[dict] = collections.deque(maxlen=HELD_EVENTS)
+        self.held: collections.deque[dict] = collections.deque()
+        # The bytes of each held event by its `seq`, and of all of them.
+        self.sizes: dict[int, int] = {}
+        self.bytes = 0
+        # The last notice that events were lost, and how many it counts.
+        self.notice: dict = {}
+        self.lost = 0
         self.retry: threading.Timer | None = None
         # Whether the file ends in a line cut short, which the next event must not extend.
         self.torn = False
 
     def hold(self, event: dict) -> None:
-        """Keeps an event the disk has not taken. The caller holds `lock`."""
+        """Keeps an event the disk has not taken, and drops others past the limits.
+
+        The caller holds `lock`.
+        """
         self.held.append(event)
+        self.sizes[event["seq"]] = len(json.dumps(event))
+        self.bytes += self.sizes[event["seq"]]
         _holding.add(self)
+        if len(self.held) > HELD_EVENTS or self.bytes > HELD_BYTES:
+            self._make_room()
+
+    def _make_room(self) -> None:
+        """Drops held events until the rest are within the limits. The newest always stays.
+
+        Pieces that a later event holds whole go first, which loses nothing. Then go the other
+        pieces, and last the oldest events. A notice takes the place of the newest one lost.
+        """
+        kept = trimmed_history(self.held, logged=0)
+        count, size = len(kept), sum(self.sizes[event["seq"]] for event in kept)
+        gone: dict[int, dict] = {}
+        if count > HELD_EVENTS or size > HELD_BYTES:
+            pieces = [event for event in kept[:-1] if event["type"] in PIECES]
+            others = [event for event in kept[:-1] if event["type"] not in PIECES]
+            for event in pieces + others:
+                if count <= HELD_KEPT * HELD_EVENTS and size <= HELD_KEPT * HELD_BYTES:
+                    break
+                if event is not self.notice:
+                    gone[event["seq"]] = event
+                    count, size = count - 1, size - self.sizes[event["seq"]]
+        if gone:
+            earlier = [event for event in kept if event is self.notice]
+            self.lost = len(gone) + (self.lost if earlier else 0)
+            gone.update((event["seq"], event) for event in earlier)
+            last = gone.pop(max(gone))
+            self.notice = {key: last[key] for key in ("seq", "at", "session")}
+            text = f"Events lost because the disk stayed full: {self.lost:,}."
+            self.notice.update(type="notice", level="warning", text=text)
+            self.sizes[last["seq"]] = len(json.dumps(self.notice))
+            kept = [
+                self.notice if event is last else event
+                for event in kept
+                if event["seq"] not in gone
+            ]
+        self.held = collections.deque(kept)
+        self.sizes = {event["seq"]: self.sizes[event["seq"]] for event in kept}
+        self.bytes = sum(self.sizes.values())
 
     def written(self, seq: int) -> None:
         """Lets go of the held events up to `seq`, which the file has. The caller holds `lock`."""
         while self.held and self.held[0]["seq"] <= seq:
-            self.held.popleft()
+            self.bytes -= self.sizes.pop(self.held.popleft()["seq"])
         if not self.held:
             _holding.discard(self)
 
@@ -714,7 +769,7 @@ def trimmed_history(events: Iterable[dict], logged: int | None = None) -> list[d
         key = (kind.partition(".")[0], event.get("item"))
         if kind in ("state", "notice", "turn.end"):
             begun.clear()
-        elif kind in ("tool.output", "message.delta"):
+        elif kind in PIECES:
             if key in begun:
                 pieces.setdefault(key, []).append(len(kept))
             begun.add(key)

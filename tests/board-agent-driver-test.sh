@@ -2476,6 +2476,36 @@ codex.detach()
 session.stop()
 print("ok")'
 
+probe "a log that holds too much drops finished pieces first, then other pieces, then the oldest events, and says how many were lost" '
+from unittest.mock import patch
+log = agent_driver.EventLog(home / "overfull.ndjson")
+agent_driver.HELD_EVENTS = 20
+def add(kind, times=1, **fields):
+    for _ in range(times):
+        log.append("s", kind, fields, hold=True)
+def told():
+    return [e["text"] for e in log.read() if "disk stayed full" in e.get("text", "")]
+said = "Events lost because the disk stayed full: "
+with patch.object(log, "_keep", side_effect=OSError()):
+    add("turn.start", turn="t")
+    add("message.delta", 10, item="a", text="x")
+    add("message", item="a", role="assistant", text="x" * 10)
+    add("approval.request", request="r")
+    add("message.delta", 8, item="b", text="y")
+    if [e["seq"] for e in log.read()] != [1, 2, *range(12, 22)] or told():
+        raise SystemExit("finished pieces left " + repr(log.read()))
+    add("usage", 9)
+    if [e["type"] for e in log.read()[:3]] != ["turn.start", "message", "approval.request"] or told() != [said + "3."]:
+        raise SystemExit("other pieces left " + repr(log.read()))
+    agent_driver.HELD_BYTES = 2000
+    add("notice", text="z" * 3000)
+log.append("s", "state", {"state": "idle"})
+kept = agent_driver.read_events(log.path)
+# All but the nine finished pieces and the last two events is lost.
+if [(e["seq"], e["type"]) for e in kept] != [(30, "notice"), (31, "notice"), (32, "state")] or told() != [said + "21."] or log.read() != kept:
+    raise SystemExit("the log kept " + repr([(e["seq"], e["type"]) for e in kept]) + " and says " + repr(told()))
+print("ok")'
+
 probe "a board restarted on a full disk rejoins its Codex session, and one it cannot rejoin leaves no Codex running" '
 import errno
 from unittest.mock import patch
