@@ -390,7 +390,7 @@ console.log("restored", owns.map(o => o.value || "-").join(","), sets);
 const drawn = coordNeeds(STATE.coordinator);
 console.log("field", drawn.includes(`<prompt-field data-coown="0" data-keep="${esc(coordKey(needs[0]))}"`), !drawn.includes("<label"));
 const shot = "/s/drops/1797500002-a1b2c3d4/pasted-2026-12-17-200135.png";
-COORD_ANSWERED.set(coordKey(needs[0]), `see ${shot}`);
+COORD_ANSWERED.set(coordKey(needs[0]), { text: `see ${shot}`, after: 0 });
 COORD_TAB = coordKey(needs[0]);
 COORD_LOG = [{ at: 1, kind: "message", woke: [`look at ${shot}`], lines: [] }];
 console.log("chips", [coordNeeds(STATE.coordinator), coordPasses()].map(html => html.split(`data-file="${shot}"`).length - 1).join(" "));
