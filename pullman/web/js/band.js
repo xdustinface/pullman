@@ -308,7 +308,8 @@ function accountView(a, inUse, t) {
   // Old numbers say nothing about an account no session can run on.
   if (a.state === "signed_out" || a.state === "no_plan" || !a.usage) return v;
   v.updated = a.usage.updated_at;
-  v.stale = t - v.updated > ACCOUNT_STALE;
+  // An account that pays by API usage has no numbers to grow old.
+  v.stale = a.usage.limits.length > 0 && t - v.updated > ACCOUNT_STALE;
   v.credits = a.usage.reset_credits || 0;
   v.creditsEnd = a.usage.credits_expire_at || null;
   v.limits = a.usage.limits.map(l => ({

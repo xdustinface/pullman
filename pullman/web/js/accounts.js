@@ -73,7 +73,7 @@ function accountCard(v, keys, t, flow) {
     lines.push(`<span class="st">${v.credits} unused limit reset${v.credits === 1 ? "" : "s"}`
       + `${v.creditsEnd ? `, ${v.credits === 1 ? "expires" : "the first expires"} ${accountDate(v.creditsEnd)}` : ""}</span>`);
   }
-  if (v.stale && !v.api) lines.push(`<span class="st warn">Its limits are ${ageSpan(v.updated, "", true)} old. ${check}</span>`);
+  if (v.stale) lines.push(`<span class="st warn">Its limits are ${ageSpan(v.updated, "", true)} old. ${check}</span>`);
   else if (usable && !v.api && !v.limits.length && v.state !== "unchecked") {
     lines.push(`<span class="st warn" title="${esc(v.error)}">Its limits could not be read. ${check}</span>`);
   }

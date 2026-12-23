@@ -187,6 +187,8 @@ check("a row says that it pays by use, where to see it, and offers a new sign-in
     && has(atCodex, "Pays by API usage", "No limits to show", 'href="https://platform.openai.com/analytics/usage"', ">Replace key</button>"), true);
 [atClaude, atCodex] = rows({ usage: null }, { usage: { updated_at: t - 7200, limits: [] } });
 check("and never that limits are missing or old", /could not be read|Its limits are/.test(atClaude + atCodex), false);
+const unmetered = { ...view({ ...pays, usage: { updated_at: t - 7200, limits: [] } }), api: true };
+check("nor does the status bar", /stale|These numbers are/.test(row(unmetered) + accountHoverHTML("codex")), false);
 [atClaude] = rows({ state: "unknown", error: "Claude did not answer" });
 check("one that could not be checked says why and offers another check", has(atClaude, 'title="Claude did not answer"', "It could not be checked", 'data-acct="refresh">Check now<'), true);
 [atClaude, atCodex] = rows({ state: "signed_out" }, { state: "signed_out" });
