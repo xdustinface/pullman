@@ -259,6 +259,12 @@ OUT=$(found "$P/alone/bin" "$P/alone/bin/pullman") && RC=0 || RC=$?
 [ "$RC" = 127 ] && printf '%s' "$OUT" | contains -F "pipx install" &&
     pass "with no Pullman at all it exits 127 and says how to install one" || fail "none: exit $RC, $OUT"
 
+for skill in pr converge; do
+    contains -F "plugin/bin/pullman" <"$ROOT/.agents/skills/$skill/SKILL.md" &&
+        pass "Codex's $skill skill names it, since Codex puts no plugin command on PATH" ||
+        fail "Codex's $skill skill does not name plugin/bin/pullman"
+done
+
 section "the converge helper scripts"
 
 SCRIPTS="$ROOT/plugin/scripts"

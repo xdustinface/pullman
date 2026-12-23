@@ -198,7 +198,7 @@ In a Pullman checkout, Codex discovers the pull request skill through `.agents/s
 
 Claude and Codex share one `[work] prefix`. Google task cards send plain prompts without this prefix. For Codex, Pullman replaces the leading `/` with `$` and keeps the rest. Use `"/pr "` for a Codex-only board. The Claude plugin uses `"/pullman:pr "`, which becomes `$pullman:pr` in Codex. On a mixed board, leave the prefix unset and choose the skill for each prompt.
 
-To use the skill in other repositories, link the clone's `.agents/skills/pr` directory at `~/.agents/skills/pr`. The skill needs the `pullman` command on your PATH.
+To use the skill in other repositories, link the clone's `.agents/skills/pr` directory at `~/.agents/skills/pr`. It runs the `pullman` on your `PATH`, else the one in the clone's `plugin/bin`.
 
 ### Converge with Codex or Google Antigravity
 
