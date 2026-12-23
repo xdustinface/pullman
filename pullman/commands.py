@@ -455,7 +455,7 @@ SHELL_WORDS = frozenset({"cd", "exec", "eval", "source", ".", "if", "for", "whil
 
 def doctor(args: argparse.Namespace) -> int:
     try:
-        cfg = config.load(args.config)
+        cfg = config.load(args.config or _session_config(args))
     except config.ConfigError as exc:
         if args.json:
             print(json.dumps({"config": None, "ok": False, "error": str(exc)}, indent=2))

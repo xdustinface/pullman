@@ -1178,7 +1178,7 @@ ctx_in "$T/other-state" && printf '%s\n' "$out" | contains -x "state_dir: $PULLM
 NAMED="$T/named-repo"
 make_repo "$NAMED" "" ""
 mkdir -p "$T/named-state"
-printf 'name = "req"\nrepo_root = "%s"\n[github]\nrepo = "acme/named"\n[gate]\nrun = "just named"\n' "$NAMED" >"$T/named.toml"
+printf 'name = "req"\nrepo_root = "%s"\n[github]\nrepo = "acme/named"\n[gate]\nrun = "just named"\n[actions]\nconverge = "/c"\n' "$NAMED" >"$T/named.toml"
 HELD_CONFIG="$T/named.toml" fake_board "$T/named-state" "$NAMED"
 in_named() { out="$(cd "$NAMED" && PULLMAN_STATE_DIR="$1" pullman "${@:2}" 2>&1)"; }
 in_named "$T/named-state" context && printf '%s\n' "$out" | contains -x "gate.run: just named" &&
@@ -1195,6 +1195,9 @@ for _ in $(seq 100); do kill -0 "$BOARD_PID" 2>/dev/null || break; sleep 0.1; do
 in_named "$T/named-state" context && printf '%s\n' "$out" | contains -x "gate.run: just named" &&
     pass "a session that outlives its board keeps the board's config, not the repo's" ||
     fail "context after the board stopped: $out"
+in_named "$T/named-state" doctor
+printf '%s\n' "$out" | contains -E '^on +converge_gate +just named$' &&
+    pass "and doctor names that config's gate" || fail "doctor with a named config: $out"
 in_named "$T/no-such-dir" context && printf '%s\n' "$out" | contains -x "gate.run: just default" &&
     pass "and a directory with no lock reads the repo's" || fail "context with a default config: $out"
 # A directory in the lock's place cannot be read, not even by root.
@@ -1207,6 +1210,9 @@ for dir in unreadable-state empty-state; do
         [ $? = 2 ] && printf '%s' "$out" | contains "the board lock could not be read" &&
             pass "${command%% *} stops at the lock in $dir" || fail "$command with $dir: $out"
     done
+    in_named "$T/$dir" doctor
+    [ $? = 1 ] && printf '%s' "$out" | contains "the board lock could not be read" &&
+        pass "doctor stops at the lock in $dir" || fail "doctor with $dir: $out"
 done
 
 for s in req-pr-7-converge other-pr-7-converge; do
