@@ -1340,6 +1340,7 @@ class CodexDriver(Emitter):
                 latest = self._latest_turn(child, items="notLoaded")
             except AgentError as exc:
                 if any(word in str(exc) for word in THREAD_GONE):
+                    self._forget(child)
                     continue
                 raise
             if (latest or {}).get("status") == "inProgress":

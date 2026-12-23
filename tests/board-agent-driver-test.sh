@@ -3081,12 +3081,13 @@ def turn(status): return {"result": {"data": [{"id": "t", "items": [], "status":
 def refused(why): return {"error": {"code": -32600, "message": why}}
 def commands(count): return {"result": {"data": [{"processId": "1"}] * count}}
 gone = refused("thread not loaded: x")
-cases = [(commands(0), turn("inProgress"), True), (commands(0), turn("completed"), False), (gone, gone, False), (commands(0), refused("busy"), True)]
+cases = [(commands(0), turn("inProgress"), True), (commands(0), turn("completed"), False), (commands(0), refused("busy"), True), (gone, gone, False)]
 steps = lines[: started + 1] + lines[-2:]
 for i, (left, answer, _) in enumerate(cases):
     steps += asks(90 + 3 * i, "thread/backgroundTerminals/list", commands(0)) + asks(91 + 3 * i, "thread/backgroundTerminals/list", left)
     steps += asks(92 + 3 * i, "thread/turns/list", answer)
-# The subagent finishes, and its own thread still lists a command.
+# Its record dropped, only its commands are asked about. Then it finishes and one is listed.
+steps += asks(198, "thread/backgroundTerminals/list", commands(0)) + asks(199, "thread/backgroundTerminals/list", commands(0))
 steps += [line for line in lines if '"'"'"kind":"completed"'"'"' in line]
 steps += asks(200, "thread/backgroundTerminals/list", commands(0)) + asks(201, "thread/backgroundTerminals/list", commands(1))
 script = home / "subagent-outlives-turn.ndjson"
@@ -3102,6 +3103,10 @@ for left, answer, runs in cases:
         raise SystemExit("a subagent Codex answers " + repr((left, answer)) + " for reads as " + ("ended" if runs else "running"))
 if {(p["threadId"], p["itemsView"]) for p in asked("thread/turns/list")} != {("0b9e6a52-9004-7004-8a00-000000000004", "notLoaded")}:
     raise SystemExit("asked about " + repr(asked("thread/turns/list")))
+if agent_driver.load_meta("rocket-bg-1")["subagents"] != {}:
+    raise SystemExit("a subagent whose thread is gone is still recorded: " + repr(agent_driver.load_meta("rocket-bg-1")))
+if pr_sessions.left_running(driver) is not False:
+    raise SystemExit("a subagent whose thread is gone still reads as running")
 wait_for(driver, "the end of the subagent", lambda e: e["type"] == "tool.end" and e["kind"] == "agent")
 if pr_sessions.left_running(driver) is not True:
     raise SystemExit("the command a finished subagent left running went unnoticed")
