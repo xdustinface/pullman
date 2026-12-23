@@ -271,7 +271,8 @@ class RepoSetup:
     def _configure(self, repo: str, path: Path) -> str:
         """Writes the personal config of the checkout at `path`, unless it has one.
 
-        Returns the board's name. Raises `RuntimeError` when a config there is for another repo.
+        Returns the board's name. Raises `RuntimeError` when a config there is for another repo,
+        or when its board has another checkout, since the two would share one state.
         """
         held = commands.config_read(path)
         if held is not None:
@@ -282,6 +283,10 @@ class RepoSetup:
                 raise RuntimeError(
                     f"{shown(held)} already sets up another repo named like this one"
                 )
+            root = state.last_root(cfg.name)
+            # A checkout that was moved keeps its board.
+            if root and os.path.isdir(root) and not _same_folder(root, path):
+                raise RuntimeError(f"the board {cfg.name} already serves {shown(root)}")
             return cfg.name
         target = Path(os.path.expanduser(config.USER_CONFIG_DIR)) / f"{path.name}.toml"
         taken = {one.name for one in self._setups.values() if one.name}
@@ -330,6 +335,9 @@ class RepoSetup:
             held = await_board(path, START_SECONDS)
         if held is None:
             raise ActionError(f"the board of {one.repo} did not start. Run `pullman` there", 409)
+        root = held.get("root")
+        if root and not _same_folder(root, path):
+            raise ActionError(f"the board {held.get('name')} already serves {shown(root)}", 409)
         return held
 
 
@@ -424,6 +432,14 @@ def done(message: str) -> ActionResult:
 
 def background(work: Callable[[], object]) -> None:
     threading.Thread(target=work, name="welcome", daemon=True).start()
+
+
+def _same_folder(one: Path | str, other: Path | str) -> bool:
+    """Whether both exist and are one folder, also on a file system that ignores case."""
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        return False
 
 
 def _repo(value: object) -> str:

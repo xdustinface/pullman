@@ -534,6 +534,39 @@ repos '{"op":"add","repo":"acme/probe","path":"~/GIT/probe","on_bar":false}' >/d
 repos '{"op":"add","repo":"acme/gone","path":"~/GIT/gone"}' >/dev/null
 added acme/gone | contains "^failed" && [ ! -e "$HOME/GIT/gone" ] && pass "a checkout that fails says why and leaves nothing" || fail "$(added acme/gone)"
 for name in handbook probe; do (cd "$HOME/GIT/$name" && python3 "$BOARD" stop >/dev/null) || fail "no board of $name ran"; done
+make_checkout "$HOME/spare/rocket" "https://github.com/acme/rocket.git"
+: >"$T/told"
+repos '{"op":"add","repo":"acme/rocket","path":"~/spare/rocket"}' >/dev/null
+[ "$(added acme/rocket)" = "failed  False the board rocket already serves ~/GIT/rocket" ] && [ ! -s "$T/told" ] &&
+    pass "a second checkout that would share a board's state is refused, and the bar stays as it is" ||
+    fail "$(added acme/rocket), the host: $(cat "$T/told")"
+mkdir -p "$HOME/moved" && mv "$HOME/GIT/handbook" "$HOME/moved/handbook"
+repos '{"op":"add","repo":"acme/handbook","path":"~/moved/handbook"}' >/dev/null
+[ "$(added acme/handbook)" = "ready handbook False" ] && pass "but one that was moved keeps its board" || fail "$(added acme/handbook)"
+(cd "$HOME/moved/handbook" && python3 "$BOARD" stop >/dev/null) || fail "no board of the moved handbook ran"
+if python3 - <<'PY'; then
+from pathlib import Path
+from pullman import repo_setup
+from pullman.actions.common import ActionError
+
+checkout = Path.home() / "spare/rocket"
+lock = {"name": "rocket", "root": str(Path.home() / "GIT/rocket")}
+repo_setup.await_board = lambda *_: lock
+setup = repo_setup.RepoSetup(checkout)
+one = repo_setup.Setup("acme/rocket", str(checkout), repo_setup.STARTING)
+try:
+    setup.start_board(one)
+except ActionError as exc:
+    assert str(exc) == "the board rocket already serves ~/GIT/rocket", exc
+else:
+    raise SystemExit("took the board of another checkout for this one's")
+lock["root"] = str(checkout)
+assert setup.start_board(one) is lock
+PY
+    pass "and a board that runs for another checkout is never taken for this one's"
+else
+    fail "a running board's checkout is not compared"
+fi
 kill "$fake_host"
 wait "$fake_host" 2>/dev/null
 
