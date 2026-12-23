@@ -486,10 +486,10 @@ echo 'raise SystemExit("the repo ran its own queue.py")' >"$T/shadow/queue.py"
 if (cd "$T/shadow" && python3 -P -) <<'PY'; then
 import subprocess
 from pathlib import Path
-from pullman import restart, welcome
+from pullman import repo_setup, restart
 
 restart.home = lambda: Path("/nowhere")
-subprocess.run([*welcome.launcher(), "--help"], check=True, stdout=subprocess.DEVNULL)
+subprocess.run([*repo_setup.launcher(), "--help"], check=True, stdout=subprocess.DEVNULL)
 PY
     pass "never imports a module from the repo it starts in"
 else
@@ -523,17 +523,17 @@ touch "$GH_STATE/stuck"
 if python3 - <<'PY'; then
 import time
 from pathlib import Path
-from pullman import welcome
+from pullman import repo_setup, welcome
 
-welcome.CLONE_SECONDS = 2
+repo_setup.CLONE_SECONDS = 2
 wanted = {"repo": "acme/mobile", "path": "~/slow/mobile"}
 setup = welcome.Welcome(Path.home())
 setup.set_up({"repos": [wanted]})
 deadline = time.monotonic() + 30
-while (one := setup.snapshot()["setups"][0])["step"] == welcome.CLONING:
+while (one := setup.snapshot()["setups"][0])["step"] == repo_setup.CLONING:
     assert time.monotonic() < deadline, "the clone never timed out"
     time.sleep(0.05)
-assert one["step"] == welcome.FAILED and "timed out" in one["error"], one
+assert one["step"] == repo_setup.FAILED and "timed out" in one["error"], one
 assert setup.place(wanted)["new"], "the unfinished checkout is taken for a finished one"
 PY
     pass "leaves nothing that trying again would take for a finished one"

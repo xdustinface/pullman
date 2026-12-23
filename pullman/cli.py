@@ -20,7 +20,7 @@ import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 
-from . import backends, commands, config, restart, server, state, todos, welcome
+from . import backends, commands, config, repo_setup, restart, server, state, todos, welcome
 from .providers import write_text
 from .snapshot import Board
 
@@ -183,7 +183,7 @@ def _set_up(args: argparse.Namespace) -> int:
         httpd.welcome.close()
         try:
             os.chdir(httpd.folder)
-            again.env[restart.LAUNCH_ENV] = json.dumps(welcome.launcher())
+            again.env[restart.LAUNCH_ENV] = json.dumps(repo_setup.launcher())
             if args.exit_with_parent:
                 again.argv.append("--exit-with-parent")
             restart.replace(again)
