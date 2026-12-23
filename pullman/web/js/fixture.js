@@ -105,6 +105,8 @@ function makeFixture(calm) {
         waits && p.verdict === "checks_passed" && p.review !== "CHANGES_REQUESTED" ? { verdict: "checks_waiting",
           verdict_detail: "every check passed on the head commit, and it waits on its author for Self-review" } : {});
       });
+      const waiting = new Set(snap.pulls.filter(p => p.verdict === "checks_waiting").map(p => p.number));
+      snap.summary.ready = snap.summary.ready.filter(n => !waiting.has(n));
     }
     return snap;
   };

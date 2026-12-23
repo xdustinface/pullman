@@ -712,6 +712,7 @@ const show = n => cardSteps(pull(n)).map(s => `${s.label}:${s.tone}:${s.word}${s
 console.log("done", show(412));
 console.log("waiting", show(409));
 console.log("draft", show(407));
+console.log("ready", [409, 403].filter(n => STATE.summary.ready.includes(n)).length);
 const own = (n, extra) => { Object.assign(pull(n), extra); return cardSteps(pull(n)).find(s => s.label === "Self-review"); };
 console.log("failed", own(409, { step_checks: { "PR Hygiene": "failed" } }).word);
 console.log("passed", own(409, { step_checks: { "PR Hygiene": "passed" }, labels: [] }).word);
@@ -743,6 +744,7 @@ JS
 		"a step whose waiting label is on waits on the author, and offers its waiting-only button on a pull request that is not a draft"
 	expect "draft Review:idle:not yet Checks:idle:none Self-review:idle:pending>selfreview Merge:ok:mergeable" \
 		"a draft offers the step's draft-only button"
+	expect "ready 0" "and the demo counts no pull request that waits on a step as ready"
 	expect "failed failed" "a failed check outranks the waiting label"
 	expect "passed done" "a passed check is done"
 	expect "unreported not yet" "a check not reported yet is not yet"
