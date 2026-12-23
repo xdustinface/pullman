@@ -4107,11 +4107,11 @@ body { font-size: var(--ui-size, 13.5px); }
 :root[data-labels=themed] [data-tone=bad] { --label-tone: var(--bad); }
 :root[data-labels=themed] [data-tone=warn] { --label-tone: var(--warn); }
 :root[data-labels=themed] [data-tone=run] { --label-tone: var(--run); }
-:root[data-labels] :is(.ilab,.prcard .foot .label)[data-tone] {
+:root:is([data-labels=themed],[data-labels=flat]) :is(.ilab,.prcard .foot .label)[data-tone] {
   color: var(--label-tone,var(--ink2)); background: color-mix(in srgb,var(--label-tone,var(--mut)) 10%,var(--surf));
   border: 0; font-weight: 550; border-radius: 99px; padding: 2px 8px;
 }
-:root[data-labels] .ilab[data-tone] i { display: none; }
+:root:is([data-labels=themed],[data-labels=flat]) .ilab[data-tone] i { display: none; }
 
 /* Settings. Accounts keeps its provider cards and wide layout. */
 #settings-search { color: var(--ink); background: var(--surf2); border: 1px solid var(--line2); border-radius: 9px;

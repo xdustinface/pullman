@@ -352,7 +352,7 @@ def pick(scope, **values):
     settings_action({"personal": values, "scope": scope})
 
 pick("all", palette="lagoon", reading_size=16.5, job_main="codex", job_coordinator="haiku")
-pick("repo", palette="pullman", job_review="opus", job_work="sonnet")
+pick("repo", palette="pullman", job_review="opus", job_work="sonnet", labels="github")
 same((settings.palette(),settings.job_model("review"),settings.job_model("converge")), ("pullman","opus","codex"), "overrides")
 same(launching.next_agent("12","review",None), "claude", "specialised agent")
 same(launching.next_agent("12","main",None), "codex", "PR agent")

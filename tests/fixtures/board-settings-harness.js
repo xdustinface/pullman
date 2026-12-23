@@ -321,6 +321,8 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   const sized = () => Object.keys(TEXT_SIZES).map(k => k.replace("_", "-"))
     .filter(name => root.hasAttribute("data-" + name) || "--" + name in root.style);
   check("no text size is set until one is chosen", !sized().length, sized());
+  check("labels keep GitHub's own colours until a look is picked", root.getAttribute("data-labels") === "github"
+    && pane().includes('data-key="labels" data-value="github" aria-checked="true"'), root.getAttribute("data-labels"));
   const slider = Object.assign(document.createElement("input"), { type: "range", value: "18",
     dataset: { appearance: "code_size" }, nextElementSibling: { querySelector: () => ({}) } });
   for (const fn of document.listeners.input) fn({ target: slider });

@@ -407,7 +407,7 @@ SIZES = {
     "term_size": (10, 24),
 }
 OPTIONS = {
-    "labels": ("themed", "flat"),
+    "labels": ("github", "themed", "flat"),
     "density": ("compact", "roomy"),
     "font": ("system", "humanist", "serif", "mono"),
     "heading": ("system", "Georgia", "Optima", "Arial"),

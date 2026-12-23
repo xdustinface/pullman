@@ -100,14 +100,14 @@ function appearancePane() {
     <div class="studio-head"><h2>Theme</h2>${personalReset("palette", "Use my default · " + paletteName(personalLayers().all.palette || PALETTES[0].id))}</div>
     ${paletteCards("palette", theme)}
     <div class="rows">${choice("mode","Mode",origin || "System follows your device.",mode,THEME_MODES.map(m=>[m,MODE_LABELS[m]]))}
-    ${choice("labels","Label colours","Colour PR and issue labels by theme or keep them neutral.",p.labels || "themed",[["themed","Themed"],["flat","Flat"]])}
+    ${choice("labels","Label colours","GitHub shows each issue label’s own colour. Themed and Flat restyle PR and issue labels.",p.labels || "github",[["github","GitHub"],["themed","Themed"],["flat","Flat"]])}
     ${choice("density","Card spacing","Fit more cards in each column or give them room.",p.density || "roomy",[["compact","Compact"],["roomy","Roomy"]])}</div>
     <div class="studio-head"><h2>Text size</h2><button class="linkbtn" data-sizes-reset>Reset sizes</button></div>
     <div class="rows">${sizes}</div><h2>Fonts</h2><div class="rows">${fonts}</div>
     <h2>Custom accent</h2><div class="rows">${accents}</div></div>
     <aside class="samples"><small>Live preview</small>
       <div><strong>#428 · Ready to merge</strong><h3>Save filters across restarts</h3>
-        ${issueLabel({name:"feature"})} ${issueLabel({name:"web"})}<code>feat/saved-filters</code></div>
+        ${issueLabel({name:"feature",color:"a2eeef"})} ${issueLabel({name:"web",color:"1d76db"})}<code>feat/saved-filters</code></div>
       <div class="sample-reading"><small>Chat</small><p>Where do we save the filters?</p>The Issues tab keeps your sort and grouping in this browser.</div>
       <div><small>Files changed</small><code>+ const view = readFilters();<br>+ showIssues(view);</code></div>
       <div><small>Terminal</small><code class="sample-terminal">❯ python3 -m pullman<br>main ▌</code></div>
@@ -202,7 +202,7 @@ function applyTextSize(key, size) {
 
 function applyAppearance(p) {
   const root = document.documentElement;
-  root.setAttribute("data-labels", p.labels || "themed");
+  root.setAttribute("data-labels", p.labels || "github");
   root.setAttribute("data-density", p.density || "roomy");
   for (const key of Object.keys(TEXT_SIZES)) applyTextSize(key, p[key]);
   THEME_FONTS = {
