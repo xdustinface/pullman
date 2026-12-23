@@ -6598,6 +6598,87 @@ expect_bar "starting starting…" "and so does the start of its board"
 expect_bar "ready -" "and the tab is gone once it is there"
 expect_bar "said acme/probe could not be added: no such repo [Try again] | acme/probe is ready [Open]" "a toast says once how each ended"
 
+section "the dialog that adds a repo"
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+(async () => {
+  setInterval = () => 0;
+  poll = async () => {};
+  HOST_BOARDS = [{ name: "rocket", running: true, repo: "acme/rocket" }];
+  const row = (repo, at = []) => ({ repo, private: false, pushed_at: null, here: false, sessions: 0, at });
+  const listed = [row("acme/handbook", ["~/GIT/handbook"]), row("acme/probe"), row("acme/rocket", ["~/GIT/rocket"])];
+  let offer = { github: { state: "ok", login: "dev" }, looked: true, base: "~/GIT", setups: [], repos: { state: "ready", list: listed } };
+  // What the board answers for each folder asked about.
+  const places = {
+    "acme/probe ~/GIT/probe": { ok: true, path: "~/GIT/probe/probe", new: true },
+    "acme/probe ~/GIT": { ok: true, path: "~/GIT/probe", new: true },
+    "acme/probe ~/GIT/handbook": { ok: false, error: "~/GIT/handbook is a checkout of something else" },
+    " ~/GIT/handbook/docs": { ok: true, repo: "acme/handbook", path: "~/GIT/handbook", new: false },
+  };
+  let sent = "";
+  fetch = async (url, { body } = {}) => {
+    if (!body) return { ok: true, json: async () => offer };
+    const { op, repo = "", path } = JSON.parse(body);
+    sent = `${url} ${body}`;
+    if (op === "refresh") offer = { ...offer, github: { state: "loading" } };
+    const answer = op === "place" ? places[`${repo} ${path}`] : { ok: true };
+    return { ok: answer.ok, status: answer.ok ? 200 : 409, json: async () => answer };
+  };
+  // The waits of the dialog run when the check says so.
+  let due = {};
+  const wait = setTimeout;
+  setTimeout = (fn, ms) => ([OFFER_POLL_MS, PLACE_DELAY_MS].includes(ms) ? void (due[ms] = fn) : wait(fn, ms));
+  const tick = () => new Promise(r => wait(r, 0));
+  const field = el("addrepo-path"), says = el("addrepo-says");
+  const where = () => [field.value, says.textContent, says.className].join(" | ");
+  const type = text => { field.value = text; field.dispatchEvent({ type: "input" }); };
+
+  openAddRepo();
+  await tick();
+  console.log("groups", el("addrepo-list").innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
+  pickRepo("acme/probe");
+  await tick();
+  console.log("picked", where());
+  type("~/GIT");
+  console.log("typing", where());
+  await due[PLACE_DELAY_MS]();
+  console.log("typed", where());
+  type("~/GIT/handbook");
+  await due[PLACE_DELAY_MS]();
+  await readOffer();
+  console.log("refused", where());
+  await pickFolder("~/GIT/handbook/docs");
+  console.log("folder", where());
+  el("addrepo-bar").checked = false;
+  await addPicked();
+  console.log("added", sent, el("addrepo").hidden);
+
+  offer = { ...offer, github: { state: "error", error: "offline" } };
+  due = {};
+  openAddRepo();
+  await tick();
+  console.log("problem", el("addrepo-why").textContent, Boolean(due[OFFER_POLL_MS]));
+  refreshOffer();
+  await tick();
+  console.log("again", el("addrepo-problem").hidden, Boolean(due[OFFER_POLL_MS]));
+  offer = { ...offer, github: { state: "ok", login: "dev" } };
+  const next = due[OFFER_POLL_MS];
+  due = {};
+  await next();
+  console.log("settled", Boolean(due[OFFER_POLL_MS]));
+})();
+JS
+)
+expect_bar "groups On this computer acme/ handbook ~/GIT/handbook On GitHub acme/ probe" "it lists the repos on this computer, then the others, without those in Pullman"
+expect_bar "picked ~/GIT/probe/probe | Gets checked out to | " "a picked repo shows the folder the board would really use"
+expect_bar "typing ~/GIT | Gets checked out to | " "a changed folder drops the last answer"
+expect_bar "typed ~/GIT | Gets checked out to ~/GIT/probe | lands" "and gets its own, beside what was typed"
+expect_bar "refused ~/GIT/handbook | ~/GIT/handbook is a checkout of something else | bad" "a refused folder says why, also once the list is drawn again"
+expect_bar "folder ~/GIT/handbook | Already here, and stays as it is | " "a pasted folder picks the repo checked out there"
+expect_bar 'added /b/rocket/api/repos {"op":"add","repo":"acme/handbook","path":"~/GIT/handbook","on_bar":false} true' "Add sends the pick and closes the dialog"
+expect_bar "problem GitHub's repos could not be listed: offline false" "a failed list says why"
+expect_bar "again true true" "and Try again takes that away and waits for the new one"
+expect_bar "settled false" "until it is there"
+
 section "the New task dialog writes to any running repo, in that repo's colours"
 COMPOSE_JS='
 setInterval = () => 0;
