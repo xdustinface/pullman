@@ -14,7 +14,8 @@ const PRIVATE_MARK = `<span class="lock" title="Private">${BAR_ICON("M4 7.5h8V13
 // What the board offers to add, as `GET /api/repos` has it, or null before its first answer.
 let ADD_OFFER = null;
 let ADD_ERROR = "";
-// The picked repo and its folder, as `{ repo, path, new }`, or null.
+// The picked repo and its folder, as `{ repo, path, new }`, or null. Once the board has answered
+// for `path`, it also has `lands`, the folder the repo really uses, or `error`, why it cannot.
 let ADD_PICK = null;
 let ADD_TIMER = 0;
 let PLACE_TIMER = 0;
@@ -155,12 +156,16 @@ function drawAddRepo() {
   el("addrepo-where").hidden = el("addrepo-keep").hidden = !pick;
   el("addrepo-hint").hidden = Boolean(pick);
   el("addrepo-go").disabled = !pick;
-  if (pick) sayWhere(pick.new ? "Gets checked out to" : "Already here, and stays as it is");
+  if (pick) sayWhere(pick);
 }
 
-function sayWhere(words, bad = false) {
-  el("addrepo-says").textContent = words;
-  el("addrepo-says").className = bad ? "bad" : "";
+/* Says beside the folder field what the picked folder means, and names the one the repo really
+   uses when the field holds another. */
+function sayWhere({ path, lands, error, new: missing }) {
+  const other = lands && lands !== path ? lands : "";
+  el("addrepo-says").textContent = error
+    || (missing ? `Gets checked out to ${other}`.trim() : `Already here${other && ` in ${other}`}, and stays as it is`);
+  el("addrepo-says").className = error ? "bad" : other ? "lands" : "";
 }
 
 function takePick(pick) {
@@ -169,10 +174,30 @@ function takePick(pick) {
   drawAddRepo();
 }
 
-function pickRepo(repo) {
+async function pickRepo(repo) {
   const row = ADD_OFFER && ADD_OFFER.repos.list.find(r => sameName(r.repo, repo));
   const at = row && row.at[0];
-  takePick({ repo, path: at || `${(ADD_OFFER && ADD_OFFER.base) || "~"}/${repo.split("/")[1]}`, new: !at });
+  const pick = { repo, path: at || `${(ADD_OFFER && ADD_OFFER.base) || "~"}/${repo.split("/")[1]}`, new: !at };
+  takePick(pick);
+  if (!at && await placePick(pick) && pick.lands) takePick({ ...pick, path: pick.lands });
+}
+
+/* Asks the board which folder `pick` really uses, or why it cannot use the one it names.
+   Returns whether the answer was still wanted. */
+async function placePick(pick) {
+  if (FIXTURE) return false;
+  const { repo, path } = pick;
+  let answer;
+  try {
+    const at = await askRepos({ op: "place", repo, path });
+    answer = { lands: at.path, new: at.new };
+  } catch (err) {
+    answer = { error: err.message };
+  }
+  if (ADD_PICK !== pick || pick.path !== path) return false;
+  Object.assign(pick, answer);
+  drawAddRepo();
+  return true;
 }
 
 /* Reads which repo is checked out in the folder the field names, and picks it. */
@@ -188,20 +213,11 @@ async function pickFolder(path) {
 /* Asks what a changed folder would mean, once the typing pauses. */
 function placeSoon() {
   clearTimeout(PLACE_TIMER);
-  const pick = ADD_PICK, path = el("addrepo-path").value.trim();
+  const pick = ADD_PICK;
   if (!pick) return;
-  pick.path = path;
-  if (FIXTURE) return;
-  PLACE_TIMER = setTimeout(async () => {
-    try {
-      const at = await askRepos({ op: "place", repo: pick.repo, path });
-      if (ADD_PICK !== pick || pick.path !== path) return;
-      pick.new = at.new;
-      drawAddRepo();
-    } catch (err) {
-      if (ADD_PICK === pick && pick.path === path) sayWhere(err.message, true);
-    }
-  }, PLACE_DELAY_MS);
+  Object.assign(pick, { path: el("addrepo-path").value.trim(), lands: "", error: "" });
+  sayWhere(pick);
+  PLACE_TIMER = setTimeout(() => placePick(pick), PLACE_DELAY_MS);
 }
 
 async function addPicked() {
