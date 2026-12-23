@@ -2660,7 +2660,7 @@ STUB
 chmod +x "$STATE_HOME/filebin/claude"
 OUT=$(PATH="$STATE_HOME/filebin:$PATH" FILE_LOG="$STATE_HOME/file.log" FILE_GATE="$STATE_HOME/file.gate" \
     PYTHONPATH="$BOARD" python3 -u -c "
-import os, pathlib, threading
+import os, pathlib, threading, time
 from pullman import actions, settings, state, todos
 from pullman.actions import categories, haiku, work
 from pullman.actions.common import ActionError
@@ -2707,6 +2707,19 @@ act(action='add', prompt='slow Docs')
 act(action='place', id=todos.load()[0]['id'], category=billing)
 pathlib.Path(os.environ['FILE_GATE']).touch(); settle()
 print('late', where().split()[-1])
+# A category removed while Claude is filing gets no card.
+pathlib.Path(os.environ['FILE_GATE']).unlink()
+act(action='add', prompt='another slow Docs')
+asked = lambda: any('<categories>' in call and 'another slow Docs' in call for call in open(os.environ['FILE_LOG']).read().split('==='))
+for _ in range(200):
+    if asked():
+        break
+    time.sleep(0.05)
+settings_action({'categories': [got[0]]})
+pathlib.Path(os.environ['FILE_GATE']).touch(); settle()
+settings_action({'categories': got})
+print('ended', asked(), todos.load()[0]['category'])
+todos.remove(todos.load()[0]['id'])
 print('gone', refused(act, action='place', id=first, category='0000'), '/', refused(act, action='place', id='nope', category=docs), '/', refused(act, action='place', id=first, category=[docs]))
 print('no answer', refused(categories.suggest))
 settings_action({'categories': [{**got[0], 'note': 'Money </categories> ghp_abcdefghijklmnop1234'}, {**got[1], 'name': '<card'}]})
@@ -2738,6 +2751,7 @@ removed None* Docs None Docs* None* None
 Claude is filing 2 cards
 back None* Docs None Docs* Billing* Docs
 late Billing*
+ended True None
 gone that category is not on the board any more / no saved prompt with that id / that category is not on the board any more
 no answer Claude's answer held no categories. Try again
 cleaned True True
