@@ -793,13 +793,19 @@ function losesText(kept) {
   return !!unsent && unsent !== kept.text.trim();
 }
 
+// Prompts being sent, or waiting on a confirm, that no field or browser storage holds.
+let PROMPTS_HELD = 0;
+
 /* Says why a board did not take `kept`, with a button that opens it again. */
 function offerPrompt(kept, why) {
   toast(why, async () => {
-    if (!losesText(kept) || await askConfirm("Replace your unsaved task prompt with this one?", { ok: "Replace" })) reopenPrompt(kept);
-    // Only the toast still has the prompt.
-    else offerPrompt(kept, why);
-  }, true, "Open the prompt");
+    PROMPTS_HELD++;
+    try {
+      if (!losesText(kept) || await askConfirm("Replace your unsaved task prompt with this one?", { ok: "Replace" })) reopenPrompt(kept);
+      // Only the toast still has the prompt.
+      else offerPrompt(kept, why);
+    } finally { PROMPTS_HELD--; }
+  }, true, "Open the prompt", Infinity);
 }
 
 /* Says why a board did not take `kept`, and gives the prompt back. `offer` leaves
@@ -1051,6 +1057,8 @@ async function todoAction(kind, id, confirmed = null) {
   }
   if (!payload) return;
   const from = repo ? `${repoLabel(repo)}: ` : "";
+  const holds = kept ? 1 : 0;
+  PROMPTS_HELD += holds;
   try {
     let { res, body } = await postTodo(payload, repo);
     if (!res.ok && body.retry) {
@@ -1090,7 +1098,7 @@ async function todoAction(kind, id, confirmed = null) {
   } catch {
     if (kept) returnPrompt(kept, `${from}the board did not answer`);
     else toast("the board did not answer", null, true);
-  }
+  } finally { PROMPTS_HELD -= holds; }
 }
 
 /* Close a pull request's sessions and keep its card. The next open resumes their

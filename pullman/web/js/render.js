@@ -168,10 +168,12 @@ function holdsOwnAnswer() {
   return needs.some(n => !COORD_ANSWERED.has(coordKey(n)) && typed(COORD_OWN.get(coordKey(n))));
 }
 
-/* Whether a reload now would interrupt typing, stop an upload or empty an open form. */
+/* Whether a reload now would interrupt typing, stop an upload, empty an open form or lose a
+   prompt that only this page holds. */
 function isWriting() {
   if (performance.now() - LAST_TYPED < TYPING_PAUSE_MS) return true;
   if (document.querySelector("[data-attaching]") || [...CHIPS.values()].some(c => c.state === "sending")) return true;
+  if (PROMPTS_HELD || TOAST_STAYS) return true;
   if (holdsOwnAnswer()) return true;
   return [...document.querySelectorAll(WRITING_BOXES)].some(box =>
     box.value.trim() && box.getClientRects().length && !box.matches(DRAFT_BOXES) && !box.closest(".xterm"));

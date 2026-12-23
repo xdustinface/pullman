@@ -6826,6 +6826,20 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   const landed = composeDraft().text;
   await openCompose();
   console.log("landed late", landed, "/", box.value, "/", composeDraft().text);
+  let reply;
+  const pending = () => {
+    fetch = () => new Promise(done => {
+      reply = (status, body) => done({ ok: status < 400, status, json: async () => body });
+    });
+  };
+  pending();
+  const refused = todoAction("addstart");
+  const sending = isWriting();
+  reply(409, { error: "zmx is not installed" });
+  await refused;
+  const offered = isWriting();
+  toast("something else");
+  console.log("reload held", sending, offered, isWriting());
   const openAt = async root => {
     reload();
     STATE = { ...FIXTURE_STATE, project: { ...FIXTURE_STATE.project, repo: null, root } };
@@ -6868,6 +6882,7 @@ expect_bar "emptied - /pr - - |" "an emptied prompt leaves no draft"
 expect_bar "before the first snapshot - /pr - - early" "a sheet opened before the first snapshot gets its draft with it"
 expect_bar "another tab newer elsewhere / newer elsewhere" "a newer draft from another tab replaces the text left in the closed sheet"
 expect_bar "landed late newest elsewhere / newest elsewhere / newest elsewhere" "and a file landing in that text does not replace the draft"
+expect_bar "reload held true true false" "a reload waits while a prompt is being sent and while its toast offers it back"
 expect_bar "no repo - / for one / for two" "boards without a GitHub repo each keep their own draft"
 OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "reloaded - /review opus c1 half a thought" "a board on its own keeps the draft too"

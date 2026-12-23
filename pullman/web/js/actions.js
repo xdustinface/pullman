@@ -5,7 +5,9 @@
 // ---------------------------------------------------------------------------
 let toastTimer = null;
 let undoFn = null;
+let TOAST_STAYS = false;
 
+// It shows for `seconds`. `Infinity` keeps it until its button is pressed or another toast replaces it.
 function toast(text, undo, bad, label, seconds = 6) {
   el("toast-text").textContent = text;
   el("toast").hidden = false;
@@ -14,12 +16,14 @@ function toast(text, undo, bad, label, seconds = 6) {
   el("toast-undo").textContent = label || "Undo";
   el("toast-undo").style.display = undo ? "" : "none";
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el("toast").hidden = true; }, seconds * 1000);
+  TOAST_STAYS = seconds === Infinity;
+  if (!TOAST_STAYS) toastTimer = setTimeout(() => { el("toast").hidden = true; }, seconds * 1000);
 }
 el("toast-undo").addEventListener("click", () => {
   const fn = undoFn;
   el("toast").hidden = true;
   undoFn = null;
+  TOAST_STAYS = false;
   if (fn) fn();
 });
 
