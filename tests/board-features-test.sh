@@ -923,6 +923,19 @@ print("brief fallback", actions.claude.brief_file("ask.md") == actions.claude.PR
 (work / "repo" / "briefs").mkdir()
 (work / "repo" / "briefs" / "ask.md").write_text("brief")
 print("brief own", actions.claude.brief_file("ask.md") == (work / "repo").resolve() / "briefs" / "ask.md")
+(work / "repo" / ".pullman" / "rules").mkdir(parents=True)
+(work / "repo" / ".pullman" / "rules" / "ask.md").write_text("Repo rule.")
+(config.user_dir() / "rules").mkdir(parents=True)
+(config.user_dir() / "rules" / "pr-session.md").write_text("Mine for {pr}.")
+actions.claude.adopt(cfg.claude, repo=work / "repo")
+print("brief rules", actions.claude._brief("ask").read_text().startswith("brief\n\n# Extra rules for ask\n"), actions.claude._brief("ask").read_text().endswith("Repo rule.\n"))
+print("pr rules", "Mine for 7." in actions.claude._brief("main", "7").read_text())
+(work / "repo" / ".pullman" / "rules" / "ask.md").write_bytes(b"\xff")
+try:
+    actions.claude._brief("ask")
+except actions.common.ActionError:
+    print("rules unreadable refused")
+actions.claude.adopt(cfg.claude)
 for bad in ("permission_mode = \"yolo\"", "model = \"gpt\"", "command = \"\""):
     try:
         load("name = \"rocket\"\n[claude]\n" + bad + "\n")
@@ -943,6 +956,9 @@ expect "bypass claude --permission-mode bypassPermissions" "a config can ask for
 expect "on drops claude" "and prompts on removes that mode, leaving Claude's normal prompting"
 expect "brief fallback True" "a brief brief_dir does not hold comes from the board's own prompts"
 expect "brief own True" "one it holds is used first"
+expect "brief rules True True" "the repo's extra rules follow the brief"
+expect "pr rules True" "and so do the operator's, with the pull request's number filled in"
+expect "rules unreadable refused" "a rules file that cannot be read stops the launch"
 [ "$(printf '%s\n' "$OUT" | grep -c '^refused claude$')" = 3 ] && pass "a [claude] value that cannot be launched is refused" || fail "claude refusals: $OUT"
 
 section "Settings: one store for every board preference, and the screen"

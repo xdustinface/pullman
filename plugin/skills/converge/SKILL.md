@@ -9,7 +9,9 @@ disable-model-invocation: true
 
 Drive a branch to merge-ready. Review, fix, judge, repeat, until the verdict is `READY`. Then run the gate, which is what a `READY` verdict buys.
 
-Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter, for example about pushing or which checks to run.
+Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter or more specific, for example about pushing or which checks to run.
+
+**Run `pullman context --rules converge` first and follow what it prints.** Those are extra rules for this skill, from the repository and from the user, and they win over the text below. Exit `127` means no Pullman is installed, so there are none. On any other failure, stop and report the error.
 
 ## Where it runs
 
@@ -39,7 +41,7 @@ The workflow is `${CLAUDE_PLUGIN_ROOT}/skills/converge/loop.js`. Launch it with:
 ```
 Workflow({
   scriptPath: "${CLAUDE_PLUGIN_ROOT}/skills/converge/loop.js",
-  args: { cwd, base, gate, pluginRoot: "${CLAUDE_PLUGIN_ROOT}", depth, cycleCap, ownerPid, blockersOnly, areas, branchFiles, territories, reviewBot }
+  args: { cwd, base, gate, pluginRoot: "${CLAUDE_PLUGIN_ROOT}", depth, cycleCap, ownerPid, blockersOnly, areas, branchFiles, territories, reviewBot, rules }
 })
 ```
 
@@ -146,6 +148,7 @@ Resuming is cheap: relaunch with `resumeFromRunId` and the unchanged prefix repl
 | `ownerPid` | The pid of this Claude Code session, which `echo $PPID` in a Bash call prints. Written into the run record, so a dead pid tells the board the run died. Pass it, or crash detection cannot work. |
 | `branchFiles` | `git -C <worktree> diff --name-only <base>...HEAD`, taken in the prologue. The scope guard's baseline. Omit it and the guard disarms. **On a resume, pass back the identical array.** |
 | `territories` | Top-level directories holding sibling deliverables the scope guard watches: `converge.territories` from `pullman context --json`. Default `[]`, which disarms the guard. |
+| `rules` | What `pullman context --rules converge` printed, word for word. The loop gives it to every reviewer, judge and fixer. Leave it out when there are no extra rules. |
 | `reviewBot` | Take the review from a bot on GitHub, per "Review by a bot on GitHub": `review_bot` from `pullman context --json`, plus `pr`. |
 | `push` | `'ready'` when `converge.push` in `pullman context --json` is `ready` and there is no review bot: fixers only commit, and the run's commits go out in one push after a `READY` verdict and a passing gate. Anything else pushes after each fix. A review bot always pushes after each fix, because it reviews only what is pushed. |
 
