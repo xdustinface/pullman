@@ -758,7 +758,7 @@ class ClaudeSession(Emitter):
         same = meta.get("conversation") == conversation and meta.get(key) == value
         return same and bool(meta.get(f"{key}_picked"))
 
-    def _save(self) -> None:
+    def _save(self, keep: bool = False) -> None:
         if self.conversation is None:
             return
         save_meta(
@@ -773,6 +773,7 @@ class ClaudeSession(Emitter):
                 **({"model_picked": True} if self._picked else {}),
                 **({"effort_picked": True} if self._effort_picked else {}),
             },
+            keep=keep,
         )
 
     # -- the transcript ---------------------------------------------------------

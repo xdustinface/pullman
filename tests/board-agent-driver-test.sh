@@ -2425,7 +2425,7 @@ def until(what, done):
             return
         time.sleep(0.02)
     raise SystemExit("never " + what + ", in " + repr((session.state(), session.turn)))
-with patch.object(session.log, "_keep", side_effect=full), patch.object(claude_driver, "save_meta", side_effect=full):
+with patch.object(session.log, "_keep", side_effect=full), patch.object(agent_driver, "write_json", side_effect=full):
     session.send("Run the tests.")
     until("asked", lambda: session.state() == "waiting_approval")
     session.approve(next(iter(session._pending)), "accept")
@@ -2436,6 +2436,30 @@ if [e["seq"] for e in kept] != list(range(1, len(kept) + 1)):
     raise SystemExit("the log has gaps: " + repr([e["seq"] for e in kept]))
 if [e["status"] for e in kept if e["type"] == "turn.end"] != ["completed"] or [e["decision"] for e in kept if e["type"] == "approval.resolved"] != ["accept"]:
     raise SystemExit("the log misses the end of the turn or the answer: " + repr(kept[-6:]))
+# Settings picked meanwhile read as picked at once, and reach the file with no further change.
+codex = CodexDriver("rocket-codex-disk", **argvs("turn"))
+codex.open(WORK, mode={"sandbox": "danger-full-access"})
+def stored(driver):
+    return json.loads(agent_driver.meta_path(driver.session).read_text())["mode"]
+for driver, new in ((session, {"permission_mode": "bypassPermissions"}), (codex, {"sandbox": "read-only"})):
+    old = stored(driver)
+    with patch.object(agent_driver, "write_json", side_effect=full) as tries:
+        driver.set_mode(new)
+        if stored(driver) != old or agent_driver.load_meta(driver.session)["mode"] != new:
+            raise SystemExit(driver.agent + " reads " + repr((stored(driver), agent_driver.load_meta(driver.session))))
+        until("tried to save again", lambda: tries.call_count > 2)
+    until("saved " + repr(new), lambda: stored(driver) == new)
+# A retry never undoes what was saved after it, here or by another process.
+newest = {"sandbox": "workspace-write"}
+elsewhere = lambda: agent_driver.meta_path(codex.session).write_text(json.dumps({"mode": newest}))
+for save in (lambda: codex.set_mode(newest), elsewhere):
+    with patch.object(agent_driver, "write_json", side_effect=full):
+        codex.set_mode({"sandbox": "danger-full-access"})
+    save()
+    time.sleep(0.2)
+    if stored(codex) != newest or agent_driver.load_meta(codex.session)["mode"] != newest:
+        raise SystemExit("an old retry brought back " + repr(stored(codex)))
+codex.detach()
 session.stop()
 print("ok")'
 
@@ -2445,7 +2469,7 @@ driver = CodexDriver("rocket-unsaved", **argvs("turn"))
 driver.thread, driver._state = TH, "idle"
 driver.set_model("codex:gpt-6-luna")
 driver._request = lambda *args, **kwargs: {"turn": {"id": "t"}}
-with patch.object(codex_driver, "save_meta", side_effect=OSError()):
+with patch.object(agent_driver, "write_json", side_effect=OSError()):
     if driver.send("go") != {"turn": "t"} or driver._picked:
         raise SystemExit("a started turn read as refused")
 print("ok")'

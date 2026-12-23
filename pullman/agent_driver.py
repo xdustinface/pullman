@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import copy
 import difflib
 import fcntl
 import json
@@ -373,16 +374,68 @@ def meta_path(session: str) -> Path:
     return agents_dir() / f"{checked_session(session)}.json"
 
 
-def save_meta(session: str, meta: dict) -> None:
+# How long a write the disk refused waits before it is tried again.
+HELD_RETRY = 5.0
+
+# The settings the disk has not taken yet, by session, each with the `file_stamp` of the file they
+# replace. Once that file changes or goes, they are outdated.
+_unsaved_meta: dict[str, tuple[str, dict]] = {}
+_unsaved_meta_lock = threading.Lock()
+
+
+def save_meta(session: str, meta: dict, *, keep: bool = False) -> None:
     """Records what a reattach needs: the agent, its conversation, directory, model, effort and
-    mode."""
+    mode.
+
+    With `keep`, settings the disk does not take are kept in memory and written later instead
+    of raising `OSError`.
+    """
     path = meta_path(session)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    write_json(path, meta, pretty=True)
+    with _unsaved_meta_lock:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_json(path, meta, pretty=True)
+        except OSError:
+            if not keep:
+                raise
+            waiting = session in _unsaved_meta
+            _unsaved_meta[session] = file_stamp(path), meta
+            if not waiting:
+                _save_meta_later(session)
+        else:
+            _unsaved_meta.pop(session, None)
+
+
+def _save_meta_later(session: str) -> None:
+    retry = threading.Timer(HELD_RETRY, _save_unsaved_meta, (session,))
+    retry.daemon = True
+    retry.start()
+
+
+def _save_unsaved_meta(session: str) -> None:
+    with _unsaved_meta_lock:
+        meta = _kept_meta(session)
+        if meta is not None:
+            try:
+                write_json(meta_path(session), meta, pretty=True)
+            except OSError:
+                _save_meta_later(session)
+                return
+        _unsaved_meta.pop(session, None)
+
+
+def _kept_meta(session: str) -> dict | None:
+    """Returns the settings still to be written. The caller holds `_unsaved_meta_lock`."""
+    stamp, meta = _unsaved_meta.get(session, ("", None))
+    return meta if file_stamp(meta_path(session)) == stamp else None
 
 
 def load_meta(session: str) -> dict:
     """Returns what `save_meta` recorded, or an empty dict for a session never opened."""
+    with _unsaved_meta_lock:
+        kept = _kept_meta(session)
+    if kept is not None:
+        return copy.deepcopy(kept)
     try:
         return read_state(meta_path(session), dict)
     except UnreadableState as exc:
@@ -391,8 +444,6 @@ def load_meta(session: str) -> dict:
 
 # How many events a log holds while the disk takes none. Past that the oldest are dropped.
 HELD_EVENTS = 10_000
-# How long a log waits before it tries again to write the events it holds.
-HELD_RETRY = 5.0
 
 
 class _LogState:
@@ -790,9 +841,8 @@ class Emitter:
         return event
 
     def _resave(self) -> None:
-        """Saves what a reattach needs. A save the disk does not take is left to the next one."""
-        with contextlib.suppress(OSError):
-            self._save()
+        """Saves what a reattach needs. A save the disk does not take is tried again later."""
+        self._save(keep=True)
 
     def _notify(self, event: dict) -> None:
         if self.listener is not None:

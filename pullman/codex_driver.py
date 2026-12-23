@@ -1387,7 +1387,7 @@ class CodexDriver(Emitter):
             if isinstance(held, dict) and isinstance(held.get("item"), dict)
         }
 
-    def _save(self) -> None:
+    def _save(self, keep: bool = False) -> None:
         """Records what a reattach needs. The caller holds `_meta_lock`."""
         if self.transient or self.thread is None:
             return
@@ -1408,6 +1408,7 @@ class CodexDriver(Emitter):
                 **({"model_picked": True} if self._picked else {}),
                 **({"effort_picked": True} if self._effort_picked else {}),
             },
+            keep=keep,
         )
 
     def _remember(self, child: str, turn: str | None, item: dict) -> None:
