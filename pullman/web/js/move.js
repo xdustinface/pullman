@@ -79,6 +79,14 @@ async function moveCard(card, start) {
     const added = await postTodo({ ...card, action: "add", prompt: [card.prompt, along.note].filter(Boolean).join("\n\n"),
       title: item.title || item.auto_title, queue: along.queue, held: along.held }, repo);
     if (!added.res.ok) { failed(`Not moved, ${there}`, added); return; }
+    const queued = (along.queue || []).length;
+    // A board still on older code takes the card but drops its queue without an error.
+    if (queued && added.body.queued !== queued) {
+      const undone = await postTodo({ action: "remove", id: added.body.added }, repo).catch(() => null);
+      toast(`Not moved: ${there} has to be restarted before it can take the queued prompts`
+        + (undone && undone.res.ok ? "" : ". A copy of the card is still there"), null, true);
+      return;
+    }
     if (TODO_MOVING && TODO_EDITING === id) {
       el("todo-prompt").value = "";
       await todoAction("close");

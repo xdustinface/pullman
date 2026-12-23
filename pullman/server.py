@@ -1310,6 +1310,9 @@ in <code>{path}</code>.</p></main>
             extra["removed"] = result.command[0]
         if action == "add" and result.command and not session:
             extra["added"] = result.command[0]
+            # The page moves a card only when its queue arrived. A board on older code drops the
+            # queue without an error.
+            extra["queued"] = len(payload.get("queue") or [])
         self._reply(result, extra)
 
     def _handover(self, query: dict) -> None:

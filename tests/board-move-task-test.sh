@@ -14,8 +14,8 @@ expect() {
 
 echo "== what a card hands over =="
 OUT=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
-import json, os, pathlib, uuid
-from pullman import agents, backlog, conversations, session_outputs, sessions, state, todos, work_stage, workflow
+import json, os, pathlib, types, uuid
+from pullman import agents, backlog, conversations, server, session_outputs, sessions, state, todos, work_stage, workflow
 from pullman.actions import work
 from pullman.actions.common import ActionError
 
@@ -88,6 +88,15 @@ res, session = work.todo_action(repo, {"action": "add", "prompt": "add repos", "
 made = res.command[0]
 data = backlog.load(f"work-{made}")
 print("made", [i["prompt"] for i in data["items"]], data["held"], session, todos.load()[0]["auto_title"], titles)
+replies = []
+handler = types.SimpleNamespace(
+    server=types.SimpleNamespace(drivers=None, board=types.SimpleNamespace(
+        cfg=types.SimpleNamespace(repo_root=repo, work=types.SimpleNamespace(prefix=None)),
+        forget_sessions=lambda: None)),
+    _reply=lambda result, extra: replies.append(extra))
+for extra in ({"queue": ["one", "two"]}, {}):
+    server.BoardHandler._todo(handler, {"action": "add", "prompt": "p", "title": "P", **extra})
+print("reply", [r["queued"] for r in replies])
 before = len(todos.load())
 for why, queue in (("shape", "x"), ("blank", ["ok", " "]), ("long", ["x" * (todos.MAX_PROMPT + 1)]),
                    ("many", ["x"] * (backlog.MAX_ITEMS + 1))):
@@ -116,6 +125,7 @@ expect "google branch False True" "but still names its branch"
 expect "queue ['then the docs', 'then the site'] True" "the queued prompts come along in order, held as they were"
 expect "unknown no saved prompt with that id" "a card that is gone is refused"
 expect "made ['then the docs', 'then the site'] True None Add repos []" "the new card takes the queue and the title, and is not named again"
+expect "reply [2, 0]" "the reply says how many queued prompts it saved"
 expect "shape refused 0" "a queue that is no list makes no card"
 expect "blank refused 0" "nor does a blank prompt in it"
 expect "long refused 0" "nor one too long"
@@ -147,7 +157,7 @@ WORK_CARDS = {
   prd: { branch: "x", prs: [{ number: 1, state: "open" }], facts: {} },
 };
 const sent = [];
-let fails = {};
+let fails = {}, answers = {};
 fetch = async (url, opts) => {
   const body = opts.body ? JSON.parse(opts.body) : null, what = body ? body.action : "handover";
   if (!/todo/.test(url)) return { ok: true, json: async () => ({}) };
@@ -155,7 +165,7 @@ fetch = async (url, opts) => {
   if (body) sent.last = { ...sent.last, [what]: body };
   if (fails[what] === "gone") throw new Error("gone");
   if (fails[what]) return { ok: false, status: 409, json: async () => ({ error: fails[what] }) };
-  const said = { handover: { note: "NOTE", queue: ["next"], held: true }, add: { ok: true, added: "n1" },
+  const said = { handover: { note: "NOTE", queue: ["next"], held: true }, add: { ok: true, added: "n1", queued: 1, ...answers },
     remove: { ok: true, removed: body && body.id }, start: { ok: true, session: "shop-work-n1" } }[what];
   return { ok: true, status: 200, json: async () => said };
 };
@@ -214,6 +224,14 @@ const go = async (id, kind, failing = {}) => {
   await go("run", "addstart", { add: "gone" });
   console.log("silent", sent.join(" "), said(), el("compose").hidden);
   await todoAction("close");
+  answers = { queued: undefined };
+  await go("run", "addstart");
+  console.log("dropped", sent.join(" "), sent.last.remove.id, said(), el("compose").hidden, el("todo-prompt").value);
+  await todoAction("close");
+  await go("run", "addstart", { remove: "busy" });
+  console.log("copied", sent.join(" "), said());
+  await todoAction("close");
+  answers = {};
   await go("run", "addstart", { handover: "unreadable" });
   console.log("unreadable", sent.join(" "), said());
   await todoAction("close");
@@ -254,6 +272,10 @@ expect 'add {"prompt":"build it\n\nNOTE","plain":false,"model":null,"effort":nul
 expect 'remove {"action":"remove","id":"run","end":true,"moved_to":"shop"} start n1' "the old card ends its session and says where it went"
 expect "refused handover@/ add@/b/shop/ Not moved, shop: that board is paused false build it false" "a board that refuses leaves the old card alone and the sheet open"
 expect "silent handover@/ add@/b/shop/ shop did not answer, so the task stays here. Look there before you move it again false" "so does one that does not answer"
+expect "dropped handover@/ add@/b/shop/ remove@/b/shop/ n1 Not moved: shop has to be restarted before it can take the queued prompts false build it" \
+    "a board that drops the queue gives the new card back, and the old one stays"
+expect "copied handover@/ add@/b/shop/ remove@/b/shop/ Not moved: shop has to be restarted before it can take the queued prompts. A copy of the card is still there" \
+    "and a copy it keeps is named"
 expect "unreadable handover@/ Not moved: unreadable" "nothing is made when the old card can't hand over"
 expect "stayed handover@/ add@/b/shop/ remove@/ The task is in shop now, but its card here stayed: restarting" "a card that can't be removed is not worked on twice"
 expect "unstarted handover@/ add@/b/shop/ remove@/ start@/b/shop/ Moved to shop, but not started: no backend" "a start that is refused says the card did move"
