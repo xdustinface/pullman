@@ -290,19 +290,14 @@ function gateStep(pr) {
     word: GATE_WORD[pr.verdict] || pr.verdict, detail: pr.verdict_detail || verdictWord(pr) };
 }
 
-// The self-review check is held out of `check_list`, so only the verdict tells that it waits or runs.
-// `heldShown` says a step of the repo's own already reads that check.
-function checksStep(pr, heldShown = false) {
+// A check a step keeps out of the verdict is not in `check_list`. That step shows it.
+function checksStep(pr) {
   const list = pr.check_list || [];
   const failing = list.filter(c => c.state === "failed").map(checkLabel);
   const step = (tone, word, detail) => ({ key: "checks", label: "Checks", tone, word,
     detail: detail || (!list.length ? "No checks on the head commit"
       : failing.length ? `${checkSummary(list)}. Failing: ${failing.join(", ")}` : checkSummary(list)),
     open: list.length ? checksKey(pr.number, false) : null });
-  if (!heldShown && pr.verdict === "checks_self_review")
-    return step("warn", "self-review", pr.verdict_detail || VERDICT_WORD.checks_self_review);
-  if (!heldShown && !list.length && pr.verdict === "checks_running")
-    return step("run", "running", pr.verdict_detail || VERDICT_WORD.checks_running);
   if (!list.length) return step("idle", "none");
   const n = checkCounts(list), done = `${list.filter(checkDone).length}/${list.length}`;
   if (n.failed) return step("bad", `${n.failed} failing`);
@@ -347,9 +342,8 @@ function cardLabels(pr) {
 }
 
 function cardSteps(pr) {
-  const project = (STATE && STATE.project) || {}, own = project.steps || [];
-  const held = own.some(s => s.check === project.self_review_check);
-  return [reviewStep(pr), feature("gate_verdicts") ? gateStep(pr) : null, checksStep(pr, held),
+  const own = ((STATE && STATE.project) || {}).steps || [];
+  return [reviewStep(pr), feature("gate_verdicts") ? gateStep(pr) : null, checksStep(pr),
     ...own.map(s => ownStep(pr, s)), mergeStep(pr)].filter(Boolean);
 }
 

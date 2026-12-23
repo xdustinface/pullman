@@ -325,7 +325,7 @@ const VERDICT_TONE = {
   mutated: "bad", failed: "bad", stale: "warn", skipped: "warn", blocked: "warn",
   superseded: "warn", unverified: "idle", no_worktree: "idle", verified: "ok",
   checks_passed: "ok", checks_failed: "bad", checks_running: "warn", checks_none: "idle",
-  checks_self_review: "warn",
+  checks_waiting: "warn",
 };
 const VERDICT_WORD = {
   mutated: "gate mutated the tree", failed: "gate failed", stale: "gate stale",
@@ -333,7 +333,7 @@ const VERDICT_WORD = {
   superseded: "gate stood down — newer revision",
   unverified: "not gated", no_worktree: "no worktree", verified: "gated",
   checks_passed: "checks passing", checks_failed: "checks failing", checks_running: "checks running",
-  checks_none: "no checks", checks_self_review: "waiting on self-review",
+  checks_none: "no checks", checks_waiting: "waiting on its author",
 };
 // GitHub's review decision, worded on a board where GitHub decides the verdict.
 const REVIEW_WORD = {
@@ -348,7 +348,9 @@ function verdictWord(pr) {
     if (!feature("check_verdicts")) return review;
     const failing = (pr.checks_failing || []).join(", ");
     const word = VERDICT_WORD[pr.verdict] || "";
-    return [pr.verdict === "checks_failed" && failing ? `${word} (${failing})` : word, review]
+    const steps = (pr.waiting_steps || []).join(", ");
+    return [pr.verdict === "checks_failed" && failing ? `${word} (${failing})`
+      : pr.verdict === "checks_waiting" && steps ? `waiting on ${steps}` : word, review]
       .filter(Boolean).join(" · ");
   }
   const word = VERDICT_WORD[pr.verdict] || pr.verdict;

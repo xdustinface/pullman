@@ -12,6 +12,7 @@ import functools
 import json
 import os
 import re
+import shlex
 import subprocess
 import tomllib
 from dataclasses import dataclass, field
@@ -100,25 +101,14 @@ VERDICTS = ("artifacts", "checks", "none")
 
 
 @dataclass(frozen=True)
-class SelfReviewConfig:
-    """A check that stays pending until the author confirms a self-review with a comment.
-
-    `waiting_label` is what the check's bot puts on a pull request while it waits on the
-    self-review. The check also stays pending for other reasons, such as a missing approval.
-    """
-
-    check: str
-    comment: str
-    waiting_label: str
-
-
-@dataclass(frozen=True)
 class StepConfig:
     """A step of the repo's own on every pull request card, shown beside Review and Checks.
 
     It reads the GitHub check `check`. `waiting_label` on a pull request means the step waits on
     its author, and `done_label` means it is done whatever the check says. `buttons` names
     `[[actions.buttons]]` run buttons, and the card offers the first whose `when` fits.
+    `in_verdict = False` keeps the check out of the checks verdict unless it failed. A pull
+    request with nothing else left to do then waits on its author for the step.
     """
 
     name: str
@@ -126,6 +116,7 @@ class StepConfig:
     waiting_label: str = ""
     done_label: str = ""
     buttons: tuple[str, ...] = ()
+    in_verdict: bool = True
 
 
 # A card has room for this many steps of the repo's own beside the board's four.
@@ -174,7 +165,6 @@ class GitHubConfig:
     # A GitHub check that fails in under this many seconds is infrastructure
     # noise (a workflow that could not start), not a test result.
     check_noise_seconds: float = 5.0
-    self_review: SelfReviewConfig | None = None
     review_bot: ReviewBotConfig | None = None
     steps: tuple[StepConfig, ...] = ()
 
@@ -493,7 +483,7 @@ TEMPLATE_FIELDS = ("pr", "base", "branch")
 # A command the board runs may also name the pull request's head commit.
 RUN_FIELDS = (*TEMPLATE_FIELDS, "head")
 # The states a button's `when` limits it to.
-BUTTON_WHEN = ("draft", "ready")
+BUTTON_WHEN = ("draft", "ready", "waiting")
 _TEMPLATE_RE = re.compile(r"\{([a-z_]+)\}")
 
 
@@ -512,7 +502,8 @@ class ActionButton:
     """A PR button the config adds. `id` names its action and its session kind.
 
     A button with `run` runs that shell command itself instead of typing into a session.
-    `when` limits it to a "draft" or a "ready" pull request, and `confirm` is asked first.
+    `when` limits it to a "draft" or a "ready" pull request, or to one of the reader's own whose
+    step that names the button is "waiting" on its author. `confirm` is asked first.
     """
 
     id: str
@@ -617,6 +608,8 @@ class BoardConfig:
     source: Path | None = None
     # Every file read, in merge order: `source` first, then the personal file over it.
     sources: tuple[Path, ...] = ()
+    # What `pullman doctor` says of settings from older versions that were read as newer ones.
+    notes: tuple[str, ...] = ()
     # None derives the port from `name`.
     port: int | None = None
     # `None` leaves the accent to the palette.
@@ -1097,6 +1090,7 @@ def _build(
     if port is not None and (type(port) is not int or not 0 <= port <= 65535):
         raise ConfigError(f"{source or '<config>'}: port must be a whole number from 0 to 65535")
 
+    table, notes = _self_review_as_step(table, source)
     theme = table.get("theme") or {}
     # Not resolved against `repo_root`, so the state directory never lands inside a checkout.
     stored = table.get("state") or {}
@@ -1133,6 +1127,13 @@ def _build(
                     f"{source or '<config>'} [github] steps: {step.name} names {bid!r}, "
                     "which is not an [[actions.buttons]] button with run"
                 )
+    offered = {bid for step in github.steps for bid in step.buttons} if github else set()
+    for button in actions.buttons if github else ():
+        if button.when == "waiting" and button.id not in offered:
+            raise ConfigError(
+                f'{source or "<config>"} [actions]: button {button.id} has when = "waiting", '
+                "but no [[github.steps]] step names it in buttons"
+            )
 
     seen: set[str] = set()
     for pool in pools:
@@ -1148,6 +1149,7 @@ def _build(
         state_dir=state_dir,
         source=source,
         sources=tuple(path for path in (source, overlay) if path is not None),
+        notes=notes,
         port=port,
         accent_day=str(theme["accent_day"]) if "accent_day" in theme else None,
         accent_night=str(theme["accent_night"]) if "accent_night" in theme else None,
@@ -1474,11 +1476,20 @@ def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitH
     probe = table.get("probe_seconds", 5.0)
     if isinstance(probe, bool) or not isinstance(probe, (int, float)) or probe < 0:
         raise ConfigError(f"{where}: probe_seconds must be a number of seconds, 0 to turn it off")
-    self_review = _self_review(table.get("self_review"), where)
-    if self_review is not None and verdict != "checks":
-        raise ConfigError(f'{where}: self_review applies only under verdict = "checks"')
-    if self_review is not None and self_review.check in required:
-        raise ConfigError(f"{where}: the self_review check cannot also be a required check")
+    steps = _steps(table.get("steps", []), where)
+    for step in steps:
+        if step.in_verdict:
+            continue
+        if verdict != "checks":
+            raise ConfigError(
+                f"{where} steps: {step.name}'s in_verdict = false applies only under "
+                'verdict = "checks"'
+            )
+        if step.check in required:
+            raise ConfigError(
+                f"{where} steps: {step.name} has in_verdict = false, so its check cannot also be "
+                "a required check"
+            )
     return GitHubConfig(
         repo=str(_require(table, "repo", where)),
         trunk=str(table.get("trunk", "main")),
@@ -1493,9 +1504,8 @@ def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitH
         behind_warn=int(table.get("behind_warn", 25)),
         limit=int(table.get("limit", 100)),
         check_noise_seconds=float(table.get("check_noise_seconds", 5.0)),
-        self_review=self_review,
         review_bot=_review_bot(table.get("review_bot"), where),
-        steps=_steps(table.get("steps", []), where),
+        steps=steps,
     )
 
 
@@ -1528,22 +1538,75 @@ def _steps(entries: object, where: str) -> tuple[StepConfig, ...]:
             raise ConfigError(
                 f"{where} steps: {values['name']}'s buttons must be a list of button ids"
             )
-        steps.append(StepConfig(**values, buttons=tuple(buttons)))
+        in_verdict = entry.get("in_verdict", True)
+        if not isinstance(in_verdict, bool):
+            raise ConfigError(f"{where} steps: {values['name']}'s in_verdict must be true or false")
+        # Only the label tells a step its author owes from a check that is merely unfinished.
+        if not in_verdict and not values["waiting_label"]:
+            raise ConfigError(
+                f"{where} steps: {values['name']} has in_verdict = false, "
+                "so it needs a waiting_label"
+            )
+        steps.append(StepConfig(**values, buttons=tuple(buttons), in_verdict=in_verdict))
     return tuple(steps)
 
 
-def _self_review(table: object, where: str) -> SelfReviewConfig | None:
-    if table is None:
-        return None
-    if not isinstance(table, dict):
+def _self_review_as_step(table: dict, source: Path | None) -> tuple[dict, tuple[str, ...]]:
+    """Returns `table` with an older `[github.self_review]` as a step and a button, and a note.
+
+    The step that already reads the check takes it over. Without one a step is added.
+    """
+    github = table.get("github")
+    if not isinstance(github, dict) or "self_review" not in github:
+        return table, ()
+    old = github["self_review"]
+    where = f"{source or '<config>'} [github]"
+    if not isinstance(old, dict):
         raise ConfigError(f"{where}: self_review must be a table")
     values = {}
     for key in ("check", "comment", "waiting_label"):
-        value = table.get(key)
+        value = old.get(key)
         if not isinstance(value, str) or not value.strip() or "\n" in value:
             raise ConfigError(f"{where} self_review: {key} must be one line of text")
         values[key] = value.strip()
-    return SelfReviewConfig(**values)
+    check, comment, label = values["check"], values["comment"], values["waiting_label"]
+    note = (
+        "[github.self_review] is an older setting. Replace it with in_verdict = false on the "
+        f'[[github.steps]] step for "{check}", and a button with when = "waiting" that posts '
+        f'"{comment}"'
+    )
+    github = {key: value for key, value in github.items() if key != "self_review"}
+    actions = table.get("actions", {})
+    steps = github.get("steps", [])
+    buttons = actions.get("buttons", []) if isinstance(actions, dict) else None
+    lists = isinstance(steps, list) and isinstance(buttons, list)
+    if not lists or not all(isinstance(entry, dict) for entry in [*steps, *buttons]):
+        # `_steps` and `_actions` say what is wrong with them.
+        return {**table, "github": github}, (note,)
+    bid = "selfreviewed"
+    held = {"waiting_label": label, "in_verdict": False}
+    at = next((i for i, s in enumerate(steps) if str(s.get("check")).strip() == check), None)
+    if at is None:
+        steps = [*steps, {"name": "Self-review", "check": check, **held, "buttons": [bid]}]
+    else:
+        offered = steps[at].get("buttons", [])
+        if isinstance(offered, list) and bid not in offered:
+            offered = [*offered, bid]
+        steps = [*steps[:at], {**steps[at], **held, "buttons": offered}, *steps[at + 1 :]]
+    if not any(b.get("id") == bid for b in buttons):
+        button = {
+            "id": bid,
+            "label": "Self-reviewed",
+            "run": f"gh pr comment {{pr}} --body {shlex.quote(comment)}",
+            "when": "waiting",
+            "confirm": f"Post {comment} on #{{pr}}? It goes out under your GitHub name.",
+        }
+        buttons = [*buttons, button]
+    return {
+        **table,
+        "github": {**github, "steps": steps},
+        "actions": {**actions, "buttons": buttons},
+    }, (note,)
 
 
 def _review_bot(table: object, where: str) -> ReviewBotConfig | None:

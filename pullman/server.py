@@ -1386,28 +1386,6 @@ in <code>{path}</code>.</p></main>
         suffix = f" — ended {len(names)} session{'s' if len(names) != 1 else ''}" if names else ""
         self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} removed{suffix}"})
 
-    def _self_review(self, payload: dict) -> None:
-        """Posts the configured self-review comment on a pull request waiting for it."""
-        number = pr_number(payload.get("pr"))
-        board = self.server.board
-        github = board.cfg.github
-        if github is None or github.self_review is None:
-            raise ActionError("this board has no [github.self_review] configured", 409)
-        pull = board.pull(number)
-        if not pull or pull.get("verdict") != "checks_self_review":
-            raise ActionError(f"#{number} is not waiting on a self-review", 409)
-        if board.github.viewer is None:
-            raise ActionError("the board has not read your GitHub login yet", 409)
-        if pull.get("author") != board.github.viewer:
-            raise ActionError(f"#{number} is not yours, so the board will not post on it", 409)
-        comment = github.self_review.comment
-        try:
-            run(["gh", "pr", "comment", number, "--repo", github.repo, "--body", comment])
-        except RuntimeError as exc:
-            raise ActionError(f"the self-review on #{number} failed: {exc}", 502) from exc
-        board.cache.expire("github")
-        self._json(HTTPStatus.OK, {"ok": True, "message": f"posted {comment} on #{number}"})
-
     def _pr_viewed(self, payload: dict) -> None:
         """Marks or unmarks one file of a pull request as viewed, on GitHub."""
         number = github_pr_number(payload.get("pr"))
@@ -1547,6 +1525,8 @@ in <code>{path}</code>.</p></main>
                 cwd=todos.main_checkout(board.cfg.repo_root),
                 repo=board.cfg.github.repo if board.cfg.github else None,
                 head=str(payload.get("head") or ""),
+                steps=board.cfg.github.steps if board.cfg.github else (),
+                viewer=board.github.viewer if board.github else None,
             )
         finally:
             # After a failure too, since a command that failed halfway may have changed GitHub.
@@ -2770,7 +2750,6 @@ in <code>{path}</code>.</p></main>
         "/api/pr/ask-again": _ask_again,
         "/api/pr/restore": _restore_pr,
         "/api/pr/park": _park,
-        "/api/pr/self-review": _self_review,
         "/api/pr/ready": _ready,
         "/api/pr/run": _run_button,
         "/api/pr/viewed": _pr_viewed,

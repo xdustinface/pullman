@@ -87,16 +87,23 @@ function makeFixture(calm) {
     if (verdict === "checks") {
       project.buttons = project.buttons.concat([{ id: "selfreview", label: "Ready + self-reviewed", hint: "",
         run: "gh pr ready {pr} && gh pr comment {pr} --body \"/self-reviewed {head}\"", when: "draft",
-        confirm: "Mark #{pr} ready and post /self-reviewed for {head}?" }]);
+        confirm: "Mark #{pr} ready and post /self-reviewed for {head}?" },
+      { id: "selfreviewed", label: "Self-reviewed", hint: "", run: "gh pr comment {pr} --body \"/self-reviewed {head}\"",
+        when: "waiting", confirm: "Post /self-reviewed for {head} on #{pr}?" }]);
       project.steps = [{ name: "Self-review", check: "PR Hygiene", waiting_label: "waiting-self-review",
-        done_label: "ready-for-human", buttons: ["selfreview"] }];
-      project.self_review_check = "PR Hygiene";
+        done_label: "ready-for-human", buttons: ["selfreview", "selfreviewed"] }];
+      project.viewer = "dev";
       const hygiene = { 412: ["passed", "ready-for-human"], 409: ["pending", "waiting-self-review"],
         403: ["pending", "waiting-self-review"], 407: ["pending", null] };
       snap.pulls = snap.pulls.map(p => {
         const h = hygiene[p.number];
-        return !h ? p : Object.assign({}, p, { step_checks: { "PR Hygiene": h[0] },
-          labels: (p.labels || []).concat(h[1] || []), draft: p.number === 407 ? true : p.draft });
+        if (!h) return p;
+        const waits = h[1] === "waiting-self-review" && !p.draft;
+        return Object.assign({}, p, { step_checks: { "PR Hygiene": h[0] },
+          labels: (p.labels || []).concat(h[1] || []), draft: p.number === 407 ? true : p.draft },
+        waits ? { waiting_steps: ["Self-review"] } : {},
+        waits && p.verdict === "checks_passed" && p.review !== "CHANGES_REQUESTED" ? { verdict: "checks_waiting",
+          verdict_detail: "every check passed on the head commit, and it waits on its author for Self-review" } : {});
       });
     }
     return snap;

@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
 from .. import ghbody
-from ..config import GitHubConfig, SelfReviewConfig, StepConfig
+from ..config import GitHubConfig, StepConfig
 from ..model import PullRequest
 from . import CommandFailed, read_slot, run, run_bytes
 from .blobs import BlobCache, Recent, SharedReads
@@ -2565,22 +2565,24 @@ def summarise_checks(
     return "none", note, ()
 
 
-def without_self_review(
-    rollup: object, self_review: SelfReviewConfig | None
-) -> tuple[object, bool]:
-    """Returns the rollup without the self-review check, and whether that check has not passed.
+def without_held_out(
+    rollup: object, steps: tuple[StepConfig, ...]
+) -> tuple[object, frozenset[str]]:
+    """Returns the rollup without the checks of steps kept out of the verdict, and which are open.
 
-    A failed self-review check stays in the rollup, so the failure still shows.
+    A failed check stays in the rollup, so the failure still shows. An open one has not passed.
     """
-    if self_review is None or not isinstance(rollup, list):
-        return rollup, False
-    held = [
-        c
-        for c in rollup
-        if isinstance(c, dict) and check_name(c) == self_review.check and check_state(c) != "failed"
-    ]
-    rest = [c for c in rollup if not any(c is h for h in held)]
-    return rest, any(check_state(c) != "passed" for c in held)
+    names = {step.check for step in steps if not step.in_verdict}
+    if not names or not isinstance(rollup, list):
+        return rollup, frozenset()
+    rest, still_open = [], set()
+    for check in rollup:
+        name = check_name(check) if isinstance(check, dict) else ""
+        if name not in names or check_state(check) == "failed":
+            rest.append(check)
+        elif check_state(check) != "passed":
+            still_open.add(name)
+    return rest, frozenset(still_open)
 
 
 def step_checks(rollup: object, steps: tuple[StepConfig, ...]) -> dict[str, str] | None:
@@ -2597,6 +2599,19 @@ def step_checks(rollup: object, steps: tuple[StepConfig, ...]) -> dict[str, str]
     return found
 
 
+def waiting_steps(
+    steps: tuple[StepConfig, ...], states: dict[str, str] | None, labels: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Returns the names of the steps that wait on the pull request's author."""
+    return tuple(
+        step.name
+        for step in steps
+        if step.waiting_label in labels
+        and step.done_label not in labels
+        and (states or {}).get(step.check) != "failed"
+    )
+
+
 def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     number = raw.get("number")
     if not isinstance(number, int):
@@ -2606,7 +2621,7 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     author = raw.get("author")
     labels = raw.get("labels")
     latest = latest_checks(raw.get("statusCheckRollup"))
-    rollup, unreviewed = without_self_review(latest, cfg.self_review)
+    rollup, held_open = without_held_out(latest, cfg.steps)
     checks, checks_detail, failing = summarise_checks(
         rollup, cfg.check_noise_seconds, cfg.required_checks
     )
@@ -2617,18 +2632,18 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     )
     review = str(raw.get("reviewDecision") or "") or None
     draft = bool(raw.get("isDraft"))
-    # Only a pull request with nothing else left to do waits on its author's self-review.
+    states = step_checks(latest, cfg.steps)
+    # A draft is still being worked on, so none of its steps waits yet.
+    waiting = () if draft else waiting_steps(cfg.steps, states, names)
+    # Only a pull request with nothing else left to do waits on its author for a held-out step.
     # An empty rest leaves nothing to pass, and the held-out check is never reported as absent.
     if (
-        unreviewed
-        and checks in ("passed", "none")
-        and not draft
+        checks in ("passed", "none")
         and review != "CHANGES_REQUESTED"
-        and cfg.self_review is not None
-        and cfg.self_review.waiting_label in names
+        and any(s.name in waiting and s.check in held_open for s in cfg.steps if not s.in_verdict)
     ):
-        checks = "self_review"
-    elif unreviewed and checks == "none":
+        checks = "waiting"
+    elif held_open and checks == "none":
         checks = "running"
     jobs = list_checks(rollup, cfg.check_noise_seconds, cfg.required_checks)
     # Derive placeholders from all reports, even those held out of the queue verdict.
@@ -2670,7 +2685,8 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         merge_blockers=tuple(merge_blockers(raw, cfg))
         if cfg.required_checks or cfg.required_approvers
         else (),
-        step_checks=step_checks(latest, cfg.steps),
+        step_checks=states,
+        waiting_steps=waiting,
         review=review,
         approvals_error=raw.get("approvalsError"),
         missing_approvers=()

@@ -335,9 +335,13 @@ class Board:
 
         def read() -> dict:
             raw = self.github.view(number)
-            # The queue holds out a pending self-review and ignores short failures.
+            # The queue holds out the checks of some steps and ignores short failures.
             # The detail view should show all reported jobs, including those two.
-            display = dataclasses.replace(self.cfg.github, self_review=None, check_noise_seconds=0)
+            display = dataclasses.replace(
+                self.cfg.github,
+                steps=tuple(dataclasses.replace(s, in_verdict=True) for s in self.cfg.github.steps),
+                check_noise_seconds=0,
+            )
             pull = to_pull_request(raw, display)
             if pull is None or str(pull.number) != number:
                 raise RuntimeError(f"GitHub did not return pull request #{number}")
@@ -605,12 +609,6 @@ class Board:
                         for st in (self.cfg.github.steps if self.cfg.github else ())
                     ],
                     "work_prefix": self.cfg.work.prefix,
-                    "self_review_comment": self.cfg.github.self_review.comment
-                    if self.cfg.github and self.cfg.github.self_review
-                    else None,
-                    "self_review_check": self.cfg.github.self_review.check
-                    if self.cfg.github and self.cfg.github.self_review
-                    else None,
                     "viewer": self.github.viewer if self.github else None,
                     "can_write": bool(self.github and self.github.can_write),
                     "gate_run": self.cfg.gate.run if self.cfg.gate else None,
@@ -1476,9 +1474,12 @@ def _read_commits(shas: set[str], root) -> dict[str, dict]:
 
 
 PASSING = ("verified", "checks_passed")
-# Green because the next step is a human review, but not mergeable until the
-# self-review check passes.
-AWAITING_REVIEW = ("checks_self_review",)
+# Green because only a step the author owes is left, but not mergeable until that is done.
+AWAITING_AUTHOR = ("checks_waiting",)
+
+
+def author_wait(pull: PullRequest) -> str:
+    return f"it waits on its author for {', '.join(pull.waiting_steps)}"
 
 
 def check_detail(pull: PullRequest, cfg) -> str:
@@ -1493,9 +1494,7 @@ def check_detail(pull: PullRequest, cfg) -> str:
         "failed": f"failing on the head commit: {', '.join(pull.checks_failing)}",
         "running": "a check is still running, or has not reported, on the head commit",
         "none": "GitHub reports no checks on the head commit, so nothing has verified it",
-        "self_review": f"{which} passed on the head commit, and "
-        f"{cfg.self_review.check if cfg.self_review else 'the self-review check'} waits on "
-        "the author's self-review",
+        "waiting": f"{which} passed on the head commit, and {author_wait(pull)}",
     }[pull.checks]
     return f"{detail}. {pull.checks_detail}" if pull.checks_detail else detail
 
@@ -1547,7 +1546,7 @@ def bucket_for(pull: PullRequest, verdict: str, cfg, now: float) -> str:
     With no verdict source, a pull request is green once it is neither a draft
     nor sent back with changes requested.
     """
-    if verdict in (*PASSING, *AWAITING_REVIEW) and not on_author(pull, cfg):
+    if verdict in (*PASSING, *AWAITING_AUTHOR) and not on_author(pull, cfg):
         return "green"
     if idle_days(pull, now) >= cfg.stale_days:
         return "stale"
@@ -1568,8 +1567,8 @@ def ready_hold(pull: PullRequest, cfg: BoardConfig) -> str | None:
         return "it is a draft"
     if cfg.github and pull.base and not cfg.github.is_trunk(pull.base):
         return f"it is stacked on {pull.base}"
-    if pull.verdict in AWAITING_REVIEW:
-        return "it waits on its author's self-review"
+    if pull.verdict in AWAITING_AUTHOR:
+        return author_wait(pull)
     if pull.bucket != "green":
         return "changes were requested" if on_author(pull, cfg) else pull.verdict_detail
     if pull.approvals_error:

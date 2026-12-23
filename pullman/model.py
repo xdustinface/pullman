@@ -202,8 +202,10 @@ class PullRequest:
     checks_known: bool = True
     labels_known: bool = True
     # The state of each check a `[[github.steps]]` step reads, by check name, as `check_list`
-    # words it. Read before the self-review check is held out, so a step can show that one too.
+    # words it. Read before any check is held out of the verdict, so a step can show that one too.
     step_checks: dict[str, str] | None = None
+    # The names of the steps that wait on the author.
+    waiting_steps: tuple[str, ...] = ()
     # APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or None when no review is required.
     review: str | None = None
     missing_approvers: tuple[str, ...] = ()

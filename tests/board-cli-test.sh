@@ -241,6 +241,12 @@ assert checks["accounts"] == {"name": "accounts", "state": "off",
     "detail": "unused keys under [accounts]: command, switch_at"}, checks["accounts"]
 ' && pass "also with the accounts turned off" || fail "doctor with accounts off"
 mv "$CFG.bak" "$CFG"
+cp "$CFG" "$CFG.bak"
+printf '\n[github.self_review]\ncheck = "Hygiene"\ncomment = "/signed"\nwaiting_label = "owed"\n' >>"$CFG"
+out="$(cd "$REPO" && pullman doctor 2>&1)"
+printf '%s\n' "$out" | contains -E '^on +github .*\[github.self_review\] is an older setting.*in_verdict = false.*"Hygiene".*"/signed"' &&
+    pass "and says what replaces a [github.self_review] table" || fail "self_review note: $out"
+mv "$CFG.bak" "$CFG"
 
 OVERLAY="$HOME/.config/pullman/rocket.toml"
 printf '[claude]\npermission_mode = "plan"\n' >"$OVERLAY"

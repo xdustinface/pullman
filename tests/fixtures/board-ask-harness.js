@@ -460,26 +460,12 @@ fetch = async (url, opts) => {
   await pending;
   check("and a cancel sends nothing", posted.length === 0, posted.join());
 
-  STATE = { project: { self_review_comment: "/self-reviewed" } };
+  STATE = { project: {} };
   PRVIEW = 412;
-  posted = [];
   // Every click listener sees the press. `Element` only for their `instanceof` checks.
   globalThis.Element = class {};
-  let pressed = "[data-pv-self-review]";
-  const target = { closest: sel => (sel === pressed ? target : null) };
+  const target = { closest: sel => (sel === "[data-pv-merge]" ? target : null) };
   const click = () => (document.listeners.click || []).forEach(fn => fn({ target, stopPropagation() {} }));
-  click();
-  check("Self-reviewed asks first, naming the comment and the pull request",
-    open() && el("ask-text").textContent === "Post /self-reviewed on #412? It goes out under your GitHub name.");
-  el("ask-cancel").click();
-  await tick();
-  check("a cancel posts nothing", posted.length === 0, posted.join());
-  click();
-  el("ask-ok").click();
-  await tick();
-  check("a confirm posts the self-review", posted.join() === '/api/pr/self-review {"pr":412}', posted.join());
-
-  pressed = "[data-pv-merge]";
   posted = [];
   const merges = () => posted.filter(p => p.startsWith("/api/session ") && p.includes('"action":"merge"')).length;
   click();
