@@ -572,6 +572,9 @@ class CodexDriver(Emitter):
         # The subagents not known to have ended, kept in the meta so a reattach follows them
         # whatever turn started them. Each holds its turn and the item that started it.
         self._running: dict[str, dict] = {}
+        # The ended subagents that may have left commands running, kept in the meta as well. Each
+        # end has an object of its own, which tells a later end from the one a check began with.
+        self._finished: dict[str, object] = {}
         # The subagents `interrupt_children` found idle, and nothing was heard from since.
         self._idle_children: set[str] = set()
         # The threads `stop_commands` found without commands, and nothing was heard from since.
@@ -701,6 +704,8 @@ class CodexDriver(Emitter):
         # the first live item of the turn or by `adopt_turn`.
         self.turn = None
         self._running = self._recorded(held)
+        finished = held.get("finished_subagents")
+        self._finished = {c: object() for c in finished} if isinstance(finished, list) else {}
         self._tasks = []
         self._known_tasks.clear()
         self._tasks_supported = True
@@ -893,7 +898,7 @@ class CodexDriver(Emitter):
         """Returns the threads that can have left commands running: the conversation's own and
         those of its subagents, finished ones included."""
         with self._meta_lock:
-            threads = [self._thread(), *list(self._children), *self._running]
+            threads = [self._thread(), *list(self._children), *self._running, *self._finished]
         return list(dict.fromkeys(threads))
 
     def stop_commands(self, pending: set) -> bool:
@@ -1153,14 +1158,19 @@ class CodexDriver(Emitter):
                 return
             time.sleep(UNLOAD_POLL)
 
-    def background_commands(self) -> int:
-        """Returns how many commands the conversation left running, which end with its process."""
-        return len(self._background_terminals())
+    def background_commands(self, thread: str | None = None) -> int:
+        """Returns how many commands the conversation left running, which end with its process.
 
-    def _background_terminals(self, deadline: float | None = None) -> list[dict]:
+        With `thread`, counts those of that thread, such as a subagent's.
+        """
+        return len(self._background_terminals(thread=thread))
+
+    def _background_terminals(
+        self, deadline: float | None = None, thread: str | None = None
+    ) -> list[dict]:
         if deadline is None:
             deadline = time.monotonic() + self.timeout
-        params = {"threadId": self._thread(), "limit": TASK_PAGE}
+        params = {"threadId": thread or self._thread(), "limit": TASK_PAGE}
         commands = []
         items: set[str] = set()
         processes: set[str] = set()
@@ -1319,6 +1329,8 @@ class CodexDriver(Emitter):
 
     def runs_commands(self) -> bool:
         """Whether the conversation or one of its subagents left a command running."""
+        with self._meta_lock:
+            finished = dict(self._finished)
         for thread in self._command_threads():
             try:
                 if self.background_commands(thread):
@@ -1326,6 +1338,7 @@ class CodexDriver(Emitter):
             except AgentError as exc:
                 if not any(word in str(exc) for word in THREAD_GONE):
                     raise
+            self._drop_finished(thread, finished.get(thread))
         return False
 
     def runs_subagents(self) -> bool:
@@ -1443,6 +1456,7 @@ class CodexDriver(Emitter):
                 "home": self.home,
                 "opened_at": self.opened_at,
                 "subagents": dict(self._running),
+                **({"finished_subagents": sorted(self._finished)} if self._finished else {}),
                 **({"folder": self.folder} if self.folder else {}),
                 **({"model_picked": True} if self._picked else {}),
                 **({"effort_picked": True} if self._effort_picked else {}),
@@ -1461,7 +1475,19 @@ class CodexDriver(Emitter):
     def _forget(self, child: str | None) -> None:
         with self._meta_lock:
             self._idle_children.discard(child or "")
-            if self._running.pop(child or "", None) is not None:
+            tracked = self._running.pop(child or "", None) is not None
+            if child:
+                fresh = child not in self._finished
+                self._finished[child] = object()
+                if tracked or fresh:
+                    self._resave()
+
+    def _drop_finished(self, child: str, end: object | None) -> None:
+        """Stops tracking an ended subagent that left no command running, unless it ended again
+        since `end` was read."""
+        with self._meta_lock:
+            if end is not None and self._finished.get(child) is end:
+                del self._finished[child]
                 self._resave()
 
     def _ask(self, method: str, take, params: dict | None = None) -> None:

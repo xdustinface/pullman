@@ -3079,7 +3079,7 @@ def asks(rpc_id, method, answer):
             json.dumps({"dir": "in", "msg": {"id": rpc_id, **answer}})]
 def turn(status): return {"result": {"data": [{"id": "t", "items": [], "status": status}]}}
 def refused(why): return {"error": {"code": -32600, "message": why}}
-def commands(count): return {"result": {"data": [{"processId": "1"}] * count}}
+def commands(count): return {"result": {"data": [{"processId": "1", "itemId": "a", "command": "make"}] * count}}
 gone = refused("thread not loaded: x")
 cases = [(commands(0), turn("inProgress"), True), (commands(0), turn("completed"), False), (commands(0), refused("busy"), True), (gone, gone, False)]
 steps = lines[: started + 1] + lines[-2:]
@@ -3093,7 +3093,7 @@ steps += asks(200, "thread/backgroundTerminals/list", commands(0)) + asks(201, "
 script = home / "subagent-outlives-turn.ndjson"
 script.write_text("\n".join(steps) + "\n")
 driver = CodexDriver("rocket-bg-1", **argvs(script))
-driver.open(pathlib.Path("/work/rocket"))
+driver.open(WORK)
 driver.send("Spawn one subagent.")
 wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
 if settled(driver, "idle") != "idle":
@@ -3112,6 +3112,19 @@ if pr_sessions.left_running(driver) is not True:
     raise SystemExit("the command a finished subagent left running went unnoticed")
 if [p["threadId"] for p in asked("thread/backgroundTerminals/list")][-2:] != [driver.thread, "0b9e6a52-9004-7004-8a00-000000000004"]:
     raise SystemExit("asked for the commands of " + repr(asked("thread/backgroundTerminals/list")))
+driver.detach()
+# A restarted board still knows of the finished subagent, until Codex lists no command for it.
+lines = (SCRIPTS / "reattach-ended-turn.ndjson").read_text().splitlines()
+steps = lines[:7] + lines[13:15]
+for rpc_id, count in ((90, 0), (91, 1), (92, 0), (93, 0), (94, 0)):
+    steps += asks(rpc_id, "thread/backgroundTerminals/list", commands(count))
+script.write_text("\n".join(steps) + "\n")
+driver = CodexDriver.reattach("rocket-bg-1", **argvs(script))
+settled(driver, "idle")
+if [pr_sessions.left_running(driver) for _ in range(3)] != [True, False, False]:
+    raise SystemExit("after a restart, the command of a finished subagent went unnoticed or outlived its end")
+if "finished_subagents" in agent_driver.load_meta("rocket-bg-1"):
+    raise SystemExit("a subagent without commands is still recorded: " + repr(agent_driver.load_meta("rocket-bg-1")))
 driver.stop()
 print("ok")'
 
@@ -4460,6 +4473,15 @@ for old, table, free in ((True, rows, True), (True, [*rows, shell], False), (Tru
     board.outdated = lambda session: old
     account_moves.process_table = lambda: table
     check_free(("an outdated" if old else "a current") + " Claude session with the processes " + repr(table), free)
+# Nor does it log a subagent, which runs inside Claude and shows only by its transcript.
+account_moves.process_table = lambda: rows
+step = saved.with_suffix("") / "subagents" / "agent-a.jsonl"
+step.parent.mkdir(parents=True)
+step.write_text("{}\n")
+for old, age, free in ((True, 0, False), (True, 3600, True), (False, 0, True)):
+    board.outdated = lambda session: old
+    os.utime(step, (time.time() - age,) * 2)
+    check_free(("an outdated" if old else "a current") + " Claude session whose subagent wrote " + str(age) + " seconds ago", free)
 board.end(name)
 
 # Only the Codex server knows of the commands a Codex session left running, and Antigravity
