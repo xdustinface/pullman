@@ -1,0 +1,31 @@
+#!/bin/bash
+
+# Runs Pullman for the plugin's skills, so they need no `pullman` of the user's own. Claude Code
+# puts a plugin's `bin/` on the PATH of its shell commands. Takes the first of:
+#
+#   1. the Pullman of the board that started the session, which it names in the environment
+#   2. another `pullman` on PATH, such as one installed with pipx
+#   3. the clone this plugin sits in
+#
+# Exits 127 when there is none.
+
+set -uo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+
+if [ -f "${PULLMAN_CODE_DIR:-}/pullman/__main__.py" ] && [ -x "${PULLMAN_PYTHON:-}" ]; then
+    # `-P` keeps the current directory, which can be an outside branch's worktree, off the path.
+    exec "$PULLMAN_PYTHON" -P -c \
+        'import sys; sys.path.insert(0, sys.argv.pop(1)); from pullman.cli import main; sys.exit(main())' \
+        "$PULLMAN_CODE_DIR" "$@"
+fi
+
+while IFS= read -r found; do
+    [ "$found" -ef "$here/pullman" ] || exec "$found" "$@"
+done < <(type -ap pullman)
+
+[ -x "$here/../../bin/pullman" ] && exec "$here/../../bin/pullman" "$@"
+
+echo "pullman: this plugin cannot find Pullman. Install it with \`pipx install <a Pullman clone>\`," \
+    "or add the plugin from a clone." >&2
+exit 127

@@ -493,6 +493,8 @@ def doctor(args: argparse.Namespace) -> int:
         }
     )
     checks.append(_plugin_check(cfg))
+    if cfg.actions.command("converge"):
+        checks.append(_converge_check(cfg))
     cannot = desktop.build_problem()
     checks.append(
         {"name": "app", "state": "off" if cannot else "on", "detail": cannot or "can be built"}
@@ -586,6 +588,18 @@ def _plugin_check(cfg: config.BoardConfig) -> dict:
         detail = f"not installed, but {uses} types its skills. Install it: {_plugin_install()}"
         return {"name": "plugin", "state": "broken", "detail": detail}
     return {"name": "plugin", "state": "off", "detail": "not installed"}
+
+
+def _converge_check(cfg: config.BoardConfig) -> dict:
+    """The doctor's line for what a converge verifies before it calls a branch ready."""
+    if cfg.github and cfg.github.review_bot:
+        verified = "the pull request's CI, beside the review bot"
+    elif cfg.gate and cfg.gate.run:
+        verified = cfg.gate.run
+    else:
+        detail = "no gate, so a branch is called ready on the review alone. Set [gate] run"
+        return {"name": "converge_gate", "state": "off", "detail": detail}
+    return {"name": "converge_gate", "state": "on", "detail": verified}
 
 
 def check_merge(args: argparse.Namespace) -> int:

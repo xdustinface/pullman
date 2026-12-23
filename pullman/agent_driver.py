@@ -277,12 +277,15 @@ def agents_dir() -> Path:
 def board_env_pairs(session: str | None = None) -> list[tuple[str, str]]:
     """Returns the variables that name this board, and `session` when given, to a session's tools.
 
-    Tools a session runs read `PULLMAN_BOARD` and `PULLMAN_STATE_DIR` to find the board.
+    Tools a session runs read `PULLMAN_BOARD` and `PULLMAN_STATE_DIR` to find the board, and
+    `PULLMAN_CODE_DIR` and `PULLMAN_PYTHON` to run the board's own `pullman` command.
     A driver's session has no zmx to set `ZMX_SESSION`, so `PULLMAN_SESSION` names it instead.
     """
     pairs = [
         ("PULLMAN_BOARD", sessions.board()),
         ("PULLMAN_STATE_DIR", str(todos.state_dir().resolve())),
+        ("PULLMAN_CODE_DIR", str(Path(__file__).resolve().parent.parent)),
+        ("PULLMAN_PYTHON", sys.executable),
     ]
     return [*pairs, (sessions.SESSION_ENV, session)] if session else pairs
 

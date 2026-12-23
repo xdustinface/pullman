@@ -4354,7 +4354,7 @@ if not granted(first["argv"], "rocket-pr-7"):
     raise SystemExit("Claude cannot write to its folder: " + repr(first["argv"]))
 if "they mean #7." not in pathlib.Path(flag(first["argv"], "--append-system-prompt-file")).read_text():
     raise SystemExit("Claude was not told its pull request: " + repr(first["argv"]))
-want = {"PULLMAN_BOARD": "rocket", "PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "PULLMAN_SESSION": "rocket-pr-7", "CLAUDE_CODE_CHILD_SESSION": None}
+want = {"PULLMAN_BOARD": "rocket", "PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "PULLMAN_CODE_DIR": os.environ["BOARD"], "PULLMAN_PYTHON": sys.executable, "PULLMAN_SESSION": "rocket-pr-7", "CLAUDE_CODE_CHILD_SESSION": None}
 if first["env"] != want or agent_driver.load_meta("rocket-pr-7")["cwd"] != str(WORK):
     raise SystemExit("Claude ran with " + repr(first["env"]) + " in " + agent_driver.load_meta("rocket-pr-7")["cwd"])
 main.set_mode({"permission_mode": "bypassPermissions"})
@@ -4427,7 +4427,7 @@ if prompts() != [[{"item": None, "text": "Rename the flag to --fast."}]]:
     raise SystemExit("the page reads the waiting prompt as " + repr(prompts()))
 cid = workflow.claude_id(item["id"], "work")
 params = request("thread/start")["params"]
-env = {**UNLOADS, "shell_environment_policy.set.PULLMAN_BOARD": "rocket", "shell_environment_policy.set.PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "shell_environment_policy.set.PULLMAN_SESSION": name}
+env = {**UNLOADS, "shell_environment_policy.set.PULLMAN_BOARD": "rocket", "shell_environment_policy.set.PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "shell_environment_policy.set.PULLMAN_CODE_DIR": os.environ["BOARD"], "shell_environment_policy.set.PULLMAN_PYTHON": sys.executable, "shell_environment_policy.set.PULLMAN_SESSION": name}
 if driver is None or cid != "codex:" + TH or params.get("config") != env or params.get("model") != "gpt-6-luna" or name not in params.get("developerInstructions", ""):
     raise SystemExit("the task card opened " + repr(cid) + " with " + repr(params))
 folder = str(todos.state_dir().resolve() / "artifacts" / name)
@@ -4439,7 +4439,7 @@ if (params["approvalPolicy"], params["sandbox"]) != ("never", "danger-full-acces
     raise SystemExit("Codex asks " + repr(params))
 if request("turn/start")["params"]["input"][0]["text"] != "Rename the flag to --fast." or workflow.codex_launch(item["id"], "work"):
     raise SystemExit("the prompt was " + repr(request("turn/start")["params"]["input"]))
-if agent_driver.load_meta(name)["env"] != {"PULLMAN_BOARD": "rocket", "PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "PULLMAN_SESSION": name}:
+if agent_driver.load_meta(name)["env"] != {"PULLMAN_BOARD": "rocket", "PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "PULLMAN_CODE_DIR": os.environ["BOARD"], "PULLMAN_PYTHON": sys.executable, "PULLMAN_SESSION": name}:
     raise SystemExit("a reattach would lose the environment: " + repr(agent_driver.load_meta(name)))
 again, _ = working.todo_action(WORK, {"action": "start", "id": item["id"]}, drivers=board)
 if board.running(name) is not driver or len([m for m in sent() if m.get("method") == "thread/start"]) != 1:

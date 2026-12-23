@@ -179,6 +179,13 @@ printf '%s' "$out" | contains "$CFG" && pass "it names the file it read" || fail
 printf '%s\n' "$out" | contains -E '^on +github +acme/rocket on develop' && pass "github is on" ||
     fail "github: $out"
 printf '%s\n' "$out" | contains -E '^off +lanes +not configured' && pass "lanes are off" || fail "lanes: $out"
+gate_line() {
+    printf 'name = "g"\n[github]\nrepo = "a/b"\n%b[actions]\nconverge = "/c"\n' "$1" >"$T/gate-board.toml"
+    (cd "$REPO" && pullman doctor --config "$T/gate-board.toml" 2>&1) | grep converge_gate
+}
+[[ "$(gate_line '')" == off*"on the review alone"* ]] && [[ "$(gate_line '[gate]\nrun = "make test"\n')" == on*"make test"* ]] &&
+    [[ "$(gate_line '[github.review_bot]\nlogin = "bot"\ncheck = "Bot"\n')" == on*"CI"* ]] &&
+    pass "it says what a converge verifies, and when that is nothing" || fail "converge_gate: $(gate_line '')"
 
 mkdir -p "$HOME/.claude/projects"
 out="$(cd "$REPO" && pullman doctor 2>&1)"
