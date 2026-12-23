@@ -272,10 +272,111 @@ printf '%s\n' "$out" | contains -E '^on +machine +test \(slots\), sims \(leases\
 printf '[[pools]]\nname = "test"\n' >"$MACHINE"
 out="$(cd "$REPO" && pullman doctor 2>&1)"
 rc=$?
-[ "$rc" = 1 ] && printf '%s\n' "$out" | contains -E "^broken +machine +$MACHINE \[\[pools\]\] #1: a slots pool needs total >= 1" &&
+[ "$rc" = 1 ] && printf '%s\n' "$out" | contains -E "^broken +machine +$MACHINE \[\[pools\]\] #1 \(test\): a slots pool needs total >= 1" &&
     pass "and names what is wrong with a file it cannot read" || fail "machine broken ($rc): $out"
+cp "$CFG" "$CFG.bak"
+cat >>"$CFG" <<'EOF'
+
+[[pools]]
+kind = "slots"
+name = "build"
+dir = "slots"
+total = 6
+reserve = 2
+
+[processes]
+gradle_markers = ["gradle", "roborazzi"]
+extra_patterns = ["tippecanoe"]
+EOF
+cat >"$MACHINE" <<EOF
+[[pools]]
+name = "machine lanes"
+dir = "$REPO/slots"
+total = 4
+reserve = 2
+
+[processes]
+extra_patterns = ["java detekt.jar"]
+EOF
+out="$(cd "$REPO" && pullman doctor 2>&1)"
+gaps='[[pools]] build: total is 6 here and 4 there, '
+gaps+='[processes] gradle_markers is ["gradle", "roborazzi"] here and ["gradle"] there, which lacks roborazzi, '
+gaps+='[processes] extra_patterns is ["tippecanoe"] here and ["java detekt.jar"] there, which lacks tippecanoe'
+printf '%s\n' "$out" | contains -F ". This board's config and $MACHINE differ: $gaps" &&
+    pass "a pool or process rule machine.toml misses is named with both values" || fail "machine gaps: $out"
+cat >"$MACHINE" <<EOF
+[[pools]]
+name = "machine lanes"
+dir = "$REPO/slots"
+total = 6
+reserve = 2
+
+[processes]
+gradle_markers = ["roborazzi", "gradle", "android"]
+extra_patterns = ["java detekt.jar", "tippecanoe"]
+EOF
+out="$(cd "$REPO" && pullman doctor 2>&1)"
+printf '%s\n' "$out" | contains -E '^on +machine .*read by the host$' &&
+    pass "and what only machine.toml has is no difference" || fail "machine superset: $out"
 rm "$MACHINE"
-printf 'name = "machine"\n' >"$T/machine-board.toml"
+mv "$CFG.bak" "$CFG"
+
+section "doctor names the keys nothing reads"
+
+out="$(cd "$REPO" && pullman doctor 2>&1)"
+printf '%s\n' "$out" | contains -E '^on +config +every key is known$' &&
+    pass "a config without typos has none" || fail "no unused keys: $out"
+cp "$CFG" "$CFG.bak"
+cat >>"$CFG" <<'EOF'
+
+[github.reviewbot]
+login = "x"
+
+[gthub]
+repo = "a/b"
+
+[[pools]]
+kind = "slots"
+name = "build"
+dir = "slots"
+total = 2
+resrve = 1
+wholly_unlike = 1
+
+[appruns.lanes.phone]
+devices = [{ id = "a", nmae = "A" }]
+
+[theme.day]
+bg = "#fff"
+
+[coordinator]
+enabled = false
+evry_minutes = 1
+EOF
+printf 'prot = 1\n[github]\nverdit = "none"\n[worktrees]\n[[pools]]\nname = "build"\ntotla = 3\n' >"$OVERLAY"
+printf '[[pools]]\nname = "test"\ntotal = 1\nenabled = false\n[desktop]\nonyl = true\n[proceses]\n' >"$MACHINE"
+out="$(cd "$REPO" && pullman doctor --json 2>&1)"
+printf '%s' "$out" | python3 -c '
+import json, sys
+cfg, overlay, machine = sys.argv[1:]
+check = {c["name"]: c for c in json.load(sys.stdin)["checks"]}["config"]
+assert check["state"] == "on", check
+assert check["detail"].split(". ") == [
+    f"Unused keys in {cfg}: [github.reviewbot] (did you mean review_bot?), [gthub] (did you mean github?), "
+    "[[pools]] resrve (did you mean reserve?), [[pools]] wholly_unlike, "
+    "[[appruns.lanes.phone.devices]] nmae (did you mean name?)",
+    f"Unused keys in {overlay}: prot (did you mean port?), [github] verdit (did you mean verdict?), "
+    "[[pools]] totla (did you mean total?)",
+    f"Unused keys in {machine}: [[pools]] enabled, [desktop] onyl (did you mean only?), "
+    "[proceses] (did you mean processes?)",
+], check["detail"]
+' "$CFG" "$OVERLAY" "$MACHINE" &&
+    pass "each is named with its file, its section and the closest known key, and nothing is broken by it" ||
+    fail "unused keys: $out"
+rm "$OVERLAY" "$MACHINE"
+mv "$CFG.bak" "$CFG"
+
+printf 'name = "machine\"\n' >"$T/machine-board.toml"
 out="$(cd "$REPO" && pullman doctor --config "$T/machine-board.toml" 2>&1)"
 printf '%s\n' "$out" | contains -F "no board may be called 'machine'" &&
     pass "no board may take the machine's name, since its personal file would be machine.toml" || fail "name: $out"

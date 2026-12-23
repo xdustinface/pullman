@@ -501,7 +501,8 @@ def doctor(args: argparse.Namespace) -> int:
     checks.append(
         {"name": "host", "state": "off" if cannot else "on", "detail": cannot or "can be built"}
     )
-    checks.append(_machine_check())
+    checks.append(_config_check(cfg))
+    checks.append(_machine_check(cfg))
     problems = _problems(cfg)
     details = {
         "github": f"{cfg.github.repo} on {cfg.trunk}" if cfg.github else "",
@@ -541,7 +542,13 @@ def doctor(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
-def _machine_check() -> dict:
+def _config_check(cfg: config.BoardConfig) -> dict:
+    """The doctor's line for keys nothing reads. They break nothing, so it is always on."""
+    unused = [f"Unused keys in {p}: {', '.join(keys)}" for p, keys in config.unused_keys(cfg)]
+    return {"name": "config", "state": "on", "detail": ". ".join(unused) or "every key is known"}
+
+
+def _machine_check(cfg: config.BoardConfig) -> dict:
     """The doctor's line for `machine.toml`, which the host reads the machine by."""
     try:
         machine = config.load_machine()
@@ -553,7 +560,10 @@ def _machine_check() -> dict:
         return {"name": "machine", "state": "off", "detail": detail}
     pools = ", ".join(f"{p.name} ({p.kind})" for p in machine.pools) or "no pools"
     outside = "builds outside the lanes" if machine.processes else "no process reporting"
-    return {"name": "machine", "state": "on", "detail": f"{pools}, {outside}, read by the host"}
+    detail = f"{pools}, {outside}, read by the host"
+    if gaps := config.machine_gaps(cfg, machine):
+        detail += f". This board's config and {machine.source} differ: {', '.join(gaps)}"
+    return {"name": "machine", "state": "on", "detail": detail}
 
 
 def _plugin_check(cfg: config.BoardConfig) -> dict:

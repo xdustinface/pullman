@@ -114,6 +114,25 @@ verdict = {"github.verdict":"artifacts"}
 assert editor.edit(board, request("personal",verdict))["diff"]
 refused(request("project",verdict))
 print("checked a project file completed by the personal one")
+project.write_text('''name = "split"
+[github]
+repo = "org/rocket"
+[[github.steps]]
+name = "Lint"
+check = "lint"
+buttons = ["ship"]
+[[actions.buttons]]
+id = "ship"
+label = "Ship"
+run = "ship {pr}"
+''')
+own = '[[actions.buttons]]\nid = "mine"\nlabel = "Mine"\ncommand = "/mine"\n'
+personal.with_name("split.toml").write_text(own)
+board = config.load(str(project))
+apply(request("personal",{"github.trunk":"next"}))
+assert personal.with_name("split.toml").read_text().startswith(own)
+assert [b.id for b in config.load(str(project)).actions.buttons] == ["ship", "mine"]
+print("checked lists of tables both files add to")
 linked = personal.with_name("split.toml")
 target = root / "dotfiles.toml"
 target.write_text('[github]\ntrunk = "mine"\n')
