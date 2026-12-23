@@ -623,6 +623,17 @@ driver._begin = ends_meanwhile
 driver.adopt_turn()
 if driver.turn is not None:
     raise SystemExit("took the ended turn " + driver.turn)
+# The next turn, started by the time the end is noticed, stays the running one.
+class Ended(set):
+    def __contains__(self, turn):
+        if driver.turn == turn:
+            driver.turn = "next"
+            return True
+        return False
+driver._begin, driver._ended = begin, Ended()
+driver.adopt_turn()
+if driver.turn != "next":
+    raise SystemExit("dropped the next turn for " + repr(driver.turn))
 print("ok")'
 
 probe "Codex refuses incomplete listings and invalid stop confirmations" '

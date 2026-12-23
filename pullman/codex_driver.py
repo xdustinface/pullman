@@ -836,7 +836,8 @@ class CodexDriver(Emitter):
         """Makes `turn` the running one, unless the reader thread logs its end meanwhile."""
         self.turn = turn
         # The reader records an end before it clears `turn`, so one of the two always clears it.
-        if turn in self._ended:
+        # It may also have started the next turn by then, which stays.
+        if turn in self._ended and self.turn == turn:
             self.turn = None
 
     def interrupt(self) -> None:
