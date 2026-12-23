@@ -6,7 +6,7 @@ import time
 import uuid
 from pathlib import Path
 
-from pullman import agents, converge, conversations, sessions, state, workflow
+from pullman import agents, converge, conversations, sessions, settings, state, workflow
 from pullman.actions.claude import resumable_conversation
 from pullman.agent_driver import (
     AgentError,
@@ -262,6 +262,17 @@ def integrated(provider):
     engine.live.return_value = []
     number = "45" if provider == agents.CODEX else "46"
     name = f"rocket-pr-{number}-converge"
+
+    def launched(asked=None, on=board):
+        return pr_sessions.converge_launch(number, "converge", asked, "/converge", None, on)[0]
+
+    settings.set_personal("repo", {"job_main": "haiku", "job_converge": "sonnet"})
+    assert (launched("opus"), launched()) == ("opus", "sonnet")
+    settings.set_personal("repo", {"job_converge": None})
+    assert launched() == model
+    # Without a configured model the launch follows PR sessions.
+    assert launched(on=None) is None and settings.job_model("converge") == "haiku"
+    settings.set_personal("repo", {"job_main": None})
 
     def press(**more):
         pr_sessions.session_action(

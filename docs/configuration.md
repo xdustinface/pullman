@@ -290,7 +290,7 @@ How Converge runs on this repo. The board selects the model, and `pullman contex
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `model` | Board default | Model for new Converge sessions, including runs requested by the coordinator. Accepts a Claude model, `codex`, `codex:<model>` or `antigravity:neon`. A single `pullman request converge --model` overrides this pick |
+| `model` | Board default | Model for new Converge sessions, including runs requested by the coordinator. Accepts a Claude model, `codex`, `codex:<model>` or `antigravity:neon`. A Converge model picked in Settings wins over it, and `pullman request converge --model` wins over both for one run |
 | `push` | `"each-fix"` | When converge pushes its fix commits. `"each-fix"` pushes after every fix, so the pull request always shows them. `"ready"` keeps them in the worktree and pushes once, after a `READY` verdict and a passing gate |
 
 The board hosts `/converge` and `/pullman:converge` (also spelled with `$`) for Codex and Antigravity. This requires Node.js. The selected model handles each role in a separate conversation. A paired review runs two independent reads on that model. Claude keeps its native workflow and model tiers. A custom command keeps its own behavior and cannot use Antigravity.
@@ -513,7 +513,7 @@ Every key of the output is optional:
 
 Open **Settings → Appearance** to choose a palette, mode, fonts, text sizes, card spacing and label colours. **All repos** sets your personal defaults. The repo button changes only your view of the current board. Use **Use my default** to remove an override. Neither choice writes to the checkout.
 
-**Models** lists the jobs that can start a new conversation. A model on a card wins, followed by your choice for that job in this repo, then your choice for that job across repos. Review, Converge and Merge follow PR sessions unless you choose their own model. The coordinator uses its configured model when you have no preference. Chat, Coordinator, trunk repair and background requests currently support Claude. Google Antigravity is for tasks in Agent view. Resuming a conversation keeps its provider.
+**Models** lists the jobs that can start a new conversation. A model on a card wins, followed by your choice for that job in this repo, then your choice for that job across repos. Review, Converge and Merge follow PR sessions unless you choose their own model. The coordinator and Converge use their configured model when you have not chosen one for that job, so `[converge] model` wins over your PR sessions choice. Chat, Coordinator, trunk repair and background requests currently support Claude. Google Antigravity is for tasks in Agent view. Resuming a conversation keeps its provider.
 
 | Setting | Where it applies |
 |---------|------------------|

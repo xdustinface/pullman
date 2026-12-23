@@ -392,6 +392,16 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   openSettings("agents");
   check("job models inherit separately", jobDefault("review")[0] === "codex" &&
     jobDefault("converge")[0] === "opus" && pane().includes('data-job="chat-question"'), personalLayers());
+  const { settings: unconfigured } = STATE;
+  STATE.settings = { ...unconfigured, converge_model: "sonnet" };
+  renderSettings();
+  const convergeRow = pane().split('data-job="converge"')[1].split("</button>")[0];
+  check("Converge shows the configured model until one is picked",
+    convergeRow.includes("Sonnet") && convergeRow.includes("<small>Configuration</small>"), convergeRow);
+  await savePersonal({ job_converge: "haiku" });
+  check("and a pick wins over it", jobDefault("converge").join() === "haiku,This repo", jobDefault("converge"));
+  await savePersonal({ job_converge: null });
+  STATE.settings = unconfigured;
   const found = query => {
     el("settings-search").value = query;
     renderSettings();

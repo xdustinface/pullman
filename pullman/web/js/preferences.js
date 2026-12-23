@@ -168,7 +168,8 @@ function jobDefault(job, scope = "repo") {
   const { repo, all } = personalLayers(), key = "job_" + job;
   if (scope === "repo" && repo[key]) return [repo[key], "This repo"];
   if (all[key]) return [all[key], "All repos"];
-  if (job === "coordinator" && boardSetting("coordinator_model")) return [boardSetting("coordinator_model"), "Configuration"];
+  const configured = ["coordinator","converge"].includes(job) && boardSetting(job + "_model");
+  if (configured) return [configured, "Configuration"];
   if (["review","merge","converge"].includes(job)) return [jobDefault("main",scope)[0], "PR sessions"];
   if (["titles","filing","remaining"].includes(job)) return [job === "remaining" ? "sonnet" : "haiku", "Built-in"];
   let base = boardSetting("model") || boardSetting("config_model") || "";

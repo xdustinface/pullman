@@ -403,7 +403,8 @@ def converge_launch(
     portable = False
     if action == "converge":
         cfg = getattr(drivers, "cfg", None)
-        model = model or (cfg.converge.model if cfg else None)
+        # Not `job_model`, whose PR sessions fallback would win over `[converge] model`.
+        model = model or settings.preference("job_converge") or (cfg and cfg.converge.model)
         portable = send in converge.COMMANDS and new_agent("converge", model) != agents.CLAUDE
         if model == agents.NEON and not portable:
             raise ActionError("Antigravity needs the built-in Converge command", 409)

@@ -666,6 +666,7 @@ class Board:
                 "settings": {
                     "personal": settings.personal(),
                     "coordinator_model": self.cfg.coordinator and self.cfg.coordinator.model,
+                    "converge_model": self.cfg.converge.model,
                     "model": settings.model(),
                     "models": settings.model_choices(claude.model_labels(self.cache)),
                     "effort": settings.effort(),
