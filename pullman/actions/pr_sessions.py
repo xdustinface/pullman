@@ -32,13 +32,13 @@ from .claude import (
     _brief,
     _conversation_path,
     _terminal_line,
-    conversation_cwd,
     launch_driver,
     mark_fresh,
     never_asks,
     new_agent,
     plan_launch,
     record_launch,
+    recorded_cwd,
     resumable_conversation,
     session_agent,
 )
@@ -443,7 +443,7 @@ def _not_resumable(pr: str, kind: str, wanted_cid: str | None) -> ActionError:
     # A waiting Codex launch is newer than the recorded conversation.
     waiting = not wanted_cid and workflow.codex_launch(pr, kind)
     cid = None if waiting else wanted_cid or workflow.claude_id(pr, kind)
-    ran_in = conversation_cwd(cid, existing_only=False) if cid else None
+    ran_in = recorded_cwd(pr, kind, cid) if cid else None
     if ran_in and not ran_in.is_dir():
         return ActionError(
             f"the worktree of #{pr}'s conversation is gone, so it cannot continue. "

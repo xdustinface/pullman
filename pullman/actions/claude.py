@@ -28,7 +28,14 @@ from .. import (
     todos,
     workflow,
 )
-from ..agent_driver import AgentDriver, AgentError, board_env_pairs, deliver, log_path
+from ..agent_driver import (
+    AgentDriver,
+    AgentError,
+    board_env_pairs,
+    deliver,
+    load_meta,
+    log_path,
+)
 from ..antigravity_driver import conversation_missing
 from ..cache import Cache
 from ..claude_driver import ALLOW_NEVER_ASKING, list_models
@@ -187,6 +194,18 @@ def conversation_cwd(cid: str, existing_only: bool = True) -> Path | None:
     return None
 
 
+def recorded_cwd(pr: str, kind: str, cid: str) -> Path | None:
+    """Returns the directory this kind's conversation ran in, even one that is gone, or None."""
+    if agents.of_conversation(cid) != agents.ANTIGRAVITY:
+        return conversation_cwd(cid, existing_only=False)
+    # Google keeps the transcript, so only the session's own record names the directory.
+    try:
+        meta = load_meta(sessions.session_name(pr, kind))
+    except AgentError:
+        return None
+    return Path(meta["cwd"]) if meta.get("conversation") == cid and meta.get("cwd") else None
+
+
 def conversation_exists(cid: str) -> bool:
     """Whether Claude holds a conversation under this id in any directory."""
     if not cid or "/" in cid:
@@ -240,8 +259,6 @@ def conversation_age(
         return None
     if agents.of_conversation(cid) == agents.CODEX:
         path = agents.codex_rollout(cid)
-        if path and not read_only and (where := agents.rollout_cwd(path)) and not where.is_dir():
-            return None
     elif agents.of_conversation(cid) == agents.ANTIGRAVITY:
         # Google keeps the transcript, so the session's own log tells the age.
         name = sessions.session_name(pr, kind)
@@ -251,6 +268,11 @@ def conversation_age(
         path = None if found is None else _conversation_path(found, cid)
     if path is None:
         return None
+    # `conversation_home` already checked the folder of a Claude conversation.
+    if not read_only and agents.of_conversation(cid) != agents.CLAUDE:
+        ran_in = recorded_cwd(pr, kind, cid)
+        if ran_in and not ran_in.is_dir():
+            return None
     try:
         return max(0.0, time.time() - path.stat().st_mtime)
     except OSError:

@@ -51,18 +51,21 @@ class WorktreeProvider:
         trees = list_worktrees(self.root)
         return next((t["path"] for t in trees if t.get("branch") == branch), None)
 
-    def add_for_pull(self, number: int, branch: str, fork: bool, under: Path) -> str:
+    def add_for_pull(
+        self, number: int, branch: str, fork: bool, under: Path, suffix: str = ""
+    ) -> str:
         """Checks a pull request's head out into a worktree under `under`, and returns its path.
 
         A branch already checked out somewhere is returned as it is. A fork's head goes to a
         local `pr-<number>` branch, since its name can match one of ours. An existing local
-        branch is only fast-forwarded, so a local commit is never thrown away.
+        branch is only fast-forwarded, so a local commit is never thrown away. `suffix` goes on
+        the folder's name.
         """
         local = f"pr-{number}" if fork else branch
         existing = self.path_of(local)
         if existing:
             return existing
-        path = under / local.replace("/", "-")
+        path = under / (local.replace("/", "-") + suffix)
         if path.exists():
             raise RuntimeError(f"{path} already exists and is not {local}'s worktree")
         git = ["git", "-C", str(self.root)]

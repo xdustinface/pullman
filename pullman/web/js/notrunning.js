@@ -124,7 +124,7 @@ function restBar(host, rest) {
   const start = async () => {
     if (go.disabled) return;
     go.disabled = true;
-    if (!await prAction(rest.action, "", true)) go.disabled = false;
+    if (!await prAction(rest.action, "", true, restPicks(rest))) go.disabled = false;
   };
   go.addEventListener("click", start);
   el("rest-new").addEventListener("click", () => showStart(host, restAnew(rest)));
@@ -142,7 +142,9 @@ const restAnew = rest => Object.assign({}, rest, { action: "open", age: null, pi
 const SAVED_UNREAD = "Saved conversations could not be read";
 
 /* What a start sends along: the first message and what the reader picked. */
-const restPicks = (rest, text) => Object.assign({}, rest.picks, text ? { text } : {}, rest.anew ? { new: true } : {});
+// `resume` keeps a message written under a shown conversation out of a new one.
+const restPicks = (rest, text) => Object.assign({}, rest.picks, text ? { text } : {}, rest.anew ? { new: true } : {},
+  rest.age != null ? { resume: true } : {});
 
 /* Where a pull request's new session runs, as HTML. */
 function restWhere(rest) {

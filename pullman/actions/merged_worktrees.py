@@ -11,7 +11,7 @@ from pathlib import Path
 from .. import todos, workflow
 from ..providers import CommandFailed, run
 from ..providers.worktrees import list_worktrees
-from .claude import conversation_cwd, launched_conversation
+from .claude import launched_conversation, recorded_cwd
 from .common import ActionError, PermanentRefusal
 
 # Two simultaneous replies must not both try to create the same checkout. The lock is
@@ -112,7 +112,7 @@ def for_reply(
 ) -> Path | None:
     """Returns the worktree for a saved reply, or None for normal launch planning.
 
-    Both agents keep the original working directory in the transcript. A missing
+    Every agent leaves a record of the original working directory. A missing
     worktree is recoverable only once GitHub can identify the commit that landed.
     An open or closed PR gets its folder only while that still belongs to it. If the
     folder is gone, a reply is refused, but with `starting` it gets None, since a
@@ -130,7 +130,7 @@ def for_reply(
         cid = launched_conversation(number, kind, launch)
     else:
         cid = workflow.claude_id(number, kind)
-    path = conversation_cwd(cid, existing_only=False) if cid else None
+    path = recorded_cwd(number, kind, cid) if cid else None
     if path is None:
         return None
     home = todos.main_checkout(board.cfg.repo_root)
@@ -273,6 +273,14 @@ def rebuilt(board, number: str) -> Path | None:
     return None
 
 
+def outdated(board, number: str, path: Path) -> bool:
+    """Whether the open PR has moved on from the commit checked out at `path`."""
+    pull = _read_pull(board, number)
+    if pull.get("state") != "OPEN" or not pull.get("head_sha"):
+        return False
+    return run(["git", "-C", str(path), "rev-parse", "HEAD"]).strip() != pull["head_sha"]
+
+
 def remove_clean(board, number: str) -> list[str]:
     """Removes only our unchanged checkouts, once Remove has ended the PR's sessions."""
     home = todos.main_checkout(board.cfg.repo_root)
@@ -283,6 +291,12 @@ def remove_clean(board, number: str) -> list[str]:
             if not _under_worktrees(home, path):
                 continue
             with _lock_for(path):
+                if not path.exists():
+                    # Deleted by hand. Git refuses this for a locked entry, which then stays.
+                    with contextlib.suppress(RuntimeError):
+                        run(["git", "-C", str(home), "worktree", "remove", "--force", str(path)])
+                        board.cache.expire("worktrees")
+                    continue
                 oid = marker.read_text("ascii")
                 if not _remove_unchanged(home, path, oid, marker.parent):
                     kept.append(str(path))

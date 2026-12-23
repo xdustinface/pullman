@@ -2548,7 +2548,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("a second message waits in the composer until then", box.value === "and more", box.value);
   await settled();
   check("the message continues that conversation in the mode and effort picked",
-    started.action === "open" && started.text === "go on" && started.effort === "low" && started.mode.permission_mode === "acceptEdits" && !started.model && !started.new, started);
+    started.action === "open" && started.text === "go on" && started.effort === "low" && started.mode.permission_mode === "acceptEdits" && !started.model && !started.new && started.resume === true, started);
   agentEvents([...saved.events, E("state", { state: "starting" }), E("queued", { messages: [{ item: null, text: "go on" }] })]);
   const times = () => (text(open()) + text(stack())).split("go on").length - 1;
   check("the session's own view takes over and shows the message once", !AGENT_VIEW.rest && text(stack()).includes("Once Claude runs ↳ go on") && times() === 1, [text(open()), text(stack())]);
@@ -2592,7 +2592,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   box.value = "from scratch";
   agentAct("send");
   await settled();
-  check("and replaces the old one", started.action === "open" && started.new === true && started.text === "from scratch", started);
+  check("and replaces the old one", started.action === "open" && started.new === true && !started.resume && started.text === "from scratch", started);
 
   const retries = () => note().includes("Saved conversations could not be read. Try again") && !note().includes("Back to the last conversation");
   saved = null;
@@ -2682,7 +2682,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("the line under it says how old it is and which agent goes on", text(strip).startsWith("not running Last written 1d") && strip.includes("Brings Codex back"), strip);
   pressed({ type: "keydown", key: "Enter" });
   await settled();
-  check("Enter carries it on", started.action === "reopen-review" && !("text" in started), started);
+  check("Enter carries it on", started.action === "reopen-review" && started.resume === true && !("text" in started), started);
   check("a refusal leaves it to be pressed again", !el("rest-go").disabled);
   review = { modes, resumable: { converge: 90000 } };
   saved = { agent: "antigravity", session: "rocket-pr-431-converge", model: "antigravity:neon", effort: null, mode: {}, events: told.map(([type, f]) => E(type, f)) };

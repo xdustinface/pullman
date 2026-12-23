@@ -1177,6 +1177,7 @@ in <code>{path}</code>.</p></main>
         if payload.get("action") in ("rebase", "merge"):
             self.server.autosend.cancel(f"pr-{number}")
         action = str(payload.get("action", "open")).strip()
+        lost = False
         if action in STARTS and not payload.get("new"):
             kind = SESSION_ACTIONS[action]["kind"]
             name = sessions.session_name(number, kind)
@@ -1186,8 +1187,14 @@ in <code>{path}</code>.</p></main>
             # A running session is only attached to, so it needs no worktree. An earlier
             # conversation replaces it.
             if cid or ended:
-                where = merged_worktrees.for_reply(board, number, kind, starting=True, cid=cid)
-                tree = where or tree
+                try:
+                    where = merged_worktrees.for_reply(board, number, kind, starting=True, cid=cid)
+                    tree = where or tree
+                except PermanentRefusal:
+                    if action != "open" or cid or payload.get("resume"):
+                        raise
+                    payload = {**payload, "new": True}
+                    lost = True
         result = session_action(
             board.cfg.repo_root,
             payload,
@@ -1196,6 +1203,9 @@ in <code>{path}</code>.</p></main>
             actions=board.cfg.actions,
             drivers=drivers,
         )
+        if lost:
+            told = "Its last conversation could not continue, so this is a new one"
+            result = replace(result, message=f"{result.message}. {told}")
         cfg = board.cfg
         if (
             payload.get("action") == "converge"
@@ -2680,10 +2690,14 @@ in <code>{path}</code>.</p></main>
         if tree is None or not tree.is_dir():
             # A rebuilt worktree is detached, so its branch does not find it.
             tree = merged_worktrees.rebuilt(board, number)
-            tree = tree or self._add_pull_worktree(board, number)
+            if tree is None:
+                tree = self._add_pull_worktree(board, number)
+            elif merged_worktrees.outdated(board, number, tree):
+                # The rebuilt worktree often has the name the branch's own would get.
+                tree = self._add_pull_worktree(board, number, suffix=f"-{number}")
         self._reply(open_in_editor({"path": str(tree)}))
 
-    def _add_pull_worktree(self, board, number: str) -> Path:
+    def _add_pull_worktree(self, board, number: str, **options) -> Path:
         pull = board.pull(number) or {}
         branch, fork = str(pull.get("branch") or "").strip(), bool(pull.get("fork"))
         if not branch and board.github is not None:
@@ -2695,7 +2709,7 @@ in <code>{path}</code>.</p></main>
             raise ActionError(f"#{number} has no branch the board can check out", 409)
         under = todos.main_checkout(board.cfg.repo_root) / ".claude" / "worktrees"
         try:
-            path = provider.add_for_pull(int(number), branch, fork, under)
+            path = provider.add_for_pull(int(number), branch, fork, under, **options)
         except RuntimeError as exc:
             raise ActionError(f"#{number} could not be checked out: {exc}", 409) from exc
         board.cache.expire("worktrees")

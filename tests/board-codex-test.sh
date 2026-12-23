@@ -346,9 +346,10 @@ probe "a reply after merge resumes the saved agent in an isolated worktree until
 import contextlib, shutil, threading
 from types import SimpleNamespace
 from unittest.mock import patch
-from pullman import server
+from pullman import agent_driver, server
 from pullman.actions import pr_sessions
-from pullman.actions.common import ActionError
+from pullman.actions.common import ActionError, ActionResult
+from pullman.providers.worktrees import WorktreeProvider
 
 def git(cwd, *args):
     return subprocess.check_output(["git", "-C", str(cwd), *args], text=True).strip()
@@ -386,6 +387,7 @@ drivers.launched = lambda s: old
 drivers.command = lambda s, p: sent.append((s, p["text"]))
 server.backends.current = lambda: SimpleNamespace(live=lambda: [], exists=lambda n: False)
 pr_sessions.reopen = lambda launch, *args: launched.append(launch)
+actions.claude._account_home = lambda agent: home
 handler = object.__new__(server.BoardHandler)
 handler.server = SimpleNamespace(board=board, drivers=drivers, autosend=SimpleNamespace(cancel=lambda n: None),
     attention=SimpleNamespace(rearm=lambda *args: None))
@@ -419,8 +421,13 @@ def refused():
         assert before == (len(sent), len(launched))
         return str(exc)
     raise SystemExit("sent into an unavailable worktree")
-for agent in ("codex", "claude"):
-    if agent == "codex":
+for agent in ("antigravity", "codex", "claude"):
+    if agent == "antigravity":
+        # Google keeps the transcript. The session record alone names the folder.
+        cid = agents.ANTIGRAVITY_PREFIX + str(uuid.uuid4())
+        agent_driver.save_meta(name, {"agent": agent, "conversation": cid, "cwd": str(old)})
+        agent_driver.log_path(name).write_text("")
+    elif agent == "codex":
         cid = rollout(old, "fix it")
     else:
         cid = str(uuid.uuid4())
@@ -429,17 +436,19 @@ for agent in ("codex", "claude"):
         path.write_text(json.dumps({"type": "user", "cwd": str(old)}) + "\n")
     workflow.set_claude_id(number, "converge", cid)
     saved = actions.claude.saved_conversation(number, "converge", tree)
-    assert saved and saved.conversation == cid and saved.cwd == old
+    gone = "needs the branch" if agent == "antigravity" else "conversation is gone"
+    assert saved and saved.conversation == cid
+    assert agent == "antigravity" or saved.cwd == old
     assert resumable()
     assert not old.exists()
     pull["state"] = "CLOSED"
     assert not resumable()
     assert started_in() is None, "a closed PR without its worktree starts normally"
-    assert "conversation is gone" in reopen_refused()
+    assert gone in reopen_refused()
     pull["state"] = "OPEN"
     assert not resumable()
     assert started_in() is None, "an open PR without its worktree starts normally"
-    assert "conversation is gone" in reopen_refused()
+    assert gone in reopen_refused()
     with patch.object(github, "view", unreachable):
         assert started_in() is None, "an open PR starts normally when GitHub cannot be reached"
     why = refused()
@@ -508,7 +517,10 @@ send()
 shutil.rmtree(old)
 send()
 assert git(old, "rev-parse", "HEAD") == merged, "a folder deleted by hand is rebuilt"
+shutil.rmtree(old)
 remove()
+assert "warning" not in responses[-1], "Remove says it kept a folder that is gone"
+assert str(old) not in git(tree, "worktree", "list"), "Remove leaves a deleted folder registered"
 earlier = workflow.claude_id(number, "converge")
 workflow.set_claude_id(number, "converge", str(uuid.uuid4()))
 assert started_in() is None and started_in(cid=str(uuid.uuid4())) is None
@@ -621,6 +633,49 @@ with patch.object(server, "open_in_editor") as editor:
     handler._open_editor({"pr": number})
 editor.assert_called_once_with({"path": str(old)})
 assert git(tree, "worktree", "list") == trees, "Open in editor made another checkout"
+# An open PR restored at its head can move on. Its branch then goes beside that worktree, even
+# when both want the same folder name.
+git(origin, "switch", "-qc", old.name)
+pull.update(branch=old.name, head_sha=commit(origin, "newer head"))
+board.worktrees = WorktreeProvider(tree, None, "main")
+def edited(state):
+    pull["state"] = state
+    with patch.object(server, "open_in_editor") as editor:
+        handler._open_editor({"pr": number})
+    return pathlib.Path(editor.call_args.args[0]["path"])
+assert edited("CLOSED") == old and edited("MERGED") == old
+current = edited("OPEN")
+assert current == old.parent / (old.name + "-42") and edited("OPEN") == current
+assert git(current, "rev-parse", "HEAD") == pull["head_sha"] and git(current, "branch", "--show-current") == old.name
+assert git(old, "rev-parse", "HEAD") == merged, "Open in editor moved the restored worktree"
+git(tree, "worktree", "remove", str(current))
+git(tree, "branch", "-D", old.name)
+del board.worktrees, pull["head_sha"]
+pull.update(branch="topic", state="MERGED")
+# Opening the main session starts anew when its folder cannot be used again. A message
+# written under the shown conversation is refused instead.
+def opened(**fields):
+    result = ActionResult(ok=True, exit_code=0, message="open on #42", command=[name])
+    with patch.object(server, "session_action", return_value=result) as start, \
+            patch.object(handler, "_reply") as reply:
+        handler._session({"pr": number, "action": "open", **fields})
+    return bool(start.call_args.args[1].get("new")), "this is a new one" in reply.call_args.args[0].message
+def open_refused(**fields):
+    try:
+        opened(**fields)
+    except ActionError as exc:
+        return "Cannot reopen" in str(exc)
+main_cid = str(uuid.uuid4())
+path = actions.claude._conversation_path(home / "gone", main_cid)
+path.parent.mkdir(parents=True, exist_ok=True)
+path.write_text(json.dumps({"type": "user", "cwd": str(home / "gone")}) + "\n")
+workflow.set_claude_id(number, "main", main_cid)
+assert opened() == opened(text="hi") == (True, True)
+assert opened(new=True) == (True, False)
+assert open_refused(resume=True, text="hi")
+workflow.set_claude_id(number, "main", str(uuid.uuid4()))
+assert open_refused(cid=main_cid)
+assert opened() == (False, False)
 remove()
 assert not old.exists()
 with patch.object(pathlib.Path, "write_text", side_effect=OSError("marker failed")) as write:
