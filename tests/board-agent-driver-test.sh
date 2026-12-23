@@ -456,8 +456,6 @@ with patch.object(driver, "_background_terminals", side_effect=AgentError("timeo
 assert driver._tasks == [{**task, "stale": True}]
 with patch.object(driver.log, "_keep", side_effect=OSError()):
     refresh()
-assert driver._tasks and driver._tasks_due and driver._tasks_supported
-refresh()
 assert not driver._tasks and not driver._tasks_supported
 assert of(driver, "tasks")[-1]["tasks"] == []
 driver._remember_tasks(str(i) for i in range(2000))
@@ -479,6 +477,29 @@ driver._known_tasks["old"] = None
 driver._restore_pending()
 assert of(driver, "tasks")[-1]["reset"] and not driver._tasks and "old" not in driver._known_tasks
 driver.detach()
+print("ok")'
+
+probe "an unwritable log ends neither the Codex reader nor the report of its exit" '
+from unittest.mock import patch
+steps = (SCRIPTS / "turn.ndjson").read_text().splitlines()
+began = next(i for i, line in enumerate(steps) if json.loads(line)["msg"].get("method") == "turn/started")
+# A message the driver cannot handle, ahead of the rest of the turn.
+steps.insert(began, json.dumps({"dir": "in", "msg": {"method": "turn/started", "params": ["odd"]}}))
+script = home / "odd-message.ndjson"
+script.write_text("\n".join(steps) + "\n")
+driver = CodexDriver("rocket-full", **argvs(script, refuse=True))
+driver.open(WORK)
+with patch.object(driver.log, "_keep", side_effect=OSError()):
+    driver.send("7", skill="check")
+    ask = wait_for(driver, "the approval", lambda e: e["type"] == "approval.request")
+    if not any("could not read Codex" in e["text"] for e in of(driver, "notice")) or settled(driver, "waiting_approval") != "waiting_approval":
+        raise SystemExit("asked as " + driver.state() + " after " + repr(of(driver, "notice")))
+    driver._proc.kill()
+    wait_for(driver, "the exit", lambda e: e.get("state") == "exited")
+    ends = [(e["type"], e.get("request") or e.get("turn") or e.get("state")) for e in driver.log.read(ask["seq"])
+            if e["type"] in ("approval.resolved", "turn.end") or e.get("state") == "exited"]
+if ends != [("approval.resolved", ask["request"]), ("turn.end", T1), ("state", "exited")] or driver.state() != "exited" or driver.turn:
+    raise SystemExit("the lost connection left " + repr((ends, driver.state(), driver.turn)))
 print("ok")'
 
 probe "a private Codex that never confirms an interrupt still leaves its turn ended in the log" '
@@ -634,6 +655,19 @@ driver._begin, driver._ended = begin, Ended()
 driver.adopt_turn()
 if driver.turn != "next":
     raise SystemExit("dropped the next turn for " + repr(driver.turn))
+print("ok")'
+
+probe "a Codex turn that ends before the reply to its start is not taken as running" '
+lines = (SCRIPTS / "turn.ndjson").read_text().splitlines()
+methods = [json.loads(line)["msg"].get("method") for line in lines]
+start, began, ended = (methods.index(m) for m in ("turn/start", "turn/started", "turn/completed"))
+script = home / "early-end.ndjson"
+script.write_text("\n".join([*lines[: start + 1], lines[began], lines[ended], lines[start + 1]]) + "\n")
+driver = CodexDriver("rocket-early-end", **argvs(script))
+driver.open(WORK)
+if driver.send("hello") != {"turn": T1} or driver.turn is not None:
+    raise SystemExit("still running " + repr(driver.turn))
+driver.detach()
 print("ok")'
 
 probe "Codex refuses incomplete listings and invalid stop confirmations" '
@@ -2295,6 +2329,362 @@ for command in (driver.steer, driver.send):
 driver.stop()
 print("ok")'
 
+probe "an unwritable log keeps no Claude running and no session busy when it ends over an open approval" '
+from unittest.mock import patch
+from pullman.claude_driver import ClaudeSession
+for end in ("stop", "exit"):
+    session = ClaudeSession("rocket-cl-full-" + end, **fake("turn"))
+    session.open(WORK)
+    session.send("Run the tests.")
+    for _ in range(500):
+        if session.state() == "waiting_approval":
+            break
+        time.sleep(0.02)
+    child = session._proc
+    if session.state() != "waiting_approval" or not session._pending:
+        raise SystemExit("never asked, in " + session.state())
+    with patch.object(session.log, "_keep", side_effect=OSError()):
+        if end == "stop":
+            session.stop()
+        else:
+            child.kill()
+        if not session.exited.wait(10):
+            raise SystemExit("the host would never exit after a " + end)
+    if session.state() != "exited" or session.turn or child.poll() is None:
+        raise SystemExit("after a " + end + " left " + repr((session.state(), session.turn, child.poll())))
+print("ok")'
+
+probe "a full disk delays events but loses none, and never stops a Claude turn or answer halfway" '
+import errno
+from unittest.mock import patch
+from pullman import account_moves, sessions
+from pullman.actions import questions
+from pullman.claude_driver import ClaudeSession
+from pullman.drivers import Drivers
+full = OSError(errno.ENOSPC, "No space left on device")
+# The disk takes part of a line before it is full.
+log = agent_driver.EventLog(home / "full.ndjson")
+log.append("s", "notice", {"text": "before"})
+class Partial:
+    """A file on a disk that takes three more bytes."""
+    def __init__(self, out): self.out, self.room = out, 3
+    def __enter__(self): return self
+    def __exit__(self, *args): self.out.close()
+    def __getattr__(self, name): return getattr(self.out, name)
+    def write(self, data):
+        if not self.room:
+            raise full
+        took, self.room = self.out.write(data[:self.room]), 0
+        return took
+real = pathlib.Path.open
+def filling(path, *args, **kwargs):
+    out = real(path, *args, **kwargs)
+    return Partial(out) if args[:1] == ("ab",) else out
+with patch.object(pathlib.Path, "open", filling):
+    for text in ("one", "two"):
+        log.append("s", "notice", {"text": text}, hold=True)
+    try:
+        log.append("s", "notice", {"text": "not held"})
+        raise SystemExit("hid a failed write from a caller that asked for it")
+    except OSError:
+        pass
+    if [e["text"] for e in log.read(1)] != ["one", "two"]:
+        raise SystemExit("history lacks what is held: " + repr(log.read()))
+if [e["text"] for e in agent_driver.read_events(log.path)] != ["before"]:
+    raise SystemExit("a part of a line stayed")
+# A session opened again before the retry numbers on after the events its last log still holds.
+agent_driver.HELD_RETRY = 0.3
+name = "rocket-reopened"
+first = agent_driver.EventLog(agent_driver.log_path(name))
+first.append(name, "state", {"state": "idle"})
+with patch.object(first, "_keep", side_effect=full):
+    first.append(name, "notice", {"text": "held"}, hold=True)
+    first.append(name, "state", {"state": "exited"}, hold=True)
+agent_driver.settle_exited(name)
+second = agent_driver.EventLog(first.path)
+second.append(name, "state", {"state": "starting"})
+time.sleep(0.6)
+second.append(name, "state", {"state": "idle"})
+if [(e["seq"], e.get("state") or e["text"]) for e in agent_driver.read_events(first.path)] != [(1, "idle"), (2, "held"), (3, "exited"), (4, "starting"), (5, "idle")]:
+    raise SystemExit("a session opened again logged " + first.path.read_text())
+# What a Claude host held when it died is written from the copies of the board.
+name = "rocket-host-died"
+first = agent_driver.EventLog(agent_driver.log_path(name))
+first.append(name, "state", {"state": "idle"})
+agent_driver.shared_log(first.path).copy([{"seq": 2, "at": 1.0, "session": name, "type": "state", "state": "working"}])
+agent_driver.log_starting(name)
+if [(e["seq"], e["state"]) for e in agent_driver.read_events(first.path)] != [(1, "idle"), (2, "working"), (3, "starting")]:
+    raise SystemExit("after its host died, the session logged " + first.path.read_text())
+agent_driver.HELD_RETRY = 0.05
+log.append("s", "notice", {"text": "after"})
+if [e["text"] for e in agent_driver.read_events(log.path)] != ["before", "one", "two", "after"] or log.read() != agent_driver.read_events(log.path):
+    raise SystemExit("the log caught up as " + log.path.read_text())
+# With no further event, the held ones still reach the file once there is space.
+with patch.object(log, "_keep", side_effect=full) as tries:
+    log.append("s", "notice", {"text": "last"}, hold=True)
+    for _ in range(500):
+        if tries.call_count > 2:
+            break
+        time.sleep(0.02)
+for _ in range(500):
+    if log.read() == agent_driver.read_events(log.path):
+        break
+    time.sleep(0.02)
+if [e["text"] for e in agent_driver.read_events(log.path)][-2:] != ["after", "last"] or tries.call_count < 3:
+    raise SystemExit("an idle log never caught up: " + log.path.read_text())
+# What looks only at the latest turn or a whole saved log takes the held events too, each once.
+sessions.adopt("rocket")
+name = "rocket-ask-0123456789ab"
+latest = agent_driver.EventLog(agent_driver.log_path(name))
+def turn(number, status, **end):
+    latest.append(name, "turn.start", {"turn": number}, hold=True)
+    latest.append(name, "message", {"turn": number, "role": "assistant", "text": "said in " + number}, hold=True)
+    latest.append(name, "turn.end", {"turn": number, "status": status, **end}, hold=True)
+def check(when, error, number, count):
+    found = account_moves.last_error(latest.path, log=True)
+    said = agent_driver.said_last_turn(latest.path)
+    copied = [e["seq"] for e in agent_driver.LogCopy(latest.path).read()]
+    replies = [row["replies"] for row in questions.questions(Drivers()) if row["session"] == name]
+    got = (found and found.text, said, copied, replies)
+    if got != (error, "said in " + number, list(range(1, count + 1)), [int(number)]):
+        raise SystemExit(when + " the log reads as " + repr(got))
+turn("1", "failed", error="API Error: 500")
+check("after a failed turn", "API Error: 500", "1", 3)
+before = latest.path.read_bytes()
+with patch.object(latest, "_keep", side_effect=full):
+    turn("2", "completed")
+    check("while a turn is held", None, "2", 6)
+    if latest.path.read_bytes() != before:
+        raise SystemExit("the disk was not full")
+latest.append(name, "state", {"state": "exited"})
+check("once written", None, "2", 7)
+# The board still has copies of events that the Claude host has written.
+copies, shared = agent_driver.read_events(latest.path)[3:], agent_driver.shared_log(latest.path)
+# A retry still due would write the copies to the file.
+for _ in range(500):
+    if shared.retry is None:
+        break
+    time.sleep(0.02)
+shared.copy(copies)
+check("with copies of written events", None, "2", 7)
+latest.path.unlink()
+if agent_driver.last_turn(latest.path) != copies:
+    raise SystemExit("without its file the turn reads as " + repr(agent_driver.last_turn(latest.path)))
+# A turn that starts, asks, is answered and ends while nothing can be written.
+session = ClaudeSession("rocket-cl-disk", **fake("turn"))
+session.open(WORK)
+def until(what, done):
+    for _ in range(500):
+        if done():
+            return
+        time.sleep(0.02)
+    raise SystemExit("never " + what + ", in " + repr((session.state(), session.turn)))
+with patch.object(session.log, "_keep", side_effect=full), patch.object(agent_driver, "write_json", side_effect=full):
+    session.send("Run the tests.")
+    until("asked", lambda: session.state() == "waiting_approval")
+    session.approve(next(iter(session._pending)), "accept")
+    until("ended", lambda: session.state() == "idle" and session.turn is None)
+session._emit("notice", level="info", text="space again")
+kept = agent_driver.read_events(session.log.path)
+if [e["seq"] for e in kept] != list(range(1, len(kept) + 1)):
+    raise SystemExit("the log has gaps: " + repr([e["seq"] for e in kept]))
+if [e["status"] for e in kept if e["type"] == "turn.end"] != ["completed"] or [e["decision"] for e in kept if e["type"] == "approval.resolved"] != ["accept"]:
+    raise SystemExit("the log misses the end of the turn or the answer: " + repr(kept[-6:]))
+# Settings picked meanwhile read as picked at once, and reach the file with no further change.
+codex = CodexDriver("rocket-codex-disk", **argvs("turn"))
+codex.open(WORK, mode={"sandbox": "danger-full-access"})
+def stored(driver):
+    return json.loads(agent_driver.meta_path(driver.session).read_text())["mode"]
+for driver, new in ((session, {"permission_mode": "bypassPermissions"}), (codex, {"sandbox": "read-only"})):
+    old = stored(driver)
+    with patch.object(agent_driver, "write_json", side_effect=full) as tries:
+        driver.set_mode(new)
+        if stored(driver) != old or agent_driver.load_meta(driver.session)["mode"] != new:
+            raise SystemExit(driver.agent + " reads " + repr((stored(driver), agent_driver.load_meta(driver.session))))
+        until("tried to save again", lambda: tries.call_count > 2)
+    until("saved " + repr(new), lambda: stored(driver) == new)
+# A retry never undoes what was saved after it, here or by another process.
+newest = {"sandbox": "workspace-write"}
+elsewhere = lambda: agent_driver.meta_path(codex.session).write_text(json.dumps({"mode": newest}))
+for save in (lambda: codex.set_mode(newest), elsewhere):
+    with patch.object(agent_driver, "write_json", side_effect=full):
+        codex.set_mode({"sandbox": "danger-full-access"})
+    save()
+    time.sleep(0.2)
+    if stored(codex) != newest or agent_driver.load_meta(codex.session)["mode"] != newest:
+        raise SystemExit("an old retry brought back " + repr(stored(codex)))
+codex.detach()
+session.stop()
+print("ok")'
+
+probe "the board reads what was picked for a Claude session on a full disk, also after it restarts" '
+from pullman.drivers import Drivers
+name = "rocket-pr-83"
+board = Drivers()
+# After the picks, Claude changes its mode by itself during a turn.
+steps = [json.loads(line) for line in (CLAUDE / "interrupt.ndjson").read_text().splitlines()]
+own = {"dir": "in", "msg": {"type": "system", "subtype": "status", "status": None, "permissionMode": "acceptEdits"}}
+script = home / "own-mode-disk.ndjson"
+script.write_text("".join(json.dumps(s) + "\n" for s in steps[:9] + steps[12:16] + [own, steps[-1]] + steps[9:12]))
+claude = fake("interrupt")
+claude["claude"][2] = str(script)
+driver = ClaudeDriver(name, **claude)
+driver.open(WORK, mode={"permission_mode": "bypassPermissions"})
+board.add(name, driver)
+path = agent_driver.meta_path(name)
+before = path.read_text()
+picks = {"model": "sonnet", "effort": "high", "mode": {"permission_mode": "plan"}}
+def check(when, board):
+    meta, shown = agent_driver.load_meta(name), board.describe(name)
+    if {key: meta.get(key) for key in picks} != picks or {key: shown.get(key) for key in picks} != picks:
+        raise SystemExit(when + " the board reads " + repr((meta, shown)))
+    if not meta.get("model_picked") or not meta.get("effort_picked"):
+        raise SystemExit(when + " the picks do not read as picked: " + repr(meta))
+# A folder nobody can write stands in for the full disk, as the Claude host is another process.
+path.parent.chmod(0o500)
+try:
+    for key, value in picks.items():
+        board.command(name, {"command": "set_" + key, key: value})
+        if agent_driver.load_meta(name).get(key) != value:
+            raise SystemExit("a picked " + key + " reads as " + repr(agent_driver.load_meta(name)))
+    check("on a full disk", board)
+    driver.send("Go ahead.")
+    picks["mode"] = {"permission_mode": "acceptEdits"}
+    end = time.time() + 60
+    while agent_driver.load_meta(name).get("mode") != picks["mode"] and time.time() < end:
+        time.sleep(0.02)
+    check("after Claude changed its mode", board)
+    # A restarted board has no copies, and gets them from the host.
+    driver.detach()
+    agent_driver._copied.clear()
+    if agent_driver.load_meta(name) != json.loads(before):
+        raise SystemExit("the disk was not full")
+    driver = ClaudeDriver.rejoin(name)
+    board = Drivers()
+    board.add(name, driver)
+    check("after a restart", board)
+    if path.read_text() != before:
+        raise SystemExit("the disk took the settings")
+finally:
+    path.parent.chmod(0o700)
+end = time.time() + 60
+while path.read_text() == before and time.time() < end:
+    time.sleep(0.02)
+check("once saved", board)
+# The copy ends with the file it stood in for.
+board.command(name, {"command": "set_mode", "mode": {"permission_mode": "default"}})
+if agent_driver.load_meta(name) != json.loads(path.read_text()) or board.describe(name)["mode"] != {"permission_mode": "default"}:
+    raise SystemExit("an old copy hides " + path.read_text())
+driver.stop()
+print("ok")'
+
+probe "a log that holds too much drops finished pieces first, then other pieces, then the oldest events, and says how many were lost" '
+from unittest.mock import patch
+log = agent_driver.EventLog(home / "overfull.ndjson")
+agent_driver.HELD_EVENTS = 20
+def add(kind, times=1, **fields):
+    for _ in range(times):
+        log.append("s", kind, fields, hold=True)
+def told():
+    return [e["text"] for e in log.read() if "disk stayed full" in e.get("text", "")]
+said = "Events lost because the disk stayed full: "
+with patch.object(log, "_keep", side_effect=OSError()):
+    add("turn.start", turn="t")
+    add("message.delta", 10, item="a", text="x")
+    add("message", item="a", role="assistant", text="x" * 10)
+    add("approval.request", request="r")
+    add("message.delta", 8, item="b", text="y")
+    if [e["seq"] for e in log.read()] != [1, 2, *range(12, 22)] or told():
+        raise SystemExit("finished pieces left " + repr(log.read()))
+    add("usage", 9)
+    if [e["type"] for e in log.read()[:3]] != ["turn.start", "message", "approval.request"] or told() != [said + "3."]:
+        raise SystemExit("other pieces left " + repr(log.read()))
+    agent_driver.HELD_BYTES = 2000
+    add("notice", text="z" * 3000)
+log.append("s", "state", {"state": "idle"})
+kept = agent_driver.read_events(log.path)
+# All but the nine finished pieces and the last two events is lost.
+if [(e["seq"], e["type"]) for e in kept] != [(30, "notice"), (31, "notice"), (32, "state")] or told() != [said + "21."] or log.read() != kept:
+    raise SystemExit("the log kept " + repr([(e["seq"], e["type"]) for e in kept]) + " and says " + repr(told()))
+print("ok")'
+
+probe "a board restarted on a full disk rejoins its Codex session, one it cannot rejoin leaves no Codex running, and a start that fails on a full disk logs why" '
+import errno
+from unittest.mock import patch
+from pullman.drivers import Drivers
+agent_driver.HELD_RETRY = 0.05
+full = OSError(errno.ENOSPC, "No space left on device")
+name = "rocket-codex-rejoin"
+left_by_a_board(name)
+path = agent_driver.log_path(name)
+before = path.read_text()
+with patch.object(agent_driver.EventLog, "_keep", side_effect=full), patch.object(agent_driver, "write_json", side_effect=full):
+    driver = CodexDriver.reattach(name, **argvs("resume"))
+    if driver.state() != "idle" or driver.thread != TH or path.read_text() != before:
+        raise SystemExit("rejoined as " + repr((driver.state(), driver.thread)))
+for _ in range(500):
+    kept = agent_driver.read_events(path)
+    if kept == driver.history() and "opened_at" in agent_driver.meta_path(name).read_text():
+        break
+    time.sleep(0.02)
+else:
+    raise SystemExit("the files never caught up: " + path.read_text())
+if [e["seq"] for e in kept] != list(range(1, len(kept) + 1)):
+    raise SystemExit("the log has gaps: " + path.read_text())
+driver.detach()
+children, start = [], codex_driver.start_child
+def starting(*args):
+    children.append(start(*args))
+    return children[-1]
+with patch.object(codex_driver, "start_child", starting), patch.object(CodexDriver, "_backfill", side_effect=full):
+    try:
+        CodexDriver.reattach(name, **argvs("resume"))
+        raise SystemExit("rejoined without its history")
+    except OSError:
+        pass
+if not children or any(child.poll() is None for child in children):
+    raise SystemExit("left Codex running")
+# The disk fills once `starting` is logged, in this board or before a restart.
+keep = agent_driver.EventLog._keep
+def filling(log, event):
+    if event.get("state") != "starting":
+        raise full
+    keep(log, event)
+def launched(name):
+    try:
+        Drivers({"codex": argvs("turn")}).launch(name, "codex", WORK).started()
+        raise SystemExit("a start whose settings were not saved reads as started")
+    except AgentError:
+        pass
+left_by_a_board("rocket-codex-midstart")
+agent_driver.log_starting("rocket-codex-midstart")
+for name, fail, why in (("rocket-codex-nostart", launched, "No space left on device"),
+                        ("rocket-codex-midstart", Drivers().reattach, "while the session started")):
+    path = agent_driver.log_path(name)
+    with patch.object(agent_driver.EventLog, "_keep", filling), patch.object(agent_driver, "write_json", side_effect=full):
+        fail(name)
+        if agent_driver.last_state(agent_driver.read_events(path)) != "starting":
+            raise SystemExit("the disk was not full for " + name)
+    for _ in range(500):
+        kept = agent_driver.read_events(path)
+        if agent_driver.last_state(kept) == "exited":
+            break
+        time.sleep(0.02)
+    if why not in kept[-2].get("text", "") or kept[-1].get("state") != "exited":
+        raise SystemExit("a failed start of " + name + " logged " + repr(kept[-3:]))
+print("ok")'
+
+probe "a Codex turn that started counts as sent when its settings cannot be saved" '
+from unittest.mock import patch
+driver = CodexDriver("rocket-unsaved", **argvs("turn"))
+driver.thread, driver._state = TH, "idle"
+driver.set_model("codex:gpt-6-luna")
+driver._request = lambda *args, **kwargs: {"turn": {"id": "t"}}
+with patch.object(agent_driver, "write_json", side_effect=OSError()):
+    if driver.send("go") != {"turn": "t"} or driver._picked:
+        raise SystemExit("a started turn read as refused")
+print("ok")'
+
 probe "a Claude that dies during a turn ends that turn with its reason, and takes prompts once reopened" '
 from pullman.claude_driver import ClaudeSession
 CHILD = """
@@ -2343,6 +2733,10 @@ event = {"seq": 7, "at": 1.5, "session": "s", "type": "tool.output", "text": "x"
 shown = json.loads(agenthost._line({"event": event}))["event"]
 if (shown["seq"], shown["type"], shown["level"]) != (7, "notice", "warning"):
     raise SystemExit("the host sent " + repr(shown))
+agenthost.WIRE_LIMIT = 500
+if json.loads(agenthost._line({"event": event, "held": [event]})) != {"event": shown, "held": [shown]}:
+    raise SystemExit("an oversized held event no longer counts as held")
+agenthost.WIRE_LIMIT = 300
 if "too large" not in json.loads(agenthost._line({"id": 3, "result": "x" * 400}))["error"]:
     raise SystemExit("an oversized answer went out")
 say(b"x" * 400)
@@ -3059,6 +3453,70 @@ for name in ("rocket-cl-9", "rocket-pr-9"):
 if not {"rocket-cl-7", "rocket-pr-4"} <= set(board.facts(time.time())):
     raise SystemExit("holds " + repr(board.facts(time.time())))
 joined.stop()
+print("ok")'
+
+probe "an approval asked on a full disk shows in Agent view and on the card, and can be answered there" '
+import http.client, threading, types
+from pullman import server, sessions
+from pullman.drivers import Drivers
+sessions.adopt("rocket")
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root=WORK), features={}, accounts=None)
+httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+for make, name, prompt in (
+    (lambda name: ClaudeDriver(name, **fake("turn")), "rocket-pr-81", ("Run the tests.",)),
+    (lambda name: CodexDriver(name, **argvs("turn", refuse=True)), "rocket-pr-82", ("7", "check")),
+):
+    driver = make(name)
+    driver.open(WORK)
+    httpd.drivers.add(name, driver)
+    log = agent_driver.log_path(name)
+    conn = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=30)
+    conn.request("GET", "/api/agent?session=" + name, headers={"X-Board-Token": "tok"})
+    res = conn.getresponse()
+    while res.fp.readline() != b"event: ready\n":
+        pass
+    got = []
+    def read_until(test):
+        while not got or not test(got[-1]):
+            if not (line := res.fp.readline()):
+                raise SystemExit("the stream ended after " + repr(got[-3:]))
+            if line.startswith(b"data: {\"seq\""):
+                got.append(json.loads(line[6:]))
+    # A log nobody can write stands in for the full disk, as the Claude host is another process.
+    log.chmod(0o400)
+    before = log.read_bytes()
+    driver.send(*prompt)
+    read_until(lambda e: e["type"] == "approval.request")
+    ask = got[-1]
+    if (httpd.drivers.asked(name) or {}).get("at") != ask["at"]:
+        raise SystemExit("the card of " + name + " says " + repr(httpd.drivers.asked(name)))
+    if driver.agent == "claude":
+        # A restarted board has no copies, and gets them from the host.
+        shared = agent_driver.shared_log(log)
+        driver.detach()
+        with shared.lock:
+            shared.written(shared.seq)
+        driver = ClaudeDriver.rejoin(name)
+        httpd.drivers.add(name, driver)
+        for _ in range(500):
+            if card := Drivers().asked(name):
+                break
+            time.sleep(0.02)
+        if not card or card["at"] != ask["at"]:
+            raise SystemExit("a restarted board shows " + repr(card))
+    httpd.drivers.command(name, {"command": "approve", "request": ask["request"], "decision": "accept"})
+    read_until(lambda e: e["type"] == "turn.end")
+    if log.read_bytes() != before or driver.history()[-1]["seq"] < got[-1]["seq"]:
+        raise SystemExit("the disk was not full for " + name + ", or its history lacks what is held")
+    log.chmod(0o600)
+    driver.stop()
+    read_until(lambda e: e.get("state") == "exited")
+    conn.close()
+    kept = agent_driver.read_events(log)
+    if [e["seq"] for e in kept] != list(range(1, len(kept) + 1)) or got != kept[-len(got):]:
+        raise SystemExit(name + " streamed " + repr([e["seq"] for e in got]) + " and logged " + repr([e["seq"] for e in kept]))
 print("ok")'
 
 probe "the board streams a session's history then its live events, runs each command and a move through its route, and the card waits on the driver's state" '
@@ -4295,8 +4753,8 @@ def write(log, seq, text):
         out.write(json.dumps({"seq": seq, "at": seq, "session": log.stem, "type": "message", "role": "user", "text": text}) + "\n")
 for log in logs:
     write(log, 1, "Question " + log.stem)
-read, read_events = [], agent_driver.read_events
-agent_driver.read_events = lambda path, *args: read.append(path) or read_events(path, *args)
+read, summary = [], questions._summary
+questions._summary = lambda path: read.append(path) or summary(path)
 if len(ask("list")["questions"]) != len(logs) or len(read) != len(logs):
     raise SystemExit("the first list read " + str(len(read)) + " logs")
 read.clear()

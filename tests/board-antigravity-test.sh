@@ -12,6 +12,7 @@ from pullman.drivers import Drivers
 from pullman.agent_driver import log_path, save_meta, EventLog
 from pullman.agent_driver import AgentDriver, AgentError, WrongTurn, deliver
 from pullman.antigravity_driver import AntigravityDriver
+from unittest.mock import patch
 
 home = Path.home().resolve()
 state.adopt(home / "state")
@@ -143,7 +144,7 @@ for ends, status in ((AntigravityDriver.stop, "interrupted"), (lambda d: d._proc
         assert turns == [status] * prompted and d.history()[-1].get("state") == "exited", d.history()
 
 for ends in (AntigravityDriver.stop, lambda d: d._proc.kill()):
-    d = make("quit", "ended")
+    d = make("quit", "full")
     d.open(home)
     try:
         d.steer("no turn yet")
@@ -158,9 +159,10 @@ for ends in (AntigravityDriver.stop, lambda d: d._proc.kill()):
         raise AssertionError("took a message during a turn")
     except AgentError as exc:
         assert "during a turn" in str(exc), exc
-    ends(d)
-    d._reader.join(5)
-    d._proc.wait(10)
+    with patch.object(d.log, "_keep", side_effect=OSError()):
+        ends(d)
+        d._reader.join(5)
+        d._proc.wait(10)
     assert d.state() == "exited" and not d._turn, (d.state(), d._turn)
     try:
         deliver(d, "too late")
@@ -264,6 +266,20 @@ for name, folders in (
     again = opened(Drivers({"antigravity": options("resume")}).reattach(name))
     assert again == ["session/resume", folders], again
 del os.environ["AGY_ROOTS"]
+
+# A board restarted on a full disk rejoins, even when its log ends in a line cut short.
+save_meta("full-disk", {"agent": "antigravity", "conversation": "antigravity:conv-17", "cwd": str(home)})
+log = EventLog(log_path("full-disk"))
+log.append("full-disk", "state", {"state": "idle"})
+with log.path.open("a") as out:
+    out.write('{"seq": 2, "type": "no')
+with patch.object(EventLog, "_keep", side_effect=OSError()), patch.object(agent_driver, "write_json", side_effect=OSError()):
+    d = AntigravityDriver.reattach("full-disk", **options("resume"))
+    assert d.state() == "idle", d.history()
+d.stop()
+events = agent_driver.read_events(log.path)
+assert [(e["seq"], e["state"]) for e in events] == [(1, "idle"), (2, "exited"), (3, "starting"), (4, "idle"), (5, "exited")], events
+assert agent_driver.load_meta("full-disk")["model"] == "antigravity:neon"
 
 # Simulate a crash with a permission still open. Rejoin without a new prompt.
 log = EventLog(log_path("allow"))

@@ -20,8 +20,8 @@ _lock = threading.Lock()
 CHAT_IDLE_SECONDS = 15 * 60
 
 
-# Each log's summary with the modification time and size it was read at.
-_summaries: dict[Path, tuple[tuple[int, int], tuple[str, str, int, float]]] = {}
+# Each log's summary with the modification time, size and newest held event it was read at.
+_summaries: dict[Path, tuple[tuple[int, int, int], tuple[str, str, int, float]]] = {}
 
 
 def _summary(path: Path) -> tuple[str, str, int, float]:
@@ -30,7 +30,7 @@ def _summary(path: Path) -> tuple[str, str, int, float]:
     words = []
     replies = set()
     at = 0.0
-    for event in agent_driver.read_events(path):
+    for event in agent_driver.LiveTail(path).read():
         if event.get("type") == "queued" and not title:
             for message in event.get("messages", []):
                 if message.get("item") is None:
@@ -61,9 +61,10 @@ def questions(drivers, query: str = "") -> list[dict]:
         parsed = sessions.parse_name(name)
         if not parsed or parsed[1] not in (sessions.QUESTION_KIND, sessions.ASK_KIND):
             continue
+        newest = agent_driver.newest_held(path)
         try:
             stat = path.stat()
-            stamp = (stat.st_mtime_ns, stat.st_size)
+            stamp = (stat.st_mtime_ns, stat.st_size, newest)
             held = _summaries.get(path)
             if held is None or held[0] != stamp:
                 held = _summaries[path] = (stamp, _summary(path))

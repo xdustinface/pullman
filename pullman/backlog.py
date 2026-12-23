@@ -34,6 +34,10 @@ BACKLOG_DIR: Path | None = None
 # from its own thread.
 _lock = threading.Lock()
 _sending: dict[str, str] = {}
+# Sent rows whose move the disk did not take yet, by subject and id. Without them a prompt that
+# was sent would still read as queued, and go out again after every turn.
+_unsaved: dict[str, dict[str, dict]] = {}
+SAVE_RETRY = 5.0
 
 
 def _locked(change):
@@ -81,10 +85,17 @@ def load(subject: str) -> dict:
     `held` stops the queue from sending by itself when a turn ends.
     """
     subject = clean_subject(subject)
+    # Taken before the read, so a save in between cannot bring a sent prompt back.
+    unsaved = dict(_unsaved.get(subject, {}))
     raw = read_state(_path(subject), dict)
+    items = _rows(raw.get("items"), MAX_ITEMS)
+    sent = _rows(raw.get("sent"), MAX_SENT, sent=True)
+    for item in items:
+        if item["id"] in unsaved:
+            sent.insert(0, unsaved[item["id"]])
     return {
-        "items": _rows(raw.get("items"), MAX_ITEMS),
-        "sent": _rows(raw.get("sent"), MAX_SENT, sent=True),
+        "items": [item for item in items if item["id"] not in unsaved],
+        "sent": sent[:MAX_SENT],
         "held": raw.get("held") is True,
     }
 
@@ -115,6 +126,23 @@ def _save(subject: str, data: dict) -> None:
     path = _path(subject)
     path.parent.mkdir(parents=True, exist_ok=True)
     write_json(path, data, pretty=True)
+    _unsaved.pop(subject, None)
+
+
+def _save_later(subject: str) -> None:
+    retry = threading.Timer(SAVE_RETRY, _save_unsaved, (subject,))
+    retry.daemon = True
+    retry.start()
+
+
+@_locked
+def _save_unsaved(subject: str) -> None:
+    if subject not in _unsaved:
+        return
+    try:
+        _save(subject, load(subject))
+    except (OSError, UnreadableState):
+        _save_later(subject)
 
 
 @_locked
@@ -225,7 +253,7 @@ def mark_sent(subject: str, item_id: str, receipt: dict | None = None) -> dict |
 
     Taken by id rather than from the top, so a reorder during the send never retires a
     prompt that was not sent. Call it only after the send succeeded, or a failed send
-    loses the prompt.
+    loses the prompt. A move the disk does not take is kept in memory and saved later.
     """
     subject = clean_subject(subject)
     data = load(subject)
@@ -240,7 +268,13 @@ def mark_sent(subject: str, item_id: str, receipt: dict | None = None) -> dict |
                 sent[key] = receipt[key]
     data["sent"].insert(0, sent)
     data["sent"] = data["sent"][:MAX_SENT]
-    _save(subject, data)
+    try:
+        _save(subject, data)
+    except OSError:
+        waiting = subject in _unsaved
+        _unsaved.setdefault(subject, {})[item_id] = sent
+        if not waiting:
+            _save_later(subject)
     return item
 
 
@@ -307,5 +341,6 @@ def prune(reachable_cards: set[str]) -> list[str]:
             path.unlink()
         except OSError:
             continue
+        _unsaved.pop(path.stem, None)
         dropped.append(path.stem)
     return dropped

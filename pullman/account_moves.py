@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import agents, attention, conversations, sessions, todos
-from .agent_driver import BUSY_STATES, is_number, last_turn
+from .agent_driver import BUSY_STATES, is_number, last_turn, newest_held
 from .providers import write_json
 from .providers.processes import subtree_pids
 
@@ -458,8 +458,9 @@ class TurnError(NamedTuple):
     limit: bool
 
 
-# Each transcript's last answer, keyed by path and holding its size and change time.
-_error_seen: dict[str, tuple[tuple[int, int], TurnError | None]] = {}
+# Each transcript's last answer, keyed by path and holding its size, its change time and the
+# newest event held for it.
+_error_seen: dict[str, tuple[tuple[int, int, int], TurnError | None]] = {}
 
 
 def last_error(path: Path, agent: str = agents.CLAUDE, log: bool = False) -> TurnError | None:
@@ -468,13 +469,14 @@ def last_error(path: Path, agent: str = agents.CLAUDE, log: bool = False) -> Tur
     `path` is a Claude transcript, or a Codex rollout when `agent` is Codex. With `log` it is a
     driver session's event log, of either agent. Counts only when the error is the
     conversation's last word, so an answer after it clears it. Remembered per file until it
-    changes.
+    or the events held for it change.
     """
+    held = newest_held(path) if log else 0
     try:
         stat = path.stat()
     except OSError:
         return None
-    key = (stat.st_size, stat.st_mtime_ns)
+    key = (stat.st_size, stat.st_mtime_ns, held)
     seen = _error_seen.get(str(path))
     if seen is not None and seen[0] == key:
         return seen[1]

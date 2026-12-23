@@ -36,6 +36,7 @@ from .agent_driver import (
     EventLog,
     JsonLines,
     Listener,
+    LiveTail,
     Pipe,
     Replies,
     WriteCut,
@@ -43,6 +44,7 @@ from .agent_driver import (
     check_level,
     checked_session,
     code_changed,
+    copy_unsaved_meta,
     counted_change,
     drain,
     end_child,
@@ -53,10 +55,10 @@ from .agent_driver import (
     lock_path,
     log_path,
     question_option,
-    read_events,
     ready,
     save_meta,
     settle_exited,
+    shared_log,
     skill_entry,
     socket_path,
     start_child,
@@ -573,7 +575,7 @@ class ClaudeSession(Emitter):
         # A reply already under way can still come from the model before.
         self._pick_runs = False
         self._picked = True
-        self._save()
+        self._resave()
 
     def set_effort(self, effort: str | None) -> None:
         # Claude answers success for a level it does not know and keeps the one before.
@@ -586,7 +588,7 @@ class ClaudeSession(Emitter):
         self.effort = effort or None
         self._effort_runs = False
         self._effort_picked = True
-        self._save()
+        self._resave()
 
     def set_mode(self, mode: dict) -> None:
         mode = check_mode(mode)
@@ -596,7 +598,7 @@ class ClaudeSession(Emitter):
         if self._alive():
             self._control({"subtype": "set_permission_mode", "mode": mode["permission_mode"]})
         self.mode = mode
-        self._save()
+        self._resave()
 
     def models(self) -> list[dict]:
         return _models(self.info)
@@ -758,7 +760,7 @@ class ClaudeSession(Emitter):
         same = meta.get("conversation") == conversation and meta.get(key) == value
         return same and bool(meta.get(f"{key}_picked"))
 
-    def _save(self) -> None:
+    def _save(self, keep: bool = False) -> None:
         if self.conversation is None:
             return
         save_meta(
@@ -773,6 +775,7 @@ class ClaudeSession(Emitter):
                 **({"model_picked": True} if self._picked else {}),
                 **({"effort_picked": True} if self._effort_picked else {}),
             },
+            keep=keep,
         )
 
     # -- the transcript ---------------------------------------------------------
@@ -1015,7 +1018,7 @@ class ClaudeSession(Emitter):
             mode = message.get("permissionMode")
             if mode in config.PERMISSION_MODES and mode != self.mode.get("permission_mode"):
                 self.mode = {"permission_mode": mode}
-                self._save()
+                self._resave()
         elif subtype == "task_started":
             task, item = message.get("task_id"), message.get("tool_use_id")
             if isinstance(task, str) and isinstance(item, str):
@@ -1166,7 +1169,7 @@ class ClaudeSession(Emitter):
             self._picked = self._picked and not self._pick_runs
             self._effort_picked = self._effort_picked and not self._effort_runs
             self._pick_runs = self._effort_runs = False
-            self._save()
+            self._resave()
         # Claude sends a message's blocks one line each, all with the usage of the request, which
         # is how full the context is. A subagent's requests fill a context of its own.
         if not parent and msg not in self._blocks and isinstance(message.get("usage"), dict):
@@ -1724,13 +1727,16 @@ class ClaudeDriver:
     def set_model(self, model: str | None) -> None:
         check_model(model)
         self._call("set_model", model=model)
+        self._read_unsaved()
 
     def set_effort(self, effort: str | None) -> None:
         self._call("set_effort", effort=effort)
+        self._read_unsaved()
 
     def set_mode(self, mode: dict) -> None:
         check_mode(mode)
         self._call("set_mode", mode=mode)
+        self._read_unsaved()
 
     def models(self) -> list[dict]:
         if self._sock is not None:
@@ -1760,7 +1766,7 @@ class ClaudeDriver:
             raise AgentError(f"the Claude host of {self.session} did not exit")
 
     def history(self, after: int = 0) -> list[dict]:
-        return read_events(log_path(self.session), after)
+        return LiveTail(log_path(self.session)).read(after)
 
     def state(self) -> str:
         return self._state
@@ -1906,7 +1912,19 @@ class ClaudeDriver:
             return False
         self._info = info
         self.conversation = info.get("conversation")
+        self._copy_unsaved(info)
         return True
+
+    def _read_unsaved(self) -> None:
+        """Copies the settings the host could not save, so the board does not read the old ones."""
+        # The host already took the setting, so a failure here must not read as a refusal.
+        with contextlib.suppress(AgentError):
+            self._copy_unsaved(self._call("info"))
+
+    def _copy_unsaved(self, message: dict) -> None:
+        # A host on older code sends no `unsaved`.
+        if unsaved := message.get("unsaved"):
+            copy_unsaved_meta(self.session, *unsaved)
 
     def _call(self, command: str, on_reply=None, **args):
         """Sends `command` to the host and returns its answer. A refusal raises `AgentError`."""
@@ -1956,8 +1974,16 @@ class ClaudeDriver:
         if sock is not self._sock:
             # A line still in flight on a connection `detach` dropped.
             return
-        event = message.get("event")
+        self._copy_unsaved(message)
+        event, held = message.get("event"), message.get("held")
+        log = shared_log(log_path(self.session))
+        if isinstance(held, list):
+            log.copy(held)
         if isinstance(event, dict):
+            if held is None:
+                # The host has written everything up to this event.
+                with log.lock:
+                    log.written(event.get("seq", 0))
             if event.get("type") == "state":
                 self._state = event.get("state") or self._state
             if self.listener is not None:

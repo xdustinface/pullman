@@ -148,8 +148,8 @@ class AntigravityDriver(Emitter):
         if meta.get("agent") != cls.agent or not meta.get("conversation") or not meta.get("cwd"):
             raise AgentError("No saved Antigravity session")
         kwargs.setdefault("folder", meta.get("folder"))
-        settle_exited(session)
-        log_starting(session)
+        settle_exited(session, hold=True)
+        log_starting(session, hold=True)
         driver = cls(session, **kwargs)
         driver.open(Path(meta["cwd"]), meta["conversation"], meta.get("model"))
         return driver
@@ -271,13 +271,16 @@ class AntigravityDriver(Emitter):
                         "mode": {},
                         **({"folder": self._folder} if self._folder else {}),
                     },
+                    # Only a new conversation's id would be lost with the settings.
+                    keep=conversation is not None,
                 )
             self._set_state("idle")
             self._reader = threading.Thread(target=self._follow, daemon=True)
             self._reader.start()
             return cid
         except ConversationMissing:
-            save_meta(self.session, {**load_meta(self.session), "missing": conversation})
+            meta = {**load_meta(self.session), "missing": conversation}
+            save_meta(self.session, meta, keep=True)
             raise
         except (ValueError, TypeError, AttributeError, OSError) as exc:
             raise AgentError("Antigravity did not finish session setup") from exc

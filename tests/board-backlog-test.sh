@@ -347,6 +347,40 @@ echo "$out" | contains "^names rocket-work-abc123 rocket-pr-77" \
     || fail "names: $out"
 
 echo
+echo "== a prompt the agent took is sent once, even while the disk is full =="
+out=$(py "
+import json, time, types
+from unittest.mock import patch
+import pullman.actions.work as work
+from pullman import backlog
+heard = []
+driver = types.SimpleNamespace(state=lambda: 'idle', send=lambda text: heard.append(text) or {'turn': 't' + str(len(heard))})
+drivers = types.SimpleNamespace(running=lambda name: driver, rejoining=lambda name: False, touch=lambda name: None)
+s = 'pr-9'
+backlog.SAVE_RETRY = 0.05
+for text in ('one', 'two', 'three'):
+    backlog.add(s, text)
+with patch.object(backlog, 'write_json', side_effect=OSError('No space left on device')) as tries:
+    assert work._backlog_run(s, False, drivers).ok and work._backlog_run(s, False, drivers).ok
+    kept = backlog.load(s)
+    assert heard == ['one', 'two'], heard
+    assert [i['prompt'] for i in kept['items']] == ['three'] and backlog.counts() == {s: 1}, kept
+    assert [(i['prompt'], i['turn']) for i in kept['sent']] == [('two', 't2'), ('one', 't1')], kept
+    end = time.time() + 10
+    while tries.call_count < 4 and time.time() < end:
+        time.sleep(0.02)
+while backlog._unsaved and time.time() < end:
+    time.sleep(0.02)
+stored = json.loads(backlog._path(s).read_text())
+assert not backlog._unsaved and stored == kept, stored
+backlog.restore_sent(s, kept['sent'][0]['id'])
+assert [i['prompt'] for i in backlog.load(s)['items']] == ['two', 'three']
+print('once')
+" full-disk)
+[ "$out" = "once" ] \
+    && pass "it stays in the sent list with its turn, and the file catches up by itself" || fail "full disk: $out"
+
+echo
 echo "== a driven session takes its top prompt by itself after a completed turn =="
 out=$(py "
 import time

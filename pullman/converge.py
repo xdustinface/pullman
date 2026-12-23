@@ -31,8 +31,10 @@ from .agent_driver import (
     checked_session,
     deliver,
     dispatch,
+    load_record,
+    save_record,
 )
-from .providers import UnreadableState, read_state, run_bytes, write_json
+from .providers import run_bytes
 from .providers.worktrees import tree_hash
 from .workflow_run import (
     CONVERGE_BUDGET,
@@ -41,7 +43,6 @@ from .workflow_run import (
     STOPPED_BY_USER,
     WorkflowRun,
     _norm,
-    read_json,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -124,11 +125,16 @@ def hosted(session, conversation) -> dict:
 
     Raises `AgentError` when the record cannot be read.
     """
-    try:
-        saved = read_state(record_path(session), dict)
-    except UnreadableState as exc:
-        raise AgentError(str(exc)) from exc
+    saved = load_record(record_path(session))
     return saved if saved.get("conversation") == conversation else {}
+
+
+def last_record(session) -> dict:
+    """Returns the saved record of the last workflow in `session`, or {} without a readable one."""
+    try:
+        return load_record(record_path(session))
+    except AgentError:
+        return {}
 
 
 def stop_roles(roles, root, worker, notice):
@@ -164,8 +170,7 @@ def clear_roles(session, root, worker, force=False):
     Raises `RolesLeft` when one may still run. `force` accepts only roles an earlier refusal
     named, since it can also be the consent to end a busy session. Those stay recorded.
     """
-    path = record_path(session)
-    saved = read_json(path)
+    saved = last_record(session)
     if not saved.get("roles"):
         return
     named = saved.pop("named", [])
@@ -174,7 +179,7 @@ def clear_roles(session, root, worker, force=False):
     refused = bool(left) and not (force and all(role in named for role in left))
     if refused:
         saved["named"] = left
-    write_json(path, saved)
+    save_record(record_path(session), saved)
     if refused:
         why = ", ".join(dict.fromkeys(str(reason).rstrip(".") for reason in reasons))
         raise RolesLeft(
@@ -215,16 +220,16 @@ class Host:
             if not self.saved:
                 return
         else:
-            self.path.parent.mkdir(exist_ok=True)
             # The user accepted the roles `clear_roles` could not stop.
-            roles = read_json(self.path).get("roles") or []
+            roles = last_record(self.parent.session).get("roles") or []
             self.saved = {"conversation": conversation, "run": uuid.uuid4().hex, "roles": roles}
-            write_json(self.path, self.saved)
+            save_record(self.path, self.saved)
         if self.saved.get("stop") == "running":
             # A board restart loses the JS process. Never rerun a fixer on reconnect.
-            self.saved["roles"] = self.stop_roles(self.saved.get("roles") or [])
-            self.saved["stop"] = "interrupted"
-            write_json(self.path, self.saved)
+            roles = self.stop_roles(self.saved.get("roles") or [])
+            # If the board stops before the disk has space, the next attach stops the roles and
+            # posts the notice again. The run stays closed.
+            self.save(roles=roles, stop="interrupted")
             self.close_lost()
             self.notice(RESTARTED)
         self.parent.converge = self
@@ -258,12 +263,18 @@ class Host:
 
         return stop_roles(roles, self.root, worker, notice)
 
+    def save(self, **changes):
+        """Saves `changes` to the record. While the disk is full, they are kept and retried."""
+        with self.lock:
+            self.saved.update(changes)
+            save_record(self.path, self.saved, keep=True)
+
     def record_role(self, role, *, running):
         """Saves whether `role` runs, so the next board can stop it after a crash."""
         with self.lock:
             roles = self.saved.setdefault("roles", [])
             (roles.append if running else roles.remove)(role)
-            write_json(self.path, self.saved)
+            save_record(self.path, self.saved)
 
     def refuse_left(self):
         """Raises `RolesLeft` when a role this run left behind still cannot be stopped.
@@ -276,7 +287,7 @@ class Host:
             return
         left = self.stop_roles(own)
         self.saved["roles"] = [role for role in roles if role not in own or role in left]
-        write_json(self.path, self.saved)
+        save_record(self.path, self.saved)
         if left:
             raise RolesLeft(
                 "An agent of this run could not be stopped and may still be editing the worktree. "
@@ -353,7 +364,7 @@ class Host:
         """Sends the prologue. `base` is the PR's base branch as the board read it, when it has."""
         if base:
             saved = {**self.saved, "base": f"origin/{base}"}
-            write_json(self.path, saved)
+            save_record(self.path, saved)
             self.saved = saved
         example = json.dumps({"base": self.saved.get("base", "origin/main")})
         self.parent.send(f"""Run Pullman Converge for PR #{self.pr} in this worktree.
@@ -581,7 +592,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         if self.saved:
             # Written first, so a run that could not be saved never blocks the next attempt.
             saved = {**self.saved, "args": args, "stop": "running", "report": None}
-            write_json(self.path, saved)
+            save_record(self.path, saved)
             self.saved = saved
         self.current = []
         self.flow = WorkflowRun(
@@ -636,7 +647,9 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             if result and result["stop"] == "gate-blocked":
                 while self.current and self.current[-1]["label"].startswith("gate:"):
                     self.current.pop()
-            self.saved.update(
+            # If the board stops before the disk has space, the next one reads the finished run as
+            # interrupted.
+            self.save(
                 elapsed=self.flow.earlier + self.flow.ended - self.flow.started,
                 args=args,
                 cache=self.current,
@@ -646,7 +659,6 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 # Kept until the agent has it, so a board restart does not lose the result.
                 report=result if status == "completed" else None,
             )
-            write_json(self.path, self.saved)
         if status == "completed":
             self.report(result, args)
 
@@ -888,8 +900,8 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
     def reported(self):
         """Forgets the saved result once the agent has it, or it no longer applies."""
         if self.saved:
-            self.saved["report"] = None
-            write_json(self.path, self.saved)
+            # If the board stops before the disk has space, the next one can send the report again.
+            self.save(report=None)
 
     def report(self, result, args):
         """Sends the `result` of a run on `args` once the agent runs no turn.

@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import copy
 import difflib
 import fcntl
+import itertools
 import json
 import math
 import os
@@ -21,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import weakref
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -55,6 +58,8 @@ EVENTS = (
     "tasks",
     "queued",
 )
+# The events that stream a message or an output piece by piece.
+PIECES = ("message.delta", "tool.output")
 COMMANDS = (
     "send",
     "steer",
@@ -372,20 +377,223 @@ def meta_path(session: str) -> Path:
     return agents_dir() / f"{checked_session(session)}.json"
 
 
-def save_meta(session: str, meta: dict) -> None:
+# How long a write the disk refused waits before it is tried again.
+HELD_RETRY = 5.0
+
+# The records the disk has not taken yet, by path, each with the `file_stamp` of the file it
+# replaces. Once that file changes or goes, the record is outdated.
+_unsaved: dict[Path, tuple[str, dict]] = {}
+# The same from a Claude host, which alone writes them, so an older copy never replaces newer ones.
+_copied: dict[Path, tuple[str, dict]] = {}
+_unsaved_lock = threading.Lock()
+
+
+def save_record(path: Path, record: dict, *, keep: bool = False) -> None:
+    """Writes `record` to `path`, in place of any older one still to be written.
+
+    With `keep`, a record the disk does not take is kept in memory and written later instead of
+    raising `OSError`.
+    """
+    with _unsaved_lock:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_json(path, record, pretty=True)
+        except OSError:
+            if not keep:
+                raise
+            waiting = path in _unsaved
+            _unsaved[path] = file_stamp(path), copy.deepcopy(record)
+            if not waiting:
+                _save_later(path)
+        else:
+            _unsaved.pop(path, None)
+
+
+def _save_later(path: Path) -> None:
+    retry = threading.Timer(HELD_RETRY, _save_unsaved, (path,))
+    retry.daemon = True
+    retry.start()
+
+
+def _save_unsaved(path: Path) -> None:
+    with _unsaved_lock:
+        record = _kept(path, _unsaved)
+        if record is not None:
+            try:
+                write_json(path, record, pretty=True)
+            except OSError:
+                _save_later(path)
+                return
+        _unsaved.pop(path, None)
+
+
+def _kept(path: Path, kept: dict[Path, tuple[str, dict]]) -> dict | None:
+    """Returns the record in `kept` still to be written. The caller holds `_unsaved_lock`."""
+    stamp, record = kept.get(path, ("", None))
+    return record if file_stamp(path) == stamp else None
+
+
+def load_record(path: Path) -> dict:
+    """Returns what `save_record` last took for `path`, or an empty dict without a file.
+
+    Raises `AgentError` when the file cannot be read.
+    """
+    with _unsaved_lock:
+        kept = _kept(path, _unsaved) or _kept(path, _copied)
+    if kept is not None:
+        return copy.deepcopy(kept)
+    try:
+        return read_state(path, dict)
+    except UnreadableState as exc:
+        raise AgentError(str(exc)) from exc
+
+
+def save_meta(session: str, meta: dict, *, keep: bool = False) -> None:
     """Records what a reattach needs: the agent, its conversation, directory, model, effort and
-    mode."""
+    mode. `keep` is as in `save_record`."""
+    save_record(meta_path(session), meta, keep=keep)
+
+
+def unsaved_meta(session: str) -> tuple[str, dict] | None:
+    """Returns the settings this process still has to write and the `file_stamp` of the file they
+    replace, or None when that file is current."""
     path = meta_path(session)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    write_json(path, meta, pretty=True)
+    with _unsaved_lock:
+        if _kept(path, _unsaved) is None:
+            return None
+        return _unsaved[path]
+
+
+def copy_unsaved_meta(session: str, stamp: str, meta: dict) -> None:
+    """Lets `load_meta` return what `unsaved_meta` gave in the session's Claude host."""
+    with _unsaved_lock:
+        _copied[meta_path(session)] = stamp, meta
 
 
 def load_meta(session: str) -> dict:
     """Returns what `save_meta` recorded, or an empty dict for a session never opened."""
-    try:
-        return read_state(meta_path(session), dict)
-    except UnreadableState as exc:
-        raise AgentError(str(exc)) from exc
+    return load_record(meta_path(session))
+
+
+# How many events a log holds while the disk takes none, and how many bytes of them. The newest
+# event always stays, even when it is larger. The limit is well below `MESSAGE_LIMIT`, since a
+# Claude host sends all it holds in one message.
+HELD_EVENTS = 10_000
+HELD_BYTES = 16 * 1024 * 1024
+# The part of each limit that dropping events leaves in use, so not every next event drops more.
+HELD_KEPT = 0.9
+
+
+class _LogState:
+    """What all users of the log at one path share. `lock` guards the rest and the file."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        # The highest number given to an event, held ones included.
+        self.seq = 0
+        # The events the disk has not taken, oldest first. For a Claude session the board keeps
+        # copies here of those the host holds.
+        self.held: collections.deque[dict] = collections.deque()
+        # The bytes of each held event by its `seq`, and of all of them.
+        self.sizes: dict[int, int] = {}
+        self.bytes = 0
+        # The last notice that events were lost, and how many it counts.
+        self.notice: dict = {}
+        self.lost = 0
+        self.retry: threading.Timer | None = None
+        # Whether the file ends in a line cut short, which the next event must not extend.
+        self.torn = False
+
+    def hold(self, event: dict) -> None:
+        """Keeps an event the disk has not taken, and drops others past the limits.
+
+        The caller holds `lock`.
+        """
+        self.held.append(event)
+        self.sizes[event["seq"]] = len(json.dumps(event))
+        self.bytes += self.sizes[event["seq"]]
+        _holding.add(self)
+        if len(self.held) > HELD_EVENTS or self.bytes > HELD_BYTES:
+            self._make_room()
+
+    def _make_room(self) -> None:
+        """Drops held events until the rest are within the limits. The newest always stays.
+
+        Pieces that a later event holds whole go first, which loses nothing. Then go the other
+        pieces, and last the oldest events. A notice takes the place of the newest one lost.
+        """
+        kept = trimmed_history(self.held, logged=0)
+        count, size = len(kept), sum(self.sizes[event["seq"]] for event in kept)
+        gone: dict[int, dict] = {}
+        if count > HELD_EVENTS or size > HELD_BYTES:
+            pieces = [event for event in kept[:-1] if event["type"] in PIECES]
+            others = [event for event in kept[:-1] if event["type"] not in PIECES]
+            for event in pieces + others:
+                if count <= HELD_KEPT * HELD_EVENTS and size <= HELD_KEPT * HELD_BYTES:
+                    break
+                if event is not self.notice:
+                    gone[event["seq"]] = event
+                    count, size = count - 1, size - self.sizes[event["seq"]]
+        if gone:
+            earlier = [event for event in kept if event is self.notice]
+            self.lost = len(gone) + (self.lost if earlier else 0)
+            gone.update((event["seq"], event) for event in earlier)
+            last = gone.pop(max(gone))
+            self.notice = {key: last[key] for key in ("seq", "at", "session")}
+            text = f"Events lost because the disk stayed full: {self.lost:,}."
+            self.notice.update(type="notice", level="warning", text=text)
+            self.sizes[last["seq"]] = len(json.dumps(self.notice))
+            kept = [
+                self.notice if event is last else event
+                for event in kept
+                if event["seq"] not in gone
+            ]
+        self.held = collections.deque(kept)
+        self.sizes = {event["seq"]: self.sizes[event["seq"]] for event in kept}
+        self.bytes = sum(self.sizes.values())
+
+    def written(self, seq: int) -> None:
+        """Lets go of the held events up to `seq`, which the file has. The caller holds `lock`."""
+        while self.held and self.held[0]["seq"] <= seq:
+            self.bytes -= self.sizes.pop(self.held.popleft()["seq"])
+        if not self.held:
+            _holding.discard(self)
+
+    def copy(self, events: list[dict]) -> None:
+        """Keeps copies of `events`, which the session's Claude host holds."""
+        with self.lock:
+            for event in events:
+                if not self.held or event["seq"] > self.held[-1]["seq"]:
+                    self.hold(event)
+                    self.seq = max(self.seq, event["seq"])
+
+    def after(self, seq: int) -> list[dict] | None:
+        """Returns the held events numbered above `seq`, or None when no event is held at all."""
+        with self.lock:
+            if not self.held:
+                return None
+            newer = itertools.takewhile(lambda event: event["seq"] > seq, reversed(self.held))
+            return list(newer)[::-1]
+
+
+# The state of each log in use, by its resolved path.
+_log_states: weakref.WeakValueDictionary[Path, _LogState] = weakref.WeakValueDictionary()
+_log_states_lock = threading.Lock()
+# The states that hold events, kept here so none is lost with the last user of its log.
+_holding: set[_LogState] = set()
+
+
+def shared_log(path: Path) -> _LogState:
+    """Returns the state this process shares for the log at `path`."""
+    with _log_states_lock:
+        return _log_states.setdefault(path.resolve(), _LogState())
+
+
+def newest_held(path: Path) -> int:
+    """Returns the `seq` of the newest event held for the log at `path`, or 0 for none."""
+    shared = shared_log(path)
+    with shared.lock:
+        return shared.held[-1]["seq"] if shared.held else 0
 
 
 class EventLog:
@@ -393,46 +601,94 @@ class EventLog:
 
     Opening an existing log continues its numbering, so a restarted board appends after the
     history it replays. A line cut short by a crash is skipped on read and never extended.
+    Every `EventLog` a process opens on one path numbers and holds its events together, so a
+    session opened again never reuses the numbers of events still held.
     """
 
     def __init__(self, path: Path):
         self.path = Path(path)
-        self._lock = threading.Lock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.seq = 0
-        torn = False
-        try:
-            raw = self.path.read_bytes()
-        except FileNotFoundError:
-            raw = b""
-        if raw and not raw.endswith(b"\n"):
-            torn = True
-        for event in _parse_events(raw):
-            self.seq = max(self.seq, event["seq"])
-        if torn:
-            with self.path.open("ab") as out:
-                out.write(b"\n")
+        self._shared = shared_log(self.path)
+        with self._shared.lock:
+            try:
+                raw = self.path.read_bytes()
+            except FileNotFoundError:
+                raw = b""
+            # A Claude host in another process may have written the file since the last open.
+            logged = max((event["seq"] for event in _parse_events(raw)), default=0)
+            self._shared.seq = max(self._shared.seq, logged)
+            self._shared.written(logged)
+            self._shared.torn = bool(raw) and not raw.endswith(b"\n")
 
-    def append(self, session: str, kind: str, fields: dict) -> dict:
+    @property
+    def seq(self) -> int:
+        return self._shared.seq
+
+    def append(self, session: str, kind: str, fields: dict, *, hold: bool = False) -> dict:
         """Numbers, stamps and writes one event, then returns it.
 
         An `at` in `fields` replaces the stamp, so an event read back from history keeps the
-        time it happened.
+        time it happened. With `hold`, an event the disk does not take is written later,
+        in order, instead of raising `OSError`.
         """
-        with self._lock:
-            self.seq += 1
-            event = {"seq": self.seq, "at": round(time.time(), 3), "session": session}
+        shared = self._shared
+        with shared.lock:
+            shared.seq += 1
+            event = {"seq": shared.seq, "at": round(time.time(), 3), "session": session}
             event["type"] = kind
             event.update(fields)
-            self._keep(event)
+            try:
+                self._write_held()
+                self._keep(event)
+            except OSError:
+                if not hold:
+                    raise
+                shared.hold(event)
+                self._retry_later()
             return event
 
+    def held_after(self, seq: int) -> list[dict] | None:
+        """Returns the held events numbered above `seq`, or None when no event is held at all."""
+        return self._shared.after(seq)
+
+    def _write_held(self) -> None:
+        shared = self._shared
+        while shared.held:
+            event = shared.held[0]
+            self._keep(event)
+            shared.written(event["seq"])
+
+    def _retry_later(self) -> None:
+        """Tries the held events again after `HELD_RETRY`. The caller holds the lock."""
+        if self._shared.retry is None:
+            self._shared.retry = threading.Timer(HELD_RETRY, self._try_again)
+            self._shared.retry.daemon = True
+            self._shared.retry.start()
+
+    def _try_again(self) -> None:
+        with self._shared.lock:
+            self._shared.retry = None
+            try:
+                self._write_held()
+            except OSError:
+                self._retry_later()
+
     def _keep(self, event: dict) -> None:
-        with self.path.open("a", encoding="utf-8") as out:
-            out.write(json.dumps(event, separators=(",", ":")) + "\n")
+        start = b"\n" if self._shared.torn else b""
+        line = memoryview(start + json.dumps(event, separators=(",", ":")).encode() + b"\n")
+        with self.path.open("ab", buffering=0) as out:
+            end = out.seek(0, os.SEEK_END)
+            try:
+                while line:
+                    line = line[out.write(line) :]
+            except OSError:
+                # The next event would otherwise continue the part that a full disk still took.
+                out.truncate(end)
+                raise
+        self._shared.torn = False
 
     def read(self, after: int = 0) -> list[dict]:
-        return read_events(self.path, after)
+        return LiveTail(self.path).read(after)
 
 
 class LogCopy(EventLog):
@@ -440,9 +696,10 @@ class LogCopy(EventLog):
 
     def __init__(self, path: Path):
         self.path = Path(path)
-        self._lock = threading.Lock()
-        self._events = read_events(self.path)
-        self.seq = max((event["seq"] for event in self._events), default=0)
+        # Never the state other logs of the path share, since their events go to the file.
+        self._shared = _LogState()
+        self._events = LiveTail(self.path).read()
+        self._shared.seq = max((event["seq"] for event in self._events), default=0)
 
     def _keep(self, event: dict) -> None:
         self._events.append(event)
@@ -467,8 +724,7 @@ def _parse_events(raw: bytes) -> list[dict]:
 def read_events(path: Path, after: int = 0) -> list[dict]:
     """Returns the logged events whose `seq` is above `after`, without opening the log to write.
 
-    Another process may own the log, and opening an `EventLog` would mend a torn last line that
-    is only half written.
+    Another process may own the log, so its last line can be only half written.
     """
     return LogTail(path).read(after)
 
@@ -504,6 +760,30 @@ class LogTail:
         return list(self.events(after))
 
 
+class LiveTail(LogTail):
+    """Reads like `LogTail`, and also takes the events the disk has not taken yet.
+
+    Each event is read once, though a held one reaches the file later.
+    """
+
+    def __init__(self, path: Path):
+        super().__init__(path)
+        self._shared = shared_log(self.path)
+        # The last event read, and the last one read before the file had it.
+        self._last = self._ahead = 0
+
+    def events(self, after: int = 0) -> Iterator[dict]:
+        # Taken before the file is read, so an event that leaves memory meanwhile is in the file.
+        held = self._shared.after(max(after, self._last)) or []
+        for event in super().events(max(after, self._ahead)):
+            self._last = max(self._last, event["seq"])
+            yield event
+        for event in held:
+            if event["seq"] > self._last:
+                self._last = self._ahead = event["seq"]
+                yield event
+
+
 # The most characters of a command's output a history holds. The page fetches the rest.
 OUTPUT_PREVIEW = 2000
 
@@ -527,7 +807,7 @@ def trimmed_history(events: Iterable[dict], logged: int | None = None) -> list[d
         key = (kind.partition(".")[0], event.get("item"))
         if kind in ("state", "notice", "turn.end"):
             begun.clear()
-        elif kind in ("tool.output", "message.delta"):
+        elif kind in PIECES:
             if key in begun:
                 pieces.setdefault(key, []).append(len(kept))
             begun.add(key)
@@ -548,6 +828,9 @@ def trimmed_history(events: Iterable[dict], logged: int | None = None) -> list[d
 
 def logged_output(path: Path, seq: int) -> str | None:
     """Returns the whole output the event numbered `seq` holds, or None when there is none."""
+    for event in shared_log(path).after(seq - 1) or []:
+        if event["seq"] == seq:
+            return event.get("output")
     mark = f'"seq":{seq},'.encode()
     try:
         with path.open("rb") as log:
@@ -566,14 +849,16 @@ TAIL_READ = 256 * 1024
 
 
 def last_turn(path: Path) -> list[dict]:
-    """Returns the logged events of the session's latest turn, from its `turn.start` on.
+    """Returns the logged and held events of the session's latest turn, from its `turn.start` on.
 
     Read from the end of the log, since a log grows long and its latest turn is near the end.
     """
+    # Taken before the file is read, so an event that leaves memory meanwhile is in the file.
+    held = shared_log(path).after(0) or []
     try:
         size = path.stat().st_size
     except OSError:
-        return []
+        size = 0
     span = TAIL_READ
     while True:
         start = max(0, size - span)
@@ -582,11 +867,13 @@ def last_turn(path: Path) -> list[dict]:
                 log.seek(start)
                 raw = log.read(size - start)
         except OSError:
-            return []
+            start, raw = 0, b""
         if start:
             # The first line read is cut off.
             raw = raw[raw.find(b"\n") + 1 :]
         events = _parse_events(raw[: raw.rfind(b"\n") + 1])
+        logged = events[-1]["seq"] if events else 0
+        events += [event for event in held if event["seq"] > logged]
         starts = [i for i, event in enumerate(events) if event.get("type") == "turn.start"]
         if starts:
             return events[starts[-1] :]
@@ -610,38 +897,45 @@ def last_state(events: list[dict]) -> str | None:
     return next((e.get("state") for e in reversed(events) if e.get("type") == "state"), None)
 
 
-def settle_exited(session: str, reason: str | None = None, wait: float = 0.0) -> None:
+def settle_exited(
+    session: str, reason: str | None = None, wait: float = 0.0, *, hold: bool = False
+) -> None:
     """Logs `exited` for a session whose process is gone, unless its log already ends so.
 
     `reason` is logged first as an error notice, even after an `exited` a stopped host logged
     itself. Does nothing while a Claude host holds the session's lock, since that host owns the
     log, after waiting up to `wait` seconds for it to exit.
+
+    `hold` is passed to `EventLog.append`. Never set it for Claude, since the next host numbers its
+    events from the file and would reuse the numbers of held ones.
     """
     held = _wait_for_lock(session, wait)
     if held is None:
         return
     with held:
-        last = last_state(read_events(log_path(session)))
+        log = EventLog(log_path(session))
+        # Read with its held events, so an `exited` the disk has not taken is not logged twice.
+        last = last_state(log.read())
         if last is None or (last == "exited" and not reason):
             return
-        log = EventLog(log_path(session))
         if reason:
-            log.append(session, "notice", {"level": "error", "text": reason})
+            log.append(session, "notice", {"level": "error", "text": reason}, hold=hold)
         if last != "exited":
-            log.append(session, "state", {"state": "exited"})
+            log.append(session, "state", {"state": "exited"}, hold=hold)
 
 
-def log_starting(session: str, prompt: str | None = None) -> None:
+def log_starting(session: str, prompt: str | None = None, *, hold: bool = False) -> None:
     """Logs `starting` for a session whose agent is about to start, and `prompt` as waiting for
-    it, unless a Claude host owns its log."""
+    it, unless a Claude host owns its log. `hold` is as for `settle_exited`."""
     held = hold_lock(lock_path(session))
     if held is None:
         return
     with held:
         log = EventLog(log_path(session))
-        log.append(session, "state", {"state": "starting"})
+        log.append(session, "state", {"state": "starting"}, hold=hold)
         if prompt:
-            log.append(session, "queued", {"messages": [{"item": None, "text": prompt}]})
+            waiting = {"messages": [{"item": None, "text": prompt}]}
+            log.append(session, "queued", waiting, hold=hold)
 
 
 def _wait_for_lock(session: str, wait: float):
@@ -712,9 +1006,14 @@ class Emitter:
             if self.listener:
                 self.listener(event)
             return event
-        event = self.log.append(self.session, kind, fields)
+        # A full disk must not stop the caller halfway through a change of state.
+        event = self.log.append(self.session, kind, fields, hold=True)
         self._notify(event)
         return event
+
+    def _resave(self) -> None:
+        """Saves what a reattach needs. A save the disk does not take is tried again later."""
+        self._save(keep=True)
 
     def _notify(self, event: dict) -> None:
         if self.listener is not None:

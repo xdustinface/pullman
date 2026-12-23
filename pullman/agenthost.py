@@ -9,7 +9,10 @@ line once it is up, `ready <conversation>` or `error: <reason>`, and exits once 
 
 Each message on the socket is one JSON object per line. The board sends `{"id", "command", ...}`
 and gets `{"id", "result"}` or `{"id", "error"}` back. `attach` subscribes the connection to the
-events, which then arrive as `{"event": ...}`.
+events, which then arrive as `{"event": ...}`. While the disk is full, `held` beside the event
+lists the events the log could not write since the last message. An `attach` is followed by a
+message with `held` alone when the log holds any. While the disk has not taken the session's
+settings, `unsaved` beside the event holds them.
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ from .agent_driver import (
     hold_lock,
     lock_path,
     socket_path,
+    unsaved_meta,
 )
 from .claude_driver import (
     CLAUDE_ARGV,
@@ -61,7 +65,8 @@ def _line(message: dict) -> bytes:
         return _line({"id": message.get("id"), "error": "the answer is too large to send"})
     event = {key: message["event"].get(key) for key in ("seq", "at", "session")}
     text = "An event was too large to show live. Reopen the session to read it."
-    return _line({"event": {**event, "type": "notice", "level": "warning", "text": text}})
+    notice = {**event, "type": "notice", "level": "warning", "text": text}
+    return _line({"event": notice, **({"held": [notice]} if "held" in message else {})})
 
 
 class _Client:
@@ -69,6 +74,8 @@ class _Client:
 
     def __init__(self, conn: socket.socket):
         self.conn = conn
+        # The last event sent as held.
+        self.held_seq = 0
         self.outbox: queue.Queue = queue.Queue(BACKLOG)
         self.writer = threading.Thread(target=self._write, daemon=True)
         self.writer.start()
@@ -134,11 +141,27 @@ class Host:
             client.writer.join(DRAIN_TIMEOUT)
 
     def broadcast(self, event: dict) -> None:
+        # Sent under the lock, so a client gets the held events in the order of the log.
         with self._lock:
-            subscribed = list(self._subscribed)
-        for client in subscribed:
-            if not client.put({"event": event}):
+            message = {"event": event}
+            # Claude changes some settings by itself, which the board never asked for.
+            if unsaved := unsaved_meta(self.session.session):
+                message["unsaved"] = unsaved
+            sent = {
+                client: client.put({**message, **self._held(client)}) for client in self._subscribed
+            }
+        for client, taken in sent.items():
+            if not taken:
                 self._forget(client)
+
+    def _held(self, client: _Client) -> dict:
+        """Returns the `held` part of the next message to `client`, empty when none is held."""
+        held = self.session.log.held_after(client.held_seq)
+        if held is None:
+            return {}
+        if held:
+            client.held_seq = held[-1]["seq"]
+        return {"held": held}
 
     def info(self) -> dict:
         session = self.session
@@ -154,6 +177,7 @@ class Host:
             "code": self.code,
             "commands": list(PAGE_COMMANDS),
             "home": str(restart.home()),
+            "unsaved": unsaved_meta(session.session),
         }
 
     def _accept(self) -> None:
@@ -208,6 +232,8 @@ class Host:
             with self._lock:
                 self._subscribed.add(client)
                 client.put({"id": message.get("id"), "result": self.info()})
+                if held := self._held(client):
+                    client.put(held)
             return _QUEUED
         if command == "info":
             return self.info()
