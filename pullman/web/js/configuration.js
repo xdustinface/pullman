@@ -1,3 +1,5 @@
+"use strict";
+
 // Only the server decides which keys and files this board can edit. Drafts last
 // across sections so related settings can be validated and saved together.
 const FILE_SECTIONS = {
