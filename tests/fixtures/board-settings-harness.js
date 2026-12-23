@@ -443,6 +443,13 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   openSettings("coordinator");
   check("and its Coordinator page keeps only the merge row",
     !pane().includes('data-job="coordinator"') && pane().includes("Coordinator merges"), pane());
+  const coordinatorUnset = () => nav().includes('<span>Coordinator</span><span class="aside">not set up</span>');
+  check("a board with a coordinator's merge setting is not tagged in the section list", !coordinatorUnset(), nav());
+  const { coordinator_merge } = STATE.settings;
+  delete STATE.settings.coordinator_merge;
+  renderSettings();
+  check("a board without a coordinator is tagged not set up", coordinatorUnset(), nav());
+  STATE.settings.coordinator_merge = coordinator_merge;
   SETTINGS_MORE = false;
   STATE.features = features;
   openSettings("appearance");

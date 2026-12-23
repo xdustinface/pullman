@@ -439,10 +439,10 @@ function settingsSections() {
     { id: "lanes", group: "Machine", label: "Build lanes", blurb: "How many builds may run at once on this machine.", rows: lanesRows() },
     { id: "general", group: "Repository", label: "General", blurb: "Permissions for your sessions in this repo.", rows: [promptsRow(null, s, now)] },
     { id: "coordinator", group: "Repository", label: "Coordinator", keywords: "merge agent",
-      blurb: "Only for you in this repo.", pane: () => `<div class="rows">${feature("coordinator") ? settingRow({
+      blurb: "Only for you in this repo.", rows: [...(feature("coordinator") ? [settingRow({
         id: "coordinator-model", label: "Next fresh conversation", help: "Running and resumed sessions keep their model.",
         control: jobSummary("coordinator", "repo") + '<button class="linkbtn" data-job="coordinator">Change in Models →</button>',
-      }) : ""}${merge}</div>` },
+      })] : []), merge] },
     ...(HOSTED ? barOrder().map(board => ({ ...repoPage(board, now), group: "Repo shortcuts" })) : []),
   ];
 }
