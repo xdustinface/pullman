@@ -311,6 +311,8 @@ def integrated(provider):
                 press(force=True)
             except ActionError as error:
                 assert error.retry and "could not be stopped" in str(error), error
+                # The card of a restart nobody pressed shows only the reason.
+                assert "Press again" in str(error) and "Press again" not in error.reason, error
             else:
                 raise AssertionError("started beside a role that could not be stopped")
             assert board.running(name) is None
@@ -671,7 +673,7 @@ def crashed(provider, disk_full=False):
         try:
             clear(force)
         except converge.RolesLeft as error:
-            assert "Press again" in str(error) and "another account" in str(error), error
+            assert "may still be editing" in str(error) and "another account" in str(error), error
         else:
             raise AssertionError("started beside a role that could not be stopped")
         saved = converge.hosted(parent.session, "c1")

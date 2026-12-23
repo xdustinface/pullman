@@ -273,8 +273,9 @@ def refuse_busy_replace(
         if driver is not None:
             behind = runs_behind(name, driver, drivers)
         else:
-            behind = engine.exists(name) and runs_under(
-                engine.launched(name)[1], session_agent(pr, kind)
+            behind = engine.exists(name) and (
+                subagents_wrote(name)
+                or runs_under(engine.launched(name)[1], session_agent(pr, kind))
             )
         if behind:
             why = "it still runs something in the background, which would stop"
@@ -696,7 +697,8 @@ def session_action(
         except sessions.SessionError as exc:
             raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
         except converge.RolesLeft as exc:
-            raise ActionError(str(exc), 409, retry=True) from exc
+            press = f"{exc} Press again to start a new one anyway."
+            raise ActionError(press, 409, retry=True, reason=str(exc)) from exc
         except AgentError as exc:
             raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
 

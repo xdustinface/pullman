@@ -874,6 +874,7 @@ echo "== replacing a busy session is refused, and can be insisted past =="
 
 # Replacing an idle session is silent, but a second press never silently ends a working run.
 out=$(py "
+import time
 import pullman.actions.common
 import pullman.actions.pr_sessions
 from pullman import actions
@@ -933,6 +934,9 @@ print('no table', act(Fake(kinds=['converge'], screen=resting)))
 table = [*at_rest, {'pid': 3, 'ppid': 2, 'command': '/bin/zsh -c npm run build'}]
 print('building', act(Fake(kinds=['converge'], screen=resting)))
 print('building forced', act(Fake(kinds=['converge'], screen=resting), force=True))
+table = at_rest
+actions.pr_sessions.conversations.subagents_written = lambda cid: time.time()
+print('subagent', act(Fake(kinds=['converge'], screen=resting)))
 ")
 echo "$out" | contains "^busy refused:#9's converge session is busy: it is working.*retry=True" \
 	&& pass "a working session is not replaced, and the refusal says it may be insisted past" \
@@ -954,6 +958,8 @@ echo "$out" | contains "^building refused:#9's converge session is busy: it stil
 	|| fail "building: $out"
 echo "$out" | contains "^no pid refused:.*in the background" && echo "$out" | contains "^no table refused:.*in the background" \
 	&& pass "nor is one whose processes cannot be read" || fail "unread processes: $out"
+echo "$out" | contains "^subagent refused:.*in the background.*retry=True" \
+	&& pass "nor is one whose subagent wrote its transcript lately" || fail "terminal subagent: $out"
 echo "$out" | contains "^building forced ok:converge" \
 	&& pass "and a second press ends the command with it" || fail "building forced: $out"
 
