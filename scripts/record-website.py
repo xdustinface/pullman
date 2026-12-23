@@ -91,7 +91,7 @@ WALL = {
 BRIGHT = ("rocket", "shop")
 
 
-def app_page(folder: Path) -> str:
+def app_page(folder: Path, extra_tab: str = "") -> str:
     """Writes the app's page with the sample repositories in it and returns its address."""
     scripts = "".join(
         f'<script src="{(DEMO / name).as_uri()}"></script>'
@@ -100,7 +100,7 @@ def app_page(folder: Path) -> str:
     html = (APP / "index.html").read_text()
     for before, added in (
         ("<head>", f'<base href="{APP.as_uri()}/">'),
-        ('<span class="tabdivider"', BRANCHES_TAB),
+        ('<span class="tabdivider"', extra_tab),
         ('<script src="js/boot.js">', scripts),
     ):
         if html.count(before) != 1:
@@ -205,7 +205,7 @@ if __name__ == "__main__":
         sys.exit(f"No such screen: {', '.join(sorted(unknown))}")
     with sync_playwright() as playwright, tempfile.TemporaryDirectory() as folder:
         chrome = playwright.chromium.launch(channel="chrome")
-        app = app_page(Path(folder))
+        app = app_page(Path(folder), BRANCHES_TAB)
         if screens := [name for name in wanted if name in SCREENS]:
             record_screens(chrome, app, screens)
         if "wall" in wanted:

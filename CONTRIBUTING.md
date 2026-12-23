@@ -41,14 +41,14 @@ With [uv](https://docs.astral.sh/uv/) and Google Chrome installed, run this from
 uv run scripts/record-readme.py
 ```
 
-The script runs Playwright in a fresh, offline Chrome session against the local fixture. It shows the busy queue with a successful GitHub refresh and normal memory pressure. No GitHub login, agent, or running board is needed. uv installs the recording tools in an isolated environment.
+The script opens the app in a headless Chrome and shows the sample repositories of [the website](website/README.md#updating-the-screens). No GitHub login, agent, or running board is needed. uv installs the recording tools in an isolated environment.
 
-Open [the still](assets/board.png) and [the loop](assets/tour.gif) before committing them. Follow demo PR #412 from the queue to the conversation, checks and search diff, then look for the Tasks tab. If a control moves, update the selectors and hold times in `TOUR` and run the same command again.
+Open [the still](assets/board.png) and [the loop](assets/tour.gif) before committing them. Follow the pointer from the merge queue to pull request #412 and its diff, on to the task that wrote it in the agent view and in the terminal, and over to the tasks of another repository. If a control moves, update the selectors and hold times in `TOUR` and run the same command again.
 
 For a video you can share separately, convert the recorded GIF with FFmpeg.
 
 ```sh
-ffmpeg -i assets/tour.gif -vf fps=30,format=yuv420p -c:v libx264 -crf 16 -movflags +faststart tour.mp4
+ffmpeg -i assets/tour.gif -vf "fps=30,crop=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p" -c:v libx264 -crf 16 -movflags +faststart tour.mp4
 ```
 
 ### Running a pull request on your own board

@@ -27,10 +27,10 @@ Pullman is an all-in-one AI development environment that runs on your own machin
 
 It works with **Claude Code**, **Codex** and **Google Antigravity**, on macOS and Linux. It is free and open source.
 
-![Pullman opens PR #412 from the merge queue, follows the conversation and checks, browses changed files, shows a Rust diff, and switches to Tasks.](assets/tour.gif)
+![A tour of Pullman. It opens pull request #412 from the merge queue, talks to its agent, reads the diff, follows the link to the task that wrote the code, shows that session as a conversation and in the terminal, and switches to the tasks of another repository.](assets/tour.gif)
 
 <p align="center">
-  <em>From the merge queue to the code behind paginated search.</em><br>
+  <em>From the merge queue to the code, and on to the session that wrote it.</em><br>
   <a href="assets/board.png">View a still image</a> ·
   <a href="#try-the-demo">Try the demo</a> ·
   <a href="https://pullman.dustinface.me">Website</a>
