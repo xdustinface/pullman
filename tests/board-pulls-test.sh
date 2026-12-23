@@ -31,7 +31,7 @@ print("where", q(q="ci in:body"), "|", q(q="IN:comments ci"), "|", q(q="login:in
 print("bad state", q(state="all"))
 print("bad author", q(author="a b"))
 print("bad label", q(label='x" is:merged'))
-print("other repo", q(q="fix repo:x/y"), "|", q(q="Org:x"), "|", q(q="fix -repo:x/y"))
+print("other repo", q(q="fix repo:x/y"), "|", q(q="Org:x"), "|", q(q="fix OR (repo:x/y)"), "|", q(q="fix -repo:x/y"))
 PYSRC
 )
 expect() { echo "$out" | contains -F "$1" && pass "$2" || fail "$2: wanted '$1' in: $out"; }
@@ -51,7 +51,7 @@ expect "where $open ci in:body | $open IN:comments ci | $open login:in in:title 
 expect "bad state refused: no such state: all" "an unknown value is refused"
 expect "bad author refused: not a GitHub login: a b" "an author that is not a login is refused"
 expect 'bad label refused: not a label: x" is:merged' "a label cannot close its quotes and add a qualifier"
-expect "other repo refused: the search stays in o/r: fix repo:x/y | refused: the search stays in o/r: Org:x | repo:o/r is:pr is:open sort:updated-desc fix -repo:x/y in:title" "search text cannot add another repository, only leave one out"
+expect "other repo refused: the search stays in o/r: fix repo:x/y | refused: the search stays in o/r: Org:x | refused: the search stays in o/r: fix OR (repo:x/y) | repo:o/r is:pr is:open sort:updated-desc fix -repo:x/y in:title" "search text cannot add another repository, only leave one out"
 
 echo
 echo "== a page read from GitHub =="

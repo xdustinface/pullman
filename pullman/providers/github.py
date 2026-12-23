@@ -84,7 +84,7 @@ PULL_FILTER_DEFAULTS = {"state": "open", "sort": "updated"}
 # underscore is in the logins of managed accounts.
 AUTHOR = re.compile(r"-?(?:@me|app/[A-Za-z0-9-]+|[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})(?:\[bot\])?)")
 # A qualifier in search text that would add another repository's pull requests to the results.
-OTHER_REPOS = re.compile(r"(?:^|\s)(?:repo|org|user):", re.IGNORECASE)
+OTHER_REPOS = re.compile(r"(?:^|[\s(])(?:repo|org|user):", re.IGNORECASE)
 # A qualifier in search text, such as `is:merged` or `label:"needs work"`.
 QUALIFIER = re.compile(r'(?:^|(?<=[\s(]))-?[\w-]+:(?:"[^"]*"|[^\s"])+')
 # A qualifier that says where to look, such as `in:body`.
