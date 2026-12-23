@@ -55,7 +55,7 @@ The file is rewritten whole on every update. Write it atomically (to a temporary
 | `needs_input` | list | Questions the run needs a person to answer, each an object with a `title` or `question` |
 | `pending` | list of strings | Work the run left open |
 | `history` | list of strings | One line per thing the run did |
-| `gate` | object or null | The gate's result: `passed`, `summary`, `failures`, and `devRedClaims`, the ids of the broken-trunk claims it hit |
+| `gate` | object or null | The gate's result: `passed`, `summary`, `failures`, and `trunkRedClaims`, the ids of the broken-trunk claims it hit. `devRedClaims` is the older name for the same list. The board reads it when `trunkRedClaims` is absent or empty, and `pullman stamp` writes both |
 | `commits` | list | Commits the run made |
 | `skipped` | list | Findings the run chose not to act on |
 
@@ -112,7 +112,7 @@ A fresh `READY` or `ADDRESS_FIRST` verdict in a finished record stands in for th
 | `gate-blocked` | The coordinator reports a `READY` run whose gate could not run |
 | `base-broken` | The run stopped because the trunk itself is broken. The header band counts it. With a trunk lead, the board restarts the converge once every claim it waits on is fixed |
 
-A `base-broken` record names the claims it waits on in `gate.devRedClaims`, or in `pending` lines that start `claimed as <id>, <id>:`. A record that names none waits on every open claim.
+A `base-broken` record names the claims it waits on in `gate.trunkRedClaims`, or in `pending` lines that start `claimed as <id>, <id>:`. A record that names none waits on every open claim.
 
 The converge run in the plugin also stops with `base-conflict`, `decision-unapplied`, `fix-failed`, `gate-failed` and `verdict-failed`. The board shows them as written. A stamp from the `planning`, `awaiting-approval`, `implementing` or `pushing` phase, or with `stop = pr-opened`, is not written over a record a converge has filled, so a late stamp from before review cannot erase a verdict.
 
@@ -446,7 +446,7 @@ The `--result` file is the workflow's result object. Every field is optional:
 | `pending`, `history`, `needsInput`, `commits`, `skipped` | `pending`, `history`, `needs_input`, `commits`, `skipped` |
 | `cycles`, `budget` | `cycle`, `budget` |
 | `gateKind` | `gate_kind`, when it is `ci` or `local` |
-| `gate.passed`, `gate.summary`, `gate.failures`, `gate.devRedClaims` | `gate` |
+| `gate.passed`, `gate.summary`, `gate.failures`, `gate.trunkRedClaims` (or its older name `gate.devRedClaims`) | `gate` |
 
 | Exit | Meaning |
 |------|---------|

@@ -107,7 +107,7 @@ cat >"$T/result.json" <<'EOF'
                                {"key": "tests", "include": false, "why": "no tests touched"}]},
   "needsInput": [{"title": "Keep the flag?"}],
   "cycles": 3,
-  "gate": {"passed": true, "summary": "green", "devRedClaims": ["claim-1", 4]}
+  "gate": {"passed": true, "summary": "green", "trunkRedClaims": ["claim-1", 4]}
 }
 EOF
 pullman stamp --root "$WT" --phase "done" --stop ready --pid $$ --result "$T/result.json"
@@ -120,8 +120,8 @@ blockers=$(python3 -c 'import json, sys; print([(b["file"], b["line"]) for b in 
 [ "$(field "$RECORD" classification)" = "{'source': 'classifier', 'reviewed': ['correctness'], 'skipped': [{'key': 'tests', 'why': 'no tests touched'}], 'paired_correctness': False, 'summary': None}" ] &&
     [ "$(field "$RECORD" areas_reviewed)" = "['correctness']" ] &&
     pass "the classifier's areas replace the stamped ones" || fail "classification: $(field "$RECORD" classification)"
-[ "$(field "$RECORD" gate)" = "{'passed': True, 'summary': 'green', 'failures': [], 'devRedClaims': ['claim-1']}" ] &&
-    pass "the gate keeps only string claims" || fail "gate: $(field "$RECORD" gate)"
+[ "$(field "$RECORD" gate)" = "{'passed': True, 'summary': 'green', 'failures': [], 'trunkRedClaims': ['claim-1'], 'devRedClaims': ['claim-1']}" ] &&
+    pass "the gate keeps only string claims, under the older name too" || fail "gate: $(field "$RECORD" gate)"
 view=$(board_view "$WT" feat/x)
 printf '%s' "$view" | contains -Fx "stop=ready" && printf '%s' "$view" | contains -Fx "running=False" &&
     printf '%s' "$view" | contains -Fx "stale=False" && printf '%s' "$view" | contains -Fx "verdict=READY" &&

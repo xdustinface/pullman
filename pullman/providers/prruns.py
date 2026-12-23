@@ -23,14 +23,19 @@ MAX_QUESTIONS = 4
 CLAIMED_AS = re.compile(r"^claimed as ([a-z0-9][a-z0-9-]*(?:, [a-z0-9][a-z0-9-]*)*):")
 
 
+def gate_claims(gate: dict) -> list:
+    """Returns the gate's `trunkRedClaims`, or `devRedClaims`, which older writers use."""
+    return gate.get("trunkRedClaims") or gate.get("devRedClaims") or []
+
+
 def trunk_red_claims(raw: dict) -> list[str]:
     """Returns the trunk-red claim ids a `base-broken` stop waits on.
 
-    Taken from the gate's `devRedClaims`, else from `pending`. Empty means the run
+    Taken from the gate's `trunkRedClaims`, else from `pending`. Empty means the run
     named none, which a reader must take as every open claim, never as none.
     """
     gate = raw.get("gate") if isinstance(raw.get("gate"), dict) else {}
-    named = [str(c) for c in (gate.get("devRedClaims") or []) if isinstance(c, str) and c]
+    named = [str(c) for c in gate_claims(gate) if isinstance(c, str) and c]
     if named:
         return named
     for line in raw.get("pending") or []:
