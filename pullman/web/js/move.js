@@ -1,0 +1,103 @@
+"use strict";
+
+// ---------------------------------------------------------------------------
+// Moving a task card to another repo's board
+// ---------------------------------------------------------------------------
+/* The card is made anew there and removed here. A session, its conversation and its branch belong
+   to the board that started it, so the new card's session is told where to read them. */
+
+/* Set while the compose sheet moves the card it edits. `cmd` is a command the card has of its own,
+   or null for one that follows each repo's work prefix. */
+let TODO_MOVING = null;
+
+/* The tabs of the other running repos, which a card can move to. */
+const moveTargets = () => (HOSTED ? repoTabs() : [])
+  .filter(({ board }) => board.name !== HOSTED.name && REPO_READS.has(board.name));
+
+/* Whether a card can move. One with a pull request stays, since that belongs to its repo. */
+const canMoveCard = t => moveTargets().length > 0 && !((WORK_CARDS[t.id] || {}).prs || []).length;
+
+/* The repo a removed card was moved to. */
+const movedTo = t => (HOSTED ? repoLabel(t.moved_to) : t.moved_to);
+
+function openMoveSheet(id) {
+  const item = ((STATE && STATE.todos) || []).find(t => t.id === id), [target] = moveTargets();
+  if (!item) { toast("that card is not on the board any more", null, true); return; }
+  if (!target) { toast("no other repo is running", null, true); return; }
+  composeReset();
+  const [cmd, text] = composeSplit(item);
+  TODO_EDITING = id;
+  TODO_MOVING = { cmd: cmd === workPrefixCommand() ? null : cmd };
+  el("compose-head").textContent = "Move to repo";
+  el("todo-prompt").value = text;
+  el("compose").hidden = false;
+  navigate("todo");
+  pickComposeRepo(target.board.name);
+  el("todo-prompt").focus();
+}
+
+/* What moving a card that already started leaves behind, or "" for one that never did. */
+function moveWords(t) {
+  if (!t.session) return "";
+  const { branch } = WORK_CARDS[t.id] || {}, here = repoLabel(HOSTED.name), there = repoLabel(COMPOSE_REPO);
+  const own = branch && branch !== ((STATE.project || {}).trunk || "main")
+    && (STATE.worktrees || []).some(w => w.branch === branch);
+  return [
+    t.running ? "This ends the running session." : "",
+    workFacts(t).agent === "antigravity"
+      ? "The new session starts without the earlier conversation, since a Gemini one can't be read."
+      : "The new session is told to read the earlier conversation and carry on from there.",
+    own ? `The code on ${branch} stays in ${here}, so ${there} would need it built again.`
+      : "Its branch and files stay where they are.",
+  ].filter(Boolean).join(" ");
+}
+
+function renderMoveNote() {
+  const item = ((STATE && STATE.todos) || []).find(t => t.id === TODO_EDITING);
+  const words = item ? moveWords(item) : "";
+  el("compose-note").hidden = !words;
+  el("compose-note").textContent = words;
+}
+
+/* Moves the sheet's card as `card`, its prompt and picks there, and starts it when `start` is set.
+   The new card is made first and the old session ended before the new one starts, so a failure
+   never loses the task and two sessions never work on it. The sheet stays open until the other
+   board has the card. */
+async function moveCard(card, start) {
+  const id = TODO_EDITING, repo = COMPOSE_REPO, there = repoLabel(repo);
+  const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
+  if (!item) { toast("that card is not on the board any more", null, true); return; }
+  const buttons = [el("todo-save"), el("todo-start")];
+  const failed = (what, { res, body }) => toast(`${what}: ${body.error || `that did not work (${res.status})`}`, null, true);
+  let unanswered = "Not moved: this board did not answer";
+  buttons.forEach(b => { b.disabled = true; });
+  try {
+    const res = await fetch(`${API}todo/handover?id=${encodeURIComponent(id)}`, { cache: "no-store" });
+    const along = await res.json().catch(() => ({}));
+    if (!res.ok) { failed("Not moved", { res, body: along }); return; }
+    unanswered = `${there} did not answer, so the task stays here. Look there before you move it again`;
+    const added = await postTodo({ ...card, action: "add", prompt: [card.prompt, along.note].filter(Boolean).join("\n\n"),
+      title: item.title || item.auto_title, queue: along.queue, held: along.held }, repo);
+    if (!added.res.ok) { failed(`Not moved, ${there}`, added); return; }
+    if (TODO_MOVING && TODO_EDITING === id) {
+      el("todo-prompt").value = "";
+      await todoAction("close");
+    }
+    unanswered = `The task is in ${there} now, but this board did not answer, so its card may still be here too`;
+    const removed = await postTodo({ action: "remove", id, end: true, moved_to: repo });
+    if (!removed.res.ok) { failed(`The task is in ${there} now, but its card here stayed`, removed); return; }
+    unanswered = `Moved to ${there}, which did not answer when it was started`;
+    const begun = start ? await postTodo({ action: "start", id: added.body.added }, repo) : null;
+    if (begun && !begun.res.ok) failed(`Moved to ${there}, but not started`, begun);
+    else if (begun) toast(`Moved to ${there} and started`, () => openRepo(repo, `work=${begun.body.session}`), false, "Open it");
+    else toast(`Moved to ${there}`);
+  } catch {
+    toast(unanswered, null, true);
+  } finally {
+    buttons.forEach(b => { b.disabled = false; });
+    readBoards();
+    ETAG = null;
+    await poll();
+    render(true);
+  }
+}

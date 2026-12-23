@@ -90,7 +90,7 @@ Everything the board must not lose sits in one directory, `~/.local/state/pullma
 | `launch-code` | The folder of the Pullman code the board was launched with and the Python that runs it, one per line, for the plugin's `pullman` command |
 | `pool.lock` | Held while a board owns this name's sessions |
 | `todos.json` | Saved task prompts, with the issues each was made from, the title typed for it, its automatic one, from Claude Haiku or its issue, and its category |
-| `todos-removed.json` | Removed prompts, for undo |
+| `todos-removed.json` | Removed prompts, for undo, and the board each moved one went to |
 | `backlog/` | Prompts queued behind a running session |
 | `workflow/` | Review verdicts, gate runs, conversation ids and who has it (the coordinator or the operator) per pull request, the pull requests each task card opened in `workflow/opened-prs.json`, the last `pullman stamp` of each task card's session in `workflow/stamps/`, and the coordinator's report and state in `workflow/coordinator/` |
 | `launch-prompts/` | The prompt each session was started with |

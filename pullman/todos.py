@@ -284,6 +284,8 @@ def recently_removed() -> list[dict]:
                 # Tells the page whether restoring also reconnects the session.
                 "session": entry.get("session"),
                 "issues": _clean_issues(entry.get("issues")),
+                # The board it was moved to, where another session may work on it now.
+                "moved_to": _clean_title(entry.get("moved_to")),
             }
         )
     return items
@@ -367,8 +369,11 @@ def regroup(moves: list[dict]) -> list[dict]:
 
 
 @_locked
-def remove(item_id: str) -> dict | None:
-    """Removes a card and returns it, keeping a copy in the bounded trash for undo."""
+def remove(item_id: str, moved_to: object = None) -> dict | None:
+    """Removes a card and returns it, keeping a copy in the bounded trash for undo.
+
+    `moved_to` names the board that has the card now, for the list of removed cards.
+    """
     items = load()
     gone = next((i for i in items if i["id"] == item_id), None)
     if gone is None:
@@ -376,7 +381,7 @@ def remove(item_id: str) -> dict | None:
     # Read before the card goes, so an unreadable trash refuses the removal.
     held = _trash_items()
     save([i for i in items if i["id"] != item_id])
-    held.insert(0, {**gone, "removed_at": time.time()})
+    held.insert(0, {**gone, "removed_at": time.time(), "moved_to": _clean_title(moved_to)})
     with contextlib.suppress(OSError):
         write_json(_trash(), held[:MAX_TRASH], pretty=True)
     return gone
@@ -393,7 +398,7 @@ def restore(item_id: str) -> dict | None:
     item = next((i for i in _trash_items() if i.get("id") == item_id), None)
     if item is None:
         return None
-    item = {k: v for k, v in item.items() if k != "removed_at"}
+    item = {k: v for k, v in item.items() if k not in ("removed_at", "moved_to")}
     items = load()
     if not any(i["id"] == item_id for i in items):
         items.insert(0, item)

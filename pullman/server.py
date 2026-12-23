@@ -107,7 +107,13 @@ from .actions.queue import reprioritize
 from .actions.review import THREAD_RE, review_write
 from .actions.review import body as comment_body
 from .actions.runs import list_devices, start_run, stop_run
-from .actions.work import BacklogAutosend, backlog_action, backlog_subject, todo_action
+from .actions.work import (
+    BacklogAutosend,
+    backlog_action,
+    backlog_subject,
+    handover,
+    todo_action,
+)
 from .agent_driver import (
     AgentError,
     LiveTail,
@@ -1305,6 +1311,11 @@ in <code>{path}</code>.</p></main>
         if action == "add" and result.command and not session:
             extra["added"] = result.command[0]
         self._reply(result, extra)
+
+    def _handover(self, query: dict) -> None:
+        """Returns what a task card takes along when it moves to another repo's board."""
+        card = (query.get("id") or [""])[0]
+        self._json(HTTPStatus.OK, handover(card, self.server.board.cfg.name))
 
     def _categories(self, payload: dict) -> None:
         """Has Claude file the task cards or suggest how to sort them, or save what was picked."""
@@ -2730,6 +2741,7 @@ in <code>{path}</code>.</p></main>
         "/api/artifact": _artifact,
         "/api/saved": _saved,
         "/api/backlog": _backlog,
+        "/api/todo/handover": _handover,
         "/api/pr-commits": _pr_commits,
         "/api/pr-commit": _pr_commit,
         "/api/pr-detail": _pr_detail,

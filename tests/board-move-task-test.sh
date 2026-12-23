@@ -1,0 +1,266 @@
+#!/usr/bin/env bash
+# "Move to repo" on a task card: what the old card hands over, how the new one takes it, and the
+# page that makes the new card before it removes the old one.
+# Run standalone:
+#
+#   bash tests/board-move-task-test.sh
+set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+expect() {
+    if printf '%s\n' "$OUT" | grep -qxF -- "$1"; then pass "$2"; else fail "$2: wanted '$1' in: $OUT"; fi
+}
+
+echo "== what a card hands over =="
+OUT=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
+import json, os, pathlib, uuid
+from pullman import agents, backlog, conversations, session_outputs, sessions, state, todos, work_stage, workflow
+from pullman.actions import work
+from pullman.actions.common import ActionError
+
+home = pathlib.Path(os.environ["HOME"])
+root = home / "state"
+state.adopt(root)
+sessions.adopt("patchly")
+
+
+def started(prompt, cid=None, branch=None, saved=False):
+    card = todos.add(prompt)
+    name = sessions.session_name(card["id"], "work")
+    todos.mark_started(card["id"], name)
+    if cid:
+        workflow.set_claude_id(card["id"], "work", cid)
+    if branch:
+        stamp = work_stage.stamp_path(workflow.directory(), card["id"])
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(json.dumps({"phase": "implementing", "branch": branch}))
+    if saved:
+        (session_outputs.folder(name) / "plan.md").write_text("plan")
+    return card["id"]
+
+
+note = lambda card: work.handover(card, "patchly")["note"]
+
+fresh = todos.add("never started")["id"]
+print("unstarted", work.handover(fresh, "patchly"))
+
+claude = str(uuid.uuid4())
+project = conversations.PROJECTS_DIR / "-src-patchly"
+project.mkdir(parents=True)
+(project / f"{claude}.jsonl").write_text("{}\n")
+card = started("add repos", claude, "feat/add-repos", saved=True)
+said = note(card)
+print("claude", str(project / f"{claude}.jsonl") in said, "`feat/add-repos`" in said,
+      str((root / "artifacts").resolve()) in said, said.startswith("This task was moved here from the patchly board"))
+
+thread = str(uuid.uuid4())
+day = agents._sessions_dir() / "2026" / "12" / "24"
+day.mkdir(parents=True)
+rollout = day / f"rollout-2026-12-24T01-00-00-{thread}.jsonl"
+rollout.write_text("{}\n")
+said = note(started("codex task", agents.CODEX_PREFIX + thread))
+print("codex", str(rollout) in said, "branch" in said, "files it saved" in said)
+
+google = agents.ANTIGRAVITY_PREFIX + str(uuid.uuid4())
+print("google bare", repr(note(started("google task", google))))
+said = note(started("google task", google, "feat/g"))
+print("google branch", "conversation" in said, "`feat/g`" in said)
+
+subject = f"work-{card}"
+backlog.add(subject, "then the docs")
+backlog.add(subject, "then the site")
+backlog.set_held(subject, True)
+given = work.handover(card, "patchly")
+print("queue", given["queue"], given["held"])
+try:
+    work.handover("nope", "patchly")
+except ActionError as exc:
+    print("unknown", exc)
+
+print("== the new card")
+repo = pathlib.Path(".")
+titles = []
+work.titles.request = lambda item: titles.append(item["id"])
+work.categories.request = lambda item: None
+res, session = work.todo_action(repo, {"action": "add", "prompt": "add repos", "title": "Add repos",
+                                       "queue": given["queue"], "held": given["held"]})
+made = res.command[0]
+data = backlog.load(f"work-{made}")
+print("made", [i["prompt"] for i in data["items"]], data["held"], session, todos.load()[0]["auto_title"], titles)
+before = len(todos.load())
+for why, queue in (("shape", "x"), ("blank", ["ok", " "]), ("long", ["x" * (todos.MAX_PROMPT + 1)]),
+                   ("many", ["x"] * (backlog.MAX_ITEMS + 1))):
+    try:
+        work.todo_action(repo, {"action": "add", "prompt": "p", "queue": queue})
+        print(why, "taken")
+    except ActionError:
+        print(why, "refused", len(todos.load()) - before)
+
+print("== the old card")
+work.park_sessions = lambda engine, match, drivers: print("ended", match(type("S", (), {"name": sessions.session_name(card, "work")}))) or []
+work.todo_action(repo, {"action": "remove", "id": card, "end": True, "moved_to": "pullman"})
+gone = todos.recently_removed()[0]
+print("removed", gone["id"] == card, gone["moved_to"])
+back = todos.restore(card)
+print("restored", "moved_to" in back, [i["prompt"] for i in backlog.load(subject)["items"]])
+todos.remove(card)
+print("removed again", todos.recently_removed()[0]["moved_to"])
+PY
+)
+expect "unstarted {'note': '', 'queue': [], 'held': False}" "a card never started hands over nothing but itself"
+expect "claude True True True True" "a Claude card names its conversation, its branch and its saved files"
+expect "codex True False False" "a Codex card names its rollout, and leaves out what it has not got"
+expect "google bare ''" "a Gemini card has no conversation to read, so it says nothing"
+expect "google branch False True" "but still names its branch"
+expect "queue ['then the docs', 'then the site'] True" "the queued prompts come along in order, held as they were"
+expect "unknown no saved prompt with that id" "a card that is gone is refused"
+expect "made ['then the docs', 'then the site'] True None Add repos []" "the new card takes the queue and the title, and is not named again"
+expect "shape refused 0" "a queue that is no list makes no card"
+expect "blank refused 0" "nor does a blank prompt in it"
+expect "long refused 0" "nor one too long"
+expect "many refused 0" "nor more than a session holds"
+expect "ended True" "removing the moved card ends its session"
+expect "removed True pullman" "and the removed list says where it went"
+expect "restored False ['then the docs', 'then the site']" "putting it back forgets that and keeps its queue"
+expect "removed again None" "so a plain removal later does not claim a move"
+
+echo
+echo "== the page =="
+PAGE_JS='
+setInterval = () => 0;
+FIXTURE_STATE = makeFixture(false);
+STATE = FIXTURE_STATE;
+STATE.worktrees = [{ branch: "feat/here" }];
+STATE.todos = [
+  { id: "new", prompt: "do it", title: "", auto_title: "Do it", plain: false },
+  { id: "run", prompt: "build it", title: "Mine", auto_title: "Build", plain: false, session: "rocket-work-run", running: true },
+  { id: "own", prompt: "/review the cart", plain: true, session: "rocket-work-own" },
+  { id: "bare", prompt: "just look", plain: true, session: "rocket-work-bare" },
+  { id: "prd", prompt: "has a pr", plain: false, session: "rocket-work-prd" },
+];
+STATE.skills = { claude: [{ name: "review" }] };
+WORK_CARDS = {
+  run: { branch: "feat/there", prs: [], facts: {} },
+  own: { branch: "feat/here", prs: [], facts: {} },
+  bare: { branch: "", prs: [], facts: { agent: "antigravity" } },
+  prd: { branch: "x", prs: [{ number: 1, state: "open" }], facts: {} },
+};
+const sent = [];
+let fails = {};
+fetch = async (url, opts) => {
+  const body = opts.body ? JSON.parse(opts.body) : null, what = body ? body.action : "handover";
+  if (!/todo/.test(url)) return { ok: true, json: async () => ({}) };
+  sent.push(`${what}@${url.replace(/api.*/, "")}`);
+  if (body) sent.last = { ...sent.last, [what]: body };
+  if (fails[what] === "gone") throw new Error("gone");
+  if (fails[what]) return { ok: false, status: 409, json: async () => ({ error: fails[what] }) };
+  const said = { handover: { note: "NOTE", queue: ["next"], held: true }, add: { ok: true, added: "n1" },
+    remove: { ok: true, removed: body && body.id }, start: { ok: true, session: "shop-work-n1" } }[what];
+  return { ok: true, status: 200, json: async () => said };
+};
+poll = async () => {};
+readBoards = async () => {};
+const tabs = () => el("compose-repos").hidden ? "hidden"
+  : [...el("compose-repos").innerHTML.matchAll(/data-id="([^"]+)" aria-selected="(\w+)"/g)].map(m => m[2] === "true" ? `[${m[1]}]` : m[1]).join(" ");
+const offered = id => { WORK_MENU = id; return /Move to repo…/.test(workMenuHTML()); };
+const said = () => el("toast-text").textContent;
+const note = () => el("compose-note").hidden ? "-" : el("compose-note").textContent;
+const go = async (id, kind, failing = {}) => {
+  sent.length = 0; sent.last = {}; fails = failing;
+  await todoAction("move", id);
+  await todoAction(kind);
+  fails = {};
+};
+(async () => {
+  const readAll = readRepo;
+  startSysbar();
+  if (!HOSTED) { console.log("alone", offered("new")); return; }
+  REPO_READS.clear();
+  console.log("no target", offered("new"));
+  for (const b of FIXTURE_STATE.host_boards) if (b.running && b.name !== HOSTED.name) {
+    HOST_BOARDS = FIXTURE_STATE.host_boards;
+    REPO_READS.set(b.name, { tags: {}, workflow: {}, state: { project: { work_prefix: "/create" }, settings: { categories: [{ id: "c1", name: "Checkout" }] }, todos: [], pulls: [] } });
+  }
+  console.log("offered", offered("new"), offered("run"), offered("prd"));
+  await todoAction("move", "new");
+  console.log("sheet", tabs(), el("todo-cmd-name").textContent, el("todo-prompt").value, el("todo-category-chip").hidden, note());
+  const first = COMPOSE_REPO, read = REPO_READS.get(first);
+  REPO_READS.delete(first);
+  renderModels();
+  console.log("restarting", COMPOSE_REPO === first, el("compose").hidden);
+  REPO_READS.set(first, read);
+  await todoAction("close");
+  console.log("closed", TODO_MOVING, TODO_EDITING, note());
+  await todoAction("move", "run");
+  console.log("running", note());
+  await todoAction("move", "own");
+  console.log("own", el("todo-cmd-name").textContent, el("todo-prompt").value, note());
+  await todoAction("repo", "cursors");
+  console.log("picked", COMPOSE_REPO, el("todo-cmd-name").textContent);
+  await todoAction("move", "bare");
+  console.log("bare", el("todo-cmd").hidden, note());
+  await todoAction("close");
+
+  await go("new", "add");
+  console.log("saved", sent.join(" "), said(), el("compose").hidden);
+  await go("run", "addstart");
+  console.log("started", sent.join(" "), said());
+  console.log("add", JSON.stringify(sent.last.add));
+  console.log("remove", JSON.stringify(sent.last.remove), "start", sent.last.start.id);
+  await go("run", "addstart", { add: "that board is paused" });
+  console.log("refused", sent.join(" "), said(), el("compose").hidden, el("todo-prompt").value, el("todo-start").disabled);
+  await todoAction("close");
+  await go("run", "addstart", { add: "gone" });
+  console.log("silent", sent.join(" "), said(), el("compose").hidden);
+  await todoAction("close");
+  await go("run", "addstart", { handover: "unreadable" });
+  console.log("unreadable", sent.join(" "), said());
+  await todoAction("close");
+  await go("run", "addstart", { remove: "restarting" });
+  console.log("stayed", sent.join(" "), said());
+  await go("run", "addstart", { start: "no backend" });
+  console.log("unstarted", sent.join(" "), said());
+
+  STATE.trash = [{ id: "run", prompt: "p", session: "s", moved_to: "shop", removed_at: 1 }, { id: "new", prompt: "q", moved_to: "shop", removed_at: 1 }];
+  renderTrash();
+  console.log("trash", (el("trash-list").innerHTML.match(/moved to [\w-]+/g) || []).join());
+  let asked = [];
+  askConfirm = async text => { asked.push(text); return false; };
+  sent.length = 0;
+  await todoAction("unremove", "run");
+  console.log("asked", asked.length, sent.join(" ") || "-");
+  await todoAction("unremove", "new");
+  console.log("unasked", asked.length, sent.join(" "));
+})();
+'
+OUT=$(printf '%s' "$PAGE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
+expect "no target false" "with no other repo running, a card has nowhere to move"
+expect "offered true true false" "a card can move, started or not, until it has a pull request"
+expect "sheet [shop] cursors rocket-lumen /create do it false -" "the sheet opens on another repo with its command and categories, and warns of nothing for an unstarted card"
+expect "restarting true false" "a repo that restarts stays picked and the sheet stays open"
+expect "closed null null -" "closing the sheet leaves nothing of the move behind"
+expect "running This ends the running session. The new session is told to read the earlier conversation and carry on from there. Its branch and files stay where they are." \
+    "a running card says its session ends and what the next one knows"
+expect "own /review the cart The new session is told to read the earlier conversation and carry on from there. The code on feat/here stays in mintkite/rocket, so shop would need it built again." \
+    "a branch of this repo is said to stay, and the card keeps a command of its own"
+expect "picked cursors /review" "also when another repo is picked"
+expect "bare true The new session starts without the earlier conversation, since a Gemini one can't be read. Its branch and files stay where they are." \
+    "a Gemini card says its conversation does not come along, and one without a command gets none"
+expect "saved handover@/ add@/b/shop/ remove@/ Moved to shop true" "Save makes the card there, then removes the one here"
+expect "started handover@/ add@/b/shop/ remove@/ start@/b/shop/ Moved to shop and started" "Start waits until the old session has ended"
+expect 'add {"prompt":"build it\n\nNOTE","plain":false,"model":null,"effort":null,"category":null,"action":"add","title":"Mine","queue":["next"],"held":true}' \
+    "the new card gets the prompt with the note, the title and the queue"
+expect 'remove {"action":"remove","id":"run","end":true,"moved_to":"shop"} start n1' "the old card ends its session and says where it went"
+expect "refused handover@/ add@/b/shop/ Not moved, shop: that board is paused false build it false" "a board that refuses leaves the old card alone and the sheet open"
+expect "silent handover@/ add@/b/shop/ shop did not answer, so the task stays here. Look there before you move it again false" "so does one that does not answer"
+expect "unreadable handover@/ Not moved: unreadable" "nothing is made when the old card can't hand over"
+expect "stayed handover@/ add@/b/shop/ remove@/ The task is in shop now, but its card here stayed: restarting" "a card that can't be removed is not worked on twice"
+expect "unstarted handover@/ add@/b/shop/ remove@/ start@/b/shop/ Moved to shop, but not started: no backend" "a start that is refused says the card did move"
+expect "trash moved to shop,moved to shop" "Recently deleted says where a card went"
+expect "asked 1 -" "putting back one that had a session asks first"
+expect "unasked 1 restore@/" "and one that never started does not"
+OUT=$(printf '%s' "${PAGE_JS}" | page_js - --search '?fixture=1' 2>&1)
+expect "alone false" "a board on its own offers no move"
+
+finish

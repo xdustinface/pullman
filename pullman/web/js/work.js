@@ -231,7 +231,7 @@ function workFactLine(t) {
 }
 
 const workOpener = t => (t.session ? "opensession" : "edit");
-const workMore = id => `<button class="wmore" data-work-menu="card" data-id="${id}" aria-label="Park, pin, name, edit or remove this card" title="Park, pin, name, edit or remove">⋯</button>`;
+const workMore = id => `<button class="wmore" data-work-menu="card" data-id="${id}" aria-label="Park, pin, name, edit, move or remove this card" title="Park, pin, name, edit, move or remove">⋯</button>`;
 const workAge = t => `<span class="age">${ageSpan(workAt(t), "", true)}</span>`;
 
 /* What the card's session asks or said last. A question sits in a box with the button that
@@ -748,10 +748,10 @@ function workNoCategories() {
     <button class="rbtn" data-cat="suggest"${CAT_SUGGESTING ? " disabled" : ""}>${CAT_SUGGESTING ? "Claude is reading your cards…" : "Suggest some from my cards"}</button></div>`;
 }
 
-/* The category a new prompt goes in, from its repo's categories. Editing a card leaves its place alone. */
+/* The category a new or moved prompt goes in, from its repo's categories. Editing a card leaves its place alone. */
 function renderTodoCategory() {
   const pick = el("todo-category"), list = composeSetting("categories") || [];
-  el("todo-category-chip").hidden = !list.length || !!TODO_EDITING;
+  el("todo-category-chip").hidden = !list.length || (!!TODO_EDITING && !TODO_MOVING);
   const wanted = [["", composeSetting("filing") === "off" ? "Unsorted" : "File it for me"], ...list.map(c => [c.id, c.name])]
     .map(([id, name]) => `<option value="${esc(id)}"${id === pick.value ? " selected" : ""}>${esc(name)}</option>`).join("");
   // Rebuilt only when it changed, so a poll never shuts the open list.
@@ -820,7 +820,7 @@ function workMenuHTML() {
     + ` title="Close this session and free its memory. The card stays and opening it resumes the conversation.">`
     + `Park<span class="hint">frees its memory</span></button><hr>` : "";
   return park + [["pin", t.pinned ? "Unpin" : "Pin to the top"], ["rename", "Name…"], ["edit", "Edit the prompt…"],
-    canAskWhatsLeft(t) && ["whatsleft", "What's left?"], ["remove", "Remove"]].filter(Boolean)
+    canAskWhatsLeft(t) && ["whatsleft", "What's left?"], canMoveCard(t) && ["move", "Move to repo…"], ["remove", "Remove"]].filter(Boolean)
     .map(([act, name]) => `<button role="menuitem" data-todo="${act}" data-id="${esc(t.id)}">${name}</button>`).join("")
     + (workCategories().length ? `<hr>${[...workCategories(), { id: "", name: "Unsorted" }].map(c =>
       `<button role="menuitemradio" aria-checked="${workCategory(t) === c.id}" data-work-place="${esc(c.id)}" data-id="${esc(t.id)}">`

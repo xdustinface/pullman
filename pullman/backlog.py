@@ -168,6 +168,21 @@ def add(subject: str, prompt: str, at: int | None = None) -> dict:
 
 
 @_locked
+def fill(subject: str, prompts: list[str], held: bool) -> None:
+    """Queues `prompts` in order for a card without a queue yet, all of them or none."""
+    subject = clean_subject(subject)
+    if len(prompts) > MAX_ITEMS:
+        raise BacklogError(f"a session holds at most {MAX_ITEMS} queued prompts")
+    data = load(subject)
+    now = time.time()
+    data["items"] = [
+        {"id": uuid.uuid4().hex[:12], "prompt": text, "created_at": now} for text in prompts
+    ]
+    data["held"] = held
+    _save(subject, data)
+
+
+@_locked
 def edit(subject: str, item_id: str, prompt: str) -> dict | None:
     """Rewrite a queued prompt in place, keeping its position."""
     subject = clean_subject(subject)
