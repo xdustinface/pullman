@@ -2,14 +2,16 @@
 """Tie a converge result to its run before it is stamped or published.
 
     converge-result stamp    --root <worktree> --pid <pid> --run-id <id> --output <file>
-    converge-result check-pr --root <worktree> --pr <n> [--pid <pid> --run-id <id> --output <file>]
+    converge-result check-pr --root <worktree> --pr <n> --pid <pid> --run-id <id> --output <file>
+    converge-result check-pr --root <worktree> --pr <n> --head <sha>
 
 `--output` is the file the Workflow tool wrote for one launch. Its result must name the worktree,
 the session pid and the run id of that launch.
 
 `stamp` closes the run record with that result through `pullman stamp`. `check-pr` passes when the
-pull request is open, not from a fork, on the worktree's branch and at its HEAD. With `--output` it
-also needs a `ready` result and prints it as JSON.
+pull request is open, not from a fork and on the worktree's branch, and when both its head and the
+worktree's HEAD are the commit the run's verdict covered. That commit comes from the result, or from
+`--head` without one. With `--output` it also needs a `ready` result and prints it as JSON.
 
 Exit 0 when it passed, 1 when it refused, with the reason, and 2 on bad arguments.
 """
@@ -37,10 +39,10 @@ def read_result(path, root, pid, run_id):
         raise ValueError("the result is from another worktree")
     if str(source.get("ownerPid")) != str(pid):
         raise ValueError("the result is from another session")
-    return data
+    return data, source.get("head")
 
 
-def check_pr(root, pr):
+def check_pr(root, pr, reviewed):
     def ask(*argv):
         return subprocess.check_output(argv, cwd=root, text=True).strip()  # noqa: S603 - an argv list, never a shell
 
@@ -53,9 +55,10 @@ def check_pr(root, pr):
     branch = ask("git", "symbolic-ref", "--short", "HEAD")
     if pull["headRefName"] != branch:
         raise ValueError(f"#{pr} is on {pull['headRefName']}, but the worktree is on {branch}")
-    head = ask("git", "rev-parse", "HEAD")
-    if pull["headRefOid"] != head:
-        raise ValueError(f"#{pr} is at {pull['headRefOid']}, but the worktree is at {head}")
+    local = ask("git", "rev-parse", "HEAD")
+    for name, head in ((f"#{pr}", pull["headRefOid"]), ("the worktree", local)):
+        if head != reviewed:
+            raise ValueError(f"{name} is at {head}, but the run's verdict covered {reviewed}")
 
 
 def stamp(root, pid, result):
@@ -78,19 +81,27 @@ def main():
             command.add_argument(option, type=kind, required=name == "stamp")
         if name == "check-pr":
             command.add_argument("--pr", type=int, required=True)
+            command.add_argument("--head")
     args = parser.parse_args()
     run = (args.pid, args.run_id, args.output)
     if any(value is not None for value in run) and None in run:
         parser.error("--pid, --run-id and --output go together")
+    if args.command == "check-pr" and bool(args.output) == bool(args.head):
+        parser.error("check-pr needs either --output or --head")
 
     root = args.root.resolve(strict=True)
-    result = read_result(args.output, root, args.pid, args.run_id) if args.output else None
+    result, reviewed = None, None
+    if args.output:
+        result, reviewed = read_result(args.output, root, args.pid, args.run_id)
     if args.command == "stamp":
         stamp(root, args.pid, result)
         return
     if result and result["stop"] != "ready":
         raise ValueError(f"the run stopped as {result['stop']}, not ready")
-    check_pr(root, args.pr)
+    reviewed = args.head or reviewed
+    if not reviewed:
+        raise ValueError("the result does not name the commit its verdict covered")
+    check_pr(root, args.pr, reviewed)
     if result:
         print(json.dumps(result))
 

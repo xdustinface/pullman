@@ -477,8 +477,10 @@ const GATE = {
 
 const FINAL = {
   type: 'object',
-  required: ['verdict', 'summary', 'whatThisDoes', 'whatToTest'],
+  required: ['head', 'verdict', 'summary', 'whatThisDoes', 'whatToTest'],
   properties: {
+    // The commit the verdict covers. Nothing else may be published on the strength of it.
+    head: { type: 'string' },
     verdict: { enum: ['READY', 'ADDRESS_FIRST'] },
     summary: { type: 'string' },
     blockers: { type: 'array', items: { type: 'string' } },
@@ -1877,7 +1879,10 @@ const verdictPrompt = () => `Give the final merge-readiness verdict on this chan
 Working tree: ${cwd}
 Diff: git -C ${CWD} diff ${RANGE}
 
-Read these rubrics FIRST, together in one turn:
+Before you read anything, run \`git -C ${CWD} rev-parse HEAD\` and return the full commit it prints as
+\`head\`, copied exactly.
+
+Once you have it, read these rubrics FIRST, together in one turn:
 ${R}/finding-format.md
 ${R}/correctness.md
 ${R}/reuse.md
@@ -3085,7 +3090,7 @@ const readyReport =
 if (readyReport) log(readyReport)
 
 return {
-  source: { cwd, ownerPid, runId: A.runId },
+  source: { cwd, ownerPid, runId: A.runId, head: verdict && verdict.head },
   stop,
   summaryBlock,
   readyReport,

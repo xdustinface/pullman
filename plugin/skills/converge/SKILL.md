@@ -329,7 +329,7 @@ A workflow returns once, so nothing can be printed between cycles. Do not fake i
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/converge-result" check-pr --root <worktree> --pr <n> --pid <ownerPid> --run-id <runId> --output <the output file>
 ```
 
-It passes when the run finished `ready` and the pull request is open, not from a fork, on this branch and at this `HEAD`, and then prints the result. Right after a push GitHub can still show the old head, so run it once more after a few seconds. If it still fails, leave the pull request alone and report why. In a run the board hosts (Codex or Antigravity) there is no output file, so leave out `--pid`, `--run-id` and `--output`: the board sent you that run's own result.
+It passes when the run finished `ready`, the pull request is open, not from a fork and on this branch, and both its head and the worktree's `HEAD` are the commit the verdict covered. It then prints the result. A commit made after that verdict fails the check, because nothing reviewed it. Right after a push GitHub can still show the old head, so run it once more after a few seconds. If it still fails, leave the pull request alone and report why. In a run the board hosts (Codex or Antigravity) there is no output file, so run the check exactly as the board's report gives it, with that commit as `--head`.
 
 **Then undraft it: `cd <worktree> && gh pr ready <n>`, on every `ready` finish** except a review-bot run's. A draft says the work is not ready for review, and what it was waiting on was a verdict and a green gate. It needs no confirmation: undrafting proposes the change for review, it does not merge it.
 
