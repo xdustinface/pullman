@@ -669,6 +669,10 @@ class BoardConfig:
         return tuple(pool for pool in self.pools if pool.kind == kind)
 
 
+def user_dir() -> Path:
+    return Path(_expand(str(USER_CONFIG_DIR)))
+
+
 def _expand(value: str) -> str:
     return os.path.expanduser(os.path.expandvars(value))
 
@@ -717,7 +721,7 @@ def candidate_paths(explicit: str | None, cwd: Path) -> list[tuple[Path, Path | 
     # The main checkout's, so a linked worktree finds the same files.
     main = todos.main_checkout(git_root(cwd)).resolve()
     paths.append((main / DEFAULT_FILENAME, None))
-    paths.append((Path(_expand(str(USER_CONFIG_DIR))) / f"{main.name}.toml", main))
+    paths.append((user_dir() / f"{main.name}.toml", main))
     return paths
 
 
@@ -756,7 +760,7 @@ def load(explicit: str | None = None, cwd: Path | None = None) -> BoardConfig:
 def _overlaid(table: dict, source: Path, cwd: Path) -> BoardConfig:
     """Builds the config from `table` with the personal file of its board's name over it."""
     _, name = _identity(table, source, cwd, None)
-    personal = Path(_expand(str(USER_CONFIG_DIR))) / f"{name}.toml"
+    personal = user_dir() / f"{name}.toml"
     if not personal.is_file() or personal.resolve() == source.resolve():
         return _build(table, source, cwd, None)
     overlay = _decode(personal.read_bytes(), personal)
@@ -999,7 +1003,7 @@ class MachineConfig:
 
 
 def machine_path() -> Path:
-    return Path(_expand(str(USER_CONFIG_DIR))) / MACHINE_FILE
+    return user_dir() / MACHINE_FILE
 
 
 def load_machine(path: Path | None = None) -> MachineConfig | None:

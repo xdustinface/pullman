@@ -309,7 +309,8 @@ check_noise_seconds = 5.0
 # value, for the sessions started afterwards. `model` is the default when neither
 # a card nor the default model in Settings names one. `brief_dir` holds your own
 # ask.md, task.md, pr-session.md, coordinator.md or trunk-red-lead.md, used
-# before the board's own prompts/.
+# before the board's own prompts/. To add to one instead, see "Extra rules for a
+# skill or a brief" in docs/configuration.md.
 # [claude]
 # command         = "claude"
 # permission_mode = "acceptEdits"

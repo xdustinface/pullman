@@ -2202,5 +2202,27 @@ console.log('\n87. A base the shell would read is quoted in every range')
   check('no range is left bare in a command', !/git -C [^\n]* origin\/a/.test(all))
 }
 
+console.log('\nExtra rules reach the agents that judge or edit, and no other')
+{
+  const rules = 'Every reply names the platform.'
+  const { result, calls } = await run({
+    args: { ...BASE_ARGS, rules },
+    answer: (label, _prompt, calls) => {
+      if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
+      if (label.startsWith('scan:'))
+        return { findings: calls.some((c) => c.label.startsWith('fix:')) ? [] : [finding({ title: 'one' })] }
+      if (label === 'judge') return { verdicts: [{ index: 1, refuted: false, reason: 'real' }] }
+      if (label.startsWith('fix:')) return fixed({ addressed: ['one'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
+      if (label.startsWith('verdict:')) return READY_VERDICT
+      if (label.startsWith('gate:')) return GREEN
+      return undefined
+    },
+  })
+  check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
+  const has = (by) => calls.filter((c) => c.label.startsWith(by)).every((c) => c.prompt.includes(rules))
+  check('each reviewer, judge and fixer has them', ['scan:', 'judge', 'fix:', 'verdict:'].every(has))
+  check('triage and the gate do not', !has('triage') && !has('gate:'))
+}
+
 console.log(failures === 0 ? '\nALL PASS\n' : '\n' + failures + ' FAILURE(S)\n')
 process.exit(failures === 0 ? 0 : 1)

@@ -22,6 +22,7 @@ from .. import (
     accounts,
     agents,
     efforts,
+    extra_rules,
     session_outputs,
     sessions,
     settings,
@@ -48,15 +49,19 @@ _CLAUDE = ClaudeConfig()
 _CODEX = CodexConfig()
 # `[trunk_red] session_env` as `(NAME, value)` pairs.
 _LEAD_ENV: tuple[tuple[str, str], ...] = ()
+# The board's repo, whose main checkout can hold extra rules for a brief.
+_REPO: Path | None = None
 
 
 def adopt(
     claude: ClaudeConfig,
     lead_env: tuple[tuple[str, str], ...] = (),
     codex: CodexConfig | None = None,
+    repo: Path | None = None,
 ) -> None:
     """Launches later sessions as `claude` and `codex` say, the trunk-red lead with `lead_env`."""
-    global _CLAUDE, _CODEX, _LEAD_ENV
+    global _CLAUDE, _CODEX, _LEAD_ENV, _REPO
+    _REPO = repo
     _CLAUDE = claude
     _CODEX = codex or CodexConfig()
     _LEAD_ENV = tuple(lead_env)
@@ -1081,16 +1086,33 @@ def _brief(kind: str, pr: str = "") -> Path | None:
         sessions.COORD_KIND: COORD_BRIEF,
     }.get(kind)
     if name:
-        return _save_prompt(Path(name).stem, _read_brief(brief_file(name)), BRIEFS_SUBDIR)
+        return saved_brief(name)
     if kind in sessions.FIXED or not pr:
         return None
     source = TASK_BRIEF if kind == sessions.WORK_KIND else PR_BRIEF
-    text = _read_brief(brief_file(source)).replace("{pr}", pr) + "\n\n"
+    text = _briefed(source).replace("{pr}", pr) + "\n\n"
     folder = session_outputs.artifact_folder(kind, pr)
     if folder:
         text += session_outputs.instructions(folder)
     name = pr if kind == "main" else f"{pr}-{kind}"
     return _save_prompt(name, text, BRIEFS_SUBDIR)
+
+
+def saved_brief(name: str) -> Path:
+    """Saves the brief `name` with its extra rules and returns the file."""
+    return _save_prompt(Path(name).stem, _briefed(name), BRIEFS_SUBDIR)
+
+
+def _briefed(name: str) -> str:
+    """Returns the brief `name` with the extra rules the repo or the operator adds to it."""
+    brief = _read_brief(brief_file(name))
+    if _REPO is None:
+        return brief
+    try:
+        rules = extra_rules.text(Path(name).stem, todos.main_checkout(_REPO), sessions.board())
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ActionError(f"the extra rules for {name} could not be read: {exc}", 409) from exc
+    return f"{brief.rstrip()}\n\n{rules}\n" if rules else brief
 
 
 def _read_brief(path: Path) -> str:

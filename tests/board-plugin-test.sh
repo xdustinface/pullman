@@ -173,6 +173,17 @@ PY
 [ -z "$MISSING" ] && pass "every /pullman: command has a skill in plugin/skills" ||
     fail "the preset or the work prefix names skills the plugin lacks: $MISSING"
 
+section "extra rules reach every skill and brief"
+
+NAMES=$(cd "$PULLMAN_TEST_HOME" && PYTHONPATH="$BOARD" python3 -c 'from pullman import extra_rules as e; print(*e.SKILLS); print(*e.BRIEFS)')
+[ "$NAMES" = "$(cd "$ROOT/plugin/skills" && echo *)"$'\n'"$(cd "$PKG/prompts" && ls *.md | sed 's/\.md$//' | paste -sd' ' -)" ] &&
+    pass "a rules file can name each one" || fail "the names differ: $NAMES"
+for skill in "$ROOT"/plugin/skills/*/; do
+    name=$(basename "$skill")
+    grep -qF "Run \`pullman context --rules $name\` first" "$skill/SKILL.md" &&
+        pass "$name reads its own" || fail "$name never reads its extra rules"
+done
+
 section "and the checks catch a broken plugin"
 
 # A copy with one defect of each kind, so a check that never fires cannot pass.

@@ -342,11 +342,35 @@ How the board launches Claude.
 | `command` | `"claude"` | The command that starts Claude, for a session and for the short calls that title a new task card, file it into your categories, review those and read what a session left unfinished. The board also starts it once a day, after an update and after a change of this command or of Claude's account or settings, to ask which effort levels its models take and which one each runs at by itself |
 | `permission_mode` | none | Passed as `--permission-mode`: `default`, `acceptEdits`, `plan`, `auto`, `dontAsk` or `bypassPermissions`. Unset, Claude prompts as it normally does |
 | `model` | Claude's own default | The model a session gets when neither its card nor the default model in Settings names one: `fable`, `opus`, `sonnet`, `haiku` or a full model id |
-| `brief_dir` | none | A directory with your own `ask.md`, `task.md`, `pr-session.md`, `coordinator.md` or `trunk-red-lead.md`, used before the board's built-in briefs |
+| `brief_dir` | none | A directory with your own `ask.md`, `task.md`, `pr-session.md`, `coordinator.md` or `trunk-red-lead.md`, used before the board's built-in briefs. To add to a brief, use [extra rules](#extra-rules-for-a-skill-or-a-brief) |
 
 In conversations, Pullman links GitHub URLs and references like `owner/repo#123`. A bare `#123` stays plain text because a conversation can cover multiple repositories. If you supply your own briefs, ask agents to include the owner and repository in replies and questions.
 
 Permission prompts in Settings overrides `permission_mode` for this board, and never for another repo's. Switching prompts off starts later sessions with `bypassPermissions`. Switching them on drops a configured `bypassPermissions`. The choice is stored in the state directory. See [Security](security.md#claude-sessions).
+
+## Extra rules for a skill or a brief
+
+A repo or a person can add rules to one of Pullman's skills or built-in briefs, and keep getting Pullman's own updates to it. Write them as plain Markdown in a file named after the skill or the brief:
+
+- **Skills of the Claude Code plugin:** `check`, `converge`, `fix`, `merge`, `pr` and `rebase`.
+- **Briefs of the board's own sessions:** `ask`, `coordinator`, `pr-session`, `task` and `trunk-red-lead`.
+
+Every file that exists is used, and a later one wins where two disagree:
+
+1. `~/.config/pullman/rules/<file>.md`: yours, for every repo.
+2. `.pullman/rules/<file>.md` in the main checkout: the repo's, shared with everyone who works on it.
+3. `~/.config/pullman/rules/<name>/<file>.md`: yours, for the board called `<name>`.
+
+A repo with an app for two platforms could keep this in `.pullman/rules/check.md`:
+
+```markdown
+- When a change touches one app, say whether the other one needs it too.
+- Never call a pull request ready while its screenshots show the old screen.
+```
+
+The rules add to the built-in text or change it. They are told never to loosen the safety rules, such as pushing without a lease or merging around a failed check. That is an instruction and not a lock, so keep branch protection on. A pull request's own copy of the file has no effect until it is merged and the main checkout has it.
+
+`pullman context --rules check` prints what a skill gets, and `pullman doctor` lists the files in use. A rule that every session needs belongs in `CLAUDE.md` or `AGENTS.md` instead. To replace a whole brief, use `brief_dir` in [`[claude]`](#claude).
 
 ## `[codex]`
 

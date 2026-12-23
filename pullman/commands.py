@@ -30,6 +30,7 @@ from . import (
     converge,
     conversations,
     desktop,
+    extra_rules,
     features,
     hosting,
     merge_check,
@@ -155,6 +156,11 @@ def build_parser() -> argparse.ArgumentParser:
     context = sub.add_parser("context", help="print what the config says about this repo")
     add_config_args(context)
     context.add_argument("--json", action="store_true", help="print it as JSON")
+    context.add_argument(
+        "--rules",
+        choices=extra_rules.NAMES,
+        help="print the extra rules this repo and you add to a skill or a brief instead",
+    )
 
     merge = sub.add_parser("merge-check", help="check the live merge requirements for a PR head")
     add_config_args(merge)
@@ -498,6 +504,7 @@ def doctor(args: argparse.Namespace) -> int:
     # A custom command need not read the gate or the review bot.
     if cfg.actions.command("converge") in converge.COMMANDS:
         checks.append(_converge_check(cfg))
+    checks.append(_rules_check(cfg))
     cannot = desktop.build_problem()
     checks.append(
         {"name": "app", "state": "off" if cannot else "on", "detail": cannot or "can be built"}
@@ -605,6 +612,17 @@ def _converge_check(cfg: config.BoardConfig) -> dict:
     return {"name": "converge_gate", "state": "on", "detail": verified}
 
 
+def _rules_check(cfg: config.BoardConfig) -> dict:
+    """The doctor's line for the extra-rules files, broken by one that no skill or brief reads."""
+    used, unknown = extra_rules.found(todos.main_checkout(cfg.repo_root), cfg.name)
+    if unknown:
+        names = ", ".join(extra_rules.NAMES)
+        detail = f"{', '.join(map(str, unknown))} names no skill or brief. Known names: {names}"
+        return {"name": "extra_rules", "state": "broken", "detail": detail}
+    detail = ", ".join(map(str, used)) or "none"
+    return {"name": "extra_rules", "state": "on" if used else "off", "detail": detail}
+
+
 def check_merge(args: argparse.Namespace) -> int:
     try:
         cfg = _load_config(args)
@@ -639,12 +657,30 @@ def check_merge(args: argparse.Namespace) -> int:
     return int(bool(reasons))
 
 
+def _print_rules(name: str, root: Path, board: str) -> int:
+    try:
+        rules = extra_rules.text(name, todos.main_checkout(root), board)
+    except (OSError, UnicodeDecodeError) as exc:
+        _say(f"the extra rules could not be read: {exc}")
+        return 2
+    print(rules or f"No extra rules for {name}.")
+    return 0
+
+
 def context(args: argparse.Namespace) -> int:
     try:
         cfg = _load_config(args)
+    except config.NoConfig as exc:
+        if args.rules:
+            root = todos.main_checkout(config.git_root(Path.cwd())).resolve()
+            return _print_rules(args.rules, root, root.name)
+        _say(str(exc))
+        return 2
     except config.ConfigError as exc:
         _say(str(exc))
         return 2
+    if args.rules:
+        return _print_rules(args.rules, cfg.repo_root, cfg.name)
     gate = cfg.gate or config.GateConfig()
     bot = cfg.github.review_bot if cfg.github else None
     try:

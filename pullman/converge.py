@@ -22,7 +22,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import agents, stamp, workflow
+from . import agents, extra_rules, stamp, todos, workflow
 from .agent_driver import (
     BUSY_STATES,
     AgentError,
@@ -481,6 +481,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             "push": self.cfg.converge.push,
             "territories": list(self.cfg.converge.territories),
             "gate": self.gate(),
+            "rules": self.extra_rules(),
         }
         if bot:
             args.update(
@@ -495,6 +496,14 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 },
             )
         return args
+
+    def extra_rules(self):
+        try:
+            return extra_rules.text(
+                "converge", todos.main_checkout(self.cfg.repo_root), self.cfg.name
+            )
+        except (OSError, UnicodeDecodeError) as exc:
+            raise AgentError(f"The extra rules for Converge could not be read: {exc}") from exc
 
     def refuse_conflict(self, base):
         """Raises `AgentError` when the branch conflicts with `base`.
