@@ -1034,8 +1034,8 @@ async function postTodo(payload, repo = null) {
   return { res, body: await res.json().catch(() => ({})) };
 }
 
-/* `opening` is `BOARD_OPEN` when the reader asked. The session this starts opens only while
-   nothing else was opened since. */
+/* `opening` is `BOARD_OPEN` when the reader asked. The session this starts, or the prompt the
+   board did not take, opens only while nothing else was opened since. It is offered otherwise. */
 async function todoAction(kind, id, confirmed = null, opening = BOARD_OPEN) {
   if (kind === "workprs") { toggleWorkFold(WORK_UNFOLDED, id); return; }
   if (kind === "whatsleft") { askWhatsLeft(id); return; }
@@ -1164,7 +1164,7 @@ async function todoAction(kind, id, confirmed = null, opening = BOARD_OPEN) {
     const said = body.message || body.error || `that did not work (${res.status})`;
     if (kept && !res.ok) {
       // A start refused with 409 has usually saved the card, so a second press could save it twice.
-      returnPrompt(kept, from + said, payload.start && res.status === 409);
+      returnPrompt(kept, from + said, opening !== BOARD_OPEN || (payload.start && res.status === 409));
       if (repo) readBoards(); else { ETAG = null; await poll(); }
       return;
     }
@@ -1196,7 +1196,7 @@ async function todoAction(kind, id, confirmed = null, opening = BOARD_OPEN) {
       await todoAction("start", editedId, null, opening);
     }
   } catch {
-    if (kept) returnPrompt(kept, `${from}the board did not answer`);
+    if (kept) returnPrompt(kept, `${from}the board did not answer`, opening !== BOARD_OPEN);
     else toast("the board did not answer", null, true);
   } finally { PROMPTS_HELD -= holds; }
 }

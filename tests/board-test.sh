@@ -6860,10 +6860,11 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   const landed = composeDraft().text;
   await openCompose();
   console.log("landed late", landed, "/", box.value, "/", composeDraft().text);
-  let reply;
+  let reply, drop;
   const pending = () => {
-    fetch = () => new Promise(done => {
+    fetch = () => new Promise((done, lost) => {
       reply = (status, body) => done({ ok: status < 400, status, json: async () => body });
+      drop = () => lost(new Error("gone"));
     });
   };
   pending();
@@ -6885,6 +6886,17 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
     if (file) type(`sent elsewhere${file}`);
     await openCompose();
     console.log(`removed elsewhere${file}`, box.value || "-", composeDraft());
+  }
+  for (const [how, end] of [["refused", () => reply(500, { error: "the disk is full" })], ["unanswered", () => drop()]]) {
+    type("sent before leaving");
+    pending();
+    const leaving = todoAction("add");
+    navigate("");
+    end();
+    await leaving;
+    console.log(`${how} after leaving`, sheet(), el("toast-undo").textContent, composeDraft());
+    el("toast-dismiss").click();
+    await openCompose();
   }
   // In a box that holds only a file on its way, the text is the space after it.
   if (HOSTED) { await readRepo("shop"); await todoAction("repo", "shop"); }
@@ -7085,6 +7097,8 @@ expect_bar "reload held true true false true" "a reload waits while a prompt is 
 expect_bar "dismissed true true true false" "dismissing that offer leaves the draft alone and lets the page reload"
 expect_bar "removed elsewhere - null" "a prompt another tab sent or emptied does not come back from the closed sheet"
 expect_bar "removed elsewhere /tmp/c.png - null" "nor when a file lands in it afterwards"
+expect_bar "refused after leaving shut Open the prompt null" "a prompt refused after the reader opened something else is offered, not opened over it"
+expect_bar "unanswered after leaving shut Open the prompt null" "and so is one the board did not answer"
 expect_bar 'refused over a file true 1 " "' "a prompt given back asks before it replaces a sheet that holds only a file"
 expect_bar 'only a file null "shop /review opus c1  " / /tmp/d.png  / shop /review opus c1 /tmp/d.png  / shop /review opus c1 /tmp/d.png ' "a sheet that holds only a file keeps it and its picks when shut, and a file landing then outlives a reload with them"
 expect_bar "sent here unsent elsewhere / unsent elsewhere" "sending a prompt leaves the draft another tab stored meanwhile, and the next open shows it"
