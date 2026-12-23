@@ -2359,8 +2359,8 @@ shared["proxy_argv"], private["stdio_argv"], claude["claude"] = held(shared["pro
 # A turn on the shared server goes on without the proxy.
 for driver, skill, ends in (
     (CodexDriver("rocket-pr-held", **shared), None, []),
-    (CodexDriver("rocket-pr-held-own", **private), None, ["failed"]),
-    (ClaudeSession("rocket-cl-held", **claude), "check", ["failed"]),
+    (CodexDriver("rocket-pr-held-own", **private), None, [("failed", True)]),
+    (ClaudeSession("rocket-cl-held", **claude), "check", [("failed", True)]),
 ):
     driver.open(WORK)
     driver.send("7" if skill else "$check 7", *([skill] if skill else []))
@@ -2369,7 +2369,7 @@ for driver, skill, ends in (
     began = time.monotonic()
     driver._proc.kill()
     wait_for(driver, "the exit", lambda e: e["type"] == "state" and e["state"] == "exited")
-    if time.monotonic() - began > 10 or [e["status"] for e in of(driver, "turn.end")] != ends:
+    if time.monotonic() - began > 10 or [(e["status"], e.get("lost")) for e in of(driver, "turn.end")] != ends:
         raise SystemExit("after the exit " + repr(driver.history()[-4:]))
 print("ok")'
 

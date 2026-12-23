@@ -495,6 +495,8 @@ class AntigravityDriver(Emitter):
             self._emit("tool.end", **tool, status="failed")
         self._tools.clear()
         fields = {"error": error} if error else {}
+        if exited and status == "failed":
+            fields["lost"] = True
         self._emit("turn.end", turn=self._turn, status=status, **fields)
         self._turn = ""
         self._set_state("exited" if exited else "idle")

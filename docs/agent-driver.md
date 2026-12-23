@@ -33,7 +33,7 @@ Every event is one JSON object with the same envelope:
 | --- | --- | --- |
 | `state` | `state` | The conversation's state changed. Sent only on a change. |
 | `turn.start` | `turn`, `backfill`? | The agent started working on a prompt. |
-| `turn.end` | `turn`, `status`, `error`?, `lost`?, `backfill`? | The turn ended: `completed`, `interrupted` or `failed`. `lost` marks a Codex turn that failed because the connection broke. A later `backfill` replaces it when Codex had completed the turn. |
+| `turn.end` | `turn`, `status`, `error`?, `lost`?, `backfill`? | The turn ended: `completed`, `interrupted` or `failed`. `lost` marks a turn that failed because its agent exited or the connection broke, not because of an API error. For Codex, a later `backfill` replaces it when Codex had completed the turn. |
 | `message.delta` | `turn`, `item`, `text` | A piece of a message still being written. |
 | `message` | `turn`, `item`, `role`, `text`, `phase`?, `origin`?, `backfill`? | A whole message. `role` is `user` or `assistant`. Codex marks assistant messages `commentary` or `final_answer` in `phase`. `origin` is `task` on a user message the agent wrote itself when a background task ended, and `text` is then the task's summary. A task that reported while still running has such a message only as `backfill`. |
 | `tool.start` | `turn`, `item`, `kind`, `title`, `parent`?, details, `backfill`? | The agent started a tool call. A second one for the same `item` says that a call from before an `exited` still runs. |

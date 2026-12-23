@@ -66,7 +66,7 @@ for name in ("allow", "deny", "cancel", "interrupt", "exit", "invalid", "nested"
         if case in ("exit", "invalid", "nested"):
             wait(d, "exited")
             end = next(e for e in d.history() if e["type"] == "turn.end")
-            assert end["status"] == "failed" and end["error"] == "Antigravity disconnected", end
+            assert end["status"] == "failed" and end["error"] == "Antigravity disconnected" and end["lost"], end
             continue
         wait(d, "waiting_approval")
         ask = next(e for e in d.history() if e["type"] == "approval.request")
@@ -113,8 +113,8 @@ for limit in (.3, 60):
     sender.join(10)
     wait(d, "exited")
     d._proc.wait(10)
-    ends = [(e["status"], e["error"]) for e in d.history() if e["type"] == "turn.end"]
-    assert failed == ["Antigravity disconnected"] and ends == [("failed", failed[0])], (failed, ends)
+    ends = [(e["status"], e["error"], e.get("lost")) for e in d.history() if e["type"] == "turn.end"]
+    assert failed == ["Antigravity disconnected"] and ends == [("failed", failed[0], True)], (failed, ends)
 agent_driver.WRITE_TIMEOUT = 15
 
 d = make("quit")
@@ -126,7 +126,7 @@ finally:
     d.stop()
 assert d.state() == "exited", d.history()
 end = next(e for e in d.history() if e["type"] == "turn.end")
-assert end["status"] == "interrupted" and "error" not in end, end
+assert end["status"] == "interrupted" and "error" not in end and "lost" not in end, end
 
 # A process the agent started keeps the output open after the agent is gone.
 for ends, status in ((AntigravityDriver.stop, "interrupted"), (lambda d: d._proc.kill(), "failed")):

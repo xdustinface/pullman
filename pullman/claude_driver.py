@@ -732,7 +732,7 @@ class ClaudeSession(Emitter):
         if self._interrupted:
             self._end_turn("interrupted")
         else:
-            self._end_turn("failed", reason)
+            self._end_turn("failed", error=reason, lost=True)
         # Before the conversation opens, the failed `initialize` reports the exit itself.
         if self.conversation is not None:
             if not self._stopping:
@@ -740,13 +740,13 @@ class ClaudeSession(Emitter):
             self._set_state("exited")
         self.exited.set()
 
-    def _end_turn(self, status: str, error: str | None = None) -> None:
+    def _end_turn(self, status: str, **fields) -> None:
         """Ends the turn Claude left open as it exited, unless its result ended it already."""
         with self._turn_lock:
             turn, self.turn = self.turn, None
             self._starting = None
         if turn is not None:
-            self._emit("turn.end", turn=turn, status=status, **({"error": error} if error else {}))
+            self._emit("turn.end", turn=turn, status=status, **fields)
 
     def _still_picked(self, conversation: str, key: str, value: str | None) -> bool:
         """Whether the last host of `conversation` saved `value` as the picked `key`, with no
