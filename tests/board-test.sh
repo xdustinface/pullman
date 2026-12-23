@@ -7076,6 +7076,28 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   await todoAction("edit", "b");
   console.log("edit over a file", declined, "/", accepted, "/", asked, TODO_EDITING);
   await todoAction("close");
+  el("toast-dismiss").click();
+  await openCompose();
+  type("stored as it was typed");
+  await todoAction("close");
+  const storedHolds = isWriting(), store = localStorage.setItem;
+  await openCompose();
+  localStorage.setItem = () => { throw new Error("the storage is full"); };
+  type("only in the box");
+  await todoAction("close");
+  localStorage.setItem = store;
+  const unstoredHolds = isWriting();
+  asked = 0;
+  yes = false;
+  await todoAction("edit", "a");
+  console.log("prompt not stored", storedHolds, unstoredHolds, asked, TODO_EDITING, box.value);
+  returnPrompt({ id: "a", repo: null, text: "a card, rewritten", cmd: "", model: null, effort: null }, "no");
+  const cardShut = el("compose").hidden;
+  el("toast-undo").click();
+  await new Promise(done => setTimeout(done));
+  console.log("edit given back over it", cardShut, asked, TODO_EDITING, box.value);
+  el("toast-dismiss").click();
+  yes = true;
   await openCompose();
   type("");
   box.files = failed;
@@ -7167,6 +7189,8 @@ expect_bar "only a space over a space / over a space, shut" "a sheet holding onl
 expect_bar "both changed newest here" "text not stored yet is not replaced by another tab's draft"
 expect_bar "heard over an edit a a saved card" "nor is a card being edited"
 expect_bar "edit over a file 1 null beside a lost file / 2 a a saved card / 2 b" "editing a card asks before it drops a file the shut sheet still holds, and only then"
+expect_bar "prompt not stored false true 1 null only in the box" "a prompt that could not be stored holds the reload in the shut sheet, and editing a card asks before it drops it"
+expect_bar "edit given back over it true 2 null only in the box" "and so does an edit given back"
 expect_bar "edit given back over a file true 1 a a card, rewritten" "an edit given back over such a file asks once"
 expect_bar "started meanwhile a an edit in progress / Open it" "a session that finishes starting is offered, not opened over a card being edited"
 expect_bar "no repo - / for one / for two" "boards without a GitHub repo each keep their own draft"

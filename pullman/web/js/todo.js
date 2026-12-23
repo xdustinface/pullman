@@ -540,6 +540,12 @@ function composeHoldsFile() {
   return unfinishedFiles(box) || (!!COMPOSE_FILE_DRAFT && !!text.trim() && text !== COMPOSE_SYNCED);
 }
 
+/* Whether the box holds a new prompt that was never stored, as when storing it failed. */
+function composeUnstored() {
+  const text = el("todo-prompt").value;
+  return !TODO_EDITING && !!text.trim() && text !== COMPOSE_SYNCED;
+}
+
 function composeDraft() {
   return (STATE && storedIn(COMPOSE_DRAFT_KEY)[repoKey("new")]) || null;
 }
@@ -837,7 +843,7 @@ const editsCard = kept => !!kept.id && ((STATE && STATE.todos) || []).some(t => 
 function reopenPrompt(kept) {
   if (editsCard(kept)) {
     composeReset();
-    // Dropping the box's file was already confirmed, so the edit must not ask again.
+    // Dropping what the box held was already confirmed, so the edit must not ask again.
     el("todo-prompt").value = "";
     COMPOSE_FILE_DRAFT = null;
     todoAction("edit", kept.id);
@@ -878,8 +884,8 @@ function losesText(kept) {
     const text = el("todo-prompt").value, item = ((STATE && STATE.todos) || []).find(t => t.id === TODO_EDITING);
     if (text !== kept.text && text !== (item ? composeSplit(item)[1] : "")) return true;
   }
-  // An edit leaves the draft alone.
-  if (editsCard(kept)) return false;
+  // An edit leaves the draft alone, but takes the box from a prompt that is not stored.
+  if (editsCard(kept)) return composeUnstored();
   // While a card is edited, the box has the card's text and only the draft has the new prompt.
   const unsent = (TODO_EDITING ? (composeDraft() || { text: "" }).text : unsentPrompt()).trim();
   return !!unsent && unsent !== kept.text.trim();
@@ -904,7 +910,7 @@ function offerPrompt(kept, why) {
    opening it to a press on the toast. */
 function returnPrompt(kept, why, offer) {
   // A prompt begun since then is not written over unasked. An edit leaves the draft alone.
-  const ask = offer || !el("compose").hidden || composeHoldsFile()
+  const ask = offer || !el("compose").hidden || composeHoldsFile() || composeUnstored()
     || (!editsCard(kept) && !!unsentPrompt());
   if (ask) { offerPrompt(kept, why); return; }
   toast(why, null, true);
@@ -1061,8 +1067,9 @@ async function todoAction(kind, id, confirmed = null, opening = BOARD_OPEN) {
     return;
   }
   if (kind === "edit") {
-    if (composeHoldsFile() && !await askConfirm("Your unsent task prompt still holds a file. Editing this card drops it.",
-      { ok: "Edit the card", danger: true })) return;
+    if ((composeHoldsFile() || composeUnstored())
+        && !await askConfirm("Your unsent task prompt has text or a file that is not saved. Editing this card drops it.",
+          { ok: "Edit the card", danger: true })) return;
     const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
     if (!item) { toast("that card is not on the board any more", null, true); return; }
     TODO_EDITING = id;

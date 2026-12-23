@@ -208,8 +208,8 @@ function isWriting() {
   if (holdsOwnAnswer() || holdsUnstoredDraft()) return true;
   // Text of a Chat box that is not in storage, on screen or not.
   if ([...ASK_DRAFTS.values()].some(draft => draft.text.trim())) return true;
-  // A draft keeps only text, and the New task sheet keeps its file while shut.
-  if (composeHoldsFile() || (AGENT_VIEW && lostFile(el("agv-in")))) return true;
+  // A draft keeps only text, and the New task sheet keeps its file, or text not stored, while shut.
+  if (composeHoldsFile() || composeUnstored() || (AGENT_VIEW && lostFile(el("agv-in")))) return true;
   // Hidden behind the coordinator's terminal or another tab, these boxes keep their text.
   // The markup of a closed view stays in the page, but its text can never come back.
   if (PRVIEW_BUILT && (startCardUsed() || el("cv-msg")?.value.trim() || lostFile(el("cv-msg")) || answerLostFile())) return true;
