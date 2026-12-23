@@ -377,7 +377,8 @@ function selectedLine(cell, range) {
     part.setEnd(node, offset);
     const copy = part.cloneContents();
     for (const button of copy.querySelectorAll(".pvplus")) button.remove();
-    return copy.textContent;
+    // The parser turns the `\r` that ends a line of a CRLF file into a `\n`.
+    return copy.textContent.replace(/\n$/, "");
   };
   const text = upTo(cell, cell.childNodes.length);
   return {

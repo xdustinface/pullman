@@ -969,6 +969,8 @@ const split = (anchorNode, anchorOffset) => {
   return `${range.startContainer.name}-${range.endContainer.name} from ${start.name}`;
 };
 console.log("split selection", split(c, 0), "and", split(b, 1));
+document.createRange = () => ({ setStart() {}, setEnd() {}, cloneContents: () => ({ querySelectorAll: () => [], textContent: "+one\n" }) });
+console.log("crlf", JSON.stringify(selectedLine({ childNodes: [], closest: () => null, contains: () => false }, {})));
 const rows = parsePatch("@@ -1,2 +1,3 @@\n one\n-two\n+TWO\n+");
 const cells = html => [...html.matchAll(/<td class=\x22pvc[^>]*>(?:<button[^]*?<\/button>)?(<span class=\x22pvmk\x22>[^]*?)<\/td>/g)].map(m => m[1].replace(/<[^>]*>/g, ""));
 console.log("cells", JSON.stringify(cells(diffTable({ path: "a.txt", rows }, false, new Map()))));
@@ -985,6 +987,7 @@ ends before a mark "one"
 ends before code "one"
 empty line last "-one\n+"
 split selection a-d from a and a-d from d
+crlf {"text":"+one","changed":false,"from":0,"to":4}
 cells [" one","-two","+TWO","+"]
 excerpt [" one","+TWO"]'
     if [ "$OUT" = "$WANT" ]; then
