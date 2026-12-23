@@ -549,7 +549,8 @@ function storeComposeDraft(draft) {
   if (draft.text.trim()) drafts[repoKey("new")] = draft;
   try {
     localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify(drafts));
-    COMPOSE_SYNCED = draft.text;
+    // A blank box can still hold a file on its way, which must not count as a stored prompt.
+    COMPOSE_SYNCED = draft.text.trim() ? draft.text : "";
   } catch (e) { /* forgotten on reload */ }
 }
 
@@ -963,6 +964,8 @@ el("todo-prompt").addEventListener("input", () => {
   const shut = STATE && el("compose").hidden && !TODO_EDITING, draft = shut && composeDraft();
   if (!shut) { offerUnreadDraft(); keepComposeDraft(); }
   else if (draft && draft.text === COMPOSE_SYNCED) storeComposeDraft({ ...draft, text: el("todo-prompt").value });
+  // The sheet held only this file, so there was no draft yet.
+  else if (!draft && COMPOSE_SYNCED === "") storeComposeDraft({ repo: null, text: el("todo-prompt").value });
   // Another tab replaced or removed this prompt's draft, so the next open must not store it again.
   else if (draft ? COMPOSE_SYNCED !== null : COMPOSE_SYNCED) COMPOSE_SYNCED = el("todo-prompt").value;
 });

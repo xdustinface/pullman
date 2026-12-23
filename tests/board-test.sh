@@ -6886,6 +6886,19 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
     await openCompose();
     console.log(`removed elsewhere${file}`, box.value || "-", composeDraft());
   }
+  // In a box that holds only a file on its way, the text is the space after it.
+  type(" ");
+  await todoAction("close");
+  await openCompose();
+  const whileSending = JSON.stringify(box.value);
+  await todoAction("close");
+  type("/tmp/d.png ");
+  const landedAlone = composeDraft()?.text;
+  await openCompose();
+  const reopened = box.value;
+  reload();
+  await openCompose();
+  console.log("only a file", whileSending, "/", landedAlone, "/", reopened, "/", box.value);
   type("sent here");
   storeElsewhere("unsent elsewhere");
   answer(200, { ok: true, message: "Saved" });
@@ -6983,6 +6996,7 @@ expect_bar "reload held true true false true" "a reload waits while a prompt is 
 expect_bar "dismissed true true true false" "dismissing that offer leaves the draft alone and lets the page reload"
 expect_bar "removed elsewhere - null" "a prompt another tab sent or emptied does not come back from the closed sheet"
 expect_bar "removed elsewhere /tmp/c.png - null" "nor when a file lands in it afterwards"
+expect_bar 'only a file " " / /tmp/d.png  / /tmp/d.png  / /tmp/d.png ' "a sheet that holds only a file keeps it when shut, and a file landing then outlives a reload"
 expect_bar "sent here unsent elsewhere / unsent elsewhere" "sending a prompt leaves the draft another tab stored meanwhile, and the next open shows it"
 expect_bar "open sheet open elsewhere / open elsewhere / later elsewhere" "an open sheet shows the draft another tab stores, but not while a file is on its way into it"
 expect_bar "open and sent elsewhere shop  opus c1 later elsewhere / - null - /pr - - |" "and empties when the other tab sends it, with its repo, command, model and category"
