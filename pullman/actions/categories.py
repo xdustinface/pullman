@@ -247,9 +247,11 @@ def _suggested(
         if not column or column["id"] in changes:
             continue
         if op == "edit":
-            better = settings.clean_categories(
-                [{**column, **{k: raw[k] for k in ("name", "note") if raw.get(k)}}]
-            )
+            # Claude may send back a field unchanged, as the masked text it was shown.
+            said = {
+                k: raw[k] for k in ("name", "note") if raw.get(k) and raw[k] != _clean(column[k])
+            }
+            better = settings.clean_categories([{**column, **said}])
             if not better or better[0] == column:
                 continue
             name = better[0]["name"].casefold()

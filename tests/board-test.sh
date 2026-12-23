@@ -2875,6 +2875,12 @@ except OSError as exc:
 todos.save = keep
 print(where() == 'aaaa bbbb bbbb* dddd* eeee gone')
 
+settings.set_categories([{**was[0], 'note': 'Money <Card> in'}, *was[1:]])
+for name in ('Payments', 'Billing'):
+    answer([{'op': 'edit', 'column': 'c1', 'name': name, 'note': 'Money ‹Card> in'}])
+    print('echoed', [(c['name'], c['note']) for c in ask('review')['columns']])
+settings.set_categories(was)
+
 answer(); print('fits', ask('review')['columns'], ask('review')['moves'])
 for bad in ('I would not know.', '{\"columns\": 1, \"moves\": []}', '{\"columns\": []}', '{broken}'):
     says.write_text(bad); print('bad', refused(ask, 'review'))
@@ -2908,6 +2914,8 @@ late 409 Search got a card since the review, so nothing was applied True
 undone Billing,Docs,Old,Mine,Manuals aaaa bbbb bbbb* dddd* eeee gone 0
 raced Billing,Docs,Mine,Manuals aaaa bbbb bbbb* dddd* eeee gone ['400 that category is not on the board any more', '400 that category is not on the board any more']
 failed disk full True True
+echoed [('Payments', 'Money <Card> in')]
+echoed []
 fits [] []
 bad 502 Claude's answer could not be read. Try again
 bad 502 Claude's answer could not be read. Try again
