@@ -256,6 +256,17 @@ enabled = false
 [appruns.lanes.phone]
 devices = [{ id = "a", enabled = false }, { id = "gone", enabled = false }]
 """).values()])
+def loaded(own, over):
+    said = error(own, over)
+    return config.load(cwd=repo) if said == "loaded" else said
+off = "enabled = false\n"
+app = "[[processes.interactive_apps]]\nname = \"Xcode\"\n" + off
+print("stray app", loaded("", app).processes)
+print("bare section", loaded("", "[processes]\n").processes is not None)
+lane = "[appruns.lanes.phone]\n"
+gone = "[appruns.lanes.tablet]\ndevices = [{ id = \"a\", enabled = false }]\n"
+print("stray device", [lane.id for lane in loaded(lane, gone).appruns.lanes], loaded("", gone).appruns)
+print("stray step", loaded("", "[[github.steps]]\nname = \"Lint\"\n" + off).github)
 print("emptied", {kind: len(found) for kind, found in combined("pools = []\n[actions]\nbuttons = []\n").items()})
 own = shared.removeprefix("name = \"rocket\"\n")
 def told(over):
@@ -301,6 +312,10 @@ expect "combined apps [('Xcode', ('Xcode.app',), 'Mine'), ('Studio', ('studio',)
 expect "combined devices [('a', 'A', False), ('b', 'B', True), ('c', 'c', False)]" "a lane's devices combine by id"
 expect "dropped [['Docs'], ['audit'], ['lint'], ['net'], ['Studio'], ['b']]" "enabled = false drops one of the project's entries"
 expect "emptied {'steps': 2, 'buttons': 0, 'pools': 0, 'providers': 2, 'apps': 2, 'devices': 2}" "and an empty list drops them all"
+expect "stray app None" "switching off an app the project lacks does not turn [processes] on"
+expect "bare section True" "while an empty personal section still does"
+expect "stray device ['phone'] None" "switching off a device adds no lane"
+expect "stray step None" "and switching off a step needs no [github]"
 expect "named twice [actions]: button id 'ship' names another button already" "one file cannot name an entry twice"
 expect "device twice True" "nor a device of a lane"
 expect "provider twice True" "nor a provider, and both errors name the personal file"

@@ -102,6 +102,10 @@ assert not read()["paths"].get("project")
 refused(request("project",{"github.trunk":"no"}))
 apply(request("personal",{"github.trunk":"local"}))
 assert not project.exists() and config.load(cwd=root).trunk=="local"
+pool = '[[pools]]\nkind = "slots"\nname = "build"\ndir = "s"\ntotal = 2\n'
+standalone.write_text(standalone.read_text() + pool + "enabled = false\n" + pool)
+apply(request("personal",{"github.trunk":"kept"}))
+assert [p.name for p in config.load(cwd=root).pools] == ["build"]
 print("checked personal-only checkout")
 project.write_text('name = "split"\n[github]\nrepo = "org/rocket"\n[appruns]\nttl = 9\n')
 personal.with_name("split.toml").write_text('[appruns.lanes.web]\n[gate]\nlabels = ["lint"]\n')

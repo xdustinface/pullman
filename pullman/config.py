@@ -775,21 +775,37 @@ def _merge(base: dict, over: dict, path: tuple[str, ...] = ()) -> dict:
     """Returns `base` with `over` on top.
 
     Tables merge key by key, and so do the entries of a list in `LIST_KEYS` that share an
-    identity. Any other value is replaced, and an empty list replaces every list.
+    identity. Any other value is replaced, and an empty list replaces every list. What only
+    switches off entries `base` lacks is left out, since a section's presence turns it on.
     """
     merged = dict(base)
     for key, value in over.items():
         at = (*path, key)
         below = merged.get(key)
+        identity = _list_key(at) if value and isinstance(value, list) else ""
         if isinstance(value, dict) and isinstance(below, dict):
             merged[key] = _merge(below, value, at)
-        elif value and isinstance(value, list) and isinstance(below, list):
-            identity = _list_key(at)
+        elif value and isinstance(value, dict) and key not in base:
+            if table := _merge({}, value, at):
+                merged[key] = table
+        elif identity and isinstance(below, list):
             exclusive = EXCLUSIVE_KEYS if at == ("actions", "buttons") else {}
-            merged[key] = _combine(below, value, identity, exclusive) if identity else value
+            merged[key] = _combine(below, value, identity, exclusive)
+        elif identity and key not in base:
+            if entries := [entry for entry in value if not _only_drops(entry, identity)]:
+                merged[key] = entries
         else:
             merged[key] = value
     return merged
+
+
+def _only_drops(entry: object, identity: str) -> bool:
+    """Whether a list's entry says nothing but `enabled = false`."""
+    return (
+        isinstance(entry, dict)
+        and entry.keys() == {identity, "enabled"}
+        and entry["enabled"] is False
+    )
 
 
 def _list_key(path: tuple[str, ...]) -> str:
@@ -871,7 +887,7 @@ def unused_keys(cfg: BoardConfig) -> list[tuple[Path, list[str]]]:
     A personal file's entries that switch off nothing are listed with its keys.
     """
     tables = [(path, _decode(path.read_bytes(), path)) for path in cfg.sources]
-    merged = functools.reduce(_merge, (table for _, table in tables), {})
+    merged = functools.reduce(_merge, (table for _, table in tables))
     known = known_keys(merged, cfg.source, cfg.repo_root)
     found = [(path, _unread(table, known)) for path, table in tables]
     if len(tables) > 1:
@@ -929,10 +945,7 @@ def _unmatched(base: dict, over: dict, path: tuple[str, ...] = ()) -> list[str]:
             entries = below if isinstance(below, list) else []
             names = {str(e[identity]) for e in entries if isinstance(e, dict) and identity in e}
             for entry in value:
-                if not isinstance(entry, dict) or entry.keys() != {identity, "enabled"}:
-                    continue
-                name = str(entry[identity])
-                if entry["enabled"] is False and name not in names:
+                if _only_drops(entry, identity) and (name := str(entry[identity])) not in names:
                     found.append(f"[[{'.'.join(at)}]] {name}{_hint(name, names)}")
     return found
 

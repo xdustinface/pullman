@@ -260,9 +260,10 @@ def _validate(cfg: config.BoardConfig, paths: dict, files: dict) -> tuple[dict, 
         if any(k in user for k in config.PROJECT_ONLY_KEYS):
             raise ValueError("Board identity can only be set in the project file")
         root = None
+        combined = config._merge(base, user)
     else:
         root = cfg.repo_root
-    combined = config._merge(base, user)
+        combined = user
     parsed = config._build(combined, source, cfg.repo_root, root)
     if parsed.name != cfg.name or parsed.repo_root != cfg.repo_root:
         raise ValueError("Board identity changed. Restart the board first.")

@@ -414,6 +414,10 @@ enabled = false
 
 [appruns.lanes.phone]
 devices = [{ id = "pixle", enabled = false }, { id = "gone", enabled = false }]
+
+[[processes.interactive_apps]]
+name = "Xcode"
+enabled = false
 EOF
 printf '[[pools]]\nname = "test"\ntotal = 1\nenabled = false\n[desktop]\nonyl = true\n[proceses]\n' >"$MACHINE"
 out="$(cd "$REPO" && pullman doctor --json 2>&1)"
@@ -429,7 +433,8 @@ assert check["detail"].split(". ") == [
     f"Unused keys in {overlay}: prot (did you mean port?), [github] verdit (did you mean verdict?), "
     "[worktrees] gate, "
     "[[pools]] totla (did you mean total?), [[actions.buttons]] audti (did you mean audit?), "
-    "[[appruns.lanes.phone.devices]] pixle (did you mean pixel?), [[appruns.lanes.phone.devices]] gone",
+    "[[appruns.lanes.phone.devices]] pixle (did you mean pixel?), [[appruns.lanes.phone.devices]] gone, "
+    "[[processes.interactive_apps]] Xcode",
     f"Unused keys in {machine}: [[pools]] enabled, [desktop] onyl (did you mean only?), "
     "[proceses] (did you mean processes?)",
 ], check["detail"]
