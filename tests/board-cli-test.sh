@@ -487,10 +487,15 @@ assert got["converge"] == {"model": None, "push": "each-fix"}, got
 out="$(cd "$CTX" && pullman context 2>&1)"
 printf '%s\n' "$out" | contains -x "gate.run:" && printf '%s\n' "$out" | contains -x "trunk:" &&
     pass "and as an empty value in the text" || fail "context bare: $out"
-printf '{"personal": {"job_main": "haiku"}}' >"$T/ctx-state/settings.json"
+printf '{"model": "codex:gpt-6"}' >"$T/ctx-state/settings.json"
+out="$(cd "$CTX" && pullman context --state-dir "$T/ctx-state" 2>&1)"
+printf '%s\n' "$out" | contains -x "converge.model: codex:gpt-6" &&
+    pass "Converge follows the default model in Settings when no job sets one" ||
+    fail "context with a default model: $out"
+printf '{"model": "codex:gpt-6", "personal": {"job_main": "haiku"}}' >"$T/ctx-state/settings.json"
 out="$(cd "$CTX" && pullman context --state-dir "$T/ctx-state" 2>&1)"
 printf '%s\n' "$out" | contains -x "converge.model: haiku" &&
-    pass "Converge follows the PR sessions pick when nothing else sets its model" ||
+    pass "a PR sessions pick wins over the default model when nothing else sets Converge's" ||
     fail "context with a PR sessions pick: $out"
 
 printf 'name = "bare"\n[converge]\npush = "never"\n' >"$CTX/.pullman.toml"
