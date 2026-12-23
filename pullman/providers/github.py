@@ -85,9 +85,13 @@ PULL_FILTER_DEFAULTS = {"state": "open", "sort": "updated"}
 AUTHOR = re.compile(r"-?(?:@me|app/[A-Za-z0-9-]+|[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})(?:\[bot\])?)")
 # A qualifier in search text that would add another repository's pull requests to the results.
 OTHER_REPOS = re.compile(r"(?:^|\s)(?:repo|org|user):", re.IGNORECASE)
-# Search text that `pull_query` does not limit to titles: numbers alone, which GitHub finds only
-# without `in:title`, and text that says itself where to look.
-NOT_TITLES = re.compile(r"#?\d+(?: #?\d+)*|(?:.*\s)?in:.*", re.IGNORECASE)
+# A qualifier in search text, such as `is:merged` or `label:"needs work"`.
+QUALIFIER = re.compile(r'(?:^|(?<=\s))-?[\w-]+:(?:"[^"]*"|\S+)')
+# A qualifier that says where to look, such as `in:body`.
+IN_QUALIFIER = re.compile(r"(?:^|\s)in:\S", re.IGNORECASE)
+# A pull request number or a commit SHA. GitHub finds neither with `in:title`. A SHA needs a
+# digit here, so that a word such as `defaced` stays a word.
+PULL_ID = re.compile(r"#?\d+|(?=[a-f]*\d)[0-9a-f]{7,40}", re.IGNORECASE)
 # The files of one pull request with the viewer's Viewed state. The patches come
 # from REST, since GraphQL has none.
 FILES_QUERY = """
@@ -1809,7 +1813,8 @@ def pull_query(repo: str, filters: dict[str, str]) -> str:
 
     Each of `PULL_FILTERS` takes one of its values, `author` matches `AUTHOR`, `label` is a
     label's name and `q` is free text that adds no other repository. Its words are looked for
-    in titles unless it matches `NOT_TITLES`. A missing or empty filter means any.
+    in titles, unless they are all numbers or SHAs (`PULL_ID`) or the text says where to look
+    (`IN_QUALIFIER`). A missing or empty filter means any.
     """
     parts = [f"repo:{repo}", "is:pr"]
     for name, values in PULL_FILTERS.items():
@@ -1833,8 +1838,10 @@ def pull_query(repo: str, filters: dict[str, str]) -> str:
         raise ValueError(f"the search stays in {repo}: {text}")
     if text:
         parts.append(text)
+        words = QUALIFIER.sub(" ", text).split()
+        by_id = bool(words) and all(PULL_ID.fullmatch(word) for word in words)
         # GitHub also searches descriptions and comments, where a common word is in every one.
-        if not NOT_TITLES.fullmatch(text):
+        if not by_id and not IN_QUALIFIER.search(text):
             parts.append("in:title")
     return " ".join(parts)
 

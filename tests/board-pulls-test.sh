@@ -25,9 +25,9 @@ print("login", q(author="dependabot[bot]"), "|", q(author="app/renovate"))
 print("review", q(review="asks_you"), "|", q(review="changes"))
 print("checks", q(checks="failed"), "|", q(draft="hide"), "|", q(draft="only"))
 print("label", q(label="priority: high"))
-print("text", q(q="  invoice   export  "), "|", q(q="fix(api): in"), "|", q(q="fix 24"))
-print("number", q(q="1723"), "|", q(q="#1723 1722"))
-print("where", q(q="ci in:body"), "|", q(q="IN:comments ci"), "|", q(q="login:in"))
+print("text", q(q="  invoice   export  "), "|", q(q="fix(api): in"), "|", q(q="fix 24 is:merged"), "|", q(q="defaced"))
+print("number", q(q="1723"), "|", q(q="#1723 1722"), "|", q(q="1723 is:merged"), "|", q(q='label:"needs work" #1723'), "|", q(q="e1109ab"))
+print("where", q(q="ci in:body"), "|", q(q="IN:comments ci"), "|", q(q="login:in"), "|", q(q="fix in: parser"))
 print("bad state", q(state="all"))
 print("bad author", q(author="a b"))
 print("bad label", q(label='x" is:merged'))
@@ -45,9 +45,9 @@ expect "review repo:o/r is:pr is:open review-requested:@me sort:updated-desc | r
 expect "checks repo:o/r is:pr is:open status:failure sort:updated-desc | repo:o/r is:pr is:open draft:false sort:updated-desc | repo:o/r is:pr is:open draft:true sort:updated-desc" "checks and drafts become their qualifiers"
 expect 'label repo:o/r is:pr is:open sort:updated-desc label:"priority: high"' "a label is quoted, so one with a space matches whole"
 open="repo:o/r is:pr is:open sort:updated-desc"
-expect "text $open invoice export in:title | $open fix(api): in in:title | $open fix 24 in:title" "words are looked for in titles, their spaces squeezed"
-expect "number $open 1723 | $open #1723 1722" "numbers alone are not limited to titles, where GitHub would not find them"
-expect "where $open ci in:body | $open IN:comments ci | $open login:in in:title" "text that says where to look keeps its own place"
+expect "text $open invoice export in:title | $open fix(api): in in:title | $open fix 24 is:merged in:title | $open defaced in:title" "words are looked for in titles, their spaces squeezed"
+expect "number $open 1723 | $open #1723 1722 | $open 1723 is:merged | $open label:\"needs work\" #1723 | $open e1109ab" "numbers and SHAs are not limited to titles, where GitHub would not find them"
+expect "where $open ci in:body | $open IN:comments ci | $open login:in in:title | $open fix in: parser in:title" "text that says where to look keeps its own place"
 expect "bad state refused: no such state: all" "an unknown value is refused"
 expect "bad author refused: not a GitHub login: a b" "an author that is not a login is refused"
 expect 'bad label refused: not a label: x" is:merged' "a label cannot close its quotes and add a qualifier"
