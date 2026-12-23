@@ -883,6 +883,13 @@ class _Noted(dict):
         self._keys.update(self)
         return super().items()
 
+    def __or__(self, other):
+        """Keeps noting in the same place, so a table the parser rewrites still counts."""
+        merged = _Noted({}, {})
+        merged._keys = self._keys
+        merged.update({**self, **other})
+        return merged
+
 
 def known_keys(table: dict, source: Path | None, repo: Path) -> dict[tuple[str, ...], set[str]]:
     """The keys the parser looks up while it reads `table`, by the path of the table they are in."""
@@ -1591,14 +1598,15 @@ def _self_review_as_step(
             raise ConfigError(f"{where} self_review: {key} must be one line of text")
         values[key] = value.strip()
     check, comment, label = values["check"], values["comment"], values["waiting_label"]
-    github = {key: value for key, value in github.items() if key != "self_review"}
     actions = table.get("actions", {})
-    own = steps = github.get("steps", [])
+    steps = github.get("steps", [])
     buttons = actions.get("buttons", []) if isinstance(actions, dict) else None
     lists = isinstance(steps, list) and isinstance(buttons, list)
     if not lists or not all(isinstance(entry, dict) for entry in [*steps, *buttons]):
         # `_steps` and `_actions` say what is wrong with them.
-        return {**table, "github": github}, (), 0, check
+        return table, (), 0, check
+    own = steps = [s for s in steps if s.get("enabled") is not False]
+    buttons = [b for b in buttons if b.get("enabled") is not False]
     by_id = {str(b.get("id")).strip(): b for b in buttons}
 
     def usable(bid: str) -> bool:
@@ -1619,7 +1627,7 @@ def _self_review_as_step(
         offered = steps[at].get("buttons", [])
         if isinstance(offered, list) and bid not in offered:
             offered = [*offered, bid]
-        steps = [*steps[:at], {**steps[at], **held, "buttons": offered}, *steps[at + 1 :]]
+        steps = [*steps[:at], steps[at] | held | {"buttons": offered}, *steps[at + 1 :]]
     if bid not in by_id:
         # The empty quotes keep a brace in the comment from reading as a template field.
         body = shlex.quote(comment).replace("{", "{''")
@@ -1640,12 +1648,8 @@ def _self_review_as_step(
         f'[[github.steps]] step for "{check}", and an [[actions.buttons]] button with '
         f'id = "{bid}", when = "waiting" and a run that posts "{comment}"{room}'
     )
-    table = {
-        **table,
-        "github": {**github, "steps": steps},
-        "actions": {**actions, "buttons": buttons},
-    }
-    return table, (note,), int(at is None), check
+    changed = {"github": github | {"steps": steps}, "actions": actions | {"buttons": buttons}}
+    return table | changed, (note,), int(at is None), check
 
 
 def _review_bot(table: object, where: str) -> ReviewBotConfig | None:

@@ -1537,6 +1537,11 @@ full = load(gh + self_review + "".join(others[:3]))
 room = ". A card has room for 3 steps, so remove one of yours first"
 print("self_review fourth", [s.name for s in full.github.steps], full.notes[0].endswith(room), room in load(gh + self_review + "".join(others[:2])).notes[0])
 print("self_review many", verdict(self_review + "".join(others)))
+off = own.replace("[actions]", "enabled = false\n[actions]").replace("\"selfreview\"\nlabel", "\"selfreviewed\"\nenabled = false\nlabel")
+cfg = load(gh + self_review + "".join(others[:2]) + off)
+print("self_review off", [(s.name, s.buttons) for s in cfg.github.steps], [(b.id, b.when) for b in cfg.actions.buttons], room in cfg.notes[0])
+cfg = load("accent = 1\n" + gh + "limt = 1\n" + self_review + own + "hnt = \"x\"\n[theme]\naccent_day = \"#000\"\n")
+print("self_review unused", [keys for path, keys in config.unused_keys(cfg) if path == cfg.source])
 named = "[[github.steps]]\nname = \"self-review\"\ncheck = \"x\"\n"
 print("self_review named", [(s.name, s.check) for s in load(gh + self_review + named).github.steps])
 def migrated(button):
@@ -1586,6 +1591,10 @@ expect "self_review joined note True" "and the note lists those buttons too"
 expect "self_review fourth ['S0', 'S1', 'S2', 'Self-review'] True False" \
 	"the added step fits beside three steps of the repo's own, and only then the note says to remove one before writing it out"
 expect "self_review many refused: a card has room for 3 steps, not 4" "but four of the repo's own are still refused"
+expect "self_review off [('S0', ()), ('S1', ()), ('Self-review', ('selfreviewed',))] [('selfreviewed', 'waiting')] False" \
+	"a step or a button switched off is left out, so the added ones take its place"
+expect "self_review unused [['accent', '[github] limt (did you mean limit?)', '[[actions.buttons]] hnt (did you mean hint?)']]" \
+	"and only the keys nothing reads are named as unused beside the older table"
 expect "self_review named [('self-review', 'x'), ('Self-review 2', 'PR Hygiene')]" "and it takes a free name when a step reading another check has its own"
 expect "self_review typed id (('selfreviewa',), [('selfreviewed', ''), ('selfreviewa', 'gh pr comment {pr} --body /self-reviewed')])" \
 	"its button takes a free id when a button that types a command has its own"
