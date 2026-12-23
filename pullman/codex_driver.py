@@ -1155,12 +1155,13 @@ class CodexDriver(Emitter):
         """Returns how many commands a thread left running, which end with its process.
 
         That is the main thread unless `thread` names another, such as a subagent's. A thread
-        that is gone and a Codex version without this request count as running none.
+        that is gone counts as running none. Raises when the Codex version does not know the
+        request.
         """
         try:
             return len(self._background_terminals(thread=thread))
         except AgentError as exc:
-            if isinstance(exc, _MethodMissing) or any(word in str(exc) for word in THREAD_GONE):
+            if any(word in str(exc) for word in THREAD_GONE):
                 return 0
             raise
 

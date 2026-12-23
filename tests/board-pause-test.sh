@@ -183,7 +183,11 @@ for method in ("list","clean"):
     refusals = {method:"Invalid request: unknown variant"}
     child._commandless.discard("main")
     assert not child.stop_commands(set())
-    assert left_running(child) == (method == "clean")
+    assert left_running(child)
+# A thread that is gone runs nothing.
+refusals = {}
+left.update(main=0,sub=0)
+assert "gone" in child._running and not left_running(child)
 
 a, b = Agent(), Agent()
 b.status = "waiting_approval"
