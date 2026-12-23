@@ -325,11 +325,17 @@ function startCard(host, rest) {
   const box = el("start-text"), list = el("start-skills"), go = el("start-go");
   const session = `${sessionNames().pr_prefix}${rest.pr}`;
   // The session's draft, such as a message the board refused after the reader left the card.
-  const kept = agentDrafts()[session] || "";
+  let kept = agentDrafts()[session] || "";
   box.value = kept;
-  // A draft kept since then holds other text.
-  const dropKept = () => { if (agentDrafts()[session] === kept) agentSaveDraft(session, ""); };
   const spec = () => AGENT_SPECS[rest.agent];
+  const message = () => `${cmd ? `${spec().sigil}${cmd} ` : ""}${box.value}`;
+  // Stores `text` over the draft the card opened with, so the next visit does not bring the old one
+  // back. A draft kept since then holds other text and stays.
+  const updateKept = text => {
+    if (!kept || agentDrafts()[session] !== kept) return;
+    agentSaveDraft(session, text);
+    kept = agentDrafts()[session] || "";
+  };
   const matches = () => (cmd ? null : skillMatches(composeSkills(rest.agent, STATE), spec().sigil, box.value)) || [];
   const drawSkills = () => {
     const found = matches();
@@ -360,20 +366,21 @@ function startCard(host, rest) {
     // Setting an equal text would drop a file still on its way.
     if (box.value !== text) box.value = text;
     draw();
+    updateKept(message());
     box.focus();
   };
   const start = async () => {
     if (rest.starting || box.holdFor(el("start-word"), start)) return;
     rest.starting = true;
     draw();
-    const text = `${cmd ? `${spec().sigil}${cmd} ` : ""}${box.value}`.trim();
+    const text = message().trim();
     let ok;
     PROMPTS_HELD++;
     try { ok = await prAction(rest.action, "", true, restPicks(rest, text)); }
     finally { PROMPTS_HELD--; }
-    if (ok) { dropKept(); return; }
+    if (ok) { updateKept(""); return; }
     // A closed view leaves its markup in the page, so the box alone does not say the reader left.
-    if (text && (PRVIEW !== rest.pr || !box.isConnected)) { dropKept(); agentGiveBack({ session }, text); }
+    if (text && (PRVIEW !== rest.pr || !box.isConnected)) { updateKept(""); agentGiveBack({ session }, text); }
     rest.starting = false;
     if (box.isConnected) { model.refreshAgent(); draw(); }
   };
@@ -392,6 +399,7 @@ function startCard(host, rest) {
       box.setSelectionRange(caret, caret);
       draw();
     } else drawSkills();
+    updateKept(message());
   });
   box.addEventListener("keydown", ev => {
     if (shortcutIs("start", ev)) { ev.preventDefault(); ev.stopPropagation(); if (!box.held) start(); return; }
