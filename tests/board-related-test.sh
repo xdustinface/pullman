@@ -501,6 +501,16 @@ assert(menu.hidden);
   hidePRView();
   assert(popup.hidden && PEEK.node === null);
   RELATED = panel;
+  // A redraw that moves the row closes it, unless the pointer is in it.
+  Object.assign(PEEK, { node: row, path: row.dataset.file });
+  await showPeek(row);
+  const placed = at;
+  for (const [by, hovered, stays] of [[0, false, true], [40, true, true], [40, false, false]]) {
+    at = { ...placed, top: placed.top + by, bottom: placed.bottom + by };
+    popup.matches = () => hovered;
+    drawRelated();
+    assert.equal(!popup.hidden, stays);
+  }
   // It opens once the pointer rests on the row, and closes on a click.
   const timers = [], shown = [];
   setTimeout = fn => timers.push(fn);

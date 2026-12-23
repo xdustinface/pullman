@@ -730,7 +730,8 @@ const PEEK_OPEN_MS = 350;
 const PEEK_CLOSE_MS = 150;
 // `path` is the file of `node` when the pointer reached it, since a redraw can give a row another.
 // `rests` is the row of the panel the pointer has to stop on before the popup opens for it.
-const PEEK = { node: null, path: "", timer: 0, rests: null };
+// `at` is where `node` was when the popup was placed beside it.
+const PEEK = { node: null, path: "", timer: 0, rests: null, at: null };
 // What the board said of each file, by path. Such a file never changes. `gone` is the board's own
 // word, so a failed answer is not kept and says nothing about the file.
 const FILE_LOOKS = new Map();
@@ -831,6 +832,7 @@ async function showPeek(node) {
     img.style.height = `${fit.h}px`;
     box.style.width = `${Math.max(PEEK_MIN_W, fit.w + pad)}px`;
   }
+  PEEK.at = at;
   if (beside) {
     box.style.left = `${at.left - PEEK_GAP - box.offsetWidth}px`;
     box.style.top = `${Math.max(PEEK_EDGE, Math.min(at.top, innerHeight - box.offsetHeight - PEEK_EDGE))}px`;
@@ -842,14 +844,18 @@ async function showPeek(node) {
 
 function hidePeek() {
   clearTimeout(PEEK.timer);
-  Object.assign(PEEK, { node: null, path: "", rests: null });
+  Object.assign(PEEK, { node: null, path: "", rests: null, at: null });
   el("filepeek").hidden = true;
 }
 
-/* Closes the popup when a redraw of the panel removed its row or gave it another file. */
+/* Closes the popup when a redraw of the panel removed its row, gave it another file or moved it.
+   A popup the pointer is in stays open when its row only moved. */
 function settlePeek() {
-  const { node, path } = PEEK;
-  if (node && (!node.isConnected || node.dataset.file !== path || (!RELATED && node.closest("#pv-related")))) hidePeek();
+  const { node, path, at } = PEEK;
+  if (!node) return;
+  const box = at && !el("filepeek").matches(":hover") ? node.getBoundingClientRect() : at;
+  if (!node.isConnected || node.dataset.file !== path || (!RELATED && node.closest("#pv-related"))
+    || (box && (Math.abs(box.top - at.top) > 2 || Math.abs(box.left - at.left) > 2))) hidePeek();
 }
 
 function awaitPeek(node) {
