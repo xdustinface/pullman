@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from pullman import pause, state
 from pullman.codex_driver import AgentError, CodexDriver
-from pullman.drivers import Drivers
+from pullman.drivers import Drivers, left_running
 import threading
 from pullman.actions.common import ActionError
 
@@ -168,7 +168,9 @@ child._remember("sub", "turn", {})
 calls.clear()
 assert child.stop_commands(stopping) and calls == [("list","main"),("list","sub"),("clean","sub")], calls
 # A failed read is reported and tried again. A Codex without a request does not hold the pause.
+child._state = "idle"
 refusals["list"] = "timed out"
+assert left_running(child)
 for _ in range(2):
     try:
         child.stop_commands(stopping)
@@ -180,6 +182,7 @@ for method in ("list","clean"):
     refusals = {method:"Invalid request: unknown variant"}
     child._commandless.discard("main")
     assert not child.stop_commands(set())
+    assert left_running(child) == (method == "clean")
 
 a, b = Agent(), Agent()
 b.status = "waiting_approval"

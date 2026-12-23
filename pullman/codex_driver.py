@@ -1152,9 +1152,15 @@ class CodexDriver(Emitter):
     def background_commands(self, thread: str | None = None) -> int:
         """Returns how many commands the conversation left running, which end with its process.
 
-        With `thread`, counts those of that thread, such as a subagent's.
+        With `thread`, counts those of that thread, such as a subagent's. A thread that is gone
+        and a Codex version without this request count as running none.
         """
-        return len(self._background_terminals(thread=thread))
+        try:
+            return len(self._background_terminals(thread=thread))
+        except AgentError as exc:
+            if isinstance(exc, _MethodMissing) or any(word in str(exc) for word in THREAD_GONE):
+                return 0
+            raise
 
     def _background_terminals(
         self, deadline: float | None = None, thread: str | None = None
