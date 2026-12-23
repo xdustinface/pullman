@@ -3265,12 +3265,12 @@ limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in 
 live = {"dir": "in", "msg": {"method": "item/completed", "params": {"item": step, "threadId": CH1, "turnId": "t"}}}
 # The third run ends only once the board asks for the models, so what is recorded before can be read.
 asks = [{"dir": "out", "msg": {"id": 9, "method": "model/list"}}, {"dir": "in", "msg": {"id": 9, "result": {"data": []}}}]
-finish = next(line for line in lines if '"'"'"kind":"completed"'"'"' in line and "subAgentActivity" in line)
+finish = [next(line for line in lines if text in line) for text in ('"'"'"text":"finished"'"'"', '"'"'"kind":"completed"'"'"')]
 script = home / "reattach-rerun.ndjson"
 script.write_text("\n".join(
     lines[:missed] + [json.dumps(reply)] + lines[missed + 1 : listed] + again(40) + again(41)
     + lines[resumed : resumed + 2] + again(42) + lines[limits : limits + 2]
-    + [json.dumps(live)] + [json.dumps(a) for a in asks] + [finish]
+    + [json.dumps(live)] + [json.dumps(a) for a in asks] + finish
 ) + "\n")
 spawn_and_leave(session)
 log = agent_driver.EventLog(agent_driver.log_path(session))
@@ -3280,12 +3280,19 @@ wait_for(driver, "the end of the step", lambda e: e["type"] == "tool.end" and e[
 if [p["threadId"] for p in asked("thread/resume")] != ["0b9e6a52-9001-7001-8a00-000000000001", CH1]:
     raise SystemExit(session + " resumed " + repr(asked("thread/resume")))
 calls = [(e["type"], e["item"], e.get("parent"), e["status"], e.get("output"), bool(e.get("backfill"))) for e in of(driver, "tool.end", seen)]
-if calls != [("tool.end", CALL, None, "completed", None, True), ("tool.end", STEP, CALL, "completed", "hi\n", False)]:
+# Each run ends the call of the message that started it. The answers before the last one cannot be told.
+FIRST, SECOND = "subagent-interacted-1", "subagent-interacted-2"
+if calls != [("tool.end", CALL, None, "completed", None, True), ("tool.end", FIRST, None, "completed", None, True), ("tool.end", STEP, SECOND, "completed", "hi\n", False)]:
     raise SystemExit(session + " logged " + repr(calls))
+if [e["item"] for e in of(driver, "tool.start", seen)] != [SECOND]:
+    raise SystemExit(session + " started " + repr(of(driver, "tool.start", seen)))
 recorded = agent_driver.load_meta(session)["subagents"]
-if list(recorded) != [CH1] or recorded[CH1]["item"]["id"] != CALL:
+if list(recorded) != [CH1] or recorded[CH1]["item"]["id"] != SECOND:
     raise SystemExit("a subagent running again is recorded as " + repr(recorded))
 driver.models()
+done = wait_for(driver, "the end of its last run", lambda e: e["type"] == "tool.end" and e["item"] == SECOND)
+if done.get("output") != "finished":
+    raise SystemExit("its last run ended as " + repr(done))
 end = time.time() + 60
 while agent_driver.load_meta(session)["subagents"] and time.time() < end:
     time.sleep(0.02)
@@ -3329,6 +3336,22 @@ for session, story in (("rocket-pr-23", activity), ("rocket-pr-24", calls), ("ro
     if logged != want:
         raise SystemExit(session + " logged " + repr(logged))
     driver.stop()
+# The main turn still goes on, so its history repeats the end from before the message.
+session = "rocket-pr-44"
+later["items"] = activity
+script.write_text("\n".join(lines[:missed] + [json.dumps(reply)] + lines[missed + 1 :]) + "\n")
+seen = spawn_and_leave(session, [told("item/completed", MAIN, item) for item in activity])
+driver = CodexDriver.reattach(session, **argvs(script))
+wait_for(driver, "the end of its new work", lambda e: e["type"] == "tool.end" and e["item"] == nudge["id"])
+logged = [(e["type"], e["item"], e.get("parent"), e.get("output"), bool(e.get("backfill"))) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
+want = [
+    ("tool.start", nudge["id"], None, None, True),
+    ("tool.end", STEP, nudge["id"], "hi\n", True),
+    ("tool.end", nudge["id"], None, "finished", False),
+]
+if logged != want:
+    raise SystemExit(session + " logged " + repr(logged))
+driver.stop()
 print("ok")'
 
 probe "a restarted board ends the steps a subagent was on when it finished meanwhile, whichever of its turns held them" '
@@ -3379,12 +3402,12 @@ AGAIN = "subagent-interacted-10"
 told += arrives(62, *works(9, "built")) + arrives(63, tells(dict(acts[2], id=AGAIN)), *works(10, "built again"))
 for session, listing, replies, call_ended, want in (
     ("rocket-pr-15", lines[missed], answered_with(4, [turn]), False, [(CALL, None, "completed", "finished"), step]),
-    ("rocket-pr-16", json.dumps(main), answered_with(4, [turn]), True, [step]),
+    ("rocket-pr-16", json.dumps(main), answered_with(4, [turn]), True, [step, (acts[2]["id"], None, "completed", "finished")]),
     ("rocket-pr-17", lines[missed], answered_with(4, [latest]) + answered_with(8, [latest, turn]), False,
      [(CALL, None, "completed", "finished again"), step, ("exec-lost", CALL, "failed", None)]),
     # The fourth finds it finished, but Codex does not say what it did.
     ("rocket-pr-19", json.dumps(main), [answered_with(4, [])[0], json.dumps({"dir": "in", "msg": {"id": 4, "error": {"code": -32603, "message": "busy"}}})],
-     True, [(STEP, CALL, "failed", None)]),
+     True, [(acts[2]["id"], None, "completed", None), (STEP, CALL, "failed", None)]),
     ("rocket-pr-21", lines[missed], answered_with(4, [delegated]) + answered_with(8, [latest]) + answered_with(9, [latest]), False,
      [(CALL, None, "completed", "finished"), (NESTED, CALL, "completed", "finished again"), step]),
 ):
@@ -3432,11 +3455,25 @@ SENT = 1796738010
 mere = dict(acts[2], startedAtMs=SENT * 1000, completedAtMs=SENT * 1000)
 unheard = json.loads(lines[missed])
 unheard["msg"]["result"]["data"].insert(0, dict(again, items=[mere]))
-for session, listing, story, held, want in (
-    ("rocket-pr-41", json.dumps(unheard), acts[:2], [], []),
-    ("rocket-pr-42", lines[missed], [*acts[:2], mere], [mere["id"]], []),
+
+def going_on(*items):
+    """Returns the history with a main turn on top that still runs and holds `items`."""
+    reply = json.loads(lines[missed])
+    reply["msg"]["result"]["data"].insert(0, dict(again, items=items, status="inProgress", completedAt=None))
+    return json.dumps(reply)
+
+# `took` is when the last turn of the subagent ended, counted from the message.
+for session, listing, story, held, took, reads, want in (
+    ("rocket-pr-41", json.dumps(unheard), acts[:2], [], -2, 1, []),
+    ("rocket-pr-42", lines[missed], [*acts[:2], mere], [mere["id"]], -2, 1, []),
     # The third messages it before its first call ended, and the log shows that call as failed since an `exited`.
-    ("rocket-pr-43", lines[missed], [acts[0], mere], [CALL], [(CALL, None, "completed", "finished"), step]),
+    ("rocket-pr-43", lines[missed], [acts[0], mere], [CALL], -2, 1, [(CALL, None, "completed", "finished"), step]),
+    # In the others the main turn goes on, so its history repeats what was heard live.
+    ("rocket-pr-45", going_on(*acts[:2], mere), [*acts[:2], mere], [mere["id"]], -2, 1, []),
+    ("rocket-pr-46", going_on(*acts[:2], mere, acts[3]), [*acts[:2], mere], [mere["id"]], 2, 1,
+     [(mere["id"], None, "completed", "finished"), (STEP, mere["id"], "completed", "hi\n")]),
+    # Its end and the message were both missed, and the answer is that of the first call.
+    ("rocket-pr-47", going_on(*acts[:2], mere), acts[:1], [CALL], -2, 2, [(CALL, None, "completed", "finished"), step]),
 ):
     seen = spawn_and_leave(session, [tells(item) for item in story])
     recorded = [record["item"]["id"] for record in agent_driver.load_meta(session)["subagents"].values()]
@@ -3445,11 +3482,12 @@ for session, listing, story, held, want in (
     if session == "rocket-pr-43":
         seen = agent_driver.EventLog(agent_driver.log_path(session)).append(session, "state", {"state": "exited"})["seq"]
     script.write_text("\n".join(lines[:missed] + [listing] + lines[missed + 1 : listed]
-        + answered_with(4, [dict(turn, completedAt=SENT - 2)]) + lines[limits : limits + 2] + told) + "\n")
+        + [line for i in range(reads) for line in answered_with(4 + 4 * i, [dict(turn, completedAt=SENT + took)])]
+        + lines[limits : limits + 2] + told) + "\n")
     driver = CodexDriver.reattach(session, **argvs(script))
     settled(driver, "idle")
     calls = [(e["item"], e.get("parent"), e.get("status"), e.get("output")) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
-    if calls != want or len(asked("thread/turns/list")) != 2 or agent_driver.load_meta(session)["subagents"] != {}:
+    if calls != want or len(asked("thread/turns/list")) != 1 + reads or agent_driver.load_meta(session)["subagents"] != {}:
         raise SystemExit(session + " logged " + repr(calls) + " and recorded " + repr(agent_driver.load_meta(session)))
     seen = driver.log.seq
     driver.background_commands()
