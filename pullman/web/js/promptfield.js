@@ -729,8 +729,8 @@ document.addEventListener("error", ev => {
 const PEEK_OPEN_MS = 350;
 const PEEK_CLOSE_MS = 150;
 // `path` is the file of `node` when the pointer reached it, since a redraw can give a row another.
-// `rests` while the popup waits for the pointer to stop on a row of the panel.
-const PEEK = { node: null, path: "", timer: 0, rests: false };
+// `rests` is the row of the panel the pointer has to stop on before the popup opens for it.
+const PEEK = { node: null, path: "", timer: 0, rests: null };
 // What the board said of each file, by path. Such a file never changes. `gone` is the board's own
 // word, so a failed answer is not kept and says nothing about the file.
 const FILE_LOOKS = new Map();
@@ -838,7 +838,7 @@ async function showPeek(node) {
 
 function hidePeek() {
   clearTimeout(PEEK.timer);
-  Object.assign(PEEK, { node: null, path: "", rests: false });
+  Object.assign(PEEK, { node: null, path: "", rests: null });
   el("filepeek").hidden = true;
 }
 
@@ -850,14 +850,19 @@ function settlePeek() {
 
 function awaitPeek(node) {
   clearTimeout(PEEK.timer);
-  PEEK.timer = setTimeout(() => { PEEK.rests = false; showPeek(node); }, PEEK_OPEN_MS);
+  PEEK.timer = setTimeout(() => {
+    // Closed first, so a click on another row's popup cannot open this row's file.
+    if (PEEK.node !== node) hidePeek();
+    Object.assign(PEEK, { node, path: node.dataset.file, rests: null });
+    showPeek(node);
+  }, PEEK_OPEN_MS);
 }
 
 /* Drops a pending popup, or closes an open one shortly, once the pointer is off its file. */
 function leavePeek() {
   if (!PEEK.node) return;
   clearTimeout(PEEK.timer);
-  PEEK.rests = false;
+  PEEK.rests = null;
   PEEK.timer = setTimeout(hidePeek, PEEK_CLOSE_MS);
 }
 
@@ -866,18 +871,24 @@ document.addEventListener("mouseover", ev => {
   const shown = !el("filepeek").hidden;
   if (shown && (el("filepeek").contains(ev.target) || (node && node === PEEK.node))) {
     clearTimeout(PEEK.timer);
+    PEEK.rests = null;
     return;
   }
   if (node && node.dataset.file) {
-    hidePeek();
-    Object.assign(PEEK, { node, path: node.dataset.file, rests: !node.matches(".filechip") });
+    const row = node.matches(".filechip") ? null : node;
+    // The way to a row's popup can cross other rows, so it stays open until the pointer rests on one.
+    if (!shown || !row || !PEEK.node.closest("#pv-related")) {
+      hidePeek();
+      Object.assign(PEEK, { node, path: node.dataset.file });
+    }
+    PEEK.rests = row;
     awaitPeek(node);
   } else leavePeek();
 });
 // No `mouseover` follows when the pointer goes straight out of the window.
 document.documentElement.addEventListener("mouseleave", leavePeek);
 // A row is wide, so a pointer on its way across one opens nothing.
-document.addEventListener("mousemove", () => { if (PEEK.rests) awaitPeek(PEEK.node); });
+document.addEventListener("mousemove", () => { if (PEEK.rests) awaitPeek(PEEK.rests); });
 // Typing, or scrolling what the chip is in, moves it from under the popup.
 document.addEventListener("keydown", () => { if (PEEK.node) hidePeek(); }, true);
 document.addEventListener("scroll", ev => { if (PEEK.node && ev.target.contains(PEEK.node)) hidePeek(); }, true);
