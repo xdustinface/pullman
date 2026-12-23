@@ -143,6 +143,8 @@ function agentFold(events, sent) {
   // The next live turn takes the notices logged while the process was down or starting. A turn
   // read back from history never does, since nobody started it from here.
   const claim = t => { t.notes.push(...m.held); m.held = []; };
+  // A reply that is cut off gets no closing `message`, so it stops being live here.
+  const drop = t => { if (t.writing) t.writing.live = false; t.writing = null; };
   // A message without an `item` is the prompt a start waits to send. Its turn shows it until the
   // agent's echo takes its place, whatever the agent made of the words.
   const launching = q => q.item == null;
@@ -162,7 +164,7 @@ function agentFold(events, sent) {
   for (const ev of events) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
     if (m.held.length && ev.turn != null && !ev.backfill) claim(t);
-    if (t && agentBeats(ev)) Object.assign(t, { beat: ev.at, retry: null, writing: null });
+    if (t && agentBeats(ev)) { drop(t); Object.assign(t, { beat: ev.at, retry: null }); }
     if (ev.type === "state") {
       // Notices still held when another start begins came from a start that served no turn.
       if (ev.state === "starting" && m.held.length) { (t ? t.items : m.notes).push(...m.held); m.held = []; }
@@ -173,7 +175,7 @@ function agentFold(events, sent) {
         for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
         // A process that is gone logs no end for the calls it was on. `lost` marks those.
         for (const tl of Object.values(tools)) if (tl.status === "running") Object.assign(tl, { status: "failed", end: ev.at, lost: true });
-        if (t) Object.assign(t, { retry: null, writing: null });
+        if (t) { drop(t); t.retry = null; }
         flowsLost(m, ev.at);
         // Claude's background tasks and the messages it queued end with its process. A prompt
         // the start never sent stays, so its words are not lost.
@@ -184,7 +186,8 @@ function agentFold(events, sent) {
       t.prompt = { t: "user", id: "launch", at: ev.at, text: m.queued.find(launching).text };
       m.queued = m.queued.filter(q => !launching(q));
     } else if (ev.type === "turn.end" && t) {
-      Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits, retry: null, writing: null });
+      drop(t);
+      Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits, retry: null });
       // A Claude resumed after losing a background agent opens and ends a turn without doing anything.
       // Older logs lack the notice that names the agent, so the turn has no prompt either. The
       // notices it claimed go back to `held` for the next live turn.
@@ -201,7 +204,7 @@ function agentFold(events, sent) {
     } else if (ev.type === "message" && t && ev.role === "user") {
       const it = Object.assign({ t: "user", id: ev.item, at: ev.at }, agentSentBy(ev));
       // Words sent to the agent cut its reply off. A background task's notice does not.
-      if (!it.task) t.writing = null;
+      if (!it.task) drop(t);
       // The first words of a turn are its prompt. Any later ones steered it. A notice can come
       // before the prompt, since Claude retries a failing request before it echoes the words.
       if (standsIn(t) || !t.prompt && t.items.every(i => i.t === "note")) t.prompt = it;
@@ -270,7 +273,7 @@ function agentFold(events, sent) {
       // One logged while the process is down or starting comes from starting it again, so `held`
       // keeps it for the turn that start serves.
       const note = { t: "note", id: `note:${ev.seq}`, at: ev.at, level: ev.level, text: ev.text };
-      if (t && t.status === "running" && AGENT_RETRY.test(ev.text)) Object.assign(t, { retry: t.retry ?? ev.at, writing: null });
+      if (t && t.status === "running" && AGENT_RETRY.test(ev.text)) { drop(t); t.retry ??= ev.at; }
       (!t ? m.notes : m.state === "exited" || m.state === "starting" ? m.held : t.items).push(note);
     }
   }

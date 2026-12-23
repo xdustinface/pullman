@@ -370,6 +370,7 @@ for (const agent of Object.keys(AGENT_SPECS)) {
     agentEvents(events);
     check(`${agent}: ${name}`, text(el("agv-note").innerHTML) === want, el("agv-note").innerHTML);
   };
+  const caret = (name, want) => check(`${agent}: ${name}`, all().includes('class="am live"') === want, all());
   mount(agent, [E("state", { state: "working" }), E("turn.start", { turn: "w", at: ago(301) }),
     E("message", { turn: "w", item: "uw", role: "user", text: "Go", at: ago(300) })]);
   step("before the first step the history ends with what the agent is on", "Thinking 5m");
@@ -392,6 +393,7 @@ for (const agent of Object.keys(AGENT_SPECS)) {
   }
   step("a retry ends once the service answers, and the reply it cut off is not written again", "Thinking 18s", E("message.delta", { turn: "w", item: "m0", text: "Half", at: ago(19) }),
     E("notice", { level: "warning", text: "Claude is retrying: overloaded", at: ago(19) }), E("retry.over", { turn: "w", at: ago(18) }));
+  caret("nor does it keep its caret", false);
   step("a subagent's step is not the agent's own", "Thinking 18s", E("tool.start", { turn: "w", item: "x1", parent: "s1", kind: "command", title: "ls", at: ago(5) }));
   step("a command in the background is not what it is on", "Thinking 15s", E("tool.start", { ...make, item: "b1", at: ago(15) }),
     E("tasks", { tasks: [{ task_id: "k", item: "b1", kind: "command", title: "make a", started: ago(15) }] }));
@@ -404,18 +406,22 @@ for (const agent of Object.keys(AGENT_SPECS)) {
   agentEvents([E("tool.end", { ...make, item: "b2", status: "completed", exit_code: 0, at: ago(13) }), E("tool.end", { ...beside, status: "completed", at: ago(13) })]);
   step("a background task's notice does not end the reply it lands in", "Writing 13s", E("message.delta", { turn: "w", item: "m4", text: "All ", at: ago(13) }),
     E("message", { turn: "w", item: "uw5", role: "user", origin: "task", text: "The build ended", at: ago(12) }), E("message.delta", { turn: "w", item: "m4", text: "good", at: ago(12) }));
+  caret("so that reply keeps its caret", true);
   step("a reply your message cut off is no longer written", "Thinking 12s", E("message.delta", { turn: "w", item: "m2", text: "Half", at: ago(12) }),
     E("message", { turn: "w", item: "uw4", role: "user", text: "Stop that", at: ago(11) }));
+  caret("and loses its caret", false);
   step("a request that waits on you takes its place", "", E("tool.start", { ...make, item: "s9", title: "make b", at: ago(9) }), E("approval.request", { turn: "w", request: "rn", item: "s9", kind: "command", title: "make b", choices: ["accept"], at: ago(4) }));
   step("an approved step runs from your answer on", "Running 3s", E("approval.resolved", { request: "rn", decision: "accept", at: ago(3) }));
   step("an agent that is gone does nothing", "", E("message.delta", { turn: "w", item: "m5", text: "Half", at: ago(2) }), E("state", { state: "exited" }));
   status("and its status line says so, though it was writing", "exited Not running. A message resumes it");
+  caret("and the reply it was on has no caret", false);
   step("a turn that never ended leaves the row to the next one", "Thinking 2s", E("state", { state: "working" }), E("turn.start", { turn: "w2", at: ago(2) }),
     E("message", { turn: "w2", item: "uw3", role: "user", text: "Again", at: ago(2) }));
   check(`${agent}: only one row shows`, all().split('class="agrow sub now"').length === 2, text(all()));
   step("a turn that ended has no row", "", said("w2", "m3", "Done.", ago(1)), E("turn.end", { turn: "w2", status: "completed", at: ago(1) }), E("state", { state: "idle" }));
   status("a turn that failed while it wrote is not on it any more", "idle Ready for a message", E("turn.start", { turn: "w3", at: ago(1) }),
     E("message.delta", { turn: "w3", item: "m6", text: "Half", at: ago(1) }), E("turn.end", { turn: "w3", status: "failed", at: ago(1) }), E("state", { state: "idle" }));
+  caret("and its reply has no caret", false);
   status("a retry ends with its turn", "working Thinking", E("turn.start", { turn: "w4", at: ago(1) }), E("notice", { level: "warning", text: "Reconnecting... 1/5", at: ago(1) }),
     E("turn.end", { turn: "w4", status: "failed", at: ago(1) }), E("state", { state: "idle" }), E("state", { state: "working" }));
 }
