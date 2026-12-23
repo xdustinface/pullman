@@ -2426,6 +2426,10 @@ for (const [category, placed] of [["cccc", false], ["dddd", false], ["dddd", tru
   from.push(sent.at(-1)[1].moves.filter(m => m.id === "2").map(m => `${m.from}>${m.to}`).join());
 }
 console.log("filed since", from.join(" "));
+const removed = STATE.todos.pop();
+cat("applyreview"); await settle();
+console.log("removed since", removed.id, sent.at(-1)[1].moves.map(m => m.id).join());
+STATE.todos.push(removed);
 Object.assign(STATE.todos[1], { category: null, placed: false });
 tick("aaaa", false); tick("2", false);
 cat("applyreview"); cat("applyreview"); await settle();
@@ -2465,7 +2469,8 @@ JS
 	expect "again 1 false" "which the bar's button opens again without asking Claude"
 	expect "filled Remove 'Old'|1 card in it" "a column to remove that got a card since says so"
 	expect "filed since cccc>aaaa dddd>aaaa null>aaaa null>aaaa" "a card filed since into a column that ends moves out of that one, any other is left for the board to skip"
-	expect "refused 6 the columns changed false Apply 5 changes" "a refused save is sent once and keeps the sheet as it was"
+	expect "removed since 4 1,2,3" "a card removed since is not sent, so the toast does not say it stayed"
+	expect "refused 7 the columns changed false Apply 5 changes" "a refused save is sent once and keeps the sheet as it was"
 	expect "applied apply Billing,Docs,Search 1:aaaa>nnnn,4:cccc>aaaa,3:cccc>bbbb" "only what is ticked is sent, and a merged column's other cards go along"
 	expect "said Columns updated. 1 card changed since and stayed true Review columns" "the toast says which cards stayed"
 	expect "undo {\"action\":\"apply\",\"was\":[],\"categories\":[{\"id\":\"aaaa\",\"name\":\"Billing\",\"note\":\"\"},{\"id\":\"bbbb\",\"name\":\"Docs\",\"note\":\"\"},{\"id\":\"cccc\",\"name\":\"Guides\",\"note\":\"\"},{\"id\":\"dddd\",\"name\":\"Old\",\"note\":\"\"}],\"moves\":[]} Put back, except 1 card moved since" "and its Undo sends back what the board returned, and says which cards it left"
