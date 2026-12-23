@@ -80,7 +80,7 @@ def exchange(cid: str, ended_only: bool = False) -> list[tuple[str, str]]:
     """Returns what the person said and what the agent reported at the end of each turn.
 
     With `ended_only`, a Claude turn still running reports nothing, and one that ended
-    without words, on an API error or by an interrupt reports "". Raises OSError when the
+    without words, on a final API error or by an interrupt reports "". Raises OSError when the
     transcript cannot be read.
     """
     if agents.of_conversation(cid) == agents.CODEX:
@@ -106,8 +106,11 @@ def _claude_exchange(cid: str, ended_only: bool) -> list[tuple[str, str]]:
     for rec in conversations.records(cid):
         if rec.get("isSidechain"):
             continue
+        message = rec.get("message")
+        if rec.get("type") == "assistant" and isinstance(message, dict):
+            closed = message.get("stop_reason") in TURN_CLOSED
+        # An API error that cut a response off carries "tool_use", and the turn goes on.
         if rec.get("isApiErrorMessage"):
-            closed = True
             continue
         sent = opened_prs.sent_mid_turn(rec)
         text = opened_prs.typed(sent or rec)
@@ -120,7 +123,6 @@ def _claude_exchange(cid: str, ended_only: bool) -> list[tuple[str, str]]:
             said.append((USER, text))
             closed = False
             continue
-        message = rec.get("message")
         content = message.get("content") if isinstance(message, dict) else None
         for block in content if isinstance(content, list) else []:
             if not isinstance(block, dict):
@@ -132,8 +134,6 @@ def _claude_exchange(cid: str, ended_only: bool) -> list[tuple[str, str]]:
                 and asked.pop(str(block.get("tool_use_id")), None) is not None
             ):
                 said += [(USER, answer) for answer in _answers(rec.get("toolUseResult"))]
-        if rec.get("type") == "assistant" and isinstance(message, dict):
-            closed = message.get("stop_reason") in TURN_CLOSED
         role, text = conversations.entry_text(rec) or ("", "")
         if role != "assistant":
             if text.startswith(INTERRUPTED):
