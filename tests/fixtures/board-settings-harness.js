@@ -340,6 +340,8 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   await savePersonal({ code_size: 18 });
   await savePersonal({ code_size: null });
   check("resetting a size goes back to the native ones", !sized().length, sized());
+  // The page's click listener checks its target with `instanceof Element`.
+  globalThis.Element = document.createElement("button").constructor;
   const paneClick = document.listeners.click.find(fn => String(fn).includes("#settings-pane button"));
   for (const key of Object.keys(TEXT_SIZES)) {
     const minus = Object.assign(document.createElement("button"), { dataset: { bump: key, by: "-0.5" } });
