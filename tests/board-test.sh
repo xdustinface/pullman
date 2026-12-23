@@ -5041,8 +5041,8 @@ const wflow = WFLOW;
 (async () => {
   await readBoards();
   const card = name => tabCardHTML(barOrder().find(b => b.name === name));
-  console.log("waits", REPO_NEEDS.size, REPO_READS.size, card("acme-web").includes("<p>Its board has not answered yet.</p>"),
-    card("acme-web").includes("Nothing is going on."));
+  console.log("waits", REPO_NEEDS.size, REPO_READS.size, card("shop").includes("<p>Its board has not answered yet.</p>"),
+    card("shop").includes("Nothing is going on."));
   STATE = own;
   await readBoards();
   const rows = otherRepoNeeds();
@@ -5054,11 +5054,11 @@ const wflow = WFLOW;
   console.log("asked", html.includes("Is an empty cursor the first page, or an error?"));
   console.log("aged", html.includes(">6m<"), html.includes(">41m<"));
   console.log("count", JSON.stringify(needCount("cursors")), JSON.stringify(needCount("sandbox")));
-  const busy = card("acme-web");
-  console.log("card", busy.includes("<b><span class=\"org\">acme/</span><span class=\"nm\">acme-web</span></b>"),
+  const busy = card("shop");
+  console.log("card", busy.includes("<b><span class=\"org\">oatandrye/</span><span class=\"nm\">shop</span></b>"),
     busy.indexOf("Questions to answer") > 0 && busy.indexOf("Questions to answer") < busy.indexOf("Working<span class=\"c\">1</span>"));
   const at = busy.slice(busy.indexOf("Working<span"));
-  console.log("working", at.includes("data-other-repo=\"acme-web\" data-other-view=\"work=acme-web-work-aw2\""),
+  console.log("working", at.includes("data-other-repo=\"shop\" data-other-view=\"work=shop-work-aw2\""),
     at.includes("Send receipts from the new template"), at.includes("Checking the totals against three old receipts."), at.includes("aw1"));
   console.log("quiet", card("rocket-lumen").includes("<p>Nothing is going on."), card("rocket-lumen").includes("nygrp"));
   console.log("off", card("sandbox").includes("<p>Not running. Opening it starts its board.</p>"), card("sandbox").includes("nygrp"),
@@ -5080,10 +5080,10 @@ const wflow = WFLOW;
 })();
 '
 OUT=$(printf '%s' "$NEEDS_JS" | page_js - --search '?fixture=1&hosted=1&needs=all' 2>&1)
-expect_bar "rows acme-web:question cursors:question" "another repo's asks are worked out by the same code as this repo's"
+expect_bar "rows cursors:question shop:question" "another repo's asks are worked out by the same code as this repo's"
 expect_bar "restored true true 0" "and this repo's own answers are back in place afterwards"
 expect_bar "labelled false" "a row carries no repo tag, since its repo's section names it"
-expect_bar "views pr=88 work=acme-web-work-aw1" "and opens that repo on the pull request or the task session that asks"
+expect_bar "views pr=88 work=shop-work-aw1" "and opens that repo on the pull request or the task session that asks"
 expect_bar "asked true" "with what it asks"
 expect_bar "aged true true" "and how long it has waited, by this page's clock"
 expect_bar "waits 0 3 true false" "another repo's asks wait for this page's own snapshot, whose clock their ages use, and its card never calls it quiet before"
@@ -5095,8 +5095,8 @@ expect_bar "off true false true" "and a stopped repo says opening it starts it, 
 expect_bar 'review {"n":0,"stopped":false,"working":1} true' "a pull request whose converge runs counts as at work, and its row opens it"
 expect_bar "script true" "and the card carries no inline handler"
 expect_bar "column true" "the Needs you column draws them with this repo's"
-expect_bar "hidden acme-web false" "a repo hidden from the bar leaves Needs you and the bar"
-expect_bar "shown again acme-web cursors" "and comes back with its asks once shown again"
+expect_bar "hidden shop false" "a repo hidden from the bar leaves Needs you and the bar"
+expect_bar "shown again cursors shop" "and comes back with its asks once shown again"
 expect_bar "went /b/cursors/?needs=all#pr=88" "opening one shows its repo on that view"
 expect_bar "left cursors true true" "and leaves that repo's last answers for its page"
 
@@ -5357,9 +5357,9 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
 OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "switch true this=true all=false" "under a host Needs you has a switch, on this repo by default"
 expect_bar "noted ?fixture=1&hosted=1&needs=all" "every repo, once picked, is noted in the page's address, which a reload keeps"
-expect_bar "sections acme/rocket:6 cursors:1:nord acme-web:1:umber" \
+expect_bar "sections mintkite/rocket:6 cursors:1:nord shop:1:umber" \
     "every repo's asks sit in a section per repo, this one first, then the longest waiting, each dot in its repo's palette"
-expect_bar "waiting cursors:1:nord acme-web:1:umber" "and so they do while GitHub has not answered yet"
+expect_bar "waiting cursors:1:nord shop:1:umber" "and so they do while GitHub has not answered yet"
 expect_bar "own 1" "and this repo's section says so"
 expect_bar "accent true" "a repo's own accent paints its dot"
 expect_bar "opens true" "a row still opens its repo on the view that asks"
@@ -5404,10 +5404,10 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
     };
     console.log("keyed", pick("1"), pick("4"), pick("2"), pick("3"), `view=${shownHash()}`);
   }
-  await todoAction("repo", "acme-web");
-  console.log("acme", tabs(), look(), cats(), el("todo-category-chip").hidden);
+  await todoAction("repo", "shop");
+  console.log("shop", tabs(), look(), cats(), el("todo-category-chip").hidden);
   el("todo-model").value = "codex";
-  await todoAction("repo", "acme-web");
+  await todoAction("repo", "shop");
   console.log("pressed", tabs(), el("todo-model").value);
   await todoAction("repo", "cursors");
   console.log("cursors", look(), el("todo-category-chip").hidden);
@@ -5421,12 +5421,12 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
   const refuse = (status, error) => { fetch = async () => ({ ok: false, status, json: async () => ({ error }) }); };
   if (HOSTED) {
     await todoAction("open");
-    await todoAction("repo", "acme-web");
+    await todoAction("repo", "shop");
     await todoAction("cmdset", "review");
     el("todo-model").value = "opus";
     el("todo-category").value = "c1";
     el("todo-prompt").value = "fix the cart ";
-    refuse(503, "the acme-web board is not running");
+    refuse(503, "the shop board is not running");
     await todoAction("addstart");
     console.log("refused", `${sheet()}|`, el("toast-text").textContent);
     fetch = async () => { throw new Error("gone"); };
@@ -5443,8 +5443,8 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
   }
   await todoAction("open");
   console.log("again", tabs(), look());
-  await todoAction("repo", "acme-web");
-  FIXTURE_STATE.host_boards.find(b => b.name === "acme-web").running = false;
+  await todoAction("repo", "shop");
+  FIXTURE_STATE.host_boards.find(b => b.name === "shop").running = false;
   await readBoards();
   let released = 0;
   el("todo-prompt").release = () => { released++; };
@@ -5459,26 +5459,26 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
 })();
 '
 OUT=$(printf '%s' "$COMPOSE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
-expect_bar "tabs acme-web cursors [rocket] rocket-lumen own false /pr" \
+expect_bar "tabs shop cursors [rocket] rocket-lumen own false /pr" \
     "the New task dialog has a tab per running repo, on this one by default, in its own colours"
-expect_bar "acme [acme-web] cursors rocket rocket-lumen umber false /pr File it for me,Checkout false" "picking a repo paints the sheet in its palette and takes its categories"
-expect_bar "pressed [acme-web] cursors rocket rocket-lumen codex" "and pressing the open tab again keeps the picked model"
-expect_bar "names acme/acme-web⌘1 upstream/cursors⌘2 acme/rocket⌘3 lumen-labs/rocket⌘5" "each named as on the bar, in its order and with its key there, so a stopped repo's key is skipped"
-expect_bar "reserved acme-web cursors rocket rocket" "every tab reserves the bold width of just the repo name"
-expect_bar "keyed acme-web acme-web cursors - view=" "the tabs' keys pick them while the prompt is open, a stopped repo's does nothing, and no view changes under it"
+expect_bar "shop [shop] cursors rocket rocket-lumen umber false /pr File it for me,Checkout false" "picking a repo paints the sheet in its palette and takes its categories"
+expect_bar "pressed [shop] cursors rocket rocket-lumen codex" "and pressing the open tab again keeps the picked model"
+expect_bar "names oatandrye/shop⌘1 upstream/cursors⌘2 mintkite/rocket⌘3 lumen-labs/rocket⌘5" "each named as on the bar, in its order and with its key there, so a stopped repo's key is skipped"
+expect_bar "reserved shop cursors rocket rocket" "every tab reserves the bold width of just the repo name"
+expect_bar "keyed shop shop cursors - view=" "the tabs' keys pick them while the prompt is open, a stopped repo's does nothing, and no view changes under it"
 expect_bar "cursors nord true /create true" "with its own accent and command"
 expect_bar 'posted /b/cursors/api/todo {"action":"add","prompt":"decode faster","start":true,"plain":false,"category":null,"model":null,"effort":null}' \
     "and the card goes to that repo's board"
 expect_bar "toast cursors: Saved" "saying which repo it went to"
-KEPT="[acme-web] cursors rocket rocket-lumen umber false /review opus c1 fix the cart |"
-expect_bar "refused $KEPT acme-web: the acme-web board is not running" \
+KEPT="[shop] cursors rocket rocket-lumen umber false /review opus c1 fix the cart |"
+expect_bar "refused $KEPT shop: the shop board is not running" \
     "a prompt that board does not take opens again as written, with its command, model and category"
-expect_bar "unanswered $KEPT acme-web: the board did not answer" "and so it does when nothing answers"
+expect_bar "unanswered $KEPT shop: the board did not answer" "and so it does when nothing answers"
 expect_bar "unstarted shut Open the prompt" "a card whose start was refused may be saved, so its prompt is only offered"
 expect_bar "reopened $KEPT" "and opens again from the toast"
-expect_bar "again acme-web cursors [rocket] rocket-lumen own false /pr" "the next prompt starts on this repo again"
+expect_bar "again shop cursors [rocket] rocket-lumen own false /pr" "the next prompt starts on this repo again"
 expect_bar "gone cursors [rocket] rocket-lumen own false /pr 1" "a repo that stops leaves the tabs, and its prompt goes back to this repo without being sent there by itself"
-expect_bar "told acme-web stopped or was hidden, so this prompt now goes to acme/rocket" "and the open sheet says where the prompt goes now"
+expect_bar "told shop stopped or was hidden, so this prompt now goes to mintkite/rocket" "and the open sheet says where the prompt goes now"
 P="path=%2Fstate%2F" Q="%2Fdrops%2F1-0a1b2c3d%2Fa.png"
 expect_bar "drops /b/cursors/api/drop?${P}cursors$Q /api/drop?${P}rocket$Q /api/drop/look?${P}sandbox$Q" \
     "a file is read from the running board that stored it"

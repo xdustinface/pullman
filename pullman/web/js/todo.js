@@ -122,7 +122,7 @@ function modelOptions(selected, emptyLabel, models = boardModels().filter(m => !
 // can still carry the old value.
 const BOARD_SETTING_HELD = new Map();
 
-/* The repo and setting `key` names. `acme-web/palette` is another repo's, and a key alone is
+/* The repo and setting `key` names. `shop/palette` is another repo's, and a key alone is
    this page's board's. */
 function settingAt(key) {
   const [, repo, name] = /^([A-Za-z0-9_.-]+)\/(\w+)$/.exec(key) || [];

@@ -1,6 +1,6 @@
 # Getting started
 
-This guide takes you from nothing to a running board for one repo. The examples use a repo `acme/rocket` with its trunk on `main`, checked out at `~/src/rocket`.
+This guide takes you from nothing to a running board for one repo. The examples use a repo `mintkite/rocket` with its trunk on `main`, checked out at `~/src/rocket`.
 
 ## Requirements
 
@@ -55,7 +55,7 @@ To share the config with your team, use `pullman init` without `--personal` inst
 name = "rocket"
 
 [github]
-repo = "acme/rocket"
+repo = "mintkite/rocket"
 trunk = "main"
 ```
 
@@ -325,7 +325,7 @@ The pop-out button on a repo's bar opens that repo in a window of its own, which
 
 **The board says it is already running.** A board with the same `name` holds the state directory. The message names its process and URL. Open that one, or stop it first.
 
-**The merge queue is empty or shows an error.** Run `gh pr list --repo acme/rocket` yourself. If that fails, log in with `gh auth login`. The board shows the last good reading with its age while `gh` fails.
+**The merge queue is empty or shows an error.** Run `gh pr list --repo mintkite/rocket` yourself. If that fails, log in with `gh auth login`. The board shows the last good reading with its age while `gh` fails.
 
 **A session button does nothing.** Check that `zmx` and `claude` are on the `PATH` of the shell you started the board from.
 

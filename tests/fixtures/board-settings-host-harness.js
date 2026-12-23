@@ -44,13 +44,13 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
 
   openSettings("agents");
   const order = ["This machine", ">Agents<", ">Sessions<", ">Build lanes<", ">Accounts<", ">Appearance<", ">Shortcuts<",
-    ">Repos<", ">acme-web<", ">cursors<", ">acme/rocket<", ">sandbox<", ">lumen-labs/rocket<"].map(w => nav().indexOf(w));
+    ">Repos<", ">shop<", ">cursors<", ">mintkite/rocket<", ">sandbox<", ">lumen-labs/rocket<"].map(w => nav().indexOf(w));
   check("the machine's pages come first, then one per repo on the bar",
     order.every((at, i) => at >= 0 && (!i || at > order[i - 1])) && !nav().includes("old-site"), order);
   check("a machine page names no repo's setting",
     !pane().includes("Permission prompts") && pane().includes("applies next session, in every repo"), null);
   check("a value the host took from one repo says so, with what the others had",
-    pane().includes("taken from acme/rocket, acme-web had Haiku 5.5"), pane());
+    pane().includes("taken from mintkite/rocket, shop had Haiku 5.5"), pane());
   openSettings("appearance");
   check("Appearance holds the mode alone, and says why it follows the system",
     pane().includes('data-key="mode"') && !pane().includes('class="swatch"')
@@ -89,19 +89,19 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
   await pick("cursors/coordinator_merge", "off");
   check("the coordinator's merging is sent as yes or no", saved() === '[["/b/cursors/api/settings",{"coordinator_merge":true}],'
     + '["/b/cursors/api/settings",{"coordinator_merge":false}]]', null);
-  openSettings("repo/acme-web");
-  REPO_READS.get("acme-web").state.settings.work_view = { by: "category", show: { said: false } };
-  await pick("acme-web/work_view", "time");
+  openSettings("repo/shop");
+  REPO_READS.get("shop").state.settings.work_view = { by: "category", show: { said: false } };
+  await pick("shop/work_view", "time");
   check("the Task columns change without losing what the cards show",
-    saved() === '[["/b/acme-web/api/settings",{"work_view":{"by":"time","show":{"said":false}}}]]', null);
+    saved() === '[["/b/shop/api/settings",{"work_view":{"by":"time","show":{"said":false}}}]]', null);
   check("a repo without a coordinator says so, with the lines that turn it on",
     pane().includes("This repo has no coordinator.") && pane().includes("[coordinator]"), null);
-  await pick("acme-web/prompts", "off");
+  await pick("shop/prompts", "off");
   check("turning prompts off in another repo asks first, on its page",
-    SETTINGS_SECTION === "repo/acme-web" && pane().includes("Turn prompts off?") && !posted.length, posted);
+    SETTINGS_SECTION === "repo/shop" && pane().includes("Turn prompts off?") && !posted.length, posted);
   await act("prompts-off");
-  check("and only that repo's sessions stop asking", saved() === '[["/b/acme-web/api/settings",{"prompts":"off"}]]'
-    && toasts.at(-1).message === "acme-web: saved", toasts.at(-1));
+  check("and only that repo's sessions stop asking", saved() === '[["/b/shop/api/settings",{"prompts":"off"}]]'
+    && toasts.at(-1).message === "shop: saved", toasts.at(-1));
   openSettings("repo/rocket");
   check("with the question gone from the others", !pane().includes("Turn prompts off?"), null);
 
