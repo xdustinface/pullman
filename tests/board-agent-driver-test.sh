@@ -3888,6 +3888,8 @@ for view, command, want in (("terminal", "claude -- try --model haiku", "sonnet"
     args = started()[-1]["argv"] if view == "agent" else term.lines[-1].split()
     if flag(args, "--model") != want:
         raise SystemExit("a terminal running " + repr(command) + " reopened in " + view + " with " + repr(args))
+settings.set_personal("repo", {"job_main": None})
+board.end("rocket-pr-7")
 print("ok")'
 
 probe "an account switch ends a cut-off Claude host, waits for it, and resumes the conversation in a new one told to carry on" "$LAUNCH"'
