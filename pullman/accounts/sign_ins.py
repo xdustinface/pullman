@@ -79,7 +79,7 @@ class SignIns:
     def __init__(self) -> None:
         self.changed: Callable[[], None] = lambda: None
         self._current: _SignIn | None = None
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
     def start(self, provider: str, account: Account | None, api: bool = False) -> None:
         """Starts a sign-in, in place of one still waiting.
@@ -102,10 +102,21 @@ class SignIns:
 
         Raises `ProviderError` when it cannot be the API key that is awaited.
         """
-        current = self._current
-        if current is None or current.step != WAITING or not current.browser.takes_code:
-            return False
-        current.browser.paste(code)
+        # Under the lock, so a `withdraw` at the same time comes before the key or after it.
+        with self._lock:
+            current = self._current
+            if current is None or current.step != WAITING or not current.browser.takes_code:
+                return False
+            current.browser.paste(code)
+        return True
+
+    def withdraw(self) -> bool:
+        """Drops the current sign-in for the operator, unless its key is being stored."""
+        with self._lock:
+            current = self._current
+            if current is not None and current.step == WAITING and current.browser.key_taken:
+                return False
+            self.cancel()
         return True
 
     def cancel(self) -> threading.Thread | None:

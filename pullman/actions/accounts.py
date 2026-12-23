@@ -50,7 +50,8 @@ def account_action(provider, payload: dict, drivers=None) -> ActionResult:
     if op == "code":
         return _paste(provider, payload.get("code"))
     if op == "cancel":
-        provider.sign_ins.cancel()
+        if not provider.sign_ins.withdraw():
+            raise ActionError("the key is already being stored", 409)
         return ActionResult(True, 0, "closed the sign-in", [])
     act = {"use": _use, "sign_in": _sign_in, "remove": _remove}.get(op)
     if act is None:

@@ -6,7 +6,8 @@
 # `codex` an API key as a `.key` file. It refuses one that starts with "sk-refused", and repeats it.
 # A `.daemon` file stands for a running daemon, which `codex app-server proxy` joins. It holds the
 # key in the daemon's memory, which only a sign-in through the daemon changes. With a `.deaf` file
-# beside it, the daemon answers with something other than the WebSocket handshake.
+# beside it, the daemon answers with something other than the WebSocket handshake. While there is
+# a `.slow` file, `codex` does not store the key it was given.
 # `claude auth login --console` signs in to an account that pays by API usage.
 # With FAKE=browser, `claude` waits for the code "right" and `codex` for a `finish` file in ~.
 # `claude` repeats a refused code that starts with "repeat-" in its error, whole and halved.
@@ -132,6 +133,8 @@ else:
             result = {"account": {"type": "apiKey"}}
         elif ask["method"] == "account/login/start" and ask["params"]["type"] == "apiKey":
             pasted = ask["params"]["apiKey"]
+            while (home / ".slow").exists():
+                time.sleep(0.02)
             if pasted.startswith("sk-refused"):
                 conn.send({"id": ask["id"], "error": {"code": -32600, "message": f"{pasted} is not allowed"}})
                 continue

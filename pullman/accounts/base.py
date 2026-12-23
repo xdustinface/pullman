@@ -73,12 +73,14 @@ class BrowserSignIn:
 
     `url` is the vendor's page once it is known. With `takes_code`, that page can end in a code to
     hand back through `paste`. With `takes_key` as well, it makes an API key to hand back instead.
+    `key_taken` says that one was accepted, after which nothing takes it back.
     """
 
     def __init__(self) -> None:
         self.url = ""
         self.takes_code = False
         self.takes_key = False
+        self.key_taken = False
         self._codes: queue.SimpleQueue[str] = queue.SimpleQueue()
         # Every code pasted, kept as long as the sign-in so that none reaches the page again.
         self._pasted: list[str] = []
@@ -97,6 +99,9 @@ class BrowserSignIn:
         """Hands over what the operator pasted. Raises `ProviderError` when it cannot be a key."""
         if self.takes_key:
             check_key(code)
+            # Before the sign-in picks it up, so the page offers no Cancel in between.
+            self.takes_code = self.takes_key = False
+            self.key_taken = True
         self._pasted.append(code)
         self._codes.put(code)
 
@@ -139,9 +144,7 @@ class BrowserSignIn:
         while True:
             self._raise_if_over()
             with contextlib.suppress(queue.Empty):
-                key = self._codes.get(timeout=SIGN_IN_POLL_SECONDS)
-                self.takes_code = self.takes_key = False
-                return key
+                return self._codes.get(timeout=SIGN_IN_POLL_SECONDS)
 
     def _raise_if_over(self) -> None:
         if self.cancelled():

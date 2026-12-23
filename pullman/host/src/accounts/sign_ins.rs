@@ -52,12 +52,13 @@ const KEY_GAPS: [&str; 3] = ["...", "…", "*"];
 
 /// The vendor's page a sign-in waits on, empty until it is known. With `takes_code`, that page
 /// can end in a code to hand back. With `takes_key` as well, it makes an API key to hand back
-/// instead.
+/// instead. `key_taken` says that one was accepted, after which nothing takes it back.
 #[derive(Clone, Default)]
 struct Page {
     url: String,
     takes_code: bool,
     takes_key: bool,
+    key_taken: bool,
 }
 
 /// A vendor's own sign-in that the operator finishes in the browser.
@@ -96,7 +97,7 @@ impl Browser {
         self.turn_to(Page {
             url: url.to_string(),
             takes_code,
-            takes_key: false,
+            ..Page::default()
         });
     }
 
@@ -132,8 +133,15 @@ impl Browser {
 
     /// Hands over what the operator pasted. Fails when it cannot be the key that is awaited.
     fn paste(&self, code: String) -> Result<(), String> {
-        if self.page().takes_key {
+        let page = self.page();
+        if page.takes_key {
             check_key(&code)?;
+            // Before the sign-in picks it up, so the page offers no Cancel in between.
+            self.turn_to(Page {
+                url: page.url,
+                key_taken: true,
+                ..Page::default()
+            });
         }
         self.pasted().push(code.clone());
         self.codes
@@ -173,16 +181,15 @@ impl Browser {
     /// Returns the API key the operator pastes. The page at `url` makes one. Fails as `next_line`
     /// does.
     pub(super) fn ask_key(&self, url: &str) -> Result<String, String> {
-        let page = |waits| Page {
+        self.turn_to(Page {
             url: url.to_string(),
-            takes_code: waits,
-            takes_key: waits,
-        };
-        self.turn_to(page(true));
+            takes_code: true,
+            takes_key: true,
+            ..Page::default()
+        });
         loop {
             self.fail_if_over()?;
             if let Some(key) = self.next_code() {
-                self.turn_to(page(false));
                 return Ok(key);
             }
             thread::sleep(SIGN_IN_POLL);
@@ -287,9 +294,23 @@ pub(super) struct SignIns {
     closed: bool,
 }
 
+impl SignIns {
+    /// Drops the current sign-in, ended or not.
+    fn cancel(&mut self) {
+        if let Some(dropped) = self.current.take() {
+            dropped.browser.cancel();
+        }
+    }
+}
+
 impl SignIn {
     fn outcome(&self) -> MutexGuard<'_, Outcome> {
         self.outcome.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the key it was given is still being stored.
+    fn stores_key(&self) -> bool {
+        self.outcome().step == WAITING && self.browser.page().key_taken
     }
 
     /// The sign-in as the page gets it. Neither a code nor a login is in it.
@@ -344,7 +365,13 @@ impl Accounts {
                 Ok("passed the code on".to_string())
             }
             "cancel" => {
-                self.cancel();
+                let mut sign_ins = self.sign_ins();
+                if sign_ins.current.as_ref().is_some_and(|s| s.stores_key()) {
+                    return Err(Refusal::Failed(
+                        "the key is already being stored".to_string(),
+                    ));
+                }
+                sign_ins.cancel();
                 Ok("closed the sign-in".to_string())
             }
             "sign_in" | "remove" => {
@@ -382,9 +409,9 @@ impl Accounts {
         let running = {
             let mut sign_ins = self.sign_ins();
             sign_ins.closed = true;
+            sign_ins.cancel();
             mem::take(&mut sign_ins.running)
         };
-        self.cancel();
         let gave_up = Instant::now() + CLOSE_TIMEOUT;
         while running.iter().any(|r| !r.is_finished()) && Instant::now() < gave_up {
             thread::sleep(Duration::from_millis(20));
@@ -475,8 +502,9 @@ impl Accounts {
     /// Hands the CLI what the operator pasted. Returns whether it was awaited. Fails when it
     /// cannot be the API key that is awaited.
     fn paste(&self, code: &str) -> Result<bool, String> {
-        let current = self.sign_ins().current.clone();
-        let Some(current) = current else {
+        // Locked to the end, so a cancel at the same time comes before the key or after it.
+        let sign_ins = self.sign_ins();
+        let Some(current) = &sign_ins.current else {
             return Ok(false);
         };
         if current.outcome().step != WAITING || !current.browser.page().takes_code {
@@ -484,14 +512,6 @@ impl Accounts {
         }
         current.browser.paste(code.to_string())?;
         Ok(true)
-    }
-
-    /// Drops the current sign-in, ended or not.
-    fn cancel(&self) {
-        let dropped = self.sign_ins().current.take();
-        if let Some(dropped) = dropped {
-            dropped.browser.cancel();
-        }
     }
 
     /// Adds an account to `provider` once the operator signed in to its new folder. With `api` it
@@ -938,13 +958,13 @@ exit 1
         assert!(until(|| browser.page().takes_key), "no key was asked for");
         assert!(browser.paste("sk-***".to_string()).is_err());
         browser.paste("sk-fake-key".to_string()).unwrap();
-        assert_eq!(asked.join().unwrap(), Ok("sk-fake-key".to_string()));
-        // Taken, so the page stops asking.
+        // The page stops asking at once, also while the sign-in has yet to pick the key up.
         let page = browser.page();
         assert_eq!(
             (page.url.as_str(), page.takes_code, page.takes_key),
             ("https://keys.example", false, false)
         );
+        assert_eq!(asked.join().unwrap(), Ok("sk-fake-key".to_string()));
 
         let browser = Arc::new(Browser::new(Duration::from_secs(120)));
         let asked = ask(&browser);
