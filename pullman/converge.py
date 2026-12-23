@@ -224,7 +224,8 @@ class Host:
             # A board restart loses the JS process. Never rerun a fixer on reconnect.
             self.saved["roles"] = self.stop_roles(self.saved.get("roles") or [])
             self.saved["stop"] = "interrupted"
-            # If this is lost, the next restart ends the same run again, which changes nothing.
+            # If this is lost, the next attach stops the roles and posts the notice again. The run
+            # stays closed.
             with contextlib.suppress(OSError):
                 write_json(self.path, self.saved)
             self.close_lost()
