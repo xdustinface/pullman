@@ -445,6 +445,9 @@ function wfDisplay(number) {
     const named = cv.trunk_red_claims || [];
     const held = heldTrunkRedClaims(named);
     const trunk = trunkRedName();
+    const sweep = ((panel("trunk_red").data || {}).supervisor || {}).cards || {};
+    if ((sweep.refused || {})[String(number)] && !named.length)
+      return { tone: "warn", label: `converge stopped: ${trunk} is broken, restart it once that is fixed`, ticks, rank: 2 };
     if (held && !held.length)
       return { tone: "idle", label: `${trunk} is fixed, converge restarts shortly`, ticks, rank: 3 };
     const claims = (held || named).join(", ");

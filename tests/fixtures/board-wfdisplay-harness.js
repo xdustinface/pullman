@@ -347,6 +347,12 @@ run("once every named claim is fixed it reads as restarting, not waiting",
   { converge: { stage: "converge", running: false, stop: "base-broken", stale: false,
                 trunk_red_claims: ["ios-a", "hooks-ktlint"] } },
   "dev is fixed, converge restarts shortly");
+TRUNKRED = trunkRedOpen([]);
+TRUNKRED.data.supervisor = { cards: { refused: { 1: "no claim" } } };
+run("a stop that named no claim, and that no claim ever held, asks for a restart",
+  { converge: { stage: "converge", running: false, stop: "base-broken", stale: false,
+                trunk_red_claims: [] } },
+  "converge stopped: dev is broken, restart it once that is fixed");
 TRUNKRED = { present: false };
 
 console.log(fails ? "\n" + fails + " failed" : "\nall workflow-strip checks passed");

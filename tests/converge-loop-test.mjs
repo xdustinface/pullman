@@ -1554,6 +1554,194 @@ const cleanReview = (label) => {
   return undefined
 }
 
+// ---------------------------------------------------------------------------
+// The stepped gate. Cases 49 to 56 pin the order the steps run in, that one wait agent covers the
+// whole run, that a refused start and a red half reach the loop like any other gate, that a dead step
+// agent costs one retry and two end the run, and that a malformed plan falls back to the single gate.
+// ---------------------------------------------------------------------------
+
+const STEPS = {
+  start: 'bash scripts/gate.sh start',
+  wait: 'bash scripts/gate.sh wait',
+  verdict: 'bash scripts/gate.sh verdict',
+  halves: ['app', 'lint', 'api'],
+}
+const STEP_ARGS = { ...BASE_ARGS, gateSteps: STEPS }
+
+const half = (label, state) => ({ label, state, finished: !state.startsWith('running') })
+
+// One wait agent sees every half finish.
+const WAITS_GREEN = [{ ending: 'done', halves: [half('app', 'PASS'), half('lint', 'PASS'), half('api', 'SKIPPED (nothing in scope)')] }]
+
+// Each wait agent spends its repeats with a half still running: lint finishes first, then app, then api.
+const WAITS_STAGGERED = [
+  { ending: 'running', halves: [half('app', 'running 3m, build'), half('lint', 'PASS'), half('api', 'running 3m')] },
+  { ending: 'running', halves: [half('app', 'PASS'), half('lint', 'PASS'), half('api', 'running 9m')] },
+  ...WAITS_GREEN,
+]
+
+// `over` answers first, keyed by exact label or by a prefix ending in `*`.
+const steppedAnswer = (waits, over = {}) => {
+  let w = 0
+  return (label, prompt, calls) => {
+    const r = cleanReview(label)
+    if (r !== undefined) return r
+    const key = label in over ? label : Object.keys(over).find((k) => k.endsWith('*') && label.startsWith(k.slice(0, -1)))
+    if (key !== undefined) return typeof over[key] === 'function' ? over[key](prompt, calls) : over[key]
+    if (label.startsWith('gate:start:')) return { passed: true, summary: 'halves started', failures: [] }
+    if (label.startsWith('gate:wait:')) return waits[Math.min(w++, waits.length - 1)]
+    if (label.startsWith('gate:verdict:')) return GREEN
+    return undefined
+  }
+}
+
+console.log('\n49. The stepped gate runs start, one wait for every half, then the verdict')
+{
+  const { result, labels, calls, logs } = await run({ args: STEP_ARGS, answer: steppedAnswer(WAITS_GREEN) })
+  const gateLabels = labels.filter((l) => l.startsWith('gate:'))
+  check(
+    'one wait agent covers a three-half gate',
+    JSON.stringify(gateLabels) === JSON.stringify(['gate:start:1', 'gate:wait:app+lint+api:1', 'gate:verdict:1']),
+    gateLabels.join()
+  )
+  check('a green stepped gate finishes ready', result.stop === 'ready', 'stop=' + result.stop)
+  const waits = calls.filter((c) => c.label.startsWith('gate:wait:'))
+  check('the first wait knows of no finished half', waits[0].prompt.includes('wait --known ""'), waits[0].prompt.slice(0, 400))
+  check(
+    'the wait agent keeps calling, naming the finished halves, until the run ends',
+    /While the last line is `gate-wait: running`, run the command again, with `--known` naming every half\nwhose state no longer starts with `running`/.test(waits[0].prompt) &&
+      /until the last line is `gate-wait: done` or `gate-wait: died`/.test(waits[0].prompt),
+    waits[0].prompt
+  )
+  const modelOf = (l) => calls.find((c) => c.label === l).opts.model
+  check('start and wait run on haiku', modelOf('gate:start:1') === 'haiku' && modelOf('gate:wait:app+lint+api:1') === 'haiku')
+  check('the verdict step stays on sonnet', modelOf('gate:verdict:1') === 'sonnet')
+  check('a wait agent may call the wait 28 times', /up to\s+28 calls in all/.test(waits[0].prompt) && waits[0].prompt.includes('about four\nand a half minutes'), waits[0].prompt)
+  check(
+    'each half is logged once when the wait returns',
+    logs.filter((l) => / gate (app|lint|api): /.test(l)).length === 3 &&
+      logs.some((l) => l.endsWith('gate api: SKIPPED (nothing in scope)')),
+    logs.join(' | ')
+  )
+  const stamped = calls.filter((c) => c.label.startsWith('gate:') && c.prompt.includes('--phase gate'))
+  check('only the start step stamps the gate phase', stamped.length === 1 && stamped[0].label === 'gate:start:1')
+  check('the single gate agent never ran', !labels.includes('gate:1'))
+
+  // A wait agent that spent its repeats with a half still running is followed by one that names
+  // the halves already reported.
+  const late = await run({ args: STEP_ARGS, answer: steppedAnswer(WAITS_STAGGERED) })
+  const lateWaits = late.calls.filter((c) => c.label.startsWith('gate:wait:'))
+  check(
+    'a successor wait starts only for the halves still running',
+    lateWaits.map((c) => c.label).join() === 'gate:wait:app+lint+api:1,gate:wait:app+api:1,gate:wait:api:1',
+    lateWaits.map((c) => c.label).join()
+  )
+  check('a later wait names the halves already reported', lateWaits[2].prompt.includes('wait --known "lint app"'))
+  check('each half is still logged once', late.logs.filter((l) => / gate (app|lint|api): /.test(l)).length === 3, late.logs.join(' | '))
+  check('and the run finishes ready', late.result.stop === 'ready', 'stop=' + late.result.stop)
+}
+
+console.log('\n49a. A run the board hosts names no tool of Claude in any step')
+{
+  const { calls, result } = await run({ args: { ...STEP_ARGS, hostStamps: true, hostModel: 'Codex' }, answer: steppedAnswer(WAITS_GREEN) })
+  const named = calls.filter((c) => c.label.startsWith('gate:') && claudeOnly.some((tool) => c.prompt.includes(tool)))
+  check('no step names one', named.length === 0, named.map((c) => c.label).join())
+  check('and the gate still finishes ready', result.stop === 'ready', 'stop=' + result.stop)
+}
+
+console.log('\n50. A start the machine refused re-gates once without a fixer, then stops gate-blocked')
+{
+  const { result, labels } = await run({
+    args: STEP_ARGS,
+    answer: steppedAnswer(WAITS_GREEN, {
+      'gate:start:*': { passed: false, environment: true, summary: 'tree has uncommitted changes', failures: ['dirty'] },
+    }),
+  })
+  check('no half was waited on', !labels.some((l) => l.startsWith('gate:wait:')), labels.join())
+  check('no fixer ran', !labels.some((l) => l.startsWith('fix:gate:')), labels.join())
+  check('stopped gate-blocked', result.stop === 'gate-blocked', 'stop=' + result.stop)
+}
+
+console.log('\n51. A red half reaches the gate fixer through the verdict step')
+{
+  let verdicts = 0
+  let fixPrompt = null
+  const { result, labels } = await run({
+    args: STEP_ARGS,
+    answer: steppedAnswer(
+      [{ ending: 'done', halves: [half('app', 'stopped'), half('lint', 'FAIL (exit 1)'), half('api', 'stopped')] }],
+      {
+        'gate:verdict:1': () => {
+          verdicts++
+          return { passed: false, environment: false, summary: 'lint: a rule rejects src/a.rs', failures: ['src/a.rs:3 needless borrow'] }
+        },
+        'fix:gate:1': (prompt) => {
+          fixPrompt = prompt
+          return fixed({ addressed: ['borrow'], commits: ['abc'], touchedFiles: ['src/a.rs'] })
+        },
+      }
+    ),
+  })
+  check('one wait covered every half finishing at once', labels.filter((l) => l.startsWith('gate:wait:')).length >= 1)
+  check('the fixer got the failing half', fixPrompt && fixPrompt.includes('src/a.rs:3 needless borrow'))
+  check('the next cycle gated again and passed', labels.includes('gate:verdict:2') && result.stop === 'ready', labels.join())
+}
+
+console.log('\n52. A dead wait agent is retried once and the run carries on')
+{
+  const { result, labels, calls } = await run({
+    args: STEP_ARGS,
+    answer: steppedAnswer(WAITS_GREEN, { 'gate:wait:app+lint+api:1': null }),
+  })
+  const retry = calls.find((c) => c.label === 'gate:wait:app+lint+api:1:retry')
+  check('the dead wait was retried', Boolean(retry), labels.join())
+  check('the retry says an earlier attempt died', retry && retry.prompt.includes('An earlier attempt at this identical gate died'))
+  check('the run still finished ready', result.stop === 'ready', 'stop=' + result.stop)
+}
+
+console.log('\n53. A step agent dying twice ends the run gate-failed')
+{
+  const { result, labels } = await run({
+    args: STEP_ARGS,
+    answer: steppedAnswer(WAITS_GREEN, { 'gate:start:1': null, 'gate:start:1:retry': null }),
+  })
+  check('stopped gate-failed', result.stop === 'gate-failed', 'stop=' + result.stop)
+  check('no wait ran after the start died', !labels.some((l) => l.startsWith('gate:wait:')), labels.join())
+  check('pending names the step', JSON.stringify(result.pending).includes('gate step agent died twice'), JSON.stringify(result.pending))
+}
+
+console.log('\n54. A gate whose waits never see a half finish is capped as environment, not waited on forever')
+{
+  const STILL = { ending: 'running', halves: [half('app', 'running 9m'), half('lint', 'running 9m'), half('api', 'running 9m')] }
+  const { result, labels } = await run({ args: STEP_ARGS, answer: steppedAnswer([STILL]) })
+  const waits = labels.filter((l) => l.startsWith('gate:wait:')).length
+  check('the waits are bounded per attempt', waits === 16, 'waits=' + waits)
+  check('no verdict ran on an unfinished gate', !labels.some((l) => l.startsWith('gate:verdict:')), labels.join())
+  check('stopped gate-blocked', result.stop === 'gate-blocked', 'stop=' + result.stop)
+}
+
+console.log('\n55. Malformed gate steps fall back to the single gate agent')
+{
+  const { result, labels, calls } = await run({
+    args: { ...BASE_ARGS, gateSteps: { start: 'x', verdict: 'y', halves: ['app'] } },
+    answer: (label) => cleanReview(label) ?? (label.startsWith('gate:') ? GREEN : undefined),
+  })
+  check('the single gate agent ran', labels.includes('gate:1'), labels.join())
+  check('and runs on sonnet', calls.find((c) => c.label === 'gate:1').opts.model === 'sonnet')
+  check('no step ran', !labels.some((l) => l.startsWith('gate:start:')), labels.join())
+  check('and the history says why', result.history.some((h) => /gate plan could not be read/.test(h)), result.history.join(' | '))
+  check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
+}
+
+console.log('\n56. Gate steps passed as a JSON string are read the same way')
+{
+  const { labels } = await run({
+    args: { ...BASE_ARGS, gateSteps: JSON.stringify(STEPS) },
+    answer: steppedAnswer(WAITS_GREEN),
+  })
+  check('the stepped gate ran', labels.includes('gate:start:1') && labels.includes('gate:verdict:1'), labels.join())
+}
+
 console.log('\n57. A fixer that finds the base now conflicts stops the run before another review')
 {
   const { result, labels } = await run({
@@ -1616,6 +1804,18 @@ console.log('\n58. A gate that finds a conflict never runs, never reaches a fixe
   check('no fixer was sent at it', !labels.some((l) => l.startsWith('fix:')), labels.join())
   check('the gate line says it did not run', /Gate: +not run — the branch conflicts with origin\/dev/.test(result.summaryBlock), result.summaryBlock)
   check('and not that it FAILED', !/FAILED|COULD NOT RUN/.test(result.summaryBlock), result.summaryBlock)
+}
+
+console.log('\n59. A stepped gate whose start finds a conflict waits on no half')
+{
+  const { result, labels } = await run({
+    args: STEP_ARGS,
+    answer: steppedAnswer(WAITS_GREEN, {
+      'gate:start:*': { passed: false, baseConflict: true, conflictFiles: ['src/a.ts'], summary: 'conflicts' },
+    }),
+  })
+  check('stopped base-conflict', result.stop === 'base-conflict', 'stop=' + result.stop)
+  check('no wait or verdict step ran', !labels.some((l) => /^gate:(wait|verdict):/.test(l)), labels.join())
 }
 
 console.log('\n60. The base check rides on every fixer and the gate, and on no reader')
@@ -1719,6 +1919,75 @@ console.log('\n61. A conflict outranks a fixer question, since the rebase rewrit
   check('the question is still reported', result.needsInput.length === 1 && /Questions: 1/.test(result.summaryBlock))
 }
 
+// ---------------------------------------------------------------------------
+// A broken trunk. Cases 62 to 65 pin that a failure the base branch owns stops the run with no fixer
+// and no re-gate, and that a repository without a trunk-red script is asked nothing about it.
+// ---------------------------------------------------------------------------
+
+const TRUNK_ARGS = { ...BASE_ARGS, ownerPid: 4242, trunkRed: { script: 'scripts/trunk red.py', root: '/tmp/main', exit: 73 } }
+const TRUNK_CMD = "python3 '/tmp/main/scripts/trunk red.py' --repo /tmp/main"
+const gateSays = (first, args = TRUNK_ARGS) => {
+  let gates = 0
+  return run({
+    args,
+    answer: (label) => {
+      if (label.startsWith('gate:')) return ++gates === 1 ? first : GREEN
+      if (label.startsWith('fix:gate:')) return fixed({ addressed: ['a.test'], commits: ['c'], touchedFiles: ['src/a.ts'] })
+      return cleanReview(label)
+    },
+  })
+}
+
+console.log('\n62. A gate failure the trunk owns stops base-broken with its claims, and no fixer runs')
+{
+  // `environment` too, since a re-gate would meet the same broken trunk.
+  const red = { passed: false, environment: true, trunkRed: true, devRedClaims: ['unit-footprint', 'lint-style'], summary: 'FootprintTest fails', failures: ['FootprintTest'] }
+  const { result, labels } = await gateSays(red)
+  check('stopped base-broken', result.stop === 'base-broken', 'stop=' + result.stop)
+  check('no fixer ran and the gate ran once', !labels.some((l) => l.startsWith('fix:')) && labels.filter((l) => l.startsWith('gate:')).length === 1, labels.join())
+  check('pending names the claims as the run record reads them', /^claimed as unit-footprint, lint-style: /.test(result.pending[0]), String(result.pending))
+  check('and so does the gate', result.gate.devRedClaims.join() === 'unit-footprint,lint-style')
+  check('the summary waits and claims nothing ready', /CONVERGE: WAITING/.test(result.summaryBlock) && /Gate: +BASE BROKEN/.test(result.summaryBlock) && !/merge-ready/.test(result.summaryBlock), result.summaryBlock)
+  check('nothing is put to the user', result.needsInput.length === 0)
+
+  const unnamed = await gateSays({ ...red, devRedClaims: [] })
+  check('a breakage without a claim stops too', unnamed.result.stop === 'base-broken' && !/claimed as/.test(unnamed.result.pending[0]), String(unnamed.result.pending))
+}
+
+console.log('\n63. A stepped gate held back by the trunk stops the same way')
+{
+  const { result, labels } = await run({
+    args: { ...TRUNK_ARGS, gateSteps: STEPS },
+    answer: steppedAnswer(WAITS_GREEN, {
+      'gate:verdict:*': { passed: false, trunkRed: true, devRedClaims: ['app-compile'], summary: 'exit 73', failures: [] },
+    }),
+  })
+  check('stopped base-broken after one verdict step', result.stop === 'base-broken' && labels.filter((l) => l.startsWith('gate:verdict:')).length === 1, labels.join())
+}
+
+console.log("\n64. The branch's own failure still goes to the fixer, which leaves the claimed ones alone")
+{
+  const mixed = { passed: false, trunkRed: false, devRedClaims: ['lint-style'], summary: 'OrderTest fails, lint is claimed', failures: ['OrderTest.keepsOrder'] }
+  const { result, calls } = await gateSays(mixed)
+  const gate = promptOf(calls, 'gate:1')
+  const fixer = promptOf(calls, 'fix:gate:1')
+  check('the gate lists the claims through the script', gate.includes(TRUNK_CMD + ' list --json'), gate.slice(-3000))
+  check('and knows the exit code of a gate the trunk held back', /leaves with exit 73/.test(gate))
+  check('and claims a new breakage as this session, never fixing it', /process 4242 as the owner/.test(gate) && /never confirm, take over, release, fix or resolve/.test(gate))
+  check('the fixer got the failure and the claims', fixer.includes('OrderTest.keepsOrder') && fixer.includes(TRUNK_CMD + ' list --json'))
+  check('the run finished ready', result.stop === 'ready', 'stop=' + result.stop)
+  const others = calls.filter((c) => !/^(gate|fix:gate):/.test(c.label) && c.prompt.includes(TRUNK_CMD))
+  check('no other agent is told of the claims', others.length === 0, others.map((c) => c.label).join())
+}
+
+console.log('\n65. Without a trunk-red script nothing asks about the trunk')
+{
+  const { calls } = await gateSays({ passed: false, summary: 'a test failed', failures: ['a.test'] }, BASE_ARGS)
+  const asked = calls.filter((c) => /trunkRed|THIRD question/.test(c.prompt + JSON.stringify(c.opts.schema)))
+  check('no prompt and no schema names it', asked.length === 0, asked.map((c) => c.label).join())
+  check('no verdict is asked about a full tier', !/fullGate/.test(JSON.stringify(calls.map((c) => [c.prompt, c.opts.schema]))))
+}
+
 console.log('\n70. Every fixer pushes its own commits and waits on the verdict, and no reader pushes')
 {
   let gateRound = 0
@@ -1789,6 +2058,131 @@ console.log('\n70a. With push: ready, fixers only commit and the run pushes noth
   }))
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
   check('an unpushed fix is not reported as a refused push', !result.history.some((h) => /not pushed/.test(h)), JSON.stringify(result.history))
+}
+
+console.log('\n71. A READY verdict is saved at the gate, and a run handed one starts at the gate')
+{
+  const RECORD = 'converge-ready record --root /tmp/fake-worktree --base origin/dev'
+  const fresh = await run({
+    args: BASE_ARGS,
+    answer: (label) => cleanReview(label) || (label.startsWith('gate:') ? { passed: true, summary: 'green', failures: [] } : undefined),
+  })
+  const gatePrompt = fresh.calls.find((c) => c.label.startsWith('gate:')).prompt
+  check('a fresh READY verdict is saved by the gate agent', gatePrompt.includes(RECORD) && gatePrompt.includes(JSON.stringify(READY_VERDICT)))
+  check('no reader saves it', !fresh.calls.some((c) => !c.label.startsWith('gate:') && c.prompt.includes('converge-ready')))
+  check('a fresh run is not marked reused', fresh.result.reusedVerdict === false)
+
+  const stepped = await run({
+    args: STEP_ARGS,
+    answer: (label) => {
+      if (label.startsWith('gate:start')) return { passed: true, summary: 'started', failures: [] }
+      if (label.startsWith('gate:wait')) return WAITS_GREEN[0]
+      if (label.startsWith('gate:verdict')) return { passed: true, summary: 'green', failures: [] }
+      return cleanReview(label)
+    },
+  })
+  const startPrompt = stepped.calls.find((c) => c.label.startsWith('gate:start')).prompt
+  check('the stepped gate saves it at its start', startPrompt.includes(RECORD))
+
+  let gateCalls = 0
+  const reused = await run({
+    args: { ...BASE_ARGS, depth: undefined, priorVerdict: { ...READY_VERDICT, baseMoved: false } },
+    answer: (label) => {
+      if (label.startsWith('gate:')) {
+        gateCalls++
+        return { passed: true, summary: 'green', failures: [] }
+      }
+      return undefined
+    },
+  })
+  check('a reused verdict on an unchanged tree goes straight to the gate', reused.labels[0] === 'gate:1', reused.labels.join(','))
+  check('with no triage, review or verdict agent', !reused.labels.some((l) => l === 'triage' || l.startsWith('scan:') || l === 'judge' || l.startsWith('verdict:')), reused.labels.join(','))
+  check('and finishes ready on a green gate', reused.result.stop === 'ready' && gateCalls === 1, 'stop=' + reused.result.stop)
+  check('for the commit that verdict covered', reused.result.source.head === READY_VERDICT.head, reused.result.source.head)
+  check('without saving the verdict again', !reused.calls[0].prompt.includes('converge-ready'))
+  check('and says it was reused', reused.result.reusedVerdict === true && /reused from an earlier run/.test(reused.result.summaryBlock))
+  check('the ready report still carries the verdict text', /## What to test\n\ny/.test(reused.result.readyReport || ''))
+
+  gateCalls = 0
+  const failed = await run({
+    args: { ...BASE_ARGS, priorVerdict: { ...READY_VERDICT, baseMoved: false } },
+    answer: (label) => {
+      if (label.startsWith('gate:')) {
+        gateCalls++
+        return gateCalls === 1
+          ? { passed: false, summary: 'a real test failed', failures: ['AssertionError'] }
+          : { passed: true, summary: 'green', failures: [] }
+      }
+      if (label.startsWith('fix:gate:'))
+        return fixed({ addressed: ['fixed the test'], commits: ['abc123'], touchedFiles: ['src/a.ts'] })
+      return cleanReview(label)
+    },
+  })
+  const afterFix = failed.labels.slice(failed.labels.indexOf('fix:gate:1') + 1)
+  check('a reused verdict whose gate finds a defect gets a full review after the fix', afterFix.some((l) => l.startsWith('scan:')) && afterFix.some((l) => l.startsWith('verdict:')), afterFix.join(','))
+  check('and the new verdict is saved at the next gate', failed.calls.filter((c) => c.label.startsWith('gate:')).pop().prompt.includes(RECORD))
+  check('and the run is no longer marked reused', failed.result.reusedVerdict === false)
+
+  for (const [name, prior] of [
+    ['a moved base', { ...READY_VERDICT, baseMoved: true }],
+    ['a verdict that does not say whether the base moved', READY_VERDICT],
+  ]) {
+    const moved = await run({
+      args: { ...BASE_ARGS, depth: undefined, priorVerdict: prior },
+      answer: (label) => cleanReview(label) || (label.startsWith('gate:') ? { passed: true, summary: 'green', failures: [] } : undefined),
+    })
+    check(name + ' re-takes the verdict before the gate', moved.labels[0] === 'verdict:1' && moved.labels[1] === 'gate:1', moved.labels.join(','))
+    check(name + ' skips triage and review', !moved.labels.some((l) => l === 'triage' || l.startsWith('scan:') || l === 'judge'), moved.labels.join(','))
+    check(name + ' finishes ready and saves the new verdict', moved.result.stop === 'ready' && moved.calls.find((c) => c.label === 'gate:1').prompt.includes(RECORD), 'stop=' + moved.result.stop)
+  }
+
+  const refused = await run({
+    args: { ...BASE_ARGS, depth: undefined, priorVerdict: { ...READY_VERDICT, baseMoved: true } },
+    answer: (label) => {
+      if (label === 'verdict:1') return { ...READY_VERDICT, verdict: 'ADDRESS_FIRST', blockers: ['the base change broke the call site'] }
+      if (label.startsWith('fix:')) return fixed({ addressed: ['fixed the call site'], commits: ['abc123'], touchedFiles: ['src/a.ts'] })
+      return cleanReview(label) || (label.startsWith('gate:') ? { passed: true, summary: 'green', failures: [] } : undefined)
+    },
+  })
+  const afterRefusal = refused.labels.slice(refused.labels.indexOf('verdict:1') + 1)
+  check('a re-taken verdict that refuses sends its blockers to a fixer, then a full review', afterRefusal[0].startsWith('fix:') && afterRefusal.some((l) => l.startsWith('scan:')), refused.labels.join(','))
+
+  for (const [name, prior] of [
+    ['an ADDRESS_FIRST verdict', { ...READY_VERDICT, verdict: 'ADDRESS_FIRST' }],
+    ['a verdict missing its test notes', { ...READY_VERDICT, whatToTest: '' }],
+    ['a verdict that names no commit', { ...READY_VERDICT, head: undefined }],
+  ]) {
+    const ignored = await run({
+      args: { ...BASE_ARGS, depth: undefined, priorVerdict: prior },
+      answer: (label) => cleanReview(label) || (label.startsWith('gate:') ? { passed: true, summary: 'green', failures: [] } : undefined),
+    })
+    check(name + ' is ignored and the run reviews', ignored.labels[0] === 'triage' && ignored.labels.some((l) => l.startsWith('scan:')), ignored.labels.join(','))
+  }
+}
+
+console.log('\n72. A verdict asking for the full tier starts the gate with the opt-in, and only then')
+{
+  const FULL_STEPS = { ...STEPS, full_opt_in: 'GATE_FULL' }
+  const startOf = (calls) => promptOf(calls, 'gate:start:1')
+  const askingFull = (fullGate) => {
+    const steps = steppedAnswer(WAITS_GREEN)
+    return (label, prompt, calls) => (label.startsWith('verdict:') ? { ...READY_VERDICT, fullGate } : steps(label, prompt, calls))
+  }
+  const verdictOf = (calls) => calls.find((c) => c.label.startsWith('verdict:'))?.prompt || ''
+  const asked = await run({
+    args: { ...BASE_ARGS, gateSteps: FULL_STEPS },
+    answer: askingFull("reworks the\napp's sign-in flow"),
+  })
+  check('the start carries the quoted reason', startOf(asked.calls).includes("GATE_FULL='reworks the app'\\''s sign-in flow' bash scripts/gate.sh start"), startOf(asked.calls))
+  check('the verdict was told it may ask', /Set `fullGate` to a one-line reason/.test(verdictOf(asked.calls)))
+  const quiet = await run({ args: { ...BASE_ARGS, gateSteps: FULL_STEPS }, answer: steppedAnswer(WAITS_GREEN) })
+  check('no reason leaves the start untouched', !startOf(quiet.calls).includes('GATE_FULL'), startOf(quiet.calls))
+  const plain = await run({
+    args: STEP_ARGS,
+    answer: askingFull('x'),
+  })
+  check('a gate with no full tier ignores the reason', !startOf(plain.calls).includes('GATE_FULL'), startOf(plain.calls))
+  check('and its verdict prompt says nothing of it', !/fullGate/.test(verdictOf(plain.calls)))
 }
 
 // ---------------------------------------------------------------------------

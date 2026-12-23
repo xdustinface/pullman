@@ -39,7 +39,7 @@ The workflow is `${CLAUDE_PLUGIN_ROOT}/skills/converge/loop.js`. Launch it with:
 ```
 Workflow({
   scriptPath: "${CLAUDE_PLUGIN_ROOT}/skills/converge/loop.js",
-  args: { cwd, base, gate, pluginRoot: "${CLAUDE_PLUGIN_ROOT}", depth, cycleCap, ownerPid, runId, blockersOnly, areas, branchFiles, reviewBot }
+  args: { cwd, base, gate, gateSteps, trunkRed, priorVerdict, pluginRoot: "${CLAUDE_PLUGIN_ROOT}", depth, cycleCap, ownerPid, runId, blockersOnly, areas, branchFiles, reviewBot }
 })
 ```
 
@@ -79,6 +79,7 @@ So the moment `Workflow` returns, print this and stop talking:
 Converge started: <branch> vs <base>
   Worktree:  <path>
   Gate:      <command>
+  Review:    reused from an earlier run       (only when step 7 found one)
   Budget:    <n> cycles before it asks
   Watch:     /workflows          (live progress, per agent)
   Board:     the pull request's card (phase, cycle, scope)
@@ -124,7 +125,7 @@ An unspent cycle costs nothing, since the loop exits the moment the verdict is `
 
 Approve more with `args.approvedCycles`, which **adds** to the cap rather than replacing it.
 
-Resuming is cheap: relaunch with `resumeFromRunId` and the unchanged prefix replays from cache. **That holds only while nothing volatile reaches a prompt.** The cache keys on the prompt text and replays the longest unchanged prefix, so one changed character in the first agent's prompt re-runs the whole run. That is why the budget is stamped once by you, in prologue step 7, and never passed to an agent.
+Resuming is cheap: relaunch with `resumeFromRunId` and the unchanged prefix replays from cache. **That holds only while nothing volatile reaches a prompt.** The cache keys on the prompt text and replays the longest unchanged prefix, so one changed character in the first agent's prompt re-runs the whole run. That is why the budget is stamped once by you, in prologue step 9, and never passed to an agent.
 
 ## Arguments
 
@@ -134,6 +135,9 @@ Resuming is cheap: relaunch with `resumeFromRunId` and the unchanged prefix repl
 | `base` | The base ref, such as `origin/main`. |
 | `pluginRoot` | `${CLAUDE_PLUGIN_ROOT}`, this plugin's directory. The loop names its rubrics, its fixer brief and its helper scripts from it. Required. |
 | `gate` | The one verification command, run last and only on a `READY` verdict: `gate.run` from `pullman context --json`, read in prologue step 2, so the run gates the way the board's Run gate button does. A review bot makes it `'ci'`. `'none'` skips it, and a `READY` verdict then finishes the run on its own. |
+| `gateSteps` | The same gate in steps you can watch: what the repository's `[gate] plan` command printed in prologue step 6. The gate then runs as a start, one wait that lasts until every half has finished, and a verdict, and each half is logged when it finishes. A plan may name a full tier, and the verdict can then ask for it with a reason. Without it, or when it cannot be read, the run uses `gate`. |
+| `trunkRed` | `{ script, root, exit }`, from prologue step 6. The gate then checks its failures against the trunk's open claims, and one that is the trunk's own stops the run as `base-broken` instead of reaching a fixer. |
+| `priorVerdict` | The READY verdict prologue step 7 printed, as an object. The run skips triage and review. With `baseMoved: false` it starts at the gate. Otherwise it takes the verdict again on the rebased tree first. |
 | `cycleCap` | Autonomous cycles. Default 5. |
 | `approvedCycles` | Extra cycles you approved. Added to the cap. |
 | `decisions` | Answers to a previous escalation, keyed by finding title (or by question title when `escalations` is passed alongside). Each is delivered to the fixer holding that finding, and one that reaches no fixer blocks `READY`. |
@@ -195,8 +199,22 @@ These steps can end in a question, so they run here, once, before the workflow.
    ```
 
    Here, because the workflow cannot run a shell command, and before anything edits. On a resume, pass back the array from the previous launch verbatim.
-6. **Confirm the target** in one line: worktree, branch, base, gate command and where it came from, cycle cap. Do not measure the diff or pick a depth here. The workflow's triage decides that, from the change's nature rather than its size.
-7. **Stamp the budget and the gate kind**, right before launching and again before every resume, with the cap the run is about to get (`cycleCap` plus any `approvedCycles`), and `ci` as the gate kind when the run passes `gate: 'ci'`, else `local`:
+6. **Prepare the gate**, from the config read in step 2. Skip this with a review bot, except for `trunkRed`.
+
+   - `trunk_red.script` is set: pass `trunkRed: { script: <trunk_red.script>, root: <root>, exit: <gate.trunk_red_exit> }`.
+   - `gate.preflight` is set: run it in the worktree. It says whether the gate can run here, before a whole review is paid for. When it fails, do the setup its output names and run it once more. When it still fails, or names no setup, stop and report it.
+   - `gate.plan` is set: run it in the worktree and pass the JSON it prints as `gateSteps`, unchanged. When it fails, leave `gateSteps` out and say so on the launch line. On a resume, pass back the value from the previous launch.
+7. **Has an earlier run already cleared this change?** Skip this with a review bot. Ask only now, after the rebase in step 4:
+
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/scripts/converge-ready" read --root <worktree> --base <base>
+   ```
+
+   Exit 0 prints the READY verdict of a run whose gate did not finish. Pass it unchanged as `priorVerdict`, and say on the launch line that the review is reused. The match is the branch's own diff and commit messages, so a clean rebase keeps it. A new commit, a dirty tree or a base change beside the branch's lines does not. Exit 1 means there is none. Leave it out as well when the user asks for a full review. On a resume, pass back the value from the previous launch.
+
+   When the board hosts the run (Codex or Antigravity), it runs the plan and this check itself, and says in the conversation when it reuses a review. Only the preflight is yours.
+8. **Confirm the target** in one line: worktree, branch, base, gate command and where it came from, cycle cap. Do not measure the diff or pick a depth here. The workflow's triage decides that, from the change's nature rather than its size.
+9. **Stamp the budget and the gate kind**, right before launching and again before every resume, with the cap the run is about to get (`cycleCap` plus any `approvedCycles`), and `ci` as the gate kind when the run passes `gate: 'ci'`, else `local`:
 
    ```bash
    pullman stamp --root <worktree> --phase review --budget <n> --gate-kind <ci|local> --pid <ownerPid>
@@ -301,6 +319,7 @@ Then the action for the stop reason:
 | `needs-input` | Ask **all** the questions in one `AskUserQuestion`, up to four. Resume with `decisions` **and** `escalations`. |
 | `not-converging` | **Do not offer to re-run.** Show what came back unchanged and say plainly that a fix and a rubric disagree, so it needs a person. |
 | `gate-blocked` | Say the branch is verdict-`READY` and only the machine stopped it, then name the obstacle from `pending`. Clear it and resume. **Never report this as merge-ready**, because nothing has verified the branch builds. |
+| `base-broken` | The trunk itself is broken where this branch gates. **Never a question, and never fixed on this branch.** Push the fixer commits, so nothing is lost. Name the claims from `pending`, or say that no claim names the breakage. A board with `[trunk_red] lead` restarts this converge once every claim is fixed. Otherwise it needs a fresh run then. Do not resume this one: the gate's answer cannot change before the trunk does. |
 | `base-conflict` | Name the conflicting files from `pending`. Push the fixer commits first, so nothing is lost. Then rebase without asking (`/pullman:rebase`), push with `--force-with-lease`, and launch **fresh** with a recomputed `branchFiles`. Drop any questions in the block: they were about code the rebase rewrites. |
 | `bot-silent` | Say why from `pending`: the bot never started on the head, its check ended unreviewed, the head on GitHub is not the worktree's, or the fixes were not pushed. Clear that, then launch fresh. Never fall back to a local review. |
 | `bot-held` | The bot has not approved and nothing it raised is left to act on. Name what `pending` says and stop. A launch after the bot has answered picks it up. |
@@ -349,6 +368,7 @@ On any other stop reason, leave the body alone, leave a draft as a draft, and re
 | `decision-unapplied` | You answered a question and nothing acted on it, or a fixer asked it again. **Not merge-ready**, whatever the verdict and the gate said. |
 | `not-converging` | A finding, a gate failure or a verdict blocker came back unchanged after a fix. **Do not re-run.** |
 | `gate-blocked` | The verdict said `READY` but the gate could not run here, twice. Nothing has verified the branch. |
+| `base-broken` | The gate failed on the trunk's own breakage, not on this branch. Not merge-ready. A fresh run follows once the trunk is fixed. |
 | `base-conflict` | The base moved during the run and the branch no longer merges into it. Rebase, then start a fresh run. |
 | `bot-silent` | A review-bot run found no review to act on. Not merge-ready. |
 | `bot-held` | The review bot has not approved, and nothing it raised is left to act on. Not merge-ready. |
@@ -356,4 +376,4 @@ On any other stop reason, leave the body alone, leave a draft as a draft, and re
 
 ## Result
 
-Alongside the stop reason: `summaryBlock` and `readyReport` (printed verbatim, per the sections above), `cycles`, `budget`, a `history` line per cycle, `applied`, `skipped`, `followUps` (blockers the run chose not to fix), `commits`, `needsInput`, `decisionsApplied`, `decisionsUnapplied`, `pending`, the last `gate`, and the `verdict`, which also carries `whatThisDoes`, `versions` and `whatToTest`.
+Alongside the stop reason: `summaryBlock` and `readyReport` (printed verbatim, per the sections above), `cycles`, `budget`, a `history` line per cycle, `applied`, `skipped`, `followUps` (blockers the run chose not to fix), `commits`, `needsInput`, `decisionsApplied`, `decisionsUnapplied`, `pending`, `reusedVerdict` (whether the verdict came from an earlier run), the last `gate`, and the `verdict`, which also carries `whatThisDoes`, `versions` and `whatToTest`.

@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Save a READY converge verdict, and hand it back while the branch's own change is the same.
+
+    converge-ready record --root <worktree> --base <ref>   the verdict as JSON on stdin
+    converge-ready read   --root <worktree> --base <ref>
+
+A run that reached READY and then lost its gate would otherwise pay for the whole review again. The
+record lets the next run start at the gate.
+
+The key is the change itself: the patch id of the merge base to HEAD, and the commit messages. A
+clean rebase keeps both, so the review carries over. A new commit or a dirty tree does not.
+
+`read` prints the verdict with `baseMoved`, which is true when HEAD is not the commit the verdict
+was given on. It exits 1 when there is no verdict to reuse, also when the run that gave it finished
+its gate. `record` always exits 0, since it is bookkeeping inside a gate.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+NEEDED = ("head", "summary", "whatThisDoes", "whatToTest")
+
+
+def git(root, *args, stdin=None):
+    return subprocess.run(  # noqa: S603 - an argv list, never a shell
+        ["git", "-C", root, *args], input=stdin, capture_output=True, check=True
+    ).stdout
+
+
+def change_id(root, base):
+    """The id of the branch's change, or None for a dirty tree or an empty change."""
+    if git(root, "status", "--porcelain", "--untracked-files=no"):
+        return None
+    start = git(root, "merge-base", base, "HEAD").decode().strip()
+    patch = git(root, "patch-id", "--stable", stdin=git(root, "diff", start, "HEAD")).split()
+    log = git(root, "log", "--format=%B%x00", f"{start}..HEAD")
+    messages = git(root, "hash-object", "--stdin", stdin=log).decode().strip()
+    return f"{patch[0].decode()}-{messages}" if patch else None
+
+
+def load(path):
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def usable(verdict):
+    return (
+        isinstance(verdict, dict)
+        and verdict.get("verdict") == "READY"
+        and all(isinstance(verdict.get(key), str) and verdict[key] for key in NEEDED)
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("command", choices=("record", "read"))
+    parser.add_argument("--root", required=True)
+    parser.add_argument("--base", required=True)
+    args = parser.parse_args()
+
+    root = args.root
+    slug = git(root, "symbolic-ref", "--short", "HEAD").decode().strip().replace("/", "__")
+    runs = Path(root) / ".pr-runs"
+    path = runs / f"{slug}.ready.json"
+    change = change_id(root, args.base)
+    head = git(root, "rev-parse", "HEAD").decode().strip()
+    if change is None:
+        raise ValueError("the tree is dirty or the branch changes nothing")
+
+    if args.command == "record":
+        verdict = json.load(sys.stdin)
+        if not usable(verdict):
+            raise ValueError("the verdict is not a complete READY")
+        if verdict["head"] != head:
+            raise ValueError("HEAD is not the commit the verdict covered")
+        # Written unignored, it would leave the worktree dirty for the gate that follows.
+        git(root, "check-ignore", "-q", str(path))
+        runs.mkdir(exist_ok=True)
+        record = {"change_id": change, "head_sha": head, "base": args.base, "verdict": verdict}
+        partial = path.with_suffix(".tmp")
+        partial.write_text(json.dumps(record, indent=2), encoding="utf-8")
+        partial.replace(path)
+        return
+
+    record = load(path)
+    if record.get("change_id") != change or not usable(record.get("verdict")):
+        raise ValueError("no READY verdict for this change")
+    if load(runs / f"{slug}.json").get("stop") == "ready":
+        raise ValueError("the run that gave this verdict finished its gate")
+    print(json.dumps({**record["verdict"], "baseMoved": record.get("head_sha") != head}))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        print(f"converge-ready: {error}", file=sys.stderr)
+        sys.exit(0 if sys.argv[1:2] == ["record"] else 1)
