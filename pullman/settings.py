@@ -508,7 +508,10 @@ def set_personal(scope: str, changes: dict) -> None:
         values = read_state(path, dict)
         picks = values if scope == "all" else values.setdefault("personal", {})
         if not isinstance(picks, dict):
-            raise ValueError("Cannot read personal settings")
+            raise UnreadableState(
+                f"the board cannot read {path} (`personal` is not a JSON object). "
+                "Fix the file or move it aside."
+            )
         for key, value in changes.items():
             target = picks
             if scope == "repo" and key == "mode":
