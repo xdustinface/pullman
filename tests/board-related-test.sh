@@ -202,6 +202,10 @@ with contextlib.redirect_stderr(io.StringIO()) as printed, \
         pass
     else:
         raise AssertionError('a failed read looked complete')
+    # One that fails before the headers gets an error, also after other replies on the connection.
+    assert conn.sock, 'the connection was not kept'
+    answer, body = get(folder / 'Makefile', conn=conn, work='abcd')
+    assert answer.status == 500 and b'the disk is gone' in body, (answer.status, body)
 assert 'the disk is gone' in printed.getvalue(), printed.getvalue()
 httpd.shutdown()
 PY

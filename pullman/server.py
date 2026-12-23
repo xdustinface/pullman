@@ -745,6 +745,11 @@ class BoardHandler(BaseHTTPRequestHandler):
     # Whether headers went out, so a late failure in a stream never sends a second set.
     responded = False
 
+    def handle_one_request(self) -> None:
+        # One handler serves every request on a kept connection.
+        self.responded = False
+        super().handle_one_request()
+
     def end_headers(self) -> None:
         self.responded = True
         super().end_headers()
