@@ -373,7 +373,10 @@ for job, text, card, want in (("haiku", "{}", None, "haiku"), ("haiku", "{}", "s
     resumed = launching.plan_launch("13", "main", tree, False, model=card)
     same((resumed.agent, resumed.resume, launching._claude_model(resumed.model)), (agents.CLAUDE, True, want), "a resumed Claude conversation")
     same(resumed.model == "codex", False, "a resumed Claude conversation shown on Codex")
-pick("repo", job_main=None)
+pick("repo", job_main=None, job_titles="haiku")
+button = launching.plan_launch("14", "titles", tree, False)
+same((settings.job_model("titles"), launching._claude_model(button.model)), ("haiku", "opus"), "a button named like a background job")
+pick("repo", job_titles=None)
 settings.set_model(None)
 for bad in ({"job_coordinator":"codex"},{"job_review":agents.NEON},{"job_work":"$(bad)"},{"ui_size":14.1},{"labels":"red"},{"prompts":"off"}):
     try:

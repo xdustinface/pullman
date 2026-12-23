@@ -413,7 +413,9 @@ OPTIONS = {
     "mode": MODES,
 }
 JOBS = ("work", "main", "review", "converge", "merge")
-CLAUDE_JOBS = ("chat-question", "coordinator", "trunkred", "titles", "filing", "remaining")
+# Jobs that run without a session. A configured button may still use one of these ids.
+BACKGROUND_JOBS = ("titles", "filing", "remaining")
+CLAUDE_JOBS = ("chat-question", "coordinator", "trunkred", *BACKGROUND_JOBS)
 
 
 def _defaults_path() -> Path:
@@ -474,6 +476,11 @@ def job_model(kind: str) -> str | None:
     if chosen is None and kind in ("review", "converge", "merge"):
         return picks.get("job_main")
     return chosen
+
+
+def session_model(kind: str) -> str | None:
+    """Returns the job choice for a session of this kind, or None for a background job's id."""
+    return None if kind in BACKGROUND_JOBS else job_model(kind)
 
 
 def converge_model(configured: str | None) -> str | None:
