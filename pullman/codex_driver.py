@@ -383,6 +383,18 @@ def _activities(turns: list[dict]) -> list[dict]:
     return [item for item in items if item.get("type") == "subAgentActivity"]
 
 
+def _listed_before(activities: list[dict], child: str, call: str, live: bool = False) -> set[str]:
+    """Returns the ids of the `activities` of `child` from before the item its `call` stands for.
+
+    They tell of an earlier call of that subagent. A `live` one is newer than all of them when it
+    is not listed.
+    """
+    listed = [item.get("id") for item in activities if item.get("agentThreadId") == child]
+    if call in listed:
+        return set(listed[: listed.index(call)])
+    return set(listed) if live else set()
+
+
 def _next_messages(activities: list[dict]) -> dict[str, dict]:
     """Returns the next message to the same subagent after each end in `activities`, by the end's
     id. An end with no later message is left out."""
@@ -2189,15 +2201,10 @@ class CodexDriver(Emitter):
                 kind = item.get("kind") if item.get("type") == "subAgentActivity" else None
                 child = item.get("agentThreadId")
                 # The subagents of an item logged before are followed again too.
-                for fresh in self._adopt(turn.get("id"), item):
-                    adopted[fresh] = item
-                known = child in self._children
-                if kind == "interacted" and known and self._take_over(child, turn.get("id"), item):
-                    adopted[child] = item
+                self._collect(turn.get("id"), item, adopted)
                 if kind in AGENT_ENDS:
-                    adopted.pop(child, None)
                     self._forget(child)
-                    if known:
+                    if child in self._children:
                         ends[child] = item
                         message = messages.get(item.get("id"))
                         finished, only_open = self._read_end(child, message, read)
@@ -2216,7 +2223,7 @@ class CodexDriver(Emitter):
                         ids = {"turn": turn.get("id"), "item": item.get("id")}
                         self._emit("tool.start", **ids, **tool, backfill=True)
                 if finished:
-                    self._log_steps(child, finished, only_open)
+                    adopted.update(self._log_steps(child, finished, only_open))
             # Only a completed turn corrects one the log ended with its broken connection, since
             # Codex reports any other as interrupted, without the reason.
             corrects = turn.get("id") not in lost or turn.get("status") == "completed"
@@ -2238,9 +2245,32 @@ class CodexDriver(Emitter):
                 call, turn = self._children[child]
                 adopted[child] = {**item, "id": call}
                 self._remember(child, turn, adopted[child])
-        for child, item in adopted.items():
-            self._follow(child, item)
+        while adopted:
+            # A parent goes before its own subagents, since its history can end their calls. An item
+            # without a path counts as one of the main thread.
+            paths = {c: str(i.get("agentPath") or "/root/name") for c, i in adopted.items()}
+            child = min(adopted, key=lambda c: paths[c].count("/"))
+            adopted.update(self._follow(child, adopted.pop(child)))
         self._end_left_open()
+
+    def _collect(
+        self, turn: str | None, item: dict, found: dict[str, dict], parent: str | None = None
+    ) -> None:
+        """Adds the subagents a missed `item` set to work to `found`, for `_follow`, and drops one
+        whose end it is.
+
+        `parent` is the call `item` is a step of.
+        """
+        held = {**item, "parent": parent} if parent else item
+        for fresh in self._adopt(turn, item):
+            found[fresh] = held
+        if item.get("type") != "subAgentActivity":
+            return
+        child, kind = item.get("agentThreadId"), item.get("kind")
+        if kind == "interacted" and child in self._children and self._take_over(child, turn, item):
+            found[child] = held
+        elif kind in AGENT_ENDS:
+            found.pop(child, None)
 
     def _adopt_recorded(self, activities: list[dict], adopted: dict[str, dict]) -> set[str]:
         """Follows the subagents of the meta's record under their calls, and adds them to `adopted`.
@@ -2258,11 +2288,7 @@ class CodexDriver(Emitter):
                 self._children[child] = (item.get("id"), held.get("turn"))
                 adopted[child] = item
             if item.get("kind") == "interacted":
-                listed = [i.get("id") for i in activities if i.get("agentThreadId") == child]
-                if item.get("id") in listed:
-                    earlier.update(listed[: listed.index(item.get("id"))])
-                elif live:
-                    earlier.update(listed)
+                earlier |= _listed_before(activities, child, item.get("id"), live)
         return earlier
 
     def _read_end(
@@ -2301,8 +2327,11 @@ class CodexDriver(Emitter):
         if said and call not in self._answers and call not in self._agents_ended:
             self._answers[call] = said
 
-    def _log_steps(self, child: str, latest: dict | None, only_open: bool = False) -> None:
-        """Logs the steps of a subagent that finished unheard, inside its call.
+    def _log_steps(
+        self, child: str, latest: dict | None, only_open: bool = False
+    ) -> dict[str, dict]:
+        """Logs the steps of a subagent that finished unheard, inside its call. Returns the
+        subagents of its own to follow, each with the item that set it to work.
 
         They are those of its `latest` turn, and of the turns before it back to the oldest step
         the log holds open. With `only_open` they are just the ones the log holds open. The call
@@ -2322,19 +2351,33 @@ class CodexDriver(Emitter):
                         self._emit("tool.start", **step, backfill=True)
         turns = (self._turns_back_to(child, missing) if missing else []) or [latest]
         _, logged = self._logged()
+        # `_agents_ended` also holds each message that gave no work, which the log has no call for.
+        skipped = logged | self._agents_ended
+        activities = _activities(turns)
+        messages = _next_messages(activities)
+        for inner, (own, _) in list(self._children.items()):
+            skipped |= _listed_before(activities, inner, own)
+        found: dict[str, dict] = {}
+        read: dict[str, dict | None] = {}
         for done in [i for t in reversed(turns) for i in t.get("items") or ()]:
             if only_open and done.get("id") not in left:
                 continue
-            if done.get("id") not in logged and done.get("status") != "inProgress":
+            if done.get("id") not in skipped and done.get("status") != "inProgress":
+                finished, only_left = None, False
+                inner = done.get("agentThreadId")
+                self._collect(turn, done, found, parent=call)
                 if done.get("type") == "subAgentActivity" and done.get("kind") in AGENT_ENDS:
                     # The call of a nested subagent ends with its answer, so that is read first.
-                    inner = done.get("agentThreadId")
                     nested = self._children.get(inner)
                     if nested and nested[0] not in self._agents_ended:
-                        self._fill_answer(inner, self._unheard_turn(inner))
+                        message = messages.get(done.get("id"))
+                        finished, only_left = self._read_end(inner, message, read)
                 ended = done.get("completedAtMs")
                 at = ended / 1000 if is_number(ended) else None
                 self._item_done(turn, done, backfill=True, parent=call, at=at)
+                if finished:
+                    found.update(self._log_steps(inner, finished, only_left))
+        return found
 
     def _turns_back_to(self, child: str, steps: set[str]) -> list[dict]:
         """Returns a subagent's turns, newest first, down to the one that holds the last of `steps`.
@@ -2365,20 +2408,22 @@ class CodexDriver(Emitter):
                 return
             params = {**params, "cursor": page["nextCursor"]}
 
-    def _follow(self, child: str, item: dict) -> None:
+    def _follow(self, child: str, item: dict) -> dict[str, dict]:
         """Follows a subagent that started before this connection, which hears nothing of it.
 
         A running one is resumed, so its events reach this connection, and what it finished
         unheard is logged under its call. A `subAgentActivity` call whose subagent is done ends
         with its last message, since no completion will arrive. A message that gave its subagent
-        no work gets no call.
+        no work gets no call. Returns the subagents of its own to follow, as `_log_steps` does.
         """
         call, turn = self._children[child]
+        parent = item.get("parent")
         opened = item.get("type") == "subAgentActivity" and call not in self._agents_ended
         if opened:
             # The call of a subagent that another one started is a step too. It ends with its own
             # subagent, not with the one that started it.
-            self._left_open.pop(call, None)
+            parent = self._left_open.pop(call, {}).get("parent") or parent
+        extra = {"parent": parent} if parent else {}
         try:
             latest = self._latest_turn(child)
             if (latest or {}).get("status") != "inProgress":
@@ -2386,18 +2431,18 @@ class CodexDriver(Emitter):
                 if opened and _sent_after(item, latest) and call not in self._shown():
                     # A later message then stands for a call of its own.
                     self._agents_ended.add(call)
-                    return
+                    return {}
                 if opened:
                     self._agents_ended.add(call)
                     answer = self._answers.pop(call, None) or _last_words(latest)
-                    fields = {"status": "completed", **_agent_call(item), "backfill": True}
+                    fields = {"status": "completed", **_agent_call(item), "backfill": True, **extra}
                     if answer:
                         fields["output"] = answer
                     self._emit("tool.end", turn=turn, item=call, **fields)
-                self._log_steps(child, latest)
-                return
+                return self._log_steps(child, latest)
             if opened and call not in self._shown():
-                self._emit("tool.start", turn=turn, item=call, **_agent_call(item), backfill=True)
+                started = {**_agent_call(item), "backfill": True, **extra}
+                self._emit("tool.start", turn=turn, item=call, **started)
             self._request("thread/resume", {"threadId": child, "excludeTurns": True})
             self._heard.add(child)
             latest = self._latest_turn(child)
@@ -2407,9 +2452,9 @@ class CodexDriver(Emitter):
                 self._forget(child)
                 if opened and call not in self._agents_ended:
                     self._agents_ended.add(call)
-                    fields = {"status": "failed", **_agent_call(item), "backfill": True}
+                    fields = {"status": "failed", **_agent_call(item), "backfill": True, **extra}
                     self._emit("tool.end", turn=turn, item=call, **fields)
             else:
                 self._keep_open(call)
-            return
-        self._log_steps(child, latest)
+            return {}
+        return self._log_steps(child, latest)

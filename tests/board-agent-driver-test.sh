@@ -3496,6 +3496,50 @@ for session, listing, story, held, took, reads, want in (
     if calls != [("tool.start", LIVE, None, None), ("tool.end", "exec-live-9", LIVE, None), ("tool.end", LIVE, None, "built")]:
         raise SystemExit(session + " logged the work of a later message as " + repr(calls))
     driver.stop()
+# A subagent messages its own finished subagent again, which still runs when the board is back.
+NEXT = "subagent-interacted-3"
+followup = dict(nested[1], id=NEXT, kind="interacted")
+ran = {"type": "commandExecution", "id": "exec-nested", "command": "make", "status": "completed"}
+busy = {"id": "0b9e6a52-9010-7010-8a00-000000000010", "status": "inProgress", "items": [ran]}
+
+def begins(item, *thread):
+    return tells(item, *thread).replace("item/completed", "item/started")
+
+heard = [begins(acts[0]), begins(nested[0], CH1), tells(nested[1], CH1), tells(followup, CH1), tells(ran, CH2)]
+followed = [*answered_with(50, [busy]), json.dumps({"dir": "out", "msg": {"id": 51, "method": "thread/resume"}}),
+            json.dumps({"dir": "in", "msg": {"id": 51, "result": {}}}), *answered_with(52, [busy])]
+answers = arrives(64, tells({"type": "agentMessage", "id": "msg-nested", "text": "built"}, CH2), tells(dict(nested[1], id="subagent-completed-4"), CH1))
+ended, stepped = ("tool.end", CALL, None, "finished"), ("tool.end", STEP, CALL, "hi\n")
+began = [("tool.start", NEXT, CALL, None), ("tool.end", "exec-nested", NEXT, None)]
+# The first two heard the message, the third missed it, and the others missed the end before it too.
+for session, story, backwards, reads, want in (
+    ("rocket-pr-48", heard, False, [], [ended, stepped]),
+    ("rocket-pr-49", heard, True, [], [ended, stepped]),
+    ("rocket-pr-50", heard[:3], False, [], [ended, stepped, *began]),
+    ("rocket-pr-51", heard[:2], False, answered_with(49, [busy]), [ended, ("tool.end", NESTED, CALL, None), stepped, *began]),
+    ("rocket-pr-52", heard[:2], True, answered_with(49, [busy]), [ended, ("tool.end", NESTED, CALL, None), stepped, *began]),
+):
+    seen = spawn_and_leave(session, story)
+    meta = agent_driver.load_meta(session)
+    if backwards:
+        meta["subagents"] = dict(reversed(meta["subagents"].items()))
+        agent_driver.save_meta(session, meta)
+    told_again = dict(turn, items=[*nested, followup, *turn["items"]])
+    script.write_text("\n".join(lines[:listed] + answered_with(4, [told_again]) + reads + followed + lines[limits : limits + 2] + answers) + "\n")
+    driver = CodexDriver.reattach(session, **argvs(script))
+    calls = [(e["type"], e["item"], e.get("parent"), e.get("output")) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
+    if calls != want:
+        raise SystemExit(session + " logged " + repr(calls))
+    if list(agent_driver.load_meta(session)["subagents"]) != [CH2]:
+        raise SystemExit(session + " recorded " + repr(agent_driver.load_meta(session)))
+    if [p["threadId"] for p in asked("thread/resume")] != ["0b9e6a52-9001-7001-8a00-000000000001", CH2]:
+        raise SystemExit(session + " resumed " + repr(asked("thread/resume")))
+    seen = driver.log.seq
+    driver.background_commands()
+    calls = [(e["type"], e["item"], e.get("parent"), e.get("output")) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
+    if calls != [("tool.end", NEXT, CALL, "built")] or agent_driver.load_meta(session)["subagents"] != {}:
+        raise SystemExit(session + " ended the new work as " + repr(calls))
+    driver.stop()
 print("ok")'
 
 probe "a restarted board drops a recorded subagent whose thread Codex no longer has, and ends the step it was on" '
