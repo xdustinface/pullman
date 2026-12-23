@@ -6684,7 +6684,7 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   const read = new Map(REPO_READS);
   readRepo = async name => { REPO_READS.set(name, read.get(name)); };
   await todoAction("open");
-  if (HOSTED) await todoAction("repo", "acme-web");
+  if (HOSTED) await todoAction("repo", "shop");
   await todoAction("cmdset", "review");
   el("todo-model").value = "opus";
   el("todo-category").value = "c1";
@@ -6816,7 +6816,7 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   console.log("before the first snapshot", sheet());
   const early = localStorage.getItem(COMPOSE_DRAFT_KEY);
   const openEarly = async meanwhile => {
-    localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify({ [repoKey("new")]: { ...composeDraft(), repo: "acme-web" } }));
+    localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify({ [repoKey("new")]: { ...composeDraft(), repo: "shop" } }));
     readRepo = name => new Promise(done => { answered = () => done(readAgain(name)); });
     reload();
     STATE = null;
@@ -6900,7 +6900,7 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   const uploading = await hear();
   delete box.files;
   console.log("open sheet", heard, "/", uploading, "/", await hear());
-  if (HOSTED) { await readRepo("acme-web"); await todoAction("repo", "acme-web"); }
+  if (HOSTED) { await readRepo("shop"); await todoAction("repo", "shop"); }
   el("todo-model").value = "opus";
   el("todo-category").value = "c1";
   await todoAction("cmdclear");
@@ -6910,8 +6910,8 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   storeElsewhere("kept elsewhere");
   el("compose").dispatchEvent({ type: "change" });
   console.log("picked in an empty sheet", composeDraft().text);
-  REPO_READS.delete("acme-web");
-  localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify({ [repoKey("new")]: { ...composeDraft(), repo: "acme-web" } }));
+  REPO_READS.delete("shop");
+  localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify({ [repoKey("new")]: { ...composeDraft(), repo: "shop" } }));
   await hear();
   console.log("open for another repo", COMPOSE_REPO, box.value);
   if (HOSTED) await todoAction("repo", "rocket");
@@ -6948,16 +6948,16 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
 })();
 '
 OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
-expect_bar "reloaded acme-web /review opus c1 half a thought" "a reload brings the prompt back with its repo, command, model and category"
+expect_bar "reloaded shop /review opus c1 half a thought" "a reload brings the prompt back with its repo, command, model and category"
 expect_bar "unread - /pr - - half a thought" "while its repo cannot be read the prompt opens on this one"
-expect_bar "read for the key acme-web /review opus c1 half a thought" "and the draft still names its own repo and picks, for the New task key once the repo is read"
-expect_bar "read for the button acme-web /review opus c1 half a thought" "and for the button"
+expect_bar "read for the key shop /review opus c1 half a thought" "and the draft still names its own repo and picks, for the New task key once the repo is read"
+expect_bar "read for the button shop /review opus c1 half a thought" "and for the button"
 expect_bar "late shut" "a slow read does not open the prompt over what the reader opened meanwhile"
-expect_bar "closed first acme-web /review opus c1 half a thought" "and so it does once the sheet was closed on it"
-expect_bar "shut and opened acme-web /review opus c1 half a thought" "and without a reload"
-expect_bar "file on its way 0 acme-web /review opus c1 half a thought" "nor does opening it again write the box, which would stop a file on its way"
+expect_bar "closed first shop /review opus c1 half a thought" "and so it does once the sheet was closed on it"
+expect_bar "shut and opened shop /review opus c1 half a thought" "and without a reload"
+expect_bar "file on its way 0 shop /review opus c1 half a thought" "nor does opening it again write the box, which would stop a file on its way"
 expect_bar "landed half a thought /tmp/a.png" "a file that lands while the sheet is closed joins the draft"
-expect_bar "landed and opened acme-web /review opus c1 half a thought /tmp/a.png" "which keeps its repo, command, model and category"
+expect_bar "landed and opened shop /review opus c1 half a thought /tmp/a.png" "which keeps its repo, command, model and category"
 expect_bar "unlisted retired true" "a model the board no longer lists stays picked, shown as not available"
 expect_bar "sent - /pr - - |" "a prompt that was sent does not come back"
 expect_bar "after an edit - /pr - - for this repo" "editing a card in between neither replaces the prompt nor leaves the card's text"
@@ -6974,9 +6974,9 @@ expect_bar "draft after it null - /pr - - for this repo" "which leaves the new p
 expect_bar "card gone null - /pr - - a card, rewritten" "a card gone meanwhile gives its text back as a new prompt"
 expect_bar "emptied - /pr - - |" "an emptied prompt leaves no draft"
 expect_bar "before the first snapshot - /pr - - early" "a sheet opened before the first snapshot gets its draft with it"
-expect_bar "early for another repo acme-web /pr - - early" "and a draft for another repo waits until that repo is read"
+expect_bar "early for another repo shop /pr - - early" "and a draft for another repo waits until that repo is read"
 expect_bar "typed while it was read - /pr - - typed meanwhile / Open the prompt" "text typed meanwhile stays, and the draft it replaces is offered back"
-expect_bar "offered back acme-web /pr - - early" "for the repo it was written for"
+expect_bar "offered back shop /pr - - early" "for the repo it was written for"
 expect_bar "another tab newer elsewhere / newer elsewhere" "a newer draft from another tab replaces the text left in the closed sheet"
 expect_bar "landed late newest elsewhere / newest elsewhere / newest elsewhere" "and a file landing in that text does not replace the draft"
 expect_bar "reload held true true false true" "a reload waits while a prompt is being sent and while its toast offers it back"
@@ -6985,9 +6985,9 @@ expect_bar "removed elsewhere - null" "a prompt another tab sent or emptied does
 expect_bar "removed elsewhere /tmp/c.png - null" "nor when a file lands in it afterwards"
 expect_bar "sent here unsent elsewhere / unsent elsewhere" "sending a prompt leaves the draft another tab stored meanwhile, and the next open shows it"
 expect_bar "open sheet open elsewhere / open elsewhere / later elsewhere" "an open sheet shows the draft another tab stores, but not while a file is on its way into it"
-expect_bar "open and sent elsewhere acme-web  opus c1 later elsewhere / - null - /pr - - |" "and empties when the other tab sends it, with its repo, command, model and category"
+expect_bar "open and sent elsewhere shop  opus c1 later elsewhere / - null - /pr - - |" "and empties when the other tab sends it, with its repo, command, model and category"
 expect_bar "picked in an empty sheet kept elsewhere" "a pick in an empty sheet leaves the draft another tab stored"
-expect_bar "open for another repo acme-web kept elsewhere" "a draft for another repo is shown once that repo is read"
+expect_bar "open for another repo shop kept elsewhere" "a draft for another repo is shown once that repo is read"
 expect_bar "both changed newest here" "text not stored yet is not replaced by another tab's draft"
 expect_bar "heard over an edit a a saved card" "nor is a card being edited"
 expect_bar "started meanwhile a an edit in progress / Open it" "a session that finishes starting is offered, not opened over a card being edited"
@@ -7014,7 +7014,7 @@ const ask = async () => {
 let boxes = [], looked = "", tabBoxes = [];
 document.querySelectorAll = wanted => {
   if (wanted.includes("[data-upedit]")) {
-    return tabBoxes.filter(box => wanted.includes(`#${box.pane}:not([hidden])`) && !el(box.pane).hidden);
+    return tabBoxes.filter(box => wanted.includes(`#${box.pane}:not([hidden]) ${box.as}`) && !el(box.pane).hidden);
   }
   if (!wanted.includes("prompt-field")) return [];
   looked = wanted;
@@ -7047,6 +7047,20 @@ const field = (value, { shown = true, drafts = false } = {}) => ({ value, getCli
   document.querySelector = wanted => (wanted === "[data-attaching]" ? {} : null);
   console.log("attaching", await ask());
   document.querySelector = () => null;
+  let land;
+  const slow = () => new Promise(done => { land = done; });
+  const closing = issueEach([11, 14], "Closing", slow);
+  land();
+  const second = await ask();
+  land();
+  console.log("issues", second, (await closing).done.length, isWriting());
+  prAction = slow;
+  agentRender = () => {};
+  const starting = restStart({ rest: { action: "resume", picks: {} }, events: [] }, "a first message");
+  const held = await ask();
+  land(true);
+  await starting;
+  console.log("first message", held, isWriting());
   const request = { type: "approval.request", request: "r1", kind: "question", questions: [{ id: "q1" }, { id: "q2" }] };
   AGENT_VIEW = { m: agentFold([request]), asks: { r1: { tab: 1, pick: {}, own: { q1: "my own words" } } } };
   console.log("agent tab", await ask());
@@ -7066,8 +7080,8 @@ const field = (value, { shown = true, drafts = false } = {}) => ({ value, getCli
   el("start-text").value = "start with the tests";
   console.log("hidden start card", await ask());
   el("start-text").value = "";
-  for (const pane of ["pv-backlog", "agv-upnext"]) {
-    tabBoxes = [{ pane, value: "run the tests", defaultValue: "run the tests" }];
+  for (const [pane, as] of [["pv-backlog", "prompt-field"], ["agv-upnext", "[data-upedit]"]]) {
+    tabBoxes = [{ pane, as, value: "run the tests", defaultValue: "run the tests" }];
     const unchanged = isWriting();
     tabBoxes[0].value = "run the tests twice";
     const held = await ask();
@@ -7094,6 +7108,8 @@ expect_bar "other key -Infinity" "a key outside a terminal is not typing by itse
 expect_bar "terminal key true 0" "nor one with a key just pressed in a terminal"
 expect_bar "uploading 0" "nor one with a file on its way"
 expect_bar "attaching 0" "nor one with a file on its way into a terminal or a plain text box"
+expect_bar "issues 0 2 false" "nor one still sending changes to several issues"
+expect_bar "first message 0 false" "nor one sending the first message of a session"
 expect_bar "agent tab 0" "nor one with an own answer to an agent on a question tab that is not open"
 expect_bar "coordinator tab 0" "nor one with such an answer to the coordinator"
 expect_bar "hidden message 0" "nor one with a message to the coordinator behind its terminal"

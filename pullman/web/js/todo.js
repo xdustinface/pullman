@@ -842,7 +842,7 @@ function losesText(kept) {
   return !!unsent && unsent !== kept.text.trim();
 }
 
-// Prompts being sent, or waiting on a confirm, that no field or browser storage holds.
+// Sends still running, and prompts waiting on a confirm, that a reload would lose.
 let PROMPTS_HELD = 0;
 
 /* Says why a board did not take `kept`, with a button that opens it again. */

@@ -204,11 +204,14 @@ async function issueSend(route, payload) {
    answers as `[item, answer]`, and a line for each failure. */
 async function issueEach(items, doing, send) {
   const done = [], failed = [];
-  for (const [at, item] of items.entries()) {
-    if (items.length > 1) toast(`${doing} ${at + 1} of ${items.length}…`);
-    try { done.push([item, await send(item)]); }
-    catch (err) { failed.push(String(err.message || err)); }
-  }
+  PROMPTS_HELD++;
+  try {
+    for (const [at, item] of items.entries()) {
+      if (items.length > 1) toast(`${doing} ${at + 1} of ${items.length}…`);
+      try { done.push([item, await send(item)]); }
+      catch (err) { failed.push(String(err.message || err)); }
+    }
+  } finally { PROMPTS_HELD--; }
   return { done, failed };
 }
 

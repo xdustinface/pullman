@@ -277,7 +277,10 @@ async function restStart(v, text) {
   v.queued = [text];
   v.m = Object.assign(agentFold(v.events), { state: "starting" });
   agentRender();
-  const ok = await prAction(rest.action, "", true, restPicks(rest, text));
+  let ok;
+  PROMPTS_HELD++;
+  try { ok = await prAction(rest.action, "", true, restPicks(rest, text)); }
+  finally { PROMPTS_HELD--; }
   if (ok) return;
   agentGiveBack(v.session, text);
   if (AGENT_VIEW !== v) return;
