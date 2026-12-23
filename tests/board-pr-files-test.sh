@@ -938,6 +938,52 @@ else
     fail "unscoped rules on the diff's classes: $(echo "$STRAY" | head -4 | cut -c1-60 | tr '\n' ' ')"
 fi
 
+# The desktop app and Safari only know the prefixed property.
+BARE=$(grep -n 'user-select:' "$PKG/web/board.css" | grep -vE -- '-webkit-user-select: ([a-z]+); user-select: \1;')
+if [ -z "$BARE" ]; then
+    pass "what may not be selected is not in the desktop app either"
+else
+    fail "user-select without its -webkit- form: $(echo "$BARE" | head -4 | cut -c1-60 | tr '\n' ' ')"
+fi
+
+if have node "the copied text cannot be built"; then
+    OUT=$(page_js - 2>&1 <<'JS'
+// A line as `selectedLine` gives it: its mark first, selected in full unless told otherwise.
+const line = (text, from = 0, to = text.length) => ({ text, from, to, changed: text[0] !== " " });
+const tell = (name, ...lines) => console.log(name, JSON.stringify(diffText(lines)));
+tell("mixed", line(" one"), line("-two"), line("+"), line("+  three"));
+tell("context", line(" one"), line("   two"));
+tell("behind the mark", line("+one", 1), line("+two"));
+tell("mid-line", line("+one", 2), line("+two", 0, 3));
+tell("part", line("+one two", 5));
+tell("whole line", line("+one", 1));
+tell("ends before a mark", line("-one", 1), line("+two", 0, 0));
+tell("ends before code", line("-one", 1), line("+two", 0, 1));
+tell("empty line last", line("-one", 1), line("+"));
+const rows = parsePatch("@@ -1,2 +1,3 @@\n one\n-two\n+TWO\n+");
+const cells = html => [...html.matchAll(/<td class=\x22pvc[^>]*>(?:<button[^]*?<\/button>)?(<span class=\x22pvmk\x22>[^]*?)<\/td>/g)].map(m => m[1].replace(/<[^>]*>/g, ""));
+console.log("cells", JSON.stringify(cells(diffTable({ path: "a.txt", rows }, false, new Map()))));
+console.log("excerpt", JSON.stringify(cells(pvExcerpt([{ kind: "ctx", text: "one" }, { kind: "add", text: "TWO" }]))));
+JS
+)
+    WANT='mixed " one\n-two\n+\n+  three"
+context "one\n  two"
+behind the mark "+one\n+two"
+mid-line "ne\n+tw"
+part "two"
+whole line "one"
+ends before a mark "one"
+ends before code "one"
+empty line last "-one\n+"
+cells [" one","-two","+TWO","+"]
+excerpt [" one","+TWO"]'
+    if [ "$OUT" = "$WANT" ]; then
+        pass "copied diff lines are their marks and code"
+    else
+        fail "copied diff lines: $(diff <(echo "$WANT") <(echo "$OUT") | tr '\n' ' ')"
+    fi
+fi
+
 # Its rule hides the version behind the one shown, so another element with the class vanishes.
 LAYER=$(sed -nE 's/.*<div class="([a-z]+)\$\{one .*/\1/p' "$PKG/web/js/previews.js")
 USERS=$(grep -lwE -- "${LAYER:-none}" "$PKG"/web/index.html "$PKG"/web/js/*.js | xargs -n1 basename | tr '\n' ' ')

@@ -311,10 +311,10 @@ function fileNotes(f, split) {
    only read. */
 function diffTable(f, split, notes = null) {
   const after = (...rows) => (notes ? [...new Set(rows.filter(Boolean))].map(r => notes.get(r) || "").join("") : "");
-  const mark = { add: "+", del: "-", ctx: "" };
+  const mark = { add: "+", del: "-", ctx: " " };
   const plus = (r, side) => (notes ? `<button class="pvplus" data-pvr="compose" data-path="${esc(f.path)}" data-line="${side === "LEFT" ? r.old : r.new}"
     data-side="${side}" title="Comment on this line">+</button>` : "");
-  const code = (r, side, cls = "") => `<td class="pvc ${r.type}${cls}">${plus(r, side)}<span class="pvmk">${mark[r.type]}</span>${highlightLine(r.text, f.path, r.marks) || " "}</td>`;
+  const code = (r, side, cls = "") => `<td class="pvc ${r.type}${cls}">${plus(r, side)}<span class="pvmk">${mark[r.type]}</span>${highlightLine(r.text, f.path, r.marks) || "<br>"}</td>`;
   const hunk = (r, span) => `<tr class="pvhunk"><td class="pvn"></td><td class="pvc" colspan="${span}">`
     + `<span class="pvhh">${esc(r.text.replace(/ @@ .*$/, " @@"))}</span> ${esc(r.context || "")}</td></tr>`;
   let body = "";
@@ -335,6 +335,77 @@ function diffTable(f, split, notes = null) {
   const cols = split ? `<col class="n"><col><col class="n"><col>` : `<col class="n"><col class="n"><col>`;
   return `<table class="pvdiff ${split ? "split" : "unified"}"><colgroup>${cols}</colgroup><tbody>${body}</tbody></table>`;
 }
+
+const elementAt = node => (node && node.nodeType !== 1 ? node.parentElement : node);
+
+/* The side of the diff that `node` is on. Only a split diff has an old one. */
+function diffSide(node) {
+  const cell = node.closest(".pvdiff.split tr.pvline > td");
+  return cell && cell.cellIndex < 2 ? "old" : "new";
+}
+
+const CODE_CELL = ".pvexcerpt td.pvc, .pvdiff tr.pvline > td.pvc:not(.empty)";
+
+/* The cells of code that `sel` reaches. None when it starts or stays in a comment, or starts
+   outside a diff, so that text is copied as usual. */
+function selectedCode(sel) {
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return [];
+  const range = sel.getRangeAt(0);
+  const start = elementAt(sel.anchorNode), shared = elementAt(range.commonAncestorContainer);
+  if (!start || !shared) return [];
+  const excerpt = shared.closest(".pvexcerpt");
+  if (!excerpt && (!start.closest(".pvdiff") || start.closest(".pvtrow"))) return [];
+  const side = diffSide(start), only = shared.closest(CODE_CELL);
+  return (only ? [only] : [...shared.querySelectorAll(CODE_CELL)]).filter(c => range.intersectsNode(c)
+    && (excerpt || !c.closest(".pvtrow, [hidden]")) && (!c.closest(".split") || diffSide(c) === side));
+}
+
+/* One cell's line, its mark first, and which part of it `range` holds. */
+function selectedLine(cell, range) {
+  const upTo = (node, offset) => {
+    const part = document.createRange();
+    part.setStart(cell, 0);
+    part.setEnd(node, offset);
+    const copy = part.cloneContents();
+    for (const button of copy.querySelectorAll(".pvplus")) button.remove();
+    return copy.textContent;
+  };
+  const text = upTo(cell, cell.childNodes.length);
+  return {
+    text, changed: !!cell.closest(".add, .del"),
+    from: cell.contains(range.startContainer) ? upTo(range.startContainer, range.startOffset).length : 0,
+    to: cell.contains(range.endContainer) ? upTo(range.endContainer, range.endOffset).length : text.length,
+  };
+}
+
+/* The selected lines as text, each with its mark. Unchanged lines alone go without, so they
+   paste as plain code. */
+function diffText(lines) {
+  const several = lines.length > 1, last = lines[lines.length - 1];
+  // A selection of whole lines ends at the start of the next one.
+  if (several && (last.to === 0 || (last.to === 1 && last.text.length > 1))) return diffText(lines.slice(0, -1));
+  const marked = lines.some(l => l.changed);
+  return lines.map(l => {
+    // A drag from the first letter of the code starts behind the mark.
+    const from = several && l.from === 1 ? 0 : l.from;
+    return l.text.slice(marked ? from : Math.max(from, 1), l.to);
+  }).join("\n");
+}
+
+document.addEventListener("copy", ev => {
+  if (ev.defaultPrevented || ev.target.closest?.("textarea, input")) return;
+  const sel = window.getSelection(), cells = selectedCode(sel);
+  if (!cells.length) return;
+  ev.preventDefault();
+  ev.clipboardData.setData("text/plain", diffText(cells.map(c => selectedLine(c, sel.getRangeAt(0)))));
+});
+
+document.addEventListener("pointerdown", ev => {
+  if (ev.button) return;
+  const code = ev.target.closest(".pvdiff") && !ev.target.closest(".pvtrow");
+  if (code) document.documentElement.dataset.diffSide = diffSide(ev.target);
+  else delete document.documentElement.dataset.diffSide;
+});
 
 /* How many comments sit on file `f`, the pending ones too, as an icon and a count. */
 function fileTalk(f, cls = "") {
