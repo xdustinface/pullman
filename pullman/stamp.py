@@ -105,13 +105,28 @@ def run(args: argparse.Namespace) -> int:
     if not args.phase and not args.clear:
         _say("--phase is required unless --clear")
         return 2
-    branch = _branch(root) if root else None
+    branch = checked_out(root) if root else None
     told = _stamp_card(args, branch)
     if root is None or branch is None:
         if not told:
             _say("no --root, and this is no task session of a board, so nothing was recorded")
         return 0
+    return write_record(args, root, branch)
+
+
+def write_record(
+    args: argparse.Namespace, root: Path, branch: str, *, result: dict | None = None
+) -> int:
+    """Writes or clears the run record of `branch` in `root`, and returns the exit code.
+
+    `result` is the workflow's result when the caller holds it rather than a file.
+    """
     paths = prruns.record_paths(root, branch)
+    # A branch can commit its run directory as a symlink to anywhere the board can write.
+    if paths[0].parent.is_symlink():
+        _say(f"{paths[0].parent} is a symlink, not stamping")
+        return 1
+    paths = [path for path in paths if not path.parent.is_symlink()]
     if args.clear:
         try:
             for path in paths:
@@ -136,7 +151,9 @@ def run(args: argparse.Namespace) -> int:
         return 0
 
     record = _record(args, root, branch, digest, previous)
-    if args.result:
+    if result is not None:
+        _apply_result(record, result)
+    elif args.result:
         _merge_result(record, Path(args.result))
     try:
         target.parent.mkdir(exist_ok=True)
@@ -204,7 +221,7 @@ def _git(root: Path, *args: str) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 else None
 
 
-def _branch(root: Path) -> str:
+def checked_out(root: Path) -> str:
     """The checked-out branch, or `detached-<short sha>` without one."""
     branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
     if branch and branch != "HEAD":
@@ -302,6 +319,10 @@ def _merge_result(record: dict, path: Path) -> None:
     if not isinstance(result, dict):
         record["result_error"] = "the workflow result is not a JSON object"
         return
+    _apply_result(record, result)
+
+
+def _apply_result(record: dict, result: dict) -> None:
     record.update(EMPTY_RESULT)
     record.pop("result_error", None)
     verdict = result.get("verdict") if isinstance(result.get("verdict"), dict) else {}

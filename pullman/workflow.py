@@ -340,8 +340,25 @@ def _records():
             continue
 
 
+def _codex_roles_path() -> Path:
+    return directory() / "codex-roles.txt"
+
+
+def record_codex_role(cid: str) -> None:
+    """Records the conversation of a Converge role for good, so `codex_ids` returns it.
+
+    An id of another agent is left out. Roles start in parallel, so each id is appended rather
+    than written into a shared record.
+    """
+    if not agents.codex_id(cid):
+        return
+    directory().mkdir(parents=True, exist_ok=True)
+    with _codex_roles_path().open("a", encoding="utf-8") as held:
+        held.write(f"{cid}\n")
+
+
 def codex_ids() -> set[str]:
-    """Every Codex conversation the records hold, current or replaced.
+    """Every Codex conversation of a Converge role or in the records, current or replaced.
 
     A Codex launch learns its id by looking, so it must never take one of these.
     """
@@ -350,6 +367,8 @@ def codex_ids() -> set[str]:
         ids = list((record.get("claude") or {}).values())
         ids += [c for kept in (record.get("superseded") or {}).values() for c in kept or []]
         held.update(c for c in ids if isinstance(c, str) and agents.codex_id(c))
+    with contextlib.suppress(OSError):
+        held.update(_codex_roles_path().read_text("utf-8", "replace").split())
     return held
 
 

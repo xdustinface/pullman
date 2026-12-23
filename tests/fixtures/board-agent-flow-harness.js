@@ -243,3 +243,25 @@ location.search = "?fixture=1&flow=1";
 mountAgentView(el("pv-term"), makeAgentFixture("claude"));
 agentEvents(agentFixtureReply(AGENT_VIEW, { command: "stop_workflow", item: AGENT_VIEW.m.runs[0].item }));
 check("the sample run can be stopped", card(pin()).includes("Stopped by you"), card(pin()));
+
+// A board-hosted run uses the same pinned card on either provider.
+for (const agent of ["codex", "antigravity"]) {
+  const events = [...turn("a", "Converge"), run([step(4, "Gate", "running", "", { models: [agent] })], [])];
+  mountAgentView(el("pv-term"), { session: "s", agent, events, models: [["m1", "One"]] });
+  check(agent + " pins the gate and cycle count", card(pin()).includes("Running the gate") &&
+    card(pin()).includes("cycle 4 of 5") && pin().includes('data-agact="flowstop"'), card(pin()));
+  agentEvents([run([step(4, "Gate", "done", "Passed")], [], { ...ended, outcome: "ready" })]);
+  check(agent + " settles the same card", card(pin()).includes("Ready to merge") &&
+    !pin().includes('data-agact="flowstop"'), card(pin()));
+  agentEvents([run([step(4, "Gate", "stopped")], [], { status: "stopped", outcome: "user", ended: 1600 })]);
+  sent.length = 0;
+  agentAct("flowagain", { run: "wf_1" });
+  check(agent + " is asked to resume the board's run", pin().includes('data-agact="flowagain"') && sent.length === 1
+    && sent[0].command === "send" && sent[0].text.endsWith("\nPULLMAN_CONVERGE {}"), sent);
+  agentEvents([run([step(4, "Gate", "failed")], [], { status: "failed", ended: 1600 })]);
+  check(agent + " offers Carry on for a failed run", card(pin()).startsWith("Converge Failed")
+    && pin().includes('data-agact="flowagain"'), card(pin()));
+  agentEvents([run([step(4, "Gate", "stopped")], [], { status: "stopped", outcome: "interrupted", ended: 1600 })]);
+  check(agent + " offers no Carry on for a run a board restart cut off", card(pin()).includes("Stopped")
+    && !pin().includes('data-agact="flowagain"'), card(pin()));
+}

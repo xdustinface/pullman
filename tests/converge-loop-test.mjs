@@ -218,6 +218,48 @@ console.log('\n3. The judge folds a duplicate, so the fixer gets one work item a
   )
 }
 
+console.log('\n3b. A group of duplicates survives when any member is upheld')
+{
+  for (const [name, root, copy, want, category = 'correctness'] of [
+    ['a refuted root', { refuted: true }, {}, /^1\. \[warning.*the copy/m],
+    ['a root graded below the bar', { severity: 'suggestion' }, {}, /^1\. \[warning.*the root/m],
+    ['a copy graded higher', {}, { severity: 'critical' }, /^1\. \[critical.*the root/m],
+    ['a root about a commit message', {}, {}, /^1\. \[warning.*the copy/m, 'commit'],
+    ['a fully refuted group', { refuted: true }, { refuted: true }, null],
+  ]) {
+    let fixPrompt = null
+    await run({
+      args: BASE_ARGS,
+      answer: (label, prompt) => {
+        if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
+        if (fixPrompt === null && label === 'scan:all:opus') return { findings: [finding({ title: 'the root', severity: 'warning', category })] }
+        if (fixPrompt === null && label === 'scan:all:sonnet') return { findings: [finding({ title: 'the copy', severity: 'warning' })] }
+        if (label === 'judge')
+          return {
+            verdicts: [
+              { index: 1, refuted: false, reason: 'r', ...root },
+              { index: 2, refuted: false, reason: 'r', duplicateOf: 1, ...copy },
+            ],
+          }
+        if (label.startsWith('fix:review:')) {
+          fixPrompt = prompt
+          return fixed({ addressed: ['a'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
+        }
+        if (label.startsWith('scan:')) return { findings: [] }
+        if (label.startsWith('verdict:')) return READY_VERDICT
+        if (label.startsWith('gate:')) return { passed: true, summary: 'green', failures: [] }
+        return undefined
+      },
+    })
+    if (!want) {
+      check(name + ' reaches no fixer', fixPrompt === null)
+      continue
+    }
+    const items = ((fixPrompt || '').match(/^\d+\. \[/gm) || []).length
+    check(name + ' leaves one item', items === 1 && want.test(fixPrompt), 'items=' + items)
+  }
+}
+
 console.log('\n4. Two distinct findings in one file are NOT folded')
 {
   let fixPrompt = null
@@ -300,6 +342,42 @@ console.log('\n6. A dead judge keeps every finding and folds nothing')
   })
   const items = (fixPrompt.match(/^\d+\. \[/gm) || []).length
   check('a dead judge keeps both', items === 2, 'items=' + items)
+}
+
+console.log('\n6a. Verdicts that disagree about one finding keep it')
+for (const [name, args, by] of [
+  ['the judge', {}, 'judge'],
+  ['a refuter', { depth: 'deep', areas: ['spec'] }, 'verify:'],
+]) {
+  const said = (...refuted) => refuted.map((r) => ({ index: 1, refuted: r, reason: 'r' }))
+  const fixes = async (verdicts) => {
+    let found = false
+    const { labels } = await run({
+      args: { ...BASE_ARGS, ...args },
+      answer: (label) => {
+        if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
+        if (label.startsWith('scan:')) {
+          const findings = found ? [] : [finding({ title: 'one' })]
+          found = true
+          return { findings }
+        }
+        if (label.startsWith(by)) return { verdicts }
+        if (label.startsWith('fix:review:')) return fixed({ addressed: ['one'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
+        if (label.startsWith('verdict:')) return READY_VERDICT
+        if (label.startsWith('gate:')) return { passed: true, summary: 'green', failures: [] }
+        return undefined
+      },
+    })
+    check(name + ' was asked', labels.some((x) => x.startsWith(by)), labels.join(','))
+    return labels.some((x) => x.startsWith('fix:review:'))
+  }
+  check(name + ': refuted, then upheld', await fixes(said(true, false)))
+  check(name + ': upheld, then refuted', await fixes(said(false, true)))
+  check(name + ': refuted twice is still dropped', !(await fixes(said(true, true))))
+  const lower = { index: 1, refuted: true, reason: 'r', severity: 'suggestion' }
+  check(name + ': refuted with a lower grade, then upheld', await fixes([lower, ...said(false)]))
+  check(name + ': upheld, then refuted with a lower grade', await fixes([...said(false), lower]))
+  check(name + ': upheld with a lower grade, then with none', await fixes([{ ...lower, refuted: false }, ...said(false)]))
 }
 
 console.log('\n7. An identical gate failure twice still stops as not-converging')
@@ -1094,41 +1172,57 @@ console.log('\n36. An ADDRESS_FIRST verdict naming no blocker still hands the fi
   check('counted one blocker, not zero', result.history.some((h) => /ADDRESS_FIRST, fixed 1$/.test(h)), result.history.join(' | '))
 }
 
+const claudeOnly = ['run_in_background', '.output', '__CONVERGE_', 'converge-wait', 'Monitor', 'StructuredOutput']
+
 console.log('\n37. Both build waits keep the sentinel in the file they poll')
 {
   // A gate agent added its own `> log 2>&1 &` on top of run_in_background, which sent the sentinel
   // to a file the wait never read. The gate passed in 8s; the run hung for 1h43m looking like a
   // slow gate, because __CONVERGE_STILL_RUNNING covers both cases and the retry is unbounded.
-  let gatePrompt = null
-  let fixPrompt = null
-  let verdicts = 0
-  await run({
-    args: BASE_ARGS,
-    answer: (label, prompt) => {
-      if (label === 'triage') return { trivial: false, subtle: true, why: 'w', nature: 'n' }
-      if (label.startsWith('scan:')) return { findings: [] }
-      if (label.startsWith('verdict:')) {
-        verdicts++
-        return verdicts === 1
-          ? { ...READY_VERDICT, verdict: 'ADDRESS_FIRST', summary: 'One blocker.', blockers: ['b'] }
-          : READY_VERDICT
-      }
-      if (label.startsWith('fix:')) {
-        fixPrompt = prompt
-        return fixed({ addressed: ['it'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
-      }
-      if (label.startsWith('gate:')) {
-        gatePrompt = prompt
-        return { passed: true, summary: 'green', failures: [] }
-      }
-      return undefined
-    },
-  })
+  const prompts = async (extra = {}) => {
+    let gatePrompt = null
+    let fixPrompt = null
+    let verdicts = 0
+    await run({
+      args: { ...BASE_ARGS, ...extra },
+      answer: (label, prompt) => {
+        if (label === 'triage') return { trivial: false, subtle: true, why: 'w', nature: 'n' }
+        if (label.startsWith('scan:')) return { findings: [] }
+        if (label.startsWith('verdict:')) {
+          verdicts++
+          return verdicts === 1
+            ? { ...READY_VERDICT, verdict: 'ADDRESS_FIRST', summary: 'One blocker.', blockers: ['b'] }
+            : READY_VERDICT
+        }
+        if (label.startsWith('fix:')) {
+          fixPrompt = prompt
+          return fixed({ addressed: ['it'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
+        }
+        if (label.startsWith('gate:')) {
+          gatePrompt = prompt
+          return { passed: true, summary: 'green', failures: [] }
+        }
+        return undefined
+      },
+    })
+    return [
+      ['gate', gatePrompt || ''],
+      ['fixer', fixPrompt || ''],
+    ]
+  }
 
-  for (const [who, p] of [
-    ['gate', gatePrompt || ''],
-    ['fixer', fixPrompt || ''],
-  ]) {
+  for (const [who, p] of await prompts({ hostStamps: true, hostModel: 'Codex' })) {
+    const named = claudeOnly.filter((tool) => p.includes(tool))
+    check('hosted ' + who + ': names no Claude-only tool', p !== '' && named.length === 0, named.join(', '))
+    // The fixer waits on its build and on its push.
+    const waits = p.split('Never start it a second time while it runs').length - 1
+    check('hosted ' + who + ': waits on one run of each command', waits === (who === 'fixer' ? 2 : 1), String(waits))
+    check('hosted ' + who + ': sets no Bash timeout', !/timeout:? 600000/.test(p))
+  }
+
+  for (const [who, p] of await prompts()) {
+    const missing = claudeOnly.filter((tool) => !p.includes(tool))
+    check(who + ': names the tools Claude waits with', missing.length === 0, missing.join(', '))
     check(who + ': forbids a stdout redirect', p.includes('`>` redirect'))
     check(who + ': forbids a trailing ampersand', p.includes('trailing `&`'))
     check(who + ': carries the decoupled-stream branch', p.includes('__CONVERGE_STREAM_DECOUPLED'))
@@ -1204,6 +1298,8 @@ console.log('\n39. Pairing is the only thing that removes the second finder')
     yes.logs.some((l) => l.includes('standard/opus/paired')),
     yes.logs.join(' | ')
   )
+  const hosted = await paired_({ trivial: false, subtle: true, paired: true, why: 'w', nature: 'n' }, { hostModel: 'Codex' })
+  check('a hosted scope says paired when two finders ran', hosted.result.reviewScope === 'standard (triaged) on Codex (paired)', hosted.result.reviewScope)
 }
 
 console.log('\n40. Pairing cannot promote a sonnet run to two identical checklist scans')
@@ -1212,6 +1308,18 @@ console.log('\n40. Pairing cannot promote a sonnet run to two identical checklis
   const finders = modelsOf(calls, 'scan:')
   check('still one finder', finders.length === 1, 'finders=' + finders.join(','))
   check('still sonnet', finders[0] === 'sonnet', 'finders=' + finders.join(','))
+  const hosted = await paired_({ trivial: false, subtle: false, paired: true, why: 'w', nature: 'n' }, { hostModel: 'Codex' })
+  check('a hosted sonnet scope claims no pairing', hosted.result.reviewScope === 'standard (triaged) on Codex', hosted.result.reviewScope)
+  const quick = await run({
+    args: { ...BASE_ARGS, depth: 'quick', strength: 'opus', paired: true, hostModel: 'Codex' },
+    answer: (label) => {
+      if (label.startsWith('scan:')) return { findings: [] }
+      if (label.startsWith('verdict:')) return READY_VERDICT
+      if (label.startsWith('gate:')) return { passed: true, summary: 'green', failures: [] }
+      return undefined
+    },
+  })
+  check('a hosted quick scope claims no pairing', quick.result.reviewScope === 'quick on Codex', quick.result.reviewScope)
 }
 
 console.log('\n41. An unpaired judge is told it is the only other read, not that two agreed')
@@ -1708,6 +1816,7 @@ console.log('\n73. An approving bot skips every local reviewer, and CI is the ga
   check('ran only the wait and the gate', labels.join(',') === 'bot:wait:1,gate:1', labels.join(','))
   check('the first wait carries the opening stamp', /--phase review --cycle 1/.test(promptAt(calls, 'bot:wait:1')))
   check('the wait reads the head with the bot named', /converge-bot-review --repo o\/r --pr 7 --bot manki-review --check 'Manki' --also coderabbitai --root \/tmp\/fake-worktree --wait 270/.test(promptAt(calls, 'bot:wait:1')))
+  check('the wait is one foreground Bash call', promptAt(calls, 'bot:wait:1').includes('Run this in ONE Bash call, in the foreground (do NOT use `run_in_background`), with `timeout: 600000`:'))
   check('the gate is CI less the bot and the skipped checks', /converge-ci --repo o\/r --pr 7 --root \/tmp\/fake-worktree --skip 'Manki' --skip 'PR Hygiene'/.test(promptAt(calls, 'gate:1')))
   check('the verdict is the approval', /manki-review approved abcdef123/.test(result.summaryBlock), result.summaryBlock)
   check('no body report, since no verdict agent wrote one', result.readyReport === null)
@@ -1721,6 +1830,20 @@ console.log('\n73. An approving bot skips every local reviewer, and CI is the ga
     answer: botAnswer([{ state: 'approved', head: 'abcdef1234', draft: false, items: [] }], { 'gate:': GREEN }),
   })
   check('bot review ignores local depth even at deep', labels.join() === 'bot:wait:1,gate:1' && result.stop === 'ready', labels.join())
+}
+
+{
+  const { calls } = await run({
+    args: { ...BOT_ARGS, hostStamps: true, hostModel: 'Codex' },
+    answer: botAnswer([{ state: 'approved', head: 'abcdef1234', draft: false, items: [] }], { 'gate:': GREEN }),
+  })
+  const p = promptAt(calls, 'bot:wait:1')
+  const named = [...claudeOnly, 'Bash call'].filter((tool) => p.includes(tool))
+  check('hosted bot wait: names no Claude-only tool', p !== '' && named.length === 0, named.join(', '))
+  check('hosted bot wait: sets no Bash timeout', !/timeout:? 600000/.test(p))
+  check('hosted bot wait: waits on the command it started', p.includes('go on waiting for the command it started. Never start it a second time while it runs'))
+  check('hosted bot wait: still repeats a finished command', /Run the identical command\s+again, up to \d+ calls/.test(p) && p.includes('Run it again, and after three failures in a row'))
+  check('hosted bot wait: carries no pass or fail rule', !p.includes('anything else is a failure'))
 }
 
 console.log('\n74. A bot run fixes and replies to bot items, and asks before touching a maintainer review')
@@ -1748,6 +1871,26 @@ console.log('\n74. A bot run fixes and replies to bot items, and asks before tou
   const q = result.needsInput.find((n) => n.finding === 'zoco review 99')
   check('the maintainer review became a question keyed on its id', !!q, JSON.stringify(result.needsInput))
   check('with fix, answer and leave options', q && q.options.map((o) => o.label).join('|') === 'Fix it|Answer in the thread|Leave it')
+}
+
+for (const order of [['fix', 'reject'], ['reject', 'fix'], ['ask', 'fix'], ['fix', 'ask']]) {
+  const { result, labels } = await run({
+    args: BOT_ARGS,
+    answer: botAnswer(
+      [
+        { state: 'changes', head: 'abc', draft: false, items: [THREAD_BOT] },
+        { state: 'approved', head: 'abd', draft: false, items: [] },
+      ],
+      {
+        'bot:judge:': { items: order.map((verdict) => ({ key: 'thread:T1', verdict, summary: 's', rationale: 'r', reply: 'no' })) },
+        'fix:review:': fixed({ addressed: ['manki-review thread T1'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
+        'gate:': GREEN,
+      }
+    ),
+  })
+  const said = 'one key judged ' + order.join(', then ')
+  if (order.includes('ask')) check(said + ' asks', result.stop === 'needs-input' && !labels.includes('fix:review:1'), result.stop + ' ' + labels)
+  else check(said + ' is fixed', labels.includes('fix:review:1'), labels.join())
 }
 
 console.log('\n75. An answered maintainer question goes to the fixer, and its review left open is owed a reply, not a repeat')
@@ -2000,6 +2143,59 @@ console.log('\n85. Open items left with only replies wait for the bot, rather th
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
   check('replied, then waited for the bot', labels.join(',') === 'bot:wait:1,bot:judge:1,bot:reply:1,bot:wait:2,gate:2', labels.join(','))
   check('the wait after no fixer stamps its cycle', /--phase review --cycle 2/.test(promptAt(calls, 'bot:wait:2')))
+}
+
+console.log('\n86. Paths that hold a space are quoted in every command, and ordinary ones stay bare')
+{
+  const answer = botAnswer(
+    [
+      { state: 'changes', head: 'b1', draft: false, items: [THREAD_BOT] },
+      { state: 'approved', head: 'c1', draft: false, items: [] },
+    ],
+    {
+      'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 's', rationale: 'r', file: 'src/a.rs' }] },
+      'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
+      'gate:': GREEN,
+    }
+  )
+  const { result, calls } = await run({
+    args: { ...BOT_ARGS, cwd: "/tmp/my tree's", pluginRoot: '/tmp/Application Support/plugin' },
+    answer,
+  })
+  check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
+  const all = calls.map((c) => c.prompt).join('\n')
+  const bin = (name) => "'/tmp/Application Support/plugin/scripts/" + name + "'"
+  const tree = "'/tmp/my tree'\\''s'"
+  for (const want of [
+    'python3 ' + bin('converge-bot-review'),
+    'python3 ' + bin('converge-ci'),
+    'bash ' + bin('converge-wait'),
+    'bash ' + bin('converge-base-check') + ' --root ' + tree + ' --base origin/dev',
+    'git -C ' + tree + ' diff',
+    'git -C ' + tree + ' push origin HEAD',
+    'pullman stamp --root ' + tree,
+  ])
+    check('quoted: ' + want, all.includes(want))
+  check('no path is left bare in a command', !/(?:--root|-C|bash|python3) \/tmp/.test(all))
+}
+
+console.log('\n87. A base the shell would read is quoted in every range')
+{
+  const { result, calls } = await run({
+    args: { ...BASE_ARGS, base: 'origin/a;b$c', depth: 'deep' },
+    answer: (label) => {
+      if (label === 'classify') return null
+      if (label.startsWith('scan:')) return { findings: [] }
+      if (label.startsWith('verdict:')) return READY_VERDICT
+      if (label.startsWith('gate:')) return { passed: true, summary: 'green', failures: [] }
+      return undefined
+    },
+  })
+  check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
+  const all = calls.map((c) => c.prompt).join('\n')
+  for (const want of ["diff 'origin/a;b$c...HEAD'", "log --oneline 'origin/a;b$c..HEAD'"])
+    check('quoted: ' + want, all.includes(want))
+  check('no range is left bare in a command', !/git -C [^\n]* origin\/a/.test(all))
 }
 
 console.log(failures === 0 ? '\nALL PASS\n' : '\n' + failures + ' FAILURE(S)\n')

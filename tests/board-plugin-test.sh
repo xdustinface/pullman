@@ -111,7 +111,10 @@ if loop.is_file():
     for name in sorted(set(re.findall(r"\b([a-z-]+\.md)\b", source))):
         if not ((converge / name).is_file() or (converge / "rubrics" / name).is_file()):
             found.append(f"plugin/skills/converge/loop.js names {name}, which the skill does not ship")
-    for name in sorted(set(re.findall(r"\$\{BIN\}/([a-z-]+)", source))):
+    scripts = sorted(set(re.findall(r"\bBIN \+ '/([a-z-]+)'", source)))
+    if not scripts:
+        found.append("plugin/skills/converge/loop.js runs no script this check can read")
+    for name in scripts:
         if not (plugin / "scripts" / name).is_file():
             found.append(f"plugin/skills/converge/loop.js runs scripts/{name}, which the plugin does not ship")
 
@@ -202,7 +205,7 @@ skills = bad / "plugin" / "skills"
 (bad / "plugin" / "scripts" / "converge-wait").chmod(0o644)
 (bad / "plugin" / "skills" / "converge" / "rubrics" / "spec.md").unlink()
 loop = bad / "plugin" / "skills" / "converge" / "loop.js"
-loop.write_text(loop.read_text() + "\nconst MISSING = `${BIN}/converge-missing`\n")
+loop.write_text(loop.read_text() + "\nconst MISSING = sh(BIN + '/converge-missing')\n")
 PY
 OUT=$(problems "$BAD")
 for want in \
@@ -219,6 +222,10 @@ for want in \
     "plugin/skills/converge/loop.js runs scripts/converge-missing, which the plugin does not ship"; do
     printf '%s\n' "$OUT" | contains -F -- "$want" && pass "finds: $want" || fail "missed: $want in: $OUT"
 done
+
+echo "const BIN = PLUGIN + '/scripts'" >"$BAD/plugin/skills/converge/loop.js"
+problems "$BAD" | contains -F "plugin/skills/converge/loop.js runs no script this check can read" &&
+    pass "and a loop whose scripts it cannot read" || fail "a loop with no readable script went unnoticed"
 
 echo "{" >"$BAD/.claude-plugin/marketplace.json"
 problems "$BAD" | contains -F ".claude-plugin/marketplace.json is not valid JSON" &&

@@ -2521,6 +2521,13 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   await settled();
   check("Enter carries it on", started.action === "reopen-review" && !("text" in started), started);
   check("a refusal leaves it to be pressed again", !el("rest-go").disabled);
+  review = { modes, resumable: { converge: 90000 } };
+  saved = { agent: "antigravity", session: "rocket-pr-431-converge", model: "antigravity:neon", effort: null, mode: {}, events: told.map(([type, f]) => E(type, f)) };
+  written = "";
+  await shut();
+  check("a saved conversation answered with events opens in the agent view instead of a blank terminal",
+    asked.some(u => u.includes("kind=converge") && u.includes("cols=91")) && !TERM && !written
+    && text(open()).includes("The timer starts too late.") && note().startsWith("not running"), [asked, written, note()]);
   saved = null;
   const card = () => el("pv-term").innerHTML;
   await shut();

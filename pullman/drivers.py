@@ -11,10 +11,11 @@ import contextlib
 import functools
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from . import agents, session_outputs, sessions, todos
+from . import agents, converge, session_outputs, sessions, todos
 from .agent_driver import (
     BUSY_STATES,
     PAGE_COMMANDS,
@@ -36,6 +37,7 @@ from .claude_driver import check_mode as check_claude_mode
 from .codex_driver import CodexDriver
 from .codex_driver import check_mode as check_codex_mode
 from .providers import UnreadableState, read_state, write_json
+from .workflow_run import INTERRUPTED, STOPPED_BY_USER
 
 # How each agent's session is joined again after a board restart. A Claude host that is gone is
 # not started again, and a Codex thread is resumed through the shared daemon.
@@ -170,7 +172,8 @@ def _clipped(text: object) -> str:
 class Drivers:
     """The driver sessions the board holds, by session name."""
 
-    def __init__(self, options: dict[str, dict] | None = None):
+    def __init__(self, options: dict[str, dict] | None = None, *, cfg=None):
+        self.cfg = cfg
         # Extra arguments for each agent's driver, such as the command that runs the agent.
         self.options = options or {}
         self._changed = threading.Condition()
@@ -259,6 +262,10 @@ class Drivers:
         if driver.state() == "exited":
             return None
         self.add(session, driver, events[-1]["at"] if events else None)
+        if self.cfg and agent in (agents.CODEX, agents.ANTIGRAVITY):
+            meta = load_meta(session)
+            seen = events[-1]["seq"]
+            self._workflow(driver, Path(meta["cwd"]), meta.get("conversation"), False, seen)
         return driver
 
     def lost(self, live: set[str]) -> dict[str, str]:
@@ -339,6 +346,56 @@ class Drivers:
         ).start()
         return pending
 
+    def _workflow(
+        self,
+        driver: AgentDriver,
+        cwd: Path,
+        cid: str | None,
+        fresh: bool,
+        seen: int | None = None,
+    ) -> None:
+        """Binds a built-in Converge session to the board's workflow host, and no other session.
+
+        `seen` is the last event logged before a reattach.
+        """
+        if not self.cfg or driver.agent not in (agents.CODEX, agents.ANTIGRAVITY):
+            return
+        parsed = sessions.parse_name(driver.session)
+        if not parsed or parsed[1] != "converge":
+            return
+        if fresh and self.cfg.actions.command("converge") not in converge.COMMANDS:
+            return
+
+        def worker(listener):
+            codex = driver.agent == agents.CODEX
+            args = {"home": driver.home, "env": driver.env} if codex else {}
+            return self._role(driver.agent, listener=listener, **args)
+
+        converge.Host(driver, cwd, parsed[0], worker, self.cfg).attach(cid, fresh, seen)
+
+    def _role(self, agent: str, **args) -> AgentDriver:
+        """Returns a driver of `agent` for one conversation that is no session of the board."""
+        options = {**self.options.get(agent, {}), **args}
+        child = DRIVERS[agent]("role-" + uuid.uuid4().hex, **options)
+        child.transient = True
+        return child
+
+    def clear_converge(self, session: str, cwd: Path, force: bool) -> None:
+        """Ends the Converge `session` runs and stops the roles its earlier runs left in `cwd`.
+
+        Needed before every fresh Converge, whichever agent or view it starts in. Raises
+        `converge.RolesLeft` as `converge.clear_roles` does.
+        """
+        self.end(session)
+
+        def worker(home):
+            if home and not Path(home).is_dir():
+                raise AgentError("its account is no longer on this computer")
+            # Only Codex roles outlive their board, so only they are recorded.
+            return self._role(agents.CODEX, home=home)
+
+        converge.clear_roles(session, cwd, worker, force)
+
     def _start(self, session, pending: Starting, conversation, then) -> None:
         """Opens the conversation of `pending`, runs `then`, and puts the driver in its place.
 
@@ -357,9 +414,11 @@ class Drivers:
                 self._fail(session, pending, f"the session could not be started: {exc}")
             return
         # A session ended while it started is stopped by whoever ended it.
-        if then is not None and self.get(session) is pending:
+        if self.get(session) is pending:
             try:
-                then(driver, cid)
+                self._workflow(driver, pending.cwd, cid, not conversation)
+                if then is not None:
+                    then(driver, cid)
             except Exception as exc:  # noqa: BLE001 - the session's log is where the user reads why
                 # The board cannot account for an agent it did not record or prompt, so it ends it.
                 try:
@@ -386,6 +445,16 @@ class Drivers:
             pending.settle(reason)
             self._heard(session, {})
 
+    def stop_workflows(self) -> None:
+        """Release board-owned roles before shutdown. Provider sessions can reattach."""
+        with self._changed:
+            hosts = [host for d in self._drivers.values() if (host := converge.of(d))]
+        for host in hosts:
+            host.stop(INTERRUPTED)
+        for host in hosts:
+            if host.thread:
+                host.thread.join()
+
     def end(self, session: str, hand_over: bool = False) -> bool:
         """Stops the conversation `session` runs and lets go of its driver. Whether one ran.
 
@@ -398,6 +467,11 @@ class Drivers:
                 driver = driver.started()
             except AgentError:
                 return False
+        host = converge.of(driver)
+        if host:
+            host.stop(STOPPED_BY_USER)
+            if host.thread:
+                host.thread.join()
         if driver is None or driver.state() == "exited":
             return False
         driver.stop(hand_over)
@@ -421,7 +495,8 @@ class Drivers:
     def describe(self, session: str) -> dict:
         """Returns the view `session` shows in, and for a running driver its agent, model,
         effort and mode, as the page reads them. `outdated` marks a Claude host on older code, and
-        `commands` names the page's commands a Claude host takes."""
+        `commands` names the page's commands a Claude host takes. `hosted` marks a session whose
+        Converge the board runs."""
         driver = self.running(session)
         if driver is None:
             return {"view": "terminal"}
@@ -450,6 +525,8 @@ class Drivers:
             commands = driver.host_commands()
             if commands is not None:
                 found["commands"] = commands
+        if converge.of(driver):
+            found["hosted"] = True
         return found
 
     def outdated(self, session: str) -> bool:
@@ -512,6 +589,12 @@ class Drivers:
                 command = {"command": "steer", "text": command.get("text")}
             elif command["command"] == "steer" and not running:
                 command = {"command": "send", "text": command.get("text")}
+        host = converge.of(driver)
+        if host and (
+            command["command"] == "stop_workflow"
+            or (command["command"] == "approve" and str(command.get("request")).startswith("flow-"))
+        ):
+            return host.command(command)
         return dispatch(driver, command)
 
     def facts(self, now: float) -> dict[str, tuple[str, float]]:
@@ -528,6 +611,9 @@ class Drivers:
             state = driver.state()
             if state == "exited":
                 continue
+            host = converge.of(driver)
+            if host and host.proc and state in ("idle", "error"):
+                state = "waiting_approval" if host.pending else "working"
             quiet = 0.0 if state == "working" else max(0.0, now - last.get(session, now))
             found[session] = (state, quiet)
         return found
@@ -544,6 +630,14 @@ class Drivers:
             f = self._follow(session)
             items = f.task_items | {f.workflow_items[key] for key in f.runs}
             return f.turn, f.end, items
+
+    def stop_task(self, session: str, item: str) -> None:
+        """Stops the background task `item` of `session`, also a Converge the board hosts."""
+        driver = self.get(session)
+        if host := converge.of(driver):
+            host.command({"command": "stop_workflow", "item": item})
+        elif driver:
+            driver.stop_task(item)
 
     def turn_error(self, session: str) -> str:
         """Returns why the last turn of `session` failed, or "" when its log does not say."""

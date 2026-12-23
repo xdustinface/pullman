@@ -6,7 +6,7 @@ By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report a 
 
 ## Prerequisites
 
-- Python 3.11 or newer. Pullman uses the standard library only, so there is nothing to install for it to run.
+- Python 3.11 or newer. Pullman uses the standard library only, so there is nothing to install for it to run, except Node.js for Converge on Codex or Antigravity.
 - `git` and the [GitHub CLI](https://cli.github.com/) (`gh`).
 - Node.js 22 or newer. The tests run the page's JavaScript under node.
 - [zmx](https://github.com/neurosnap/zmx) for the tests that drive a real session backend (`tests/board-backends-test.sh` and `tests/board-two-boards-test.sh`).
@@ -110,7 +110,7 @@ pre-commit run --all-files --hook-stage pre-push
 
 ## How the code is put together
 
-- **Standard library only.** Pullman has no runtime dependencies. Do not add one.
+- **Standard library only.** Pullman has no runtime dependencies. Do not add one. Converge on Codex or Antigravity is the one exception: it runs the plugin's `loop.js` under Node.js, so one loop serves every provider. Everything else works without Node.js, and starting that Converge without it is refused with a message saying so.
 - **Relative imports.** The package imports itself with relative imports only, so it runs the same from the clone and from an install.
 - **Package data.** Files the code reads at run time (`web/`, `prompts/`, `shell/`, `attach-session.sh`, `board.example.toml`) sit inside the `pullman` package and are listed as package data in `pyproject.toml`. A new file of that kind needs an entry there too.
 - **No build step for the page.** The page is `pullman/web/index.html` (markup only), `pullman/web/board.css` and classic scripts in `pullman/web/js/`, loaded in order by plain `<script src>` tags. Their top-level names are globals shared across the files. `web/js/fixture.js` loads only with `?fixture=1`.

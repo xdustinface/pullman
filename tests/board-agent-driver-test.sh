@@ -743,6 +743,32 @@ if time.time() - began > 3:
     raise SystemExit("an exited app-server was waited out instead of noticed")
 print("ok")'
 
+probe "a thread that comes back with a malformed id, or another id than the resumed one, is refused" '
+OTHER = "7f000000-0000-7000-8000-000000000000"
+for name, asked_for, came, why in (
+    ("turn", None, "not-an-id", "without a valid id"),
+    ("turn", None, None, "without a valid id"),
+    ("turn", None, 7, "without a valid id"),
+    ("resume", "codex:" + TH, OTHER, "instead of " + TH),
+):
+    steps = [json.loads(line) for line in (SCRIPTS / (name + ".ndjson")).read_text().splitlines()]
+    reply = next(s["msg"]["result"] for s in steps if "thread" in (s["msg"].get("result") or {}))
+    reply["thread"]["id"] = came
+    script = home / "wrong-thread.ndjson"
+    script.write_text("\n".join(map(json.dumps, steps)) + "\n")
+    driver = CodexDriver("rocket-wrong-thread", **argvs(script))
+    try:
+        driver.open(pathlib.Path("/work/rocket"), asked_for, model="codex:gpt-6-luna")
+    except AgentError as exc:
+        if why not in str(exc):
+            raise SystemExit("refused with " + str(exc))
+    else:
+        raise SystemExit("opened thread " + repr(came))
+    if driver.thread is not None or agent_driver.load_meta("rocket-wrong-thread"):
+        raise SystemExit("kept thread " + repr(driver.thread))
+    driver.detach()
+print("ok")'
+
 probe "a daemon that is down is started when installed, without the session environment, and never installed" '
 started = home / "daemon-env.json"
 START = "import json, os, sys; json.dump([dict(os.environ), os.getcwd()], open(sys.argv[1], \"w\"))"
@@ -3515,6 +3541,30 @@ for mode, want in (({"approval_policy": "on-request", "sandbox": "read-only"}, "
         raise SystemExit("the terminal ran " + line)
     if want not in line or ("bypass" in line) != ("bypass" in want):
         raise SystemExit("in " + repr(mode) + " the terminal ran " + line)
+from pullman import converge
+name, cid = "rocket-pr-7-converge", agents.CODEX_PREFIX + thread
+term.held = {name: WORK}
+workflow.set_claude_id("7", "converge", cid)
+# This session has no log yet, so Codex would be asked for older turns the script does not have.
+script = home / "resume-whole.ndjson"
+script.write_text((SCRIPTS / "resume.ndjson").read_text().replace("\"nextCursor\":\"older-turns\"", "\"nextCursor\":null"))
+board = Drivers({"codex": argvs(script)})
+pr_sessions.switch_view(WORK, name, "agent", term, board, force=True)
+hosting = board.running(name)
+record = converge.record_path(name)
+record.parent.mkdir(parents=True, exist_ok=True)
+for saved in (json.dumps({"conversation": cid}), "{damaged"):
+    record.write_text(saved)
+    try:
+        pr_sessions.switch_view(WORK, name, "terminal", term, board, force=True)
+        raise SystemExit("a hosted Converge moved to a terminal with the record " + saved)
+    except ActionError as exc:
+        if exc.status != 409 or hosting is None or board.running(name) is not hosting or name in term.held:
+            raise SystemExit("the refused move left " + repr((str(exc), board.running(name), term.held)))
+record.unlink()
+pr_sessions.switch_view(WORK, name, "terminal", term, board, force=True)
+if board.running(name) or name not in term.held:
+    raise SystemExit("a Converge the board never hosted stayed in the agent view")
 print("ok")'
 
 probe "a running session stays in its view, and a new one follows Settings" "$LAUNCH"'
@@ -3885,7 +3935,7 @@ if use_real codex "the fixtures cannot be checked against its schema"; then
         fail "the fixtures drifted from this Codex's schema: $out"
     fi
 
-    probe "Codex lists the shared pull request workflow as the checkout skill pr" '
+    probe "Codex lists the pr and converge checkout skills" '
 root = pathlib.Path(os.environ["BOARD"]).resolve()
 # An inline table, since `-c` splits a dotted key at every dot, also one inside quotes.
 trust = f"projects={{{json.dumps(str(root))}={{trust_level=\"trusted\"}}}}"
@@ -3893,9 +3943,10 @@ driver = CodexDriver("rocket-repo-skills", home=str(ACCOUNT), timeout=10)
 try:
     driver._spawn(["codex", "-c", trust, "app-server"], codex_driver.JsonLines, root)
     listed = driver._request("skills/list", {"cwds": [str(root)]})
-    skills = [s for entry in listed["data"] for s in entry["skills"] if s["name"] == "pr" and s["enabled"]]
-    if len(skills) != 1 or pathlib.Path(skills[0]["path"]) != root / ".agents/skills/pr/SKILL.md":
-        raise SystemExit("Codex did not list the checkout skill as pr")
+    for name in ("pr", "converge"):
+        skills = [s for entry in listed["data"] for s in entry["skills"] if s["name"] == name and s["enabled"]]
+        if len(skills) != 1 or pathlib.Path(skills[0]["path"]) != root / ".agents/skills" / name / "SKILL.md":
+            raise SystemExit(f"Codex did not list the checkout skill as {name}")
 finally:
     driver._close()
 print("ok")'

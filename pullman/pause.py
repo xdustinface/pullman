@@ -219,7 +219,7 @@ class Controller:
                 pending.append(f"{name} background task")
                 if item and (name, item) not in self.stopping:
                     try:
-                        driver.stop_task(item)
+                        drivers.stop_task(name, item)
                         self.stopping.add((name, item))
                     except AgentError as exc:
                         pending.append(f"{name}: {exc}")

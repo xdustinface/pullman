@@ -354,7 +354,8 @@ class BoardServer(LocalServer):
             {
                 agents.CODEX: {"codex": shlex.split(agents.command(agents.CODEX))},
                 agents.CLAUDE: {"claude": shlex.split(agents.command(agents.CLAUDE))},
-            }
+            },
+            cfg=board.cfg,
         )
         board.drivers = self.drivers
         # A prompt sent by itself restarts the session's wait clock, as a pressed one does.
@@ -388,6 +389,11 @@ class BoardServer(LocalServer):
         self.account_watch = account_watch.Watch()
         self.error_retry = error_retry.Watch()
         self.code_watch = code_restart.Watch()
+
+    def server_close(self) -> None:
+        super().server_close()
+        if hasattr(self, "drivers"):
+            self.drivers.stop_workflows()
 
     def forget_snapshot(self) -> None:
         self.board.forget_snapshot()
@@ -993,6 +999,13 @@ in <code>{path}</code>.</p></main>
         # Asked about a pull request it does not list yet, such as one opened a moment ago.
         if number and board.github is not None and not find_pull(pulls, number):
             board.cache.expire("github")
+            if str(payload.get("action", "")).strip() == "converge":
+                # A converge is held to the pull request's base, and refused while stacked.
+                found = board.github.lookup(number) or {}
+                if base := found.get("baseRefName"):
+                    pulls.append(
+                        {"number": number, "branch": found.get("headRefName"), "base": base}
+                    )
         if (
             str(payload.get("action", "")).strip() == "merge"
             and (github := board.cfg.github)
@@ -1628,7 +1641,8 @@ in <code>{path}</code>.</p></main>
 
     def _saved(self, query: dict) -> None:
         """Returns a conversation no agent runs: rendered for a terminal of `cols` columns, or
-        without `cols` as the agent view's events. Starts nothing."""
+        without `cols` as the agent view's events. Antigravity runs only in the agent view, so
+        it always gets the events. Starts nothing."""
         pr = pr_number((query.get("pr") or [""])[0])
         kind = (query.get("kind") or [""])[0]
         if kind not in RESUMABLE_KINDS:
@@ -1638,7 +1652,7 @@ in <code>{path}</code>.</p></main>
             raise ActionError("there is no saved conversation", HTTPStatus.NOT_FOUND)
         found = {"agent": launch.agent}
         cols = (query.get("cols") or [""])[0]
-        if cols:
+        if cols and launch.agent != agents.ANTIGRAVITY:
             width = min(int(cols), 500) if cols.isdecimal() else 0
             found["text"] = conversations.transcript_text(
                 launch.conversation, width=width, live=False

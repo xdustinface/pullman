@@ -12,6 +12,7 @@ from .. import (
     agents,
     attention,
     backends,
+    converge,
     efforts,
     sessions,
     settings,
@@ -32,6 +33,7 @@ from .claude import (
     launch_driver,
     mark_fresh,
     never_asks,
+    new_agent,
     plan_launch,
     record_launch,
     resumable_conversation,
@@ -89,12 +91,47 @@ TERMINAL_ONLY = frozenset(sessions.FIXED) - {sessions.ASK_KIND}
 def merge_host_kind(pr: str, wanted: str, engine: object, drivers=None) -> str | None:
     """Returns the live session kind to merge in, or None to open a merge session.
 
-    `wanted`, the kind on screen, wins when it is live.
+    `wanted`, the kind on screen, wins when it is live and can take a merge. Refuses while a
+    Converge that cannot take it is busy, since a merge may remove the worktree.
     """
     live = live_kinds(pr, engine, drivers)
+    if drivers is not None:
+        held = {kind: drivers.running(sessions.session_name(pr, kind)) for kind in live}
+        driver = held.get("converge")
+        if isinstance(driver, Starting):
+            # The workflow is bound only once the agent has started.
+            try:
+                driver = held["converge"] = driver.started()
+            except AgentError:
+                driver = None
+                del held["converge"]
+        if (
+            "converge" in held
+            and not takes_merge(pr, "converge", driver)
+            # The process of a terminal session can be gone while its last screen is kept.
+            and (driver is not None or not engine.exited(sessions.session_name(pr, "converge")))
+            and busy_reason(pr, "converge", engine, driver)
+        ):
+            raise ActionError(
+                f"Converge is running on #{pr}. Merge once it ends, or stop it first.", 409
+            )
+        live = {kind for kind, driver in held.items() if takes_merge(pr, kind, driver)}
     if wanted in live:
         return wanted
     return next((kind for kind in MERGE_HOSTS if kind in live), None)
+
+
+def takes_merge(pr: str, kind: str, driver) -> bool:
+    """Whether the live session of `kind` can be sent the merge command.
+
+    `driver` is None for a session in a terminal. Only Claude's Converge takes one, and
+    Antigravity never does. The others may not have the merge skill, and an agent without it
+    could merge without its approval and head checks.
+    """
+    if kind == "converge":
+        agent = session_agent(pr, kind) if driver is None else driver.agent
+        return agent == agents.CLAUDE
+    return driver is None or driver.agent != agents.ANTIGRAVITY
 
 
 def live_sessions(engine: object, drivers=None) -> list[sessions.Session]:
@@ -144,6 +181,24 @@ def worktree_holders(pr: str, kind: str, engine: object, where: Path, drivers=No
     return held
 
 
+def busy_reason(pr: str, kind: str, engine: object, driver) -> str | None:
+    """Returns why this session is busy, or None when it rests or does not run.
+
+    `driver` is None for a session in a terminal. `ready_for_a_prompt` is the check there, not
+    `waiting_for_a_human`, because a session mid-turn or showing a menu must not be ended either.
+    An unreadable screen or a booting session counts as busy. A driver session is busy while it
+    works, waits on a person or runs a board-hosted Converge.
+    """
+    if driver is not None:
+        why = BUSY_STATES.get(driver.state())
+        return why or ("Converge is running" if converge.running(driver) else None)
+    name = sessions.session_name(pr, kind)
+    if not engine.exists(name):
+        return None
+    ok, why = attention.ready_for_a_prompt(engine.screen(name), session_agent(pr, kind))
+    return None if ok else why
+
+
 def refuse_busy_replace(
     pr: str,
     kind: str,
@@ -154,24 +209,14 @@ def refuse_busy_replace(
 ) -> None:
     """Refuses to end this session while it is busy, unless `force` is set.
 
-    An idle session is ended silently. `ready_for_a_prompt` is the check, not
-    `waiting_for_a_human`, because a session mid-turn or showing a menu must not
-    be ended either. An unreadable screen or a booting session counts as busy.
-    A driver session is busy while it works or waits on a person. `ending` names
-    what a second press does to it.
+    An idle session is ended silently. `ending` names what a second press does to it.
     """
     if force:
         return
     name = sessions.session_name(pr, kind)
     driver = drivers.running(name) if drivers is not None else None
-    if driver is not None:
-        why = BUSY_STATES.get(driver.state())
-        ok = why is None
-    elif engine.exists(name):
-        ok, why = attention.ready_for_a_prompt(engine.screen(name), session_agent(pr, kind))
-    else:
-        ok = True
-    if ok:
+    why = busy_reason(pr, kind, engine, driver)
+    if why is None:
         return
     called = "chat" if kind == sessions.ASK_KIND else kind
     who = f"the {called} session" if kind in sessions.FIXED else f"#{pr}'s {kind} session"
@@ -180,6 +225,20 @@ def refuse_busy_replace(
         409,
         retry=True,
     )
+
+
+def refuse_replace(
+    pr: str, spec: dict, engine: object, force: bool, where: Path, drivers=None
+) -> None:
+    """Refuses to replace the session of `spec` while it is busy, or an agent its Converge left
+    behind may still edit `where`.
+
+    `force` is as in `refuse_busy_replace` and `converge.clear_roles`. A fresh Converge ends the
+    session's driver, since that has to stop before the agents left behind can be known.
+    """
+    refuse_busy_replace(pr, spec["kind"], engine, force, drivers=drivers)
+    if spec["kind"] == "converge" and spec["fresh"] and drivers is not None:
+        drivers.clear_converge(sessions.session_name(pr, "converge"), where, force)
 
 
 def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
@@ -259,11 +318,12 @@ def start_picks(payload: dict, action: str) -> tuple[str, str | None, dict | Non
     text = str(payload.get("text") or "").strip()
     asked, mode, effort = payload.get("model"), payload.get("mode"), payload.get("effort")
     fresh = payload.get("new")
-    if (text or asked or mode or fresh or effort is not None) and action not in STARTS:
+    picked = text or (asked and action != "converge") or mode or fresh or effort is not None
+    if picked and action not in STARTS:
         raise ActionError(f"{action} starts with its own command, so it takes no picks", 400)
     if fresh and action != "open":
         raise ActionError("only open starts a new conversation", 400)
-    model = settings.clean_model(asked)
+    model = settings.work_model(asked) if action == "converge" else settings.clean_model(asked)
     if asked and model is None:
         raise ActionError(f"{asked!r} is not a model the board knows", 400)
     if effort and not efforts.known(effort):
@@ -326,6 +386,44 @@ def picked_launch(
         mode=mode or launch.mode,
         effort=launch.effort if effort is None else effort,
     )
+
+
+def converge_launch(
+    pr: str,
+    action: str,
+    model: str | None,
+    send: str | None,
+    wanted_cid: str | None,
+    drivers,
+) -> tuple[str | None, bool]:
+    """Returns the model to launch on and whether the session must open in Agent view.
+
+    Refuses when the built-in loop cannot run on that model, or its saved record cannot be read.
+    """
+    portable = False
+    if action == "converge":
+        cfg = getattr(drivers, "cfg", None)
+        model = model or (cfg.converge.model if cfg else None)
+        portable = send in converge.COMMANDS and new_agent("converge", model) != agents.CLAUDE
+        if model == agents.NEON and not portable:
+            raise ActionError("Antigravity needs the built-in Converge command", 409)
+        if portable:
+            if drivers is None:
+                raise ActionError("Converge needs the agent view for this provider", 409)
+            try:
+                converge.available()
+            except AgentError as exc:
+                raise ActionError(str(exc), 409) from exc
+    elif action == "reopen-converge":
+        # A Codex Converge the board never hosted opens in the view Settings chose.
+        cid = wanted_cid or workflow.claude_id(pr, "converge")
+        try:
+            portable = agents.of_conversation(cid) == agents.ANTIGRAVITY or bool(
+                converge.hosted(sessions.session_name(pr, "converge"), cid)
+            )
+        except AgentError as exc:
+            raise ActionError(str(exc), 409) from exc
+    return model, portable
 
 
 def session_action(
@@ -419,7 +517,8 @@ def session_action(
     name = sessions.session_name(pr, spec["kind"])
     refuse_restarting(name, drivers, bool(send or text), f"#{pr}'s session")
     replacing = spec["fresh"] or bool(wanted_cid)
-    driven = opens_in_driver(name, replacing, engine, drivers)
+    model, portable = converge_launch(pr, action, model, send, wanted_cid, drivers)
+    driven = opens_in_driver(name, replacing, engine, drivers, require_driver=portable)
     if not driven:
         refuse_without_terminals(engine)
     # A terminal session whose process ended does not count. `ensure` relaunches it on the picks.
@@ -441,16 +540,15 @@ def session_action(
     line = "" if driven else _terminal_line(launch)
     try:
         if replacing:
-            refuse_busy_replace(
-                pr, spec["kind"], engine, bool(payload.get("force")), drivers=drivers
-            )
+            refuse_replace(pr, spec, engine, bool(payload.get("force")), where, drivers)
         # Parked only once nothing can refuse.
         park_sessions(engine, lambda s: s.pr == pr and s.kind in holders, drivers)
         # The recorded verdict belongs to the review being replaced.
         if replacing and spec["fresh"] and not spec.get("keeps_review"):
             workflow.clear_review(pr)
         if driven:
-            _open_in_driver(name, launch, wanted_cid, send, engine, drivers)
+            base = (find_pull(pulls or [], pr) or {}).get("base")
+            _open_in_driver(name, launch, wanted_cid, send, engine, drivers, base)
         else:
             if replacing and drivers is not None:
                 drivers.end(name)
@@ -468,6 +566,8 @@ def session_action(
             )
     except sessions.SessionError as exc:
         raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
+    except converge.RolesLeft as exc:
+        raise ActionError(str(exc), 409, retry=True) from exc
     except AgentError as exc:
         raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
 
@@ -600,11 +700,18 @@ def opens_in_driver(
 
 
 def _open_in_driver(
-    name: str, launch, wanted_cid: str | None, send: str | None, engine, drivers
+    name: str,
+    launch,
+    wanted_cid: str | None,
+    send: str | None,
+    engine,
+    drivers,
+    base: str | None = None,
 ) -> None:
     """Starts `launch` through a driver, then sends `send` to the session once its agent runs.
 
-    A `launch` of None leaves the driver that runs `name` as it is.
+    A `launch` of None leaves the driver that runs `name` as it is. `base` is the pull
+    request's base branch, which a board-hosted Converge holds its agent to.
     """
     if launch is None:
         if send:
@@ -614,7 +721,9 @@ def _open_in_driver(
     def started(driver) -> None:
         if wanted_cid:
             workflow.set_claude_id(launch.pr, launch.kind, wanted_cid)
-        if send:
+        if send in converge.COMMANDS and converge.of(driver):
+            driver.converge.launch(base)
+        elif send:
             send_to_driver(driver, send)
 
     # One view per session: a terminal it ran in before ends first.
@@ -764,6 +873,14 @@ def reopen(launch: Launch, view: str, engine: object, drivers) -> Starting | Non
     if view == "terminal" and launch.agent == agents.ANTIGRAVITY:
         raise ActionError("Google Antigravity runs in Agent view only", 409)
     name = sessions.session_name(launch.pr, launch.kind)
+    # Only the agent view hears the line that starts or resumes a board-hosted run.
+    if view == "terminal" and launch.agent == agents.CODEX:
+        try:
+            hosted = converge.hosted(name, launch.conversation)
+        except AgentError as exc:
+            raise ActionError(str(exc), 409) from exc
+        if hosted:
+            raise ActionError("This Converge runs in Agent view only", 409)
     try:
         drivers.end(name, hand_over=True)
         # Also a terminal left under the name of a conversation the driver ran.

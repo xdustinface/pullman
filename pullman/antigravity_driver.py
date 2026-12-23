@@ -248,17 +248,18 @@ class AntigravityDriver(Emitter):
         self._lines = JsonLines(Pipe(self._proc))
         try:
             cid = self._start(cwd.resolve(), conversation)
-            save_meta(
-                self.session,
-                {
-                    "agent": self.agent,
-                    "conversation": cid,
-                    "cwd": str(cwd),
-                    "model": MODEL,
-                    "mode": {},
-                    **({"folder": self._folder} if self._folder else {}),
-                },
-            )
+            if not self.transient:
+                save_meta(
+                    self.session,
+                    {
+                        "agent": self.agent,
+                        "conversation": cid,
+                        "cwd": str(cwd),
+                        "model": MODEL,
+                        "mode": {},
+                        **({"folder": self._folder} if self._folder else {}),
+                    },
+                )
             self._set_state("idle")
             self._reader = threading.Thread(target=self._follow, daemon=True)
             self._reader.start()
