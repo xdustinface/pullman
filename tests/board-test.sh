@@ -91,6 +91,18 @@ launches "bin/pullman" "$BOARD/bin/pullman"
 launches "bin/pullman through a symlink" "$WORK/pullman-link"
 launches "python3 -m pullman" env PYTHONPATH="$BOARD" python3 -m pullman
 
+# The name sorts before every real Python the machine may have.
+mkdir "$WORK/newer"
+printf '#!/bin/sh\necho "newer: $*"\n' >"$WORK/newer/python3.30"
+chmod +x "$WORK/newer/python3.30"
+out=$(PATH="$WORK/newer:$PATH" python3 -I -c '
+import runpy, sys
+sys.version_info, sys.argv = (3, 9, 6), sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")' "$WORK/pullman-link" doctor --json 2>&1)
+[ "$out" = "newer: -I $(cd "$BOARD" && pwd -P)/bin/pullman doctor --json" ] &&
+    pass "bin/pullman moves to a newer Python when python3 is too old" ||
+    fail "bin/pullman under an old python3: $out"
+
 section "pool files, including the ones that are half written"
 SLOTS="$WORK/slots"
 mkdir -p "$SLOTS"

@@ -2,10 +2,25 @@
 """Runs Pullman from this clone without installing it, also through a symlink."""
 
 import os
+import shutil
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+LAUNCHER = os.path.realpath(__file__)
 
-from pullman.cli import main
+# `python3` can be older than Pullman needs, such as the 3.9 in macOS's `/usr/bin`. Only syntax
+# that Python reads may stand in this file.
+if sys.version_info < (3, 11):  # noqa: UP036
+    folders = [os.environ.get("PATH", ""), "/opt/homebrew/bin", "/usr/local/bin"]
+    names = ["python3.%d" % minor for minor in range(30, 10, -1)]  # noqa: UP031
+    found = [shutil.which(name, path=os.pathsep.join(folders)) for name in names]
+    newer = next(filter(None, found), None)
+    if newer is None:
+        sys.exit("pullman: needs Python 3.11 or newer, and python3 is " + sys.version.split()[0])
+    isolated = ["-I"] if sys.flags.isolated else []
+    os.execv(newer, [newer, *isolated, LAUNCHER, *sys.argv[1:]])  # noqa: S606
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(LAUNCHER)))
+
+from pullman.cli import main  # noqa: E402
 
 sys.exit(main())
