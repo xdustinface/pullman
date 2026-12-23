@@ -12,7 +12,7 @@ This guide takes you from nothing to a running board for one repo. The examples 
 For coding agent sessions, install the agent you want to use.
 
 - **[zmx](https://github.com/neurosnap/zmx)** on your `PATH`. It holds each session in a terminal, so a session outlives the board and the browser tab. Only the terminal view needs it: the agent view, under Session view in Settings, runs sessions without zmx.
-- **[Claude Code](https://docs.anthropic.com/en/docs/claude-code)** or **[Codex](https://github.com/openai/codex)**, installed and signed in. Choose the model for a session on the board. Sessions run on an account you add to Pullman in Settings, Accounts, or with `pullman accounts add claude` or `add codex`, never on the login your terminal has.
+- **[Claude Code](https://docs.anthropic.com/en/docs/claude-code)** or **[Codex](https://github.com/openai/codex)**, installed and signed in. Choose the model for a session on the board. Sessions run on an account you add to Pullman in Settings, Accounts, or with `pullman accounts add claude` or `add codex`, never on the login your terminal has. A subscription works, and so does [paying by API usage](configuration.md#accounts).
 - **[Google Antigravity](configuration.md#google-antigravity)** for Gemini 4 Neon on task cards. Link your personal subscription in **Settings → Accounts**.
 
 Without zmx, sessions open in the agent view unless you choose the terminal in Settings. A terminal launch refuses.
@@ -39,7 +39,7 @@ Run `pullman` in a terminal, in a folder that no config covers, and it opens the
 1. **GitHub.** It uses the login the GitHub CLI has. Without one, it shows the code GitHub asks for and opens the page to enter it on.
 2. **Repos.** Pick the ones you work on. Those you had Claude or Codex sessions in lately are picked already.
 3. **Folders.** It looks for checkouts and fills in what it finds. A repo that is not on your machine is checked out into a folder you choose. A checkout that is there stays as it is.
-4. **Accounts.** Add a Claude or Codex account with a separate login, or explicitly link the Google login shared by your Antigravity apps.
+4. **Accounts.** Add a Claude or Codex account with a separate login, on a subscription or paying by API usage, or explicitly link the Google login shared by your Antigravity apps.
 
 Each repo gets a personal config in `~/.config/pullman/`, so nothing is written into the repo. The setup then becomes the first repo's board, at the same address, and starts the others when you ask for them. Sessions on those boards start in Claude's default permission mode, which asks before it acts. Change `permission_mode` under `[claude]` in the config for another.
 

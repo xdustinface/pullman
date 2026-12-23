@@ -461,28 +461,29 @@ Lists the agent accounts on this machine, which every board shares, and picks th
 ```
 pullman accounts [--json]
 pullman accounts add claude|codex|antigravity
+pullman accounts add claude|codex --api
 pullman accounts use <account>
 pullman accounts login <account>
 pullman accounts remove <account>
 ```
 
-`<account>` is the account's `id`, or its email when only one account has it. `add` and `login` run the provider's own sign-in in the terminal. `use` starts every later session on that account, and every running board moves its sessions over as each comes to rest. Claude and Codex each have an account in use of their own: the one picked, or the first one added until one is. Pullman never lists or uses the logins in `~/.claude` and `~/.codex`, so an agent's sessions start only once an account of it is added. `remove` refuses an unknown account. It also refuses the account in use while another account could take over, and one a session still runs on, such as a session that has not moved over yet after a switch.
+`<account>` is the account's `id`, or its email when only one account has it. `add` and `login` run the provider's own sign-in in the terminal. With `--api`, `add` is for an account that [pays by API usage](configuration.md#accounts) instead of a subscription. Claude then signs in to the Claude Console. Codex takes an OpenAI API key, which is asked for without showing it, or read from standard input when that is not a terminal. `login` asks for the same kind again. Antigravity has no such account and refuses. `use` starts every later session on that account, and every running board moves its sessions over as each comes to rest. Claude and Codex each have an account in use of their own: the one picked, or the first one added until one is. Pullman never lists or uses the logins in `~/.claude` and `~/.codex`, so an agent's sessions start only once an account of it is added. `remove` refuses an unknown account. It also refuses the account in use while another account could take over, and one a session still runs on, such as a session that has not moved over yet after a switch.
 
 `--json` prints `{"accounts": [...]}`. Each entry has:
 
 | Field | Meaning |
 |-------|---------|
-| `account` | `provider`, `id`, `email`, `plan` and `added_at` |
+| `account` | `provider`, `id`, `email`, `plan` and `added_at`. The `plan` of an account that pays by API usage is `API billing` for Claude and `API key` for Codex. An API key has no email, so `email` is the key as Codex shortens it, such as `sk-proj-***wxyz1` |
 | `state` | `ok`, `expiring` (the sign-in ends within 3 days), `signed_out` (also when the sign-in has ended), `no_plan` or `unknown` (the provider's CLI did not answer) |
 | `expires_at` | When the sign-in ends or ended, in epoch seconds, or null when the provider does not say |
 | `subscribed_at` | When the subscription began, in epoch seconds, or null when the provider does not say |
-| `usage` | `updated_at`, `limits`, `reset_credits` and `credits_expire_at`, or null when there are no numbers. Each limit has `id`, `label`, `used_percentage`, `resets_at` and `model`, which is null for a limit on every model |
+| `usage` | `updated_at`, `limits`, `reset_credits` and `credits_expire_at`, or null when there are no numbers. Each limit has `id`, `label`, `used_percentage`, `resets_at` and `model`, which is null for a limit on every model. `limits` is empty for an account that pays by API usage |
 | `error` | Why something could not be read, or empty |
 
 | Exit | Meaning |
 |------|---------|
 | `0` | Done |
-| `1` | The sign-in did not finish, the account is already added or unknown, `remove` refused it, or the list could not be read |
+| `1` | The sign-in did not finish, what was given is not a whole API key, the account is already added or unknown, `remove` refused it, or the list could not be read |
 
 ### `pullman antigravity`
 

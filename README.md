@@ -80,7 +80,7 @@ A **Task** card links your original prompt to the conversation and the pull requ
 - **Pick up a conversation.** In **Agent view**, read your messages and the agent’s answers. Expand a turn to inspect commands and edits, approve a request inline, or add a follow-up to **Up next**.
 - **Find a task again.** Use **Columns by** to group cards by stage, category, creation date, or when you last opened them. Press `/` in **Tasks** to search by prompt, last reply, or pull request.
 
-For [agent sessions](docs/getting-started.md#sessions), install the Claude Code or Codex CLI and add an account in setup or **Settings → Accounts**. Pullman uses accounts you add there. The status bar shows the active account and its usage limits. Only the embedded terminal requires [zmx](https://github.com/neurosnap/zmx).
+For [agent sessions](docs/getting-started.md#sessions), install the Claude Code or Codex CLI and add an account in setup or **Settings → Accounts**, on a subscription or [paying by API usage](docs/configuration.md#accounts). Pullman uses accounts you add there. The status bar shows the active account and its usage limits. Only the embedded terminal requires [zmx](https://github.com/neurosnap/zmx).
 
 For **Gemini 4 Neon**, install [Antigravity CLI](https://antigravity.google/docs/cli/), link your Google subscription in **Settings → Accounts**, then choose **Gemini 4 Neon** when you create a task card. [Google setup and limits](docs/configuration.md#google-antigravity)
 
