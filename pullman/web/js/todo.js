@@ -567,6 +567,8 @@ function keepComposeDraft(landed = false) {
 }
 
 function storeComposeDraft(draft) {
+  // Without a snapshot the project is unknown, and so is the draft's key.
+  if (!STATE) return;
   const drafts = storedIn(COMPOSE_DRAFT_KEY);
   delete drafts[repoKey("new")];
   if (draft.text.trim()) drafts[repoKey("new")] = draft;

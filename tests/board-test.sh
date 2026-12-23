@@ -6834,6 +6834,20 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   yes = true;
   await press();
   console.log("offered back", sheet());
+  const typeEarly = async text => {
+    reload();
+    STATE = null;
+    await todoAction("open");
+    type(text);
+  };
+  const firstSnapshot = () => { STATE = FIXTURE_STATE; renderModels(); };
+  localStorage.removeItem(COMPOSE_DRAFT_KEY);
+  await typeEarly("refused early");
+  answer(503, { error: "the board is starting" });
+  await todoAction("add");
+  const storedEarly = localStorage.getItem(COMPOSE_DRAFT_KEY), heldEarly = isWriting();
+  firstSnapshot();
+  console.log("refused before the first snapshot", storedEarly, heldEarly, sheet(), "/", composeDraft()?.text);
   localStorage.setItem(COMPOSE_DRAFT_KEY, early);
   reload();
   await openCompose();
@@ -7187,6 +7201,7 @@ expect_bar "draft after it null - /pr - - for this repo" "which leaves the new p
 expect_bar "card gone null - /pr - - a card, rewritten" "a card gone meanwhile gives its text back as a new prompt"
 expect_bar "emptied - /pr - - |" "an emptied prompt leaves no draft"
 expect_bar "before the first snapshot - /pr - - early" "a sheet opened before the first snapshot gets its draft with it"
+expect_bar "refused before the first snapshot null true - /pr - - refused early / refused early" "a prompt refused before it is stored once the project is known, and holds the reload until then"
 expect_bar "early for another repo shop /pr - - early" "and a draft for another repo waits until that repo is read"
 expect_bar "typed while it was read - /pr - - typed meanwhile / Open the prompt" "text typed meanwhile stays, and the draft it replaces is offered back"
 expect_bar "offered back shop /pr - - early" "for the repo it was written for"
