@@ -40,30 +40,44 @@ function askRow(row) {
 let ASK_TAB = null;
 let QUICK_ASK = null;
 const ASK_DRAFT_KEY = "board.askdrafts";
-// What each question's box holds unsent and the model picked for it, by `repoKey` of its
-// session. The copy in this browser brings it back after a reload.
-const ASK_DRAFTS = new Map(Object.entries(storedIn(ASK_DRAFT_KEY)));
-const askDraft = session => ASK_DRAFTS.get(repoKey(session));
+// Drafts the browser's storage does not hold, by `repoKey` of their session: a model picked for
+// an empty box, or text that could not be stored.
+const ASK_DRAFTS = new Map();
+// The text this tab last showed or kept for each question, by the same key. A stored draft with
+// other text comes from another tab.
+const ASK_SYNCED = new Map();
 
-/* Keeps `draft` as what the box of `session` holds, or forgets that when none is given. A model
-   picked for an empty box is kept only until the page reloads. */
+/* Returns what the box of `session` holds unsent and the model picked for it. Storage is read
+   each time, since another tab can send or replace the draft. */
+function askDraft(session) {
+  const id = repoKey(session), own = ASK_DRAFTS.get(id);
+  return own?.text.trim() ? own : storedIn(ASK_DRAFT_KEY)[id] || own;
+}
+
+/* Keeps `draft` as what the box of `session` holds, or forgets that when none is given. An empty
+   box leaves a draft that another tab stored. */
 function keepAskDraft(session, draft = null) {
   const id = repoKey(session), drafts = storedIn(ASK_DRAFT_KEY);
-  delete drafts[id];
+  const text = draft?.text || "", shown = ASK_SYNCED.get(id);
   if (draft) ASK_DRAFTS.set(id, draft); else ASK_DRAFTS.delete(id);
-  if (draft && draft.text.trim()) drafts[id] = draft;
+  ASK_SYNCED.set(id, text);
+  if (draft && !text.trim() && drafts[id] && drafts[id].text !== shown) return;
+  delete drafts[id];
+  if (text.trim()) drafts[id] = draft;
   // The latest draft goes last, so the ones dropped first are the longest untouched.
   const kept = Object.fromEntries(Object.entries(drafts).slice(-AGENT_DRAFT_MAX));
-  try { localStorage.setItem(ASK_DRAFT_KEY, JSON.stringify(kept)); } catch (e) { /* forgotten on reload */ }
+  try {
+    localStorage.setItem(ASK_DRAFT_KEY, JSON.stringify(kept));
+    if (text.trim()) ASK_DRAFTS.delete(id);
+  } catch (e) { /* forgotten on reload */ }
 }
 
 /* Forgets the draft of `session` once `text` is sent. Newer text in this tab, or a draft another
    tab stored, stays. */
 function dropSentAskDraft(session, text) {
-  if (askDraft(session)?.text.trim() !== text) return;
-  const id = repoKey(session), stored = storedIn(ASK_DRAFT_KEY)[id];
-  if (stored && stored.text.trim() !== text) ASK_DRAFTS.delete(id);
-  else keepAskDraft(session);
+  const id = repoKey(session);
+  if (askDraft(session)?.text.trim() === text) keepAskDraft(session);
+  else if (ASK_SYNCED.get(id)?.trim() === text) ASK_SYNCED.set(id, "");
 }
 
 const askNew = () => `${sessionNames().ask}-new`;
@@ -227,6 +241,7 @@ class AskPane {
     this.drawModel();
     this.field.release();
     this.field.value = saved?.text || "";
+    ASK_SYNCED.set(repoKey(key), saved?.text || "");
     this.field.setAttribute("placeholder", this.session ? "Ask a follow-up…" : "Ask a question, paste a log or drop a file…");
     this.sendButton.textContent = this.session ? "Reply ↑" : "Ask ↑";
     this.field.setAttribute("aria-label", this.session ? "Follow up in this conversation" : "New question");
@@ -447,10 +462,9 @@ function closeQuickAsk() {
   QUICK_ASK.dispose();
   QUICK_ASK = null;
   if (ASK_TAB) {
-    const draft = askDraft(ASK_TAB.key);
-    if (!ASK_TAB.field.files?.("sending").length && ASK_TAB.field.value !== (draft?.text || "")) {
-      ASK_TAB.field.value = draft?.text || "";
-    }
+    // Not the stored draft, which another tab may have replaced while this box was open.
+    const text = ASK_SYNCED.get(repoKey(ASK_TAB.key)) || "";
+    if (!ASK_TAB.field.files?.("sending").length && ASK_TAB.field.value !== text) ASK_TAB.field.value = text;
     if (FIXTURE) ASK_TAB.update(agentFold(askFixtureEvents(ASK_TAB.key)));
     ASK_TAB.refresh();
   }

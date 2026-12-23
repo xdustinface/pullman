@@ -893,7 +893,7 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   // What a new page has: the storage alone.
   const storedDrafts = () => Object.entries(JSON.parse(localStorage.getItem("board.askdrafts")));
   ASK_DRAFTS.clear();
-  for (const [id, draft] of storedDrafts()) ASK_DRAFTS.set(id, draft);
+  ASK_SYNCED.clear();
   ASK_TAB.show(askNew(), [question]);
   ASK_TAB.show(ask, [question]);
   check("a reload brings the reply back", ASK_TAB.field.value === "Draft reply", ASK_TAB.field.value);
@@ -904,11 +904,32 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
     && !storedDrafts().length, storedDrafts());
   ASK_TAB.field.value = "Sent here";
   ASK_TAB.field.oninput();
-  localStorage.setItem("board.askdrafts", JSON.stringify({ [repoKey(ask)]: { text: "Unsent elsewhere", model: "" } }));
+  const storeElsewhere = text => localStorage.setItem("board.askdrafts",
+    JSON.stringify(text ? { [repoKey(ask)]: { text, model: "" } } : {}));
+  const storedText = () => storedDrafts().map(([, draft]) => draft.text).join();
+  storeElsewhere("Unsent elsewhere");
   ASK_TAB.sendButton.disabled = false;
   await ASK_TAB.send();
-  check("a sent reply leaves the draft another tab stored", !askDraft(ask)
-    && storedDrafts().map(([, draft]) => draft.text).join() === "Unsent elsewhere", storedDrafts());
+  check("a sent reply leaves the draft another tab stored", !ASK_TAB.field.value
+    && askDraft(ask).text === "Unsent elsewhere" && storedText() === "Unsent elsewhere", storedDrafts());
+  ASK_TAB.select.onchange();
+  check("a model picked for an empty box leaves that draft too", storedText() === "Unsent elsewhere", storedDrafts());
+  ASK_TAB.show(ask, [question]);
+  check("and the next look at the question shows it", ASK_TAB.field.value === "Unsent elsewhere", ASK_TAB.field.value);
+  storeElsewhere("Newer elsewhere");
+  await openQuickAsk();
+  closeQuickAsk();
+  check("closing the popup leaves the text of the box under it", ASK_TAB.field.value === "Unsent elsewhere", ASK_TAB.field.value);
+  ASK_TAB.show(ask, [question]);
+  check("a newer draft from another tab is shown", ASK_TAB.field.value === "Newer elsewhere", ASK_TAB.field.value);
+  storeElsewhere("");
+  ASK_TAB.show(ask, [question]);
+  check("a reply another tab sent does not come back", !ASK_TAB.field.value, ASK_TAB.field.value);
+  storeElsewhere("Emptied here");
+  ASK_TAB.show(ask, [question]);
+  ASK_TAB.field.value = "";
+  ASK_TAB.field.oninput();
+  check("emptying the box removes the draft it showed", !storedDrafts().length, storedDrafts());
   keepAskDraft(ask);
   ASK_TAB.show(askNew(), [question]);
   ASK_TAB.field.value = "A new question";
