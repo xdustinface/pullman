@@ -678,9 +678,9 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   const inFile = { closest: sel => (sel === "a[href]" ? link : sel.split(", ").includes(".picfile") ? inFile : null), matches: () => false };
   openBoardLink = () => true;
   pointer("click", inFile, 0);
-  const kept = box.open;
+  const wasOpen = box.open;
   boardClick({ target: inFile, preventDefault() {} });
-  check("a link in a file closes the viewer once it opened something in the board", kept && !box.open, [kept, box.open]);
+  check("a link in a file closes the viewer once it opened something in the board", wasOpen && !box.open, [wasOpen, box.open]);
 
   process.exit(fails ? 1 : 0);
 })();
