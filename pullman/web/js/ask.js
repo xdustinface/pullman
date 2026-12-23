@@ -41,7 +41,7 @@ let ASK_TAB = null;
 let QUICK_ASK = null;
 const ASK_DRAFT_KEY = "board.askdrafts";
 // Drafts the browser's storage does not hold, by `repoKey` of their session: a model picked for
-// an empty box, or text that could not be stored.
+// an empty box, text that could not be stored, or text a file landed in beside another draft.
 const ASK_DRAFTS = new Map();
 // The text and model this tab last showed or kept for each question, by the same key. A stored
 // draft that differs comes from another tab. The model is undefined until one is picked.
@@ -55,13 +55,15 @@ function askDraft(session) {
 }
 
 /* Keeps `draft` as what the box of `session` holds, or forgets that when none is given. An empty
-   box leaves a draft that another tab stored. */
-function keepAskDraft(session, draft = null) {
+   box leaves a draft that another tab stored. `before` is given when a file landed in the box: the
+   text it held until then. A stored draft with other text was written elsewhere and stays. */
+function keepAskDraft(session, draft = null, before = null) {
   const id = repoKey(session), drafts = storedIn(ASK_DRAFT_KEY);
   const text = draft?.text || "", shown = ASK_SYNCED.get(id);
   if (draft) ASK_DRAFTS.set(id, draft); else ASK_DRAFTS.delete(id);
   ASK_SYNCED.set(id, { text, model: draft?.model });
   if (draft && !text.trim() && drafts[id] && drafts[id].text !== shown?.text) return;
+  if (before !== null && drafts[id] && drafts[id].text !== before) return;
   delete drafts[id];
   if (text.trim()) drafts[id] = draft;
   // The latest draft goes last, so the ones dropped first are the longest untouched.
@@ -75,9 +77,13 @@ function keepAskDraft(session, draft = null) {
 /* Forgets the draft of `session` once `text` is sent. Newer text in this tab, or a draft another
    tab stored, stays. */
 function dropSentAskDraft(session, text) {
-  const id = repoKey(session);
-  if (askDraft(session)?.text.trim() === text) keepAskDraft(session);
-  else if (ASK_SYNCED.get(id)?.text.trim() === text) ASK_SYNCED.set(id, { text: "" });
+  const id = repoKey(session), drafts = storedIn(ASK_DRAFT_KEY);
+  const sent = draft => draft?.text.trim() === text;
+  if (sent(ASK_DRAFTS.get(id))) ASK_DRAFTS.delete(id);
+  if (sent(ASK_SYNCED.get(id))) ASK_SYNCED.set(id, { text: "" });
+  if (!sent(drafts[id])) return;
+  delete drafts[id];
+  try { localStorage.setItem(ASK_DRAFT_KEY, JSON.stringify(drafts)); } catch (e) { /* it comes back on reload */ }
 }
 
 const askNew = () => `${sessionNames().ask}-new`;
@@ -182,11 +188,14 @@ class AskPane {
     this.sendButton = find('[data-ask="send"]');
     this.stopButton = find('[data-ask="stop"]');
     // A draft holds a model only once the reader picks one, so typing never pins the default.
-    this.field.oninput = () => {
-      keepAskDraft(this.key, { text: this.field.value, model: ASK_SYNCED.get(repoKey(this.key))?.model });
+    this.field.oninput = ev => {
+      const model = ASK_SYNCED.get(repoKey(this.key))?.model;
+      keepAskDraft(this.key, { text: this.field.value, model }, ev?.landed ? this.held : null);
+      this.held = this.field.value;
     };
     this.select.onchange = () => {
       keepAskDraft(this.key, { text: this.field.value, model: this.select.value });
+      this.held = this.field.value;
     };
     this.search.oninput = () => {
       clearTimeout(this.debounce);
@@ -261,13 +270,16 @@ class AskPane {
     if (!this.session && !this.sending && this.select.value !== this.wantedModel()) this.pickModel(this.wantedModel());
   }
 
+  /* Writes `text` in the box. `held` is what the box last held, which a landing file adds to. */
+  write(text) { this.held = this.field.value = text; }
+
   /* Puts the question's draft and its model in the box. */
   fillDraft() {
     const saved = askDraft(this.key);
     ASK_SYNCED.set(repoKey(this.key), { text: saved?.text || "", model: saved?.model });
     this.pickModel(this.wantedModel());
     this.field.release();
-    this.field.value = saved?.text || "";
+    this.write(saved?.text || "");
   }
 
   /* Picks model `id` in the list, which offers it even when the board no longer does. */
@@ -414,7 +426,7 @@ class AskPane {
       if (this.quick && !this.session) this.show(session, questions);
       else if (!this.session && opening === BOARD_OPEN) openWorkSession(session, questions);
       else {
-        if (this.field.value.trim() === text) this.field.value = "";
+        if (this.field.value.trim() === text) this.write("");
         this.questions = questions;
         if (this.search.value) this.refresh();
         else this.drawList(questions);
@@ -479,7 +491,7 @@ function closeQuickAsk() {
   if (ASK_TAB) {
     // Not the stored draft, which another tab may have replaced while this box was open.
     const { text, model } = ASK_SYNCED.get(repoKey(ASK_TAB.key)) || { text: "" };
-    if (!unfinishedFiles(ASK_TAB.field) && ASK_TAB.field.value !== text) ASK_TAB.field.value = text;
+    if (!unfinishedFiles(ASK_TAB.field) && ASK_TAB.field.value !== text) ASK_TAB.write(text);
     if (model !== undefined) ASK_TAB.pickModel(model);
     if (FIXTURE) ASK_TAB.update(agentFold(askFixtureEvents(ASK_TAB.key)));
     ASK_TAB.refresh();

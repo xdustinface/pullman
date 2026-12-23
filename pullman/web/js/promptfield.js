@@ -246,7 +246,8 @@ function landChip(id, path) {
   Object.assign(c, { state: "landed", path, file: null });
   c.field.drawChip(id);
   // The text has the file's path now, so whatever keeps or reads the text looks again.
-  if (c.field.chip(id)) c.field.dispatchEvent(new Event("input", { bubbles: true }));
+  // `landed` tells this from typing.
+  if (c.field.chip(id)) c.field.dispatchEvent(Object.assign(new Event("input", { bubbles: true }), { landed: true }));
   c.field.filesMoved();
 }
 

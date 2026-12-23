@@ -7271,6 +7271,11 @@ const field = (value, { shown = true, drafts = false, chip = null } = {}) => ({ 
   lost.agent = isWriting();
   boxes = [];
   console.log("hidden failed file", JSON.stringify(lost), isWriting());
+  localStorage.setItem(ASK_DRAFT_KEY, JSON.stringify({ [repoKey("chat")]: { text: "typed elsewhere" } }));
+  keepAskDraft("chat", { text: "/tmp/a.png", model: "" }, "");
+  const landedChat = isWriting();
+  dropSentAskDraft("chat", "/tmp/a.png");
+  console.log("landed in Chat", landedChat, isWriting());
   el("start-text").value = "start with the tests";
   // A closed view leaves its markup in the page.
   el("cv-msg").value = "after the release";
@@ -7302,6 +7307,7 @@ expect_bar "hidden start card 0" "nor one with a first message on a start card b
 expect_bar "hidden pv-backlog 0 false true" "nor one with a backlog prompt behind another tab or in a closed drawer, unless it is unchanged"
 expect_bar "hidden agv-upnext 0 false false" "nor one with an edited Up next prompt behind another tab, unless nothing is up next"
 expect_bar 'hidden failed file {"tab":true,"todo-prompt":true,"agv-in":true,"cv-msg":true,"coordinator":true,"answered":false,"agent answered":false,"agent":true} false' "nor one with a file that did not arrive in a box out of sight or in the agent composer, unless its question is answered"
+expect_bar "landed in Chat true false" "nor one with a file that landed in Chat beside another tab's draft, until it is sent"
 expect_bar "done 1 1" "it reloads once when the writing is done, even if the board has nothing new to say"
 
 section "the repo tabs stay above every view, in an order of the reader's own"

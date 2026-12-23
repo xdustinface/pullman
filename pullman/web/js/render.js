@@ -191,6 +191,8 @@ function isWriting() {
   if (document.querySelector("[data-attaching]") || [...CHIPS.values()].some(c => c.state === "sending")) return true;
   if (PROMPTS_HELD || TOAST_STAYS) return true;
   if (holdsOwnAnswer()) return true;
+  // Text of a Chat box that is not in storage, on screen or not.
+  if ([...ASK_DRAFTS.values()].some(draft => draft.text.trim())) return true;
   // A draft keeps only text, and the New task sheet keeps its file while shut.
   if (composeHoldsFile() || (AGENT_VIEW && lostFile(el("agv-in")))) return true;
   // Hidden behind the coordinator's terminal or another tab, these boxes keep their text.

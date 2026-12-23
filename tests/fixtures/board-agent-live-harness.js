@@ -976,6 +976,38 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   ASK_TAB.field.value = "";
   ASK_TAB.field.oninput();
   check("emptying the box removes the draft it showed", !storedDrafts().length, storedDrafts());
+  const land = (pane, text) => { pane.field.value = text; pane.field.oninput({ landed: true }); };
+  ASK_TAB.field.value = "Typed here";
+  ASK_TAB.field.oninput();
+  land(ASK_TAB, "Typed here /tmp/a.png");
+  check("a file landing in the stored draft joins it", storedText() === "Typed here /tmp/a.png" && !ASK_DRAFTS.has(repoKey(ask)), storedDrafts());
+  storeElsewhere("Typed elsewhere");
+  land(ASK_TAB, "Typed here /tmp/a.png /tmp/b.png");
+  hear();
+  ASK_TAB.show(askNew(), [question]);
+  ASK_TAB.show(ask, [question]);
+  check("one landing beside another tab's draft leaves that draft and stays in its own box", storedText() === "Typed elsewhere"
+    && ASK_TAB.field.value === "Typed here /tmp/a.png /tmp/b.png", [storedDrafts(), ASK_TAB.field.value]);
+  ASK_TAB.sendButton.disabled = false;
+  await ASK_TAB.send();
+  check("and sending it leaves the other draft too", posts.some(([, sent]) => sent.text === "Typed here /tmp/a.png /tmp/b.png") && !ASK_TAB.field.value
+    && !ASK_DRAFTS.has(repoKey(ask)) && storedText() === "Typed elsewhere", [posts.at(-1), storedDrafts()]);
+  for (const when of ["under the popup", "after the popup closed"]) {
+    keepAskDraft(ask);
+    storeElsewhere("With a file");
+    ASK_TAB.show(ask, [question]);
+    ASK_TAB.field.files = holding("sending");
+    await openQuickAsk();
+    QUICK_ASK.show(ask, [question]);
+    QUICK_ASK.field.value = "Typed in the popup";
+    QUICK_ASK.field.oninput();
+    if (when !== "under the popup") closeQuickAsk();
+    delete ASK_TAB.field.files;
+    land(ASK_TAB, "With a file /tmp/c.png");
+    closeQuickAsk();
+    check(`a file landing ${when} leaves what was typed there`, storedText() === "Typed in the popup"
+      && ASK_TAB.field.value === "With a file /tmp/c.png", [storedDrafts(), ASK_TAB.field.value]);
+  }
   keepAskDraft(ask);
   ASK_TAB.show(askNew(), [question]);
   ASK_TAB.field.value = "A new question";

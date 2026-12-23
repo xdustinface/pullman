@@ -535,12 +535,15 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   chat.value = "";
   const namedDrop = { getData: type => type === "text/uri-list" ? "file:///Users/me/drive.log" : "" };
   const dragged = file("drive.log");
+  const landings = [];
+  chat.addEventListener("input", ev => landings.push(!!ev.landed));
   const pending = chat.attach({ ...namedDrop, files: [dragged] }, false);
   check("Chat uploads the dragged file even when its local path is also present",
     uploads.length === 1 && uploads[0].file === dragged);
   uploads[0]?.answer(200, { path: LOG });
   await pending;
   check("the dropped file lands as a Chat attachment", chat.chips()[0]?.dataset.file === LOG, chat.value);
+  check("and only its landing is marked as one", landings.pop() === true && !landings.includes(true), landings);
   chat.value = "";
   await chat.attach(namedDrop, false);
   check("a drag carrying only a file URL inserts its path as text",
