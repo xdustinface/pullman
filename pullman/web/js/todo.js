@@ -210,7 +210,8 @@ function renderModels(editModel = null) {
     if (cardSel.innerHTML !== wanted) cardSel.innerHTML = wanted;
     if (TODO_CMD === null && STATE) {
       TODO_CMD = workPrefixCommand();
-      restoreCompose();
+      if (unreadDraftRepo() && !el("todo-prompt").value) { renderCompose(); refreshCompose(); }
+      else restoreCompose();
     } else { renderComposeModel(); renderComposeEffort(); }
   }
 }
@@ -588,6 +589,13 @@ function unreadDraftRepo() {
   return HOSTED && repo && !REPO_READS.has(repo) ? repo : null;
 }
 
+/* Offers the draft back when text typed before its repo is read is about to replace it. */
+function offerUnreadDraft() {
+  const repo = !TODO_EDITING && el("todo-prompt").value.trim() && unreadDraftRepo(), draft = repo && composeDraft();
+  if (!draft || draft.text === COMPOSE_SYNCED) return;
+  offerPrompt(draft, `Your unsent prompt for ${repoLabel(repo)} was still loading when you typed this one`);
+}
+
 /* Opens the sheet for a new prompt. The other repo its draft goes to is read first, since
    the sheet can only point at a repo it has read. It stays shut when the reader has opened
    something else by then. */
@@ -949,7 +957,7 @@ el("todo-prompt").addEventListener("input", () => {
   renderComposeSkills();
   // A file can land after the sheet was closed, when only the draft still has the prompt's picks.
   const shut = STATE && el("compose").hidden && !TODO_EDITING, draft = shut && composeDraft();
-  if (!shut) keepComposeDraft();
+  if (!shut) { offerUnreadDraft(); keepComposeDraft(); }
   else if (draft && draft.text === COMPOSE_SYNCED) storeComposeDraft({ ...draft, text: el("todo-prompt").value });
   // Another tab replaced or removed this prompt's draft, so the next open must not store it again.
   else if (draft ? COMPOSE_SYNCED !== null : COMPOSE_SYNCED) COMPOSE_SYNCED = el("todo-prompt").value;

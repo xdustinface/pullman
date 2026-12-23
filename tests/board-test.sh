@@ -6814,6 +6814,29 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   STATE = FIXTURE_STATE;
   renderModels();
   console.log("before the first snapshot", sheet());
+  const early = localStorage.getItem(COMPOSE_DRAFT_KEY);
+  const openEarly = async meanwhile => {
+    localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify({ [repoKey("new")]: { ...composeDraft(), repo: "acme-web" } }));
+    readRepo = name => new Promise(done => { answered = () => done(readAgain(name)); });
+    reload();
+    STATE = null;
+    await todoAction("open");
+    STATE = FIXTURE_STATE;
+    renderModels();
+    if (meanwhile) type(meanwhile);
+    answered();
+    await new Promise(done => setTimeout(done));
+    readRepo = readAgain;
+    return sheet();
+  };
+  console.log("early for another repo", await openEarly());
+  console.log("typed while it was read", await openEarly("typed meanwhile"), "/", el("toast-undo").textContent);
+  yes = true;
+  await press();
+  console.log("offered back", sheet());
+  localStorage.setItem(COMPOSE_DRAFT_KEY, early);
+  reload();
+  await openCompose();
   const storeElsewhere = text => localStorage.setItem(COMPOSE_DRAFT_KEY,
     JSON.stringify({ ...storedIn(COMPOSE_DRAFT_KEY), [repoKey("new")]: { repo: null, ...composeDraft(), text } }));
   const sendElsewhere = () => {
@@ -6946,6 +6969,9 @@ expect_bar "draft after it null - /pr - - for this repo" "which leaves the new p
 expect_bar "card gone null - /pr - - a card, rewritten" "a card gone meanwhile gives its text back as a new prompt"
 expect_bar "emptied - /pr - - |" "an emptied prompt leaves no draft"
 expect_bar "before the first snapshot - /pr - - early" "a sheet opened before the first snapshot gets its draft with it"
+expect_bar "early for another repo acme-web /pr - - early" "and a draft for another repo waits until that repo is read"
+expect_bar "typed while it was read - /pr - - typed meanwhile / Open the prompt" "text typed meanwhile stays, and the draft it replaces is offered back"
+expect_bar "offered back acme-web /pr - - early" "for the repo it was written for"
 expect_bar "another tab newer elsewhere / newer elsewhere" "a newer draft from another tab replaces the text left in the closed sheet"
 expect_bar "landed late newest elsewhere / newest elsewhere / newest elsewhere" "and a file landing in that text does not replace the draft"
 expect_bar "reload held true true false true" "a reload waits while a prompt is being sent and while its toast offers it back"
