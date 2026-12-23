@@ -151,7 +151,7 @@ A converge run reports its verdict in its run record instead, as `READY` or `ADD
 
 ## `board.lock`
 
-A running board holds an exclusive `flock` on `board.lock` in its state directory for its whole life, and writes one JSON object into it:
+A running board holds an exclusive `flock` on `board.lock` in its state directory, and writes one JSON object into it:
 
 | Field | Type | Meaning |
 |-------|------|---------|
@@ -164,7 +164,7 @@ A running board holds an exclusive `flock` on `board.lock` in its state director
 | `launch_home` | string | The folder holding the `pullman` package the board was launched with, as an absolute resolved path. `pullman restart --from` leaves it, except that the repo's main checkout becomes the new launch code. Absent for a board running an older Pullman |
 | `repo` | string | The repo's `org/repo` on GitHub. Absent for a board without `[github]` |
 
-The lock decides whether a board runs, not the pid, since a pid left by a crash can be reused. To check, open the file and try a non-blocking exclusive `flock`. If it fails, a board holds it and the file's content is current. If it succeeds, no board runs: release it and ignore the content. `pullman locate --json` does this for you.
+The lock decides whether a board runs, not the pid, since a pid left by a crash can be reused. To check, open the file and try a non-blocking exclusive `flock`. If it fails, a board holds it and the file's content is current. If it succeeds, no board runs: release it and ignore the content. A board that restarts in place lets go of the lock for a moment, so ask again for a few seconds before you act on a missing board. `pullman locate --json` makes this check once and does not wait.
 
 The file is mode `0600` because the URL carries the token.
 
@@ -356,7 +356,7 @@ A successful check grants no authority to merge. Recheck after a wait and pin th
 
 ### `pullman locate`, `open` and `stop`
 
-`locate` prints the running board's URL, or with `--json` the content of `board.lock`. `open` opens the URL in a browser. `stop` sends the board `SIGTERM` and waits up to 10 seconds for it to release its lock.
+`locate` prints the running board's URL, or with `--json` the content of `board.lock`. `open` opens the URL in a browser. `stop` sends the board `SIGTERM` and waits up to 10 seconds for it to release its lock. `open` and `stop` look for a board for up to 5 seconds, so they find one that is restarting. `locate` answers at once, so ask it again.
 
 | Exit | Meaning |
 |------|---------|

@@ -719,8 +719,13 @@ def _problems(cfg: config.BoardConfig) -> dict[str, str]:
 # -- locate, open, stop -------------------------------------------------------
 
 
-def _running(args: argparse.Namespace) -> tuple[config.BoardConfig, dict] | int:
-    """Returns the config and the running board's lock, or the exit code to stop with."""
+def _running(
+    args: argparse.Namespace, gap_seconds: float = 0.0, *, need_url: bool = True
+) -> tuple[config.BoardConfig, dict] | int:
+    """Returns the config and the running board's lock, or the exit code to stop with.
+
+    Waits up to `gap_seconds` for a board that is mid-restart, and with `need_url` for its URL.
+    """
     try:
         cfg = config.load(args.config)
     except config.ConfigError as exc:
@@ -728,7 +733,8 @@ def _running(args: argparse.Namespace) -> tuple[config.BoardConfig, dict] | int:
         return 2
     state_dir = state_dir_of(cfg, args.state_dir)
     try:
-        held = state.holder(state_dir)
+        gap_ends = time.monotonic() + gap_seconds
+        held = await_board(state_dir, gap_ends, need_url=need_url) or state.holder(state_dir)
     except OSError as exc:
         _say(f"cannot read {state_dir / state.LOCK_FILE}: {exc}")
         return 2
@@ -759,7 +765,7 @@ def locate(args: argparse.Namespace) -> int:
 
 
 def open_board(args: argparse.Namespace) -> int:
-    found = _running(args)
+    found = _running(args, RESTART_GAP_SECONDS)
     if isinstance(found, int):
         return found
     url = _url(*found)
@@ -772,7 +778,7 @@ def open_board(args: argparse.Namespace) -> int:
 
 
 def stop(args: argparse.Namespace) -> int:
-    found = _running(args)
+    found = _running(args, RESTART_GAP_SECONDS, need_url=False)
     if isinstance(found, int):
         return found
     cfg, held = found
@@ -818,14 +824,14 @@ def restart_board(args: argparse.Namespace) -> int:
         if held is None:
             _say(f"no board named {cfg.name} is running, so there is nothing to restart")
             return NO_BOARD
-        ok, text = _post(held["url"], "/api/restart", body)
+        ok, text, _ = _post(held["url"], "/api/restart", body)
         reply = _reply(text)
         if not ok and (reply is None or reply.get("retry") is True):
             # Another restart got there first, and its exec drops a request still in flight
             # without a reply. Ask again once that one is back.
             held = await_board(state_dir, deadline, newer_than=held.get("started_at"))
             if held is not None:
-                ok, text = _post(held["url"], "/api/restart", body)
+                ok, text, _ = _post(held["url"], "/api/restart", body)
         if not ok:
             _say(f"the board refused to restart: {_reply_field(text, 'error') or text}")
             return 1
@@ -843,15 +849,18 @@ def restart_board(args: argparse.Namespace) -> int:
     return 0
 
 
-def await_board(state_dir: Path, deadline: float, newer_than: object = None) -> dict | None:
+def await_board(
+    state_dir: Path, deadline: float, newer_than: object = None, *, need_url: bool = True
+) -> dict | None:
     """Returns the board's lock once it serves, and started after `newer_than` when given.
 
+    Without `need_url`, a board that holds its lock but has no URL yet is returned too.
     Returns None at `deadline`.
     """
     while True:
         held = state.holder(state_dir)
         fresh = held is not None and held.get("started_at") != newer_than
-        if fresh and isinstance(held.get("url"), str) and held["url"]:
+        if fresh and (not need_url or (isinstance(held.get("url"), str) and held["url"])):
             return held
         if time.monotonic() >= deadline:
             return None
@@ -936,13 +945,19 @@ def _board_url(args: argparse.Namespace, root: Path) -> str | int:
     env_dir = os.environ.get(STATE_DIR_ENV)
     try:
         explicit = args.config or args.state_dir
-        held = state.holder(Path(env_dir)) if env_dir and not explicit else None
+        held = None
+        # A board that restarts itself holds no lock for a moment, then one without a URL.
+        if env_dir and not explicit:
+            gap_ends = time.monotonic() + RESTART_GAP_SECONDS
+            held = await_board(Path(env_dir), gap_ends) or state.holder(Path(env_dir))
         if held is not None and held.get("root") != str(todos.main_checkout(root).resolve()):
             held = None
         if held is None:
             cfg = config.load(args.config, cwd=root)
             state_dir = state_dir_of(cfg, args.state_dir)
-            held = state.holder(state_dir)
+            waited = not explicit and env_dir == str(state_dir.resolve())
+            gap_ends = time.monotonic() + (0 if waited else RESTART_GAP_SECONDS)
+            held = await_board(state_dir, gap_ends) or state.holder(state_dir)
             if held is None:
                 _say(
                     f"no board named {cfg.name} is running, so there is no board run to start "
@@ -1058,8 +1073,12 @@ def _trivial(args: argparse.Namespace, pr: str, root: Path, base: str) -> bool:
     return False
 
 
-def _post(url: str, route: str, body: dict) -> tuple[bool, str]:
-    """Posts `body` to the board's `route`. Returns whether it answered ok, and its reply."""
+def _post(url: str, route: str, body: dict) -> tuple[bool, str, bool]:
+    """Posts `body` to the board's `route`.
+
+    Returns whether it answered ok, its reply, and whether the board never took the request,
+    which makes it safe to send again.
+    """
     parts = urlsplit(url)
     token = (parse_qs(parts.query).get(server.TOKEN_PARAM) or [""])[0]
     req = urllib.request.Request(  # noqa: S310 - the board's own http URL
@@ -1070,18 +1089,20 @@ def _post(url: str, route: str, body: dict) -> tuple[bool, str]:
     )
     # The board listens on loopback, which a configured proxy cannot reach.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    untaken = False
     try:
         with opener.open(req, timeout=REQUEST_TIMEOUT_SECONDS) as res:
             text = res.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
         text = exc.read().decode("utf-8", "replace")
     except (urllib.error.URLError, OSError) as exc:
+        untaken = isinstance(getattr(exc, "reason", exc), ConnectionRefusedError)
         text = str(exc)
     try:
         ok = json.loads(text).get("ok") is True
     except (ValueError, AttributeError):
         ok = False
-    return ok, text
+    return ok, text, untaken
 
 
 def _post_session(url: str, pr: str, action: str, model: str | None = None) -> int:
@@ -1090,7 +1111,12 @@ def _post_session(url: str, pr: str, action: str, model: str | None = None) -> i
     body = {"pr": pr, "action": action, "attach": False, "from": sessions.own_session()}
     if model:
         body["model"] = model
-    ok, text = _post(url, "/api/session", body)
+    # A restart keeps the board's URL and token, so the same request works once it is back.
+    deadline = time.monotonic() + RESTART_GAP_SECONDS
+    ok, text, untaken = _post(url, "/api/session", body)
+    while untaken and time.monotonic() < deadline:
+        time.sleep(0.2)
+        ok, text, untaken = _post(url, "/api/session", body)
     if not ok:
         _say(f"the board refused to start it: {text}")
         return 1

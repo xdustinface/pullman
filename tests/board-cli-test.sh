@@ -573,6 +573,23 @@ out="$(in_repo locate)"
 out="$(in_repo stop)"
 [ $? = 0 ] && pass "and can still be stopped" || fail "stop while starting: $out"
 
+# A board that restarts holds no lock for a moment.
+rm -f "$T/opened"
+in_repo open >"$T/gap.out" &
+asked=$!
+sleep 1
+start_holder "$URL"
+wait "$asked" && [ "$(cat "$T/opened" 2>/dev/null)" = "$URL" ] && pass "open waits for a board that is mid-restart" ||
+    fail "open in the restart gap: $(cat "$T/gap.out")"
+in_repo stop >/dev/null
+began=$SECONDS
+in_repo stop >"$T/gap.out" &
+asked=$!
+sleep 1
+start_holder ""
+wait "$asked" && contains "stopped the board named rocket-app (pid $HOLDER)" <"$T/gap.out" &&
+    [ $((SECONDS - began)) -lt 5 ] && pass "and so does stop, without waiting for its URL" || fail "stop in the restart gap took $((SECONDS - began))s: $(cat "$T/gap.out")"
+
 section "a bare pullman still serves, and stop ends it"
 
 (cd "$LOCAL" && exec python3 "$BOARD" --no-open --port 0 >"$T/serve.log" 2>&1) &
@@ -746,10 +763,12 @@ branch_with 'seq 1 60 >>src/app.py'
 
 # Serves `/api/session` and holds the lock in <state dir> as a board does. Each post
 # is logged to $REQ_LOG, and answered with $T/req-reply ("<status> <json>") when it exists.
+# With URL_AFTER set, the lock gets its URL only after that many seconds.
 cat >"$T/fake-board.py" <<'PY'
-import http.server, json, pathlib, sys
+import http.server, json, os, pathlib, sys, threading
 from pullman import state
 state_dir, root, log, reply = (pathlib.Path(a) for a in sys.argv[1:5])
+url_after = float(os.environ.get("URL_AFTER") or 0)
 class Board(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -769,7 +788,10 @@ class Board(http.server.BaseHTTPRequestHandler):
         pass
 httpd = http.server.HTTPServer(("127.0.0.1", 0), Board)
 port = httpd.server_port
-state.hold(state_dir, "req", root, url=f"http://127.0.0.1:{port}/?t=tok{port}")
+url = f"http://127.0.0.1:{port}/?t=tok{port}"
+state.hold(state_dir, "req", root, url=None if url_after else url)
+if url_after:
+    threading.Timer(url_after, state.note_url, [url]).start()
 (state_dir / "port").write_text(str(port))
 httpd.serve_forever()
 PY
@@ -812,8 +834,19 @@ out="$(cd "$T" && pullman request converge --pr 7 --root "$T" 2>&1)"
 [ $? = 4 ] && printf '%s' "$out" | contains "no board config found" &&
     pass "a directory with no config finds no board" || fail "no config: $out"
 
+# Outlasts the wait on the empty state directory, so only a second wait finds the board.
+(cd "$WT" && PULLMAN_STATE_DIR="$T/no-such-dir" pullman request converge --pr 7 --dry-run >"$T/gap-env.out" 2>&1) &
+asked_env=$!
+sleep 5
+(cd "$WT" && pullman request converge --pr 7 --dry-run >"$T/gap.out" 2>&1) &
+asked=$!
+sleep 1
 fake_board "$PULLMAN_STATE_ROOT/req"
 MAIN_PORT="$BOARD_PORT"
+wait "$asked" && pass "a board that is back within seconds, as after a restart, is waited for" ||
+    fail "a board in the restart gap: $(cat "$T/gap.out")"
+wait "$asked_env" && pass "and also after a PULLMAN_STATE_DIR no board holds was waited on" ||
+    fail "a config board in the restart gap: $(cat "$T/gap-env.out")"
 req
 [ "$rc" = 0 ] && posted_to "$MAIN_PORT" && printf '%s' "$out" | contains "converge started on #7" &&
     pass "from a linked worktree, the config's board gets the button's request with its token" ||
@@ -842,6 +875,11 @@ SESSION_PORT="$BOARD_PORT"
 PULLMAN_STATE_DIR="$T/session-state" req
 [ "$rc" = 0 ] && posted_to "$SESSION_PORT" && pass "PULLMAN_STATE_DIR names the board ahead of the config" ||
     fail "PULLMAN_STATE_DIR: $rc $out $(cat "$REQ_LOG" 2>&1)"
+mkdir -p "$T/late-state"
+URL_AFTER=2 fake_board "$T/late-state"
+PULLMAN_STATE_DIR="$T/late-state" req
+[ "$rc" = 0 ] && posted_to "$BOARD_PORT" && pass "a PULLMAN_STATE_DIR board whose URL comes late is waited for" ||
+    fail "PULLMAN_STATE_DIR with a late URL: $rc $out"
 PULLMAN_STATE_DIR="$T/no-such-dir" req
 [ "$rc" = 0 ] && posted_to "$MAIN_PORT" && pass "a PULLMAN_STATE_DIR no board holds falls back to the config" ||
     fail "empty PULLMAN_STATE_DIR: $rc $out"
