@@ -416,6 +416,7 @@ class AskPane {
     this.sending = true;
     this.error = "";
     this.update(this.model);
+    PROMPTS_HELD++;
     try {
       const { session, questions } = await askRequest("send", {
         session: this.session, text, model: this.select.value,
@@ -439,6 +440,7 @@ class AskPane {
       this.error = err.message;
       if (!this.mounted) toast(this.error, null, true);
     } finally {
+      PROMPTS_HELD--;
       this.sending = false;
       if (this.mounted) this.update(this.model);
     }
