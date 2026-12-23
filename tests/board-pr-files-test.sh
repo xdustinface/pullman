@@ -998,7 +998,8 @@ console.log("crlf", JSON.stringify(selectedLine({ childNodes: [], closest: () =>
 const rows = parsePatch("@@ -1,2 +1,3 @@\n one\n-two\n+TWO\n+");
 const cells = html => [...html.matchAll(/<td class=\x22pvc[^>]*>(?:<button[^]*?<\/button>)?(<span class=\x22pvmk\x22>[^]*?)<\/td>/g)].map(m => m[1].replace(/<[^>]*>/g, ""));
 console.log("cells", JSON.stringify(cells(diffTable({ path: "a.txt", rows }, false, new Map()))));
-console.log("excerpt", JSON.stringify(cells(pvExcerpt([{ kind: "ctx", text: "one" }, { kind: "add", text: "TWO" }]))));
+const excerpt = pvExcerpt([{ kind: "ctx", text: "one" }, { kind: "add", text: "TWO" }, { kind: "add", text: "" }]);
+console.log("excerpt", JSON.stringify(cells(excerpt)), "blank line held open", excerpt.includes("</span><br></td>"));
 JS
 )
     WANT='mixed " one\n-two\n+\n+  three"
@@ -1018,7 +1019,7 @@ lines apart a,c
 selection started by a press quote a shift press quote after a click all a cancelled press all a right click all
 crlf {"text":"+one","changed":false,"from":0,"to":4}
 cells [" one","-two","+TWO","+"]
-excerpt [" one","+TWO"]'
+excerpt [" one","+TWO","+"] blank line held open true'
     if [ "$OUT" = "$WANT" ]; then
         pass "copied diff lines are their marks and code"
     else
