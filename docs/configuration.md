@@ -157,7 +157,7 @@ Keep branch protections on GitHub too. They apply to everyone, including people 
 
 ### `[github.review_bot]`
 
-A bot that reviews every pull request on GitHub, such as Manki. Converge follows this bot's review instead of running its own: it waits for the bot's check on the pushed head, fixes what holds the pull request up, and gates on CI. `pullman context` prints the table for converge to read.
+A bot that reviews every pull request on GitHub, such as Kestrel. Converge follows this bot's review instead of running its own: it waits for the bot's check on the pushed head, fixes what holds the pull request up, and gates on CI. `pullman context` prints the table for converge to read.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
