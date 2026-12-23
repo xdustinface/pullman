@@ -256,8 +256,8 @@ echo "== a link to another repo =="
 read -r -d '' OTHER_REPO_JS <<'JS'
 setInterval = () => 0;
 const GH = "https://github" + ".com";
-STATE = { project: { repo: "acme/rocket" }, features: { github: true }, pulls: [{ number: 7 }] };
-HOST_BOARDS = makeFixture(false).host_boards.concat({ name: "rocket-copy", repo: "acme/rocket", running: true });
+STATE = { project: { repo: "mintkite/rocket" }, features: { github: true }, pulls: [{ number: 7 }] };
+HOST_BOARDS = makeFixture(false).host_boards.concat({ name: "rocket-copy", repo: "mintkite/rocket", running: true });
 let went = [];
 openRepo = (name, hash) => went.push(`${name} ${hash}`);
 openPRView = number => went.push(`here pr=${number}`);
@@ -277,46 +277,46 @@ function follow(text, state, keys = {}) {
   return kept ? went.join() : `GitHub${went.join()}`;
 }
 const print = (url, ev) => { went = []; REFS.clear(); openTranscriptLink(url, ev); return went.join(); };
-const url = path => `${GH}/acme/acme-web/${path}`;
+const url = path => `${GH}/oatandrye/shop/${path}`;
 if (HOSTED) {
-  console.log("pr", follow("acme/acme-web#3", "open"), follow("acme/acme-web#3", "merged"));
-  console.log("issue", follow("acme/acme-web#3", "issue_open"), follow(url("pull/3"), "issue_completed"));
+  console.log("pr", follow("oatandrye/shop#3", "open"), follow("oatandrye/shop#3", "merged"));
+  console.log("issue", follow("oatandrye/shop#3", "issue_open"), follow(url("pull/3"), "issue_completed"));
   console.log("url", follow(url("pull/3")), follow(url("pull/3/")), follow(`[the fix](${url("pull/3")})`));
   console.log("names", follow("Lumen-Labs/Rocket#4", "draft"));
   console.log("stopped", follow("tinker/sandbox#5", "open"));
-  console.log("unknown", follow("acme/acme-web#3"), follow("acme/acme-web#3", null));
-  console.log("no board", follow("acme/old-site#3", "open"), follow("acme/nowhere#3", "open"));
+  console.log("unknown", follow("oatandrye/shop#3"), follow("oatandrye/shop#3", null));
+  console.log("no board", follow("mintkite/old-site#3", "open"), follow("mintkite/nowhere#3", "open"));
   console.log("part", ["#issuecomment-1", "#discussion_r1", "/files"].map(part => follow(url(`pull/3${part}`), "open")).join(" "));
   console.log("keys", [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]
-    .map(keys => follow("acme/acme-web#3", "open", keys)).join(" "));
-  console.log("own", follow("acme/rocket#7"), follow(`${GH}/acme/rocket/pull/70`), print(`${GH}/acme/rocket/pull/70`));
+    .map(keys => follow("oatandrye/shop#3", "open", keys)).join(" "));
+  console.log("own", follow("mintkite/rocket#7"), follow(`${GH}/mintkite/rocket/pull/70`), print(`${GH}/mintkite/rocket/pull/70`));
   console.log("printed", print(url("pull/3")), print(url("issues/3")));
   console.log("printed keys", [{}, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true },
     { button: 1 }, { button: 2 }]
     .map(keys => print(url("pull/3"), keys)).join(" "));
-  console.log("printed out", print(url("pull/3/files")), print(`${GH}/acme/old-site/pull/3`), print("javascript:alert(1)") || "-");
+  console.log("printed out", print(url("pull/3/files")), print(`${GH}/mintkite/old-site/pull/3`), print("javascript:alert(1)") || "-");
 } else {
-  console.log("alone", follow("acme/acme-web#3", "open"), print(url("pull/3")));
+  console.log("alone", follow("oatandrye/shop#3", "open"), print(url("pull/3")));
 }
 JS
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page cannot be driven"
 else
     out=$(printf '%s' "$OTHER_REPO_JS" | page_js - --search 'b/rocket/' 2>&1)
-    WEB="https://github.com/acme/acme-web"
-    expect "pr acme-web pr=3 acme-web pr=3" "a pull request opens in its repo's board"
-    expect "issue acme-web issue=3 acme-web issue=3" "so does an issue, whatever its address says"
-    expect "url acme-web pr=3 acme-web pr=3 acme-web pr=3" "a pull request's address is enough without a status"
+    WEB="https://github.com/oatandrye/shop"
+    expect "pr shop pr=3 shop pr=3" "a pull request opens in its repo's board"
+    expect "issue shop issue=3 shop issue=3" "so does an issue, whatever its address says"
+    expect "url shop pr=3 shop pr=3 shop pr=3" "a pull request's address is enough without a status"
     expect "names rocket-lumen pr=4" "the board is found by its repo on GitHub, not by its name"
     expect "stopped sandbox pr=5" "a stopped board is opened too"
     expect "unknown GitHub GitHub" "a mention not known to be either goes to GitHub"
     expect "no board GitHub GitHub" "so does one of a repo hidden from the bar or without a board"
     expect "part GitHub GitHub GitHub" "and a link to a comment or a page under it"
     expect "keys GitHub GitHub GitHub GitHub GitHub" "and a click asking for a new tab"
-    expect "own here pr=7 GitHub browser https://github.com/acme/rocket/pull/70" "this repo's own links never open its other board"
-    expect "printed acme-web pr=3 acme-web issue=3" "a link in a terminal opens there as its address says"
-    expect "printed keys acme-web pr=3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3" "a modifier key or another button on one goes to the browser"
-    expect "printed out browser $WEB/pull/3/files browser https://github.com/acme/old-site/pull/3 -" "any other goes to the browser"
+    expect "own here pr=7 GitHub browser https://github.com/mintkite/rocket/pull/70" "this repo's own links never open its other board"
+    expect "printed shop pr=3 shop issue=3" "a link in a terminal opens there as its address says"
+    expect "printed keys shop pr=3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3" "a modifier key or another button on one goes to the browser"
+    expect "printed out browser $WEB/pull/3/files browser https://github.com/mintkite/old-site/pull/3 -" "any other goes to the browser"
     out=$(printf '%s' "$OTHER_REPO_JS" | page_js - 2>&1)
     expect "alone GitHub browser $WEB/pull/3" "a board without the host leaves them all to GitHub"
 fi

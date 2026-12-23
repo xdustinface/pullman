@@ -502,7 +502,7 @@ fetch = async url => {
 const settle = () => new Promise(done => setTimeout(done, 0));
 const checks = () => el("pv-checks-list").innerHTML;
 (async () => {
-  const preview = ghOverviewHTML({ pull: true, number: 1645, state: "open", url: "https://github.com/acme/rocket/pull/1645" });
+  const preview = ghOverviewHTML({ pull: true, number: 1645, state: "open", url: "https://github.com/mintkite/rocket/pull/1645" });
   const reviewOpen = preview.match(/data-review-open="(\d+)"/)[1];
   const target = { closest: sel => sel === "[data-review-open]" ? { dataset: { reviewOpen } } : null };
   document.listeners.click.find(fn => String(fn).includes("openMention"))({ target, stopPropagation() {} });
@@ -634,8 +634,8 @@ const checks = () => el("pv-checks-list").innerHTML;
   await settle();
   console.log("revisit", el("pv-count-commits").textContent, el("pv-count-files").textContent, !PR_FILES.error);
   openPRView = n => console.log("mention", n);
-  knowRef("acme/rocket#800", "open");
-  openMention({ target: { closest: () => ({ dataset: { ref: "acme/rocket#800", mention: "800" } }) }, preventDefault() {} });
+  knowRef("mintkite/rocket#800", "open");
+  openMention({ target: { closest: () => ({ dataset: { ref: "mintkite/rocket#800", mention: "800" } }) }, preventDefault() {} });
 })().catch(e => console.log("ERR", e.stack));
 JS
 )
@@ -686,13 +686,13 @@ openPRView = n => opened.push(String(n));
 openViewForHash = h => opened.push(h);
 toast = text => said.push(text);
 for (const key in FIXTURE_STATE.refs) knowRef(key, FIXTURE_STATE.refs[key]);
-for (const n of [416, 366, 362]) knowRef(`acme/rocket#${n}`, "merged");
-const mention = n => openMention({ target: { closest: () => ({ dataset: { ref: `acme/rocket#${n}`, mention: String(n) }, hash: "" }) }, preventDefault() {} });
+for (const n of [416, 366, 362]) knowRef(`mintkite/rocket#${n}`, "merged");
+const mention = n => openMention({ target: { closest: () => ({ dataset: { ref: `mintkite/rocket#${n}`, mention: String(n) }, hash: "" }) }, preventDefault() {} });
 console.log("mentions", ...[371, 355, 366, 362].map(mention), mention(416), opened.join());
 for (const n of [371, 416]) openBoardLink(`http://${location.hostname}:${location.port}/#pr=${n}`);
 console.log("links", opened.join(), said.join());
 // Every pull request the sample data opens in the board has something to show.
-const dead = Object.entries(FIXTURE_STATE.refs).filter(([key, state]) => key.startsWith("acme/rocket#") && !state.startsWith("issue"))
+const dead = Object.entries(FIXTURE_STATE.refs).filter(([key, state]) => key.startsWith("mintkite/rocket#") && !state.startsWith("issue"))
   .map(([key]) => key.split("#")[1]).filter(n => mention(n) && !prByNumber(n) && !FIXTURE_STATE.pr_detail[n]);
 console.log("dead", dead.length);
 JS

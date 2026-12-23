@@ -119,9 +119,6 @@ def open_screen(browser: Browser, address: str, screen: Screen, theme: str, scal
     )
     page.set_default_timeout(5000)
     page.on("pageerror", lambda error: print(f"  {error}", flush=True))
-    # The app's own sample data belongs to another owner.
-    fixture = (APP / "js/fixture.js").read_text().replace("acme/", "mintkite/")
-    page.route("**/js/fixture.js", lambda route: route.fulfill(body=fixture))
     query, _, view = screen.query.partition("#")
     page.goto(f"{address}{QUERY}&pin={theme}{query}{'#' + view if view else ''}")
     page.wait_for_selector("#deck:not([hidden])")

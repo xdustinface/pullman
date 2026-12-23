@@ -2046,7 +2046,7 @@ renderWork();
 const sum = /wsum[^]*?2 merged[^]*?1 closed/;
 console.log("folded", prs("6f708192a3b4"), sum.test(row("6f708192a3b4")));
 todoAction("workprs", "6f708192a3b4");
-console.log("unfolded", prs("6f708192a3b4"), row("6f708192a3b4").includes("github.com/acme/rocket/pull/366"));
+console.log("unfolded", prs("6f708192a3b4"), row("6f708192a3b4").includes("github.com/mintkite/rocket/pull/366"));
 todoAction("workprs", "6f708192a3b4");
 console.log("again", prs("6f708192a3b4"));
 STATE.todos.find(t => t.id === "6f708192a3b4").pinned = false;

@@ -115,7 +115,7 @@ Set the rules in the trusted checkout or its personal config. For example, a pro
 
 ```toml
 [github]
-repo = "acme/rocket"
+repo = "mintkite/rocket"
 required_checks = ["lint", "test"]
 required_approvers = ["review-helper[bot]"]
 ```
@@ -123,7 +123,7 @@ required_approvers = ["review-helper[bot]"]
 The queue shows which reviewers still need to approve the current commit. The board checks both lists live when you press **Merge**. The merge skill runs the same check again immediately before merging. To see what is missing, run this from the main checkout with the full head SHA.
 
 ```bash
-pullman merge-check --repo acme/rocket --pr 42 --head "$sha" --json
+pullman merge-check --repo mintkite/rocket --pr 42 --head "$sha" --json
 ```
 
 Exit 0 means GitHub reports an open, mergeable, non-draft PR, the head still matches and all requirements passed. Exit 1 means blocked or unreadable. Exit 2 means a configuration or usage error. The command never merges. A caller must still pin the checked SHA with `gh pr merge --match-head-commit`.

@@ -14,7 +14,7 @@ function makeFixture(calm) {
 
   const project = {
     name: "rocket", root: "/Users/dev/repo", config: "/Users/dev/repo/.pullman.toml",
-    repo: "acme/rocket", can_write: true, trunk: "main", trunk_patterns: [],
+    repo: "mintkite/rocket", can_write: true, trunk: "main", trunk_patterns: [],
     accent: { day: null, night: null },
     theme: { day: {}, night: {} },
     sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" },
@@ -164,7 +164,7 @@ function makeFixture(calm) {
       mode: "system", palette: "pullman", keys: {}, session_view: "agent", filing: "on", coordinator_merge: true,
       // Only a host makes the settings shared, and says where each came from.
       ...(HOSTED ? { shared: ["mode", "keys", "editor", "model", "effort", "session_view"], moved: {
-        model: { from: "rocket", others: { "acme-web": "haiku" } },
+        model: { from: "rocket", others: { shop: "haiku" } },
         mode: { from: null, others: { cursors: "night" } } } } : {}),
       categories: [{ id: "a1b2c3", name: "Billing", note: "Invoices and payments" }, { id: "b2c3d4", name: "Public API", note: "" },
         { id: "c3d4e5", name: "Docs", note: "" }, { id: "d4e5f6", name: "Desktop", note: "" }],
@@ -219,7 +219,7 @@ function makeFixture(calm) {
         { label: "browser", value: calm ? "green" : "red", tone: calm ? "ok" : "bad",
           detail: calm ? "at 9f8e7d6c5b" : "at 9f8e7d6c5b · checkout.spec timed out", at: ago(h(7)) },
       ],
-      link: { url: "https://ci.example.com/acme/rocket/nightly", label: "Open the nightly run" },
+      link: { url: "https://ci.example.com/mintkite/rocket/nightly", label: "Open the nightly run" },
     } }),
     trunk_red: panelOf("trunk_red", "main red", {
       trunk: "main", lead_enabled: true, supervisor: { lead: "working" },
@@ -396,7 +396,7 @@ function makeFixture(calm) {
           trunk_ref: "origin/main", ahead_behind_error: null, cleanliness_pending: 0,
         }),
         github: panelOf("github", "merge queue", {
-          repo: "acme/rocket", trunk: "main", count: 3, loading: false, stale_days: 30, behind_warn: 25,
+          repo: "mintkite/rocket", trunk: "main", count: 3, loading: false, stale_days: 30, behind_warn: 25,
         }, { ttl: 120, ts: ago(20) }),
       },
       summary: { ready: [412, 409] },
@@ -699,7 +699,7 @@ function makeFixture(calm) {
         trunk_ref: "origin/main", ahead_behind_error: null, cleanliness_pending: 3,
       }),
       github: panelOf("github", "merge queue", {
-        repo: "acme/rocket", trunk: "main", count: 10, loading: false, stale_days: 30, behind_warn: 25,
+        repo: "mintkite/rocket", trunk: "main", count: 10, loading: false, stale_days: 30, behind_warn: 25,
       }, { ttl: 120, ts: ago(310), stale: true, ok: false,
            error: "gh pr list: HTTP 401: Bad credentials" }),
     },
@@ -718,20 +718,20 @@ function makeFixture(calm) {
     ],
     // What a host's `/host/api/boards` would answer, with `?hosted=1`.
     host_boards: [
-      { name: "acme-web", root: "/src/acme-web", repo: "acme/acme-web", running: true },
+      { name: "shop", root: "/src/shop", repo: "oatandrye/shop", running: true },
       { name: "cursors", root: "/src/cursors", repo: "upstream/cursors", running: true },
-      { name: "rocket", root: "/src/rocket", repo: "acme/rocket", running: true },
+      { name: "rocket", root: "/src/rocket", repo: "mintkite/rocket", running: true },
       { name: "sandbox", root: "/src/sandbox", repo: "tinker/sandbox", running: false },
       // Another org's repo of the same name.
       { name: "rocket-lumen", root: "/src/lumen/rocket", repo: "lumen-labs/rocket", running: true },
-      { name: "old-site", root: "/src/old-site", repo: "acme/old-site", running: false, hidden: true },
+      { name: "old-site", root: "/src/old-site", repo: "mintkite/old-site", running: false, hidden: true },
     ],
     // What the other repos' `/api/state` and `/api/workflow` would answer through the host.
     host_repos: {
-      "acme-web": {
-        state: { project: { trunk: "main", repo: "acme/acme-web", work_prefix: "/pr " }, features: {}, pulls: [], todos: [
-          { id: "aw1", title: "Move the pricing page to the new grid", session: "acme-web-work-aw1" },
-          { id: "aw2", title: "Send receipts from the new template", session: "acme-web-work-aw2", running: true }],
+      shop: {
+        state: { project: { trunk: "main", repo: "oatandrye/shop", work_prefix: "/pr " }, features: {}, pulls: [], todos: [
+          { id: "aw1", title: "Move the pricing page to the new grid", session: "shop-work-aw1" },
+          { id: "aw2", title: "Send receipts from the new template", session: "shop-work-aw2", running: true }],
           settings: { palette: "umber", prompts: "on", work_view: { by: "category", show: {} }, categories: [{ id: "c1", name: "Checkout", note: "" }] } },
         workflow: { work_choosing: { aw1: { kind: "question", at: ago(m(6)),
           text: "Should the old pricing URL redirect, or answer 410?" } },
@@ -751,20 +751,20 @@ function makeFixture(calm) {
     },
     // What `/api/refs` would answer, one of each status.
     refs: {
-      "acme/rocket#398": "issue_open", "acme/rocket#371": "merged", "acme/rocket#355": "closed",
-      "acme/rocket-web#88": "draft", "upstream/cursors#77": "issue_skipped", "upstream/cursors#64": "issue_completed",
+      "mintkite/rocket#398": "issue_open", "mintkite/rocket#371": "merged", "mintkite/rocket#355": "closed",
+      "mintkite/rocket-web#88": "draft", "upstream/cursors#77": "issue_skipped", "upstream/cursors#64": "issue_completed",
     },
     // What `/api/ref` would answer for the popup on a mention. #355 stands for GitHub not answering.
     ref_cards: {
-      "acme/rocket#398": { author: "erin", repo: "acme/rocket", state: "issue_open", title: "Search returns every match in one response", event: "opened", at: ago(h(50)),
+      "mintkite/rocket#398": { author: "erin", repo: "mintkite/rocket", state: "issue_open", title: "Search returns every match in one response", event: "opened", at: ago(h(50)),
         opening: "A broad query such as <code>a</code> returns every match at once, and the page freezes while it draws them.", labels: ["bug", "api"], comments: 3 },
-      "acme/rocket#371": { author: "alice", repo: "acme/rocket", state: "merged", title: "feat(export): page through large exports", event: "merged", at: ago(h(30)),
+      "mintkite/rocket#371": { author: "alice", repo: "mintkite/rocket", state: "merged", title: "feat(export): page through large exports", event: "merged", at: ago(h(30)),
         opening: "An export of a large account used to time out. It is now read a page at a time, with the same cursor the search endpoint takes.",
         head: "feat/export-pages", base: "main", labels: [], additions: 212, deletions: 48, check_list: [] },
-      "acme/rocket#431": { author: "bob-k", repo: "acme/rocket", state: "open", title: "fix(sync): retry a stalled header download", event: "opened", at: ago(h(3)),
+      "mintkite/rocket#431": { author: "bob-k", repo: "mintkite/rocket", state: "open", title: "fix(sync): retry a stalled header download", event: "opened", at: ago(h(3)),
         opening: "A peer that sends no header for 30 seconds is dropped, and its request goes to the next one, up to three tries.",
         head: "fix/header-retry", base: "main", labels: ["sync"], additions: 96, deletions: 14, check_list: [] },
-      "acme/rocket-web#88": { author: "renovate", bot: true, repo: "acme/rocket-web", state: "draft", title: "feat: load search results as you scroll", event: "opened", at: ago(h(5)), opening: "",
+      "mintkite/rocket-web#88": { author: "renovate", bot: true, repo: "mintkite/rocket-web", state: "draft", title: "feat: load search results as you scroll", event: "opened", at: ago(h(5)), opening: "",
         head: "renovate:feat/load-search-results-while-scrolling-the-page", base: "release/2.4", labels: ["frontend"], additions: 1204, deletions: 77, check_list: [{ state: "failed" }, { state: "passed" }, { state: "running" }] },
       "upstream/cursors#77": { author: "kim", repo: "upstream/cursors", state: "issue_skipped", title: "Support signed cursors", event: "closed", at: ago(h(400)),
         opening: "It would help to sign a cursor, so a client cannot change it.", labels: [], comments: 1 },
@@ -796,20 +796,20 @@ function makeFixture(calm) {
           { author: "manki-review", bot: true, state: "COMMENTED" },
           { author: "carol", bot: false, state: "REQUESTED" },
         ],
-        issues: [{ number: "398", url: "https://github.com/acme/rocket/issues/398", title: "Search returns every match in one response" }],
+        issues: [{ number: "398", url: "https://github.com/mintkite/rocket/issues/398", title: "Search returns every match in one response" }],
         timeline: [
           { kind: "commit", sha: "5a2c8e4b6d1f3a5c7e9b0d2f4a6c8e0b1d3f5a7c", subject: "feat(api): paginate the search endpoint",
             author: "dev", checks: "passed", at: ago(h(5) + m(40)) },
           { kind: "review_requested", author: "dev", bot: false, who: "alice", at: ago(h(5) + m(38)) },
           { kind: "comment", author: "codecov", bot: true, at: ago(h(5) + m(30)),
-            id: "C1", digest: "c1", url: "https://github.com/acme/rocket/pull/412#issuecomment-1", can: ["hide", "react"], reactions: [{ content: "THUMBS_UP", count: 2, mine: true }, { content: "EYES", count: 1, mine: false }], html: `<p>Patch coverage is <strong>94.2%</strong>. ⚠️ 3 lines are not covered.</p>
+            id: "C1", digest: "c1", url: "https://github.com/mintkite/rocket/pull/412#issuecomment-1", can: ["hide", "react"], reactions: [{ content: "THUMBS_UP", count: 2, mine: true }, { content: "EYES", count: 1, mine: false }], html: `<p>Patch coverage is <strong>94.2%</strong>. ⚠️ 3 lines are not covered.</p>
 <table><thead><tr><th>File</th><th align="right">Patch</th></tr></thead><tbody>
 <tr><td><code>src/api/search.rs</code></td><td align="right">88.0%</td></tr>
 <tr><td><code>src/api/cursor.rs</code></td><td align="right">100.0%</td></tr></tbody></table>
 <details><summary><strong>Coverage diff</strong></summary>
 <div><pre><span class="gh-pl-md">- Coverage   88.52%</span>\n<span class="gh-pl-mi1">+ Coverage   88.91%</span></pre></div></details>` },
           { kind: "comment", author: "github-actions", bot: true, at: ago(h(5) + m(20)),
-            id: "C2", digest: "c2", url: "https://github.com/acme/rocket/pull/412#issuecomment-2", can: ["hide", "react"], reactions: [], html: `<p>The slow tests do not run on every push. Start them here:</p>
+            id: "C2", digest: "c2", url: "https://github.com/mintkite/rocket/pull/412#issuecomment-2", can: ["hide", "react"], reactions: [], html: `<p>The slow tests do not run on every push. Start them here:</p>
 <ul class="gh-contains-task-list">
 <li class="gh-task-list-item"><input type="checkbox" aria-label="Task" data-ghtask="0"> <strong>Run them once</strong> on the current commit</li>
 <li class="gh-task-list-item"><input type="checkbox" aria-label="Task" checked data-ghtask="1"> <strong>Run them on every push</strong>, starting now</li>
@@ -847,8 +847,8 @@ function makeFixture(calm) {
 </tbody></table></div><div></div></div>` },
             ] },
           { kind: "comment", author: "dev", bot: false, at: ago(h(4) + m(5)),
-            body: "Thanks. The clamp is in. The cursor stays readable for now, see #398. #371 does the same for exports, and [#355](https://github.com/acme/rocket/pull/355) was the first try. "
-            + "The client side is acme/rocket-web#88, waiting on upstream/cursors#77 and https://github.com/upstream/cursors/issues/64#issuecomment-1." },
+            body: "Thanks. The clamp is in. The cursor stays readable for now, see #398. #371 does the same for exports, and [#355](https://github.com/mintkite/rocket/pull/355) was the first try. "
+            + "The client side is mintkite/rocket-web#88, waiting on upstream/cursors#77 and https://github.com/upstream/cursors/issues/64#issuecomment-1." },
           { kind: "force_pushed", author: "dev", bot: false, before: "1f0e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
             after: "7b3d9f1e5a2c4b6d8e0f1a2b3c4d5e6f7a8b9c0d", at: ago(h(3) + m(10)) },
           { kind: "commit", sha: "7b3d9f1e5a2c4b6d8e0f1a2b3c4d5e6f7a8b9c0d", subject: "test(api): page through a large result",
@@ -890,7 +890,7 @@ function makeFixture(calm) {
           { kind: "thread", id: "WT1", review: "W1", path: "web/src/sidebar.ts", line: 18, side: "RIGHT",
             resolved: true, outdated: true, at: ago(d(1) + h(8)), excerpt: [],
             comments: [
-              { author: "manki-review", bot: true, at: ago(d(1) + h(8)), url: "https://github.com/acme/rocket/pull/409#discussion_r1", body: "**Blocker** · Correctness\n\n**A width of 0 hides the sidebar for good**\n\nClamp it to the smallest width." },
+              { author: "manki-review", bot: true, at: ago(d(1) + h(8)), url: "https://github.com/mintkite/rocket/pull/409#discussion_r1", body: "**Blocker** · Correctness\n\n**A width of 0 hides the sidebar for good**\n\nClamp it to the smallest width." },
               { author: "dev", bot: false, at: ago(d(1) + h(3)), body: "Clamped." },
             ] },
           { kind: "thread", id: "WT2", review: "W1", path: "web/src/sidebar.ts", line: 31, side: "RIGHT",
@@ -904,7 +904,7 @@ function makeFixture(calm) {
             author: "dev", checks: "passed", at: ago(d(1) + h(1)) },
           { kind: "review", id: "W2", author: "manki-review", bot: true, state: "APPROVED", at: ago(d(1)),
             body: "**Approved.** 1 suggestion is still open, and it does not block.\n\n"
-              + "The blocker is fixed ([view thread](https://github.com/acme/rocket/pull/409#discussion_r1))." },
+              + "The blocker is fixed ([view thread](https://github.com/mintkite/rocket/pull/409#discussion_r1))." },
         ],
       },
     },
@@ -1075,8 +1075,8 @@ function makeAgentFixture(agent) {
   say(46, "Plan: stamp each request with when it was sent, mark a peer stalled after `STALL_TIMEOUT`, and hand its request to the next peer. After three tries the sync reports an error.", "commentary");
   edit(150, [headers, peer, tests]);
   command(300, "cargo test --lib header_sync", testOk.replace("0.21s", "31.40s"), 34);
-  command(120, "git push -u origin fix/header-retry", "To github.com:acme/rocket.git\n * [new branch]      fix/header-retry -> fix/header-retry", 2.1);
-  command(50, "gh pr create --fill --base main", "https://github.com/acme/rocket/pull/431", 3.3);
+  command(120, "git push -u origin fix/header-retry", "To github.com:mintkite/rocket.git\n * [new branch]      fix/header-retry -> fix/header-retry", 2.1);
+  command(50, "gh pr create --fill --base main", "https://github.com/mintkite/rocket/pull/431", 3.3);
   say(28, "Opened #431: a stalled peer is dropped after 30s and the request moves on, up to three tries.", "final_answer");
   end(t1 + 760, 1.92, 41000);
 
@@ -1085,7 +1085,7 @@ function makeAgentFixture(agent) {
   read(4, headers);
   edit(74, [headers]);
   command(41, "cargo test --lib header_sync", testOk.replace("0.21s", "31.52s"), 33.8);
-  command(13, "git push", "To github.com:acme/rocket.git\n   a41d77e..6c1e0a2  fix/header-retry -> fix/header-retry", 1.9);
+  command(13, "git push", "To github.com:mintkite/rocket.git\n   a41d77e..6c1e0a2  fix/header-retry -> fix/header-retry", 1.9);
   say(17, "Retries now back off. Pushed as `6c1e0a2`.\n\n| Try | Asks | Wait before it |\n|---|---|---:|\n"
     + "| 1 | The **next** peer | 1s |\n| 2 | The one after | 2s |\n| 3 | Any peer left in `peer.rs` | 4s |\n\nAfter the third the sync reports an error.", "final_answer");
   end(t2 + 185, 0.58, 52000);
@@ -1436,11 +1436,11 @@ function fixtureIssues(ago) {
   const epics = { 394: "epic: searchable archive for every account", 350: "epic: every record scoped to a tenant" };
   const pulls = { 412: "feat(api): paginate the search endpoint", 415: "feat(web): invoice export — part 2, CSV rows" };
   const row = ([number, title, labels, milestone, comments, updated, created, extra = {}]) => ({
-    number, title, url: `https://github.com/acme/rocket/issues/${number}`, state: extra.state || "issue_open",
+    number, title, url: `https://github.com/mintkite/rocket/issues/${number}`, state: extra.state || "issue_open",
     author: extra.author || "dev", bot: false, created: ago(created), updated: ago(updated), closed: extra.state ? ago(updated) : null,
     labels: labels.map(name => ({ name, color: FIXTURE_LABELS[name] })), milestone, comments, parts: extra.parts || null,
     parent: extra.parent ? { number: extra.parent, title: epics[extra.parent] } : null,
-    pull: extra.pull ? { number: extra.pull, title: pulls[extra.pull], url: `https://github.com/acme/rocket/pull/${extra.pull}`, state: "open" } : null,
+    pull: extra.pull ? { number: extra.pull, title: pulls[extra.pull], url: `https://github.com/mintkite/rocket/pull/${extra.pull}`, state: "open" } : null,
   });
   const issues = [
     [394, epics[394], ["epic", "priority: high"], "v2.3", 9, 2 * H, 61 * D, { parts: [2, 5] }],
@@ -1473,7 +1473,7 @@ function fixtureIssues(ago) {
 /* What `/api/issue` would add to the row, for the one issue with a whole conversation. */
 function fixtureIssueDetails(ago) {
   const H = 3600, D = 86400;
-  const ref = (number, title, state, kind = "issues") => ({ number, title, state, url: `https://github.com/acme/rocket/${kind}/${number}` });
+  const ref = (number, title, state, kind = "issues") => ({ number, title, state, url: `https://github.com/mintkite/rocket/${kind}/${number}` });
   return {
     398: {
       // As GitHub renders it, so the task boxes are real ones.
@@ -1524,7 +1524,7 @@ function agentFixtureReply(view, cmd) {
     if (r.kind === "command") {
       const yes = cmd.decision === "accept" || cmd.decision === "accept_session";
       ev("tool.end", Object.assign({ turn: r.turn, item: r.item, kind: r.kind, title: r.title, status: yes ? "completed" : "declined" },
-        yes ? { exit_code: 0, output: "To github.com:acme/rocket.git\n   6c1e0a2..9b3f4d7  fix/header-retry -> fix/header-retry" } : {}));
+        yes ? { exit_code: 0, output: "To github.com:mintkite/rocket.git\n   6c1e0a2..9b3f4d7  fix/header-retry -> fix/header-retry" } : {}));
     }
     const left = open();
     if (cmd.decision === "cancel") stop();

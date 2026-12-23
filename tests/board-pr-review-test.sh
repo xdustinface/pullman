@@ -296,7 +296,7 @@ const under = mark => {
   console.log("pending", under("mind this"), />Pending</.test(text()), text().includes('title="Pending comments">1<'), posts.length, toasts.join());
   // What a reload finds is what the browser stores.
   const stored = JSON.parse(localStorage.getItem("board.pendingreviews"));
-  console.log("stored", Object.keys(stored).join(), stored["acme/rocket#412"].head, stored["acme/rocket#412"].comments[0].body);
+  console.log("stored", Object.keys(stored).join(), stored["mintkite/rocket#412"].head, stored["mintkite/rocket#412"].comments[0].body);
   await press({ pvr: "compose", ...line });
   console.log("review on", text().includes(">Add review comment<"));
 
@@ -430,11 +430,11 @@ JS
     expect "plus true true" "each side of a line can be commented on"
     expect "box 3/3 3/3" "the + opens a box under its line"
     expect "pending 3/3 true true 0 bad: Write the comment first." "a review comment waits under its line and posts nothing, and an empty one is refused"
-    expect "stored acme/rocket#412 aaaaaaa1 mind this <b>" "the review in progress is stored per repo and pull request with its push"
+    expect "stored mintkite/rocket#412 aaaaaaa1 mind this <b>" "the review in progress is stored per repo and pull request with its push"
     expect "review on true" "a second comment joins the review"
     expect 'single ["/api/pr/line-comment",{"pr":"412","head":"aaaaaaa1","path":"a.rs","line":3,"side":"RIGHT","body":"single"}]' "a single comment posts at once"
     expect "refused bad: GitHub did not post the comment: gh is down true" "a refusal says why and keeps the text in its box"
-    expect 'draft {"acme/rocket#line:412:a.rs:RIGHT:3":"single"}' "unsent text is stored per repo, so a reload keeps it"
+    expect 'draft {"mintkite/rocket#line:412:a.rs:RIGHT:3":"single"}' "unsent text is stored per repo, so a reload keeps it"
     expect "once 2 true" "a second press while it posts sends nothing"
     expect "posted false 0 {}" "the box closes once GitHub took it, and its text is forgotten"
     expect "old push true true" "after a push, a pending comment and an open box name the push they were written on"
@@ -479,7 +479,7 @@ toast = (text, undo, bad) => toasts.push(`${bad ? "bad: " : ""}${text}`);
 copySelection = (text, name) => copied.push(`${name} ${text}`);
 let confirmed = false;
 askConfirm = async text => { asked.push(text); return confirmed; };
-const mine = { kind: "comment", author: "me", bot: false, at: 1, id: "C1", url: "https://github.com/acme/rocket/pull/412#issuecomment-1",
+const mine = { kind: "comment", author: "me", bot: false, at: 1, id: "C1", url: "https://github.com/mintkite/rocket/pull/412#issuecomment-1",
   digest: "d1", html: "<p>first try</p>", body: "first try", can: ["edit", "delete", "hide"], hidden: null };
 const spam = { kind: "comment", author: "bot", bot: true, at: 2, id: "C2", url: "u2", digest: "d2", html: "<p>buy now</p>", can: ["hide"], hidden: "spam" };
 const theirs = { author: "ann", bot: false, at: 3, id: "N1", url: "u3", digest: "d3", html: "<p>on a line</p>", can: [], hidden: null };
@@ -784,7 +784,7 @@ const said = (author, bot = false) => ({ kind: "comment", author, bot });
   console.log("typed on", rows());
   for (const [text, key] of [["(@an| now", "Enter"], ["@a|nx!", "Tab"]]) {
     await type(text);
-    console.log("took", press(key), JSON.stringify(box.value), box.selectionStart, rows(), REVIEW_DRAFTS.get("acme/rocket#new:7") === box.value);
+    console.log("took", press(key), JSON.stringify(box.value), box.selectionStart, rows(), REVIEW_DRAFTS.get("mintkite/rocket#new:7") === box.value);
   }
   await type("@an");
   el("people").dispatchEvent({ type: "mousedown", button: 0, preventDefault() {}, target: { closest: () => ({ dataset: { login: "andy" } }) } });

@@ -794,7 +794,7 @@ renderPRView();
   PR_AVATARS.set("bot[bot]", "https://avatars.githubusercontent.com/in/1");
   console.log("avatar", pvAvatar("bot", true), pvAvatar("bot", false).includes("<img"));
   console.log("bodies", pvBody({ id: "C9", html: "<p>as rendered</p>", body: "no" }), pvBody({ body: "**md**" }));
-  const one = { number: "398", url: "https://github.com/acme/rocket/issues/398", title: "Search" };
+  const one = { number: "398", url: "https://github.com/mintkite/rocket/issues/398", title: "Search" };
   for (const issues of [[one], [one, { number: "", url: "", title: "" }], [], null]) {
     PR_CONV.set("412", { head: before.head, at: Date.now(), busy: false, data: { ...before.data, issues }, error: null });
     drawConversation("412");

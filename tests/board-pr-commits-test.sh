@@ -201,7 +201,7 @@ const pane = () => text(el("pv-commits").innerHTML);
 (async () => {
   const pr = prByNumber("412");
   pr.local_head = pr.remote_head = { sha: A };
-  pr.url = "https://github.com/acme/rocket/pull/412";
+  pr.url = "https://github.com/mintkite/rocket/pull/412";
   renderPRView();
   await settle();
   renderPRView();
@@ -338,7 +338,7 @@ expect "waiting true" "opening the tab waits for the newest commit's files"
 expect "files asked a true" "and reads those alone"
 expect "joined true true 4 true" "a commit GitHub knows shows its author's login and picture and its checks"
 expect "by author a abc abc" "the filter finds a commit by that login and by the name git holds"
-expect "link https://github.com/acme/rocket/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "the link opens the commit's own page"
+expect "link https://github.com/mintkite/rocket/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "the link opens the commit's own page"
 expect "read once a,b" "a commit's files are read once"
 expect "late answer true false 1" "an answer that arrives for a commit the reader left is not drawn over the open one"
 expect "head moved 2 4 true a,b,c" "a moved head reads the list again and keeps the open commit"
