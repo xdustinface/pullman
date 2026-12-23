@@ -12,18 +12,12 @@ Check the author, source repository and head commit on GitHub against the truste
 
 If the head changes, get fresh permission. Keep all normal checks and pin the approved commit with `gh pr merge --match-head-commit <sha>`.
 
-## Agent view parity
-
-Every Agent view feature and fix must work across all supported providers, including Claude, Codex and Google Antigravity. Keep the controls, shortcuts and outcomes consistent. This includes Up next, background work and Converge. Put shared behavior in Pullman and translate provider differences in the drivers.
-
-Test the same user action with every provider. When a provider lacks a native operation, look for a safe way to deliver the same result in Pullman. If a gap remains, flag it explicitly, document the limitation in [the driver contract](docs/agent-driver.md) and cover it in tests. Never silently ship a feature for just one provider.
-
 ## Working here
 
 - One branch and one PR per issue, each in its own worktree under `.claude/worktrees/`.
 - Before a design round, read [the design guidance](design/taste.md). Record each round in its own file under `design/rounds/` as described there. This replaces the design-variations rule's instruction to append to and trim a shared log.
 - Conventional-commit types (`build chore ci docs feat fix refactor test`) as commit prefix, branch prefix and PR title.
-- A feature or fix that touches agent sessions behaves the same for all supported providers wherever that is possible. Where a provider cannot support it, say so in the PR description.
+- A feature or fix that touches agent sessions behaves the same for all supported providers wherever that is possible. Test the same user action with every provider. Where a provider cannot support it, say so in the PR description, document the gap in [the driver contract](docs/agent-driver.md) and cover it in tests.
 - The code imports itself with relative imports only, so it runs the same from the clone and from an install. Files the code reads at run time (`web/`, `prompts/`, `shell/`, `attach-session.sh`, `board.example.toml`) sit inside the package and are listed as package data.
 - The page is `pullman/web/index.html` (markup only), `pullman/web/board.css` and classic scripts in `pullman/web/js/`, loaded in order by plain `<script src>` tags with no build step. Their top-level names are shared globals across the files. `web/js/fixture.js` loads only with `?fixture=1`, and the page opens from disk that way. The server sends a Content-Security-Policy with `script-src 'self'`, so no inline script and no `on…=` attribute, in markup or in HTML built by the scripts.
 - Tests run the page's JavaScript through `tests/fixtures/load-page.js` (`page_js` in `tests/lib.sh`), which loads `pullman/web/js/*.js` into a node `vm` context with a stand-in DOM. A harness stubs a page name by assigning to it, never by redeclaring it. Checks that read the page as text use `$PAGE_SRC`.
