@@ -12,8 +12,10 @@ let COORD_LOG = null;
 let COORD_LOG_KEY = null;
 // Passes the reader folded or unfolded, by start time. Only the newest starts open.
 const COORD_FOLD = new Map();
-// Answers sent, by `coordKey`, until the coordinator's report drops the question.
-const COORD_ANSWERED = new Map();
+// Answers sent from this page, by `coordKey`, each as `{ text, after }`. `after` is the last poll
+// issued before the board confirmed the send. A later poll drops the answer, and from then on
+// the question's own `answered` decides.
+let COORD_ANSWERED = new Map();
 // Sends still waiting on the board, by `coordKey`, or `COORD_MSG` for the message box.
 // The board answers only once the paste shows on screen, so a second click would send twice.
 const COORD_SENDING = new Set();
@@ -33,6 +35,34 @@ const coordState = () => (STATE && STATE.coordinator) || null;
 const capFirst = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
 // A question's key. The same wording can be asked about two pull requests.
 const coordKey = need => `${need.pr}|${need.question}`;
+
+/* Whether a question passes on what its pull request's own session asks, while that session still
+   asks it or works on the answer. A quiet converge can still run, which `converge.running`
+   or `converge_session` says. */
+function coordRepeats(need) {
+  const pr = need.from_session && need.pr && prByNumber(need.pr);
+  if (!pr) return false;
+  const ask = prNeed(pr), wf = WFLOW[String(need.pr)] || {};
+  return (!!ask && ask.kind !== "merge") || !!wf.working || !!(wf.converge && wf.converge.running)
+    || wf.converge_session === "running" || wf.review === "running";
+}
+
+/* The answer a question got, here or on another page, or undefined. */
+const coordAnswered = need => COORD_ANSWERED.get(coordKey(need))?.text ?? need.answered;
+
+/* The questions that only the coordinator asks, and those of them not answered yet. */
+const coordShown = c => (((c || {}).report || {}).needs_you || []).filter(n => !coordRepeats(n));
+const coordWaiting = c => coordShown(c).filter(n => coordAnswered(n) == null);
+
+/* The waiting questions as items of Needs you. A search, whose `scores` go by pull request,
+   leaves out those about none. They carry no time, since a report does not say when each was
+   first asked. */
+function coordItems(scores = null) {
+  return coordWaiting(coordState()).filter(n => !scores || scores.has(n.pr)).map(n => ({
+    pr: n.pr ? prByNumber(n.pr) || { number: n.pr, title: "Pull request" } : null,
+    need: { kind: "question", since: null, ask: coordQuestion(n.question).ask, coord: coordKey(n) },
+  }));
+}
 
 /* The view's body: the briefing, and the terminal it hides until asked for. */
 function coordViewHTML() {
@@ -195,7 +225,7 @@ function coordUnderWay(c) {
   const ready = coordReadyNums(c).map(String);
   const notes = (c.report || {}).notes || {};
   const held = coordHeld(c);
-  const asked = ((c.report || {}).needs_you || []).filter(n => n.pr && !COORD_ANSWERED.has(coordKey(n))).map(n => String(n.pr));
+  const asked = coordWaiting(c).filter(n => n.pr).map(n => String(n.pr));
   const nums = [...new Set([...held.keys(), ...Object.keys(notes), ...((STATE && STATE.coordinated) || []).map(String)])]
     .filter(n => !ready.includes(n));
   if (!nums.length) return "";
@@ -213,25 +243,26 @@ function coordUnderWay(c) {
 function coordOpenAsk(needs) {
   const picked = needs.findIndex(n => coordKey(n) === COORD_TAB);
   if (picked >= 0) return picked;
-  return Math.max(needs.findIndex(n => !COORD_ANSWERED.has(coordKey(n))), 0);
+  return Math.max(needs.findIndex(n => coordAnswered(n) == null), 0);
 }
 
 function coordNeeds(c) {
-  const needs = (c.report || {}).needs_you || [];
-  for (const k of [...COORD_ANSWERED.keys()]) if (!needs.some(n => coordKey(n) === k)) COORD_ANSWERED.delete(k);
+  const needs = coordShown(c);
   if (!needs.length) return "";
-  const waiting = needs.filter(n => !COORD_ANSWERED.has(coordKey(n))).length;
-  const i = coordOpenAsk(needs), n = needs[i];
+  const waiting = coordWaiting(c).length;
+  // A click names its question by its place in the report, which holds the hidden ones too.
+  const place = need => c.report.needs_you.indexOf(need);
+  const n = needs[coordOpenAsk(needs)], i = place(n);
   const tabs = needs.length < 2 ? "" : `<div class="tabs" role="tablist">${needs.map((q, k) => {
-    const done = COORD_ANSWERED.has(coordKey(q));
-    return `<button class="tab${k === i ? " cur" : ""}${done ? " done" : ""}" role="tab" aria-selected="${k === i}" data-coact="tab" data-q="${k}">`
+    const done = coordAnswered(q) != null;
+    return `<button class="tab${q === n ? " cur" : ""}${done ? " done" : ""}" role="tab" aria-selected="${q === n}" data-coact="tab" data-q="${place(q)}">`
       + `<span class="mk">${done ? "✓" : k + 1}</span>${q.pr ? `#${q.pr}` : "General"}</button>`;
   }).join("")}</div>`;
   const about = n.pr ? `${coordRef(n.pr)} <span>${coordPRTitle(n.pr)}</span>` : "Not about one pull request";
   const { ask, ctx } = coordQuestion(n.question);
   const words = `<div><div class="ask">${mdInline(ask)}</div>`
     + `${ctx.length ? `<div class="ctx">${ctx.map(x => agentAskProse(x)).join("")}</div>` : ""}</div>`;
-  const sent = COORD_ANSWERED.get(coordKey(n));
+  const sent = coordAnswered(n);
   return coordHead("Needs you", waiting || "", waiting ? "" : "All answered")
     + `<div class="agask cvask" data-q="${i}">${tabs}<div class="cvabout">${about}</div><div class="cvsplit">${words}`
     + `<div>${sent != null ? `<div class="cvsent">✓ You answered: ${esc(sent)}</div>` : coordAnswers(n, i)}</div></div></div>`;
@@ -334,13 +365,14 @@ async function loadCoordLog(c) {
   }
 }
 
-async function tellCoordinator(text) {
+/* Sends the coordinator a message. `answer` is the `{pr, question, text}` it answers a question with. */
+async function tellCoordinator(text, answer) {
   if (FIXTURE) { toast("Sent to the coordinator"); return true; }
   try {
     const res = await fetch(`${API}coordinator/message`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, answer }),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok || !body.ok) {
@@ -370,16 +402,19 @@ async function answerCoordinator(index, answer) {
   if (COORD_SENDING.has(key)) return;
   COORD_SENDING.add(key);
   try {
-    if (!await tellCoordinator(coordAnswerText(need, answer.trim(), COORD_KEEP.has(key)))) return;
+    const given = { pr: need.pr, question: need.question, text: answer.trim() };
+    if (!await tellCoordinator(coordAnswerText(need, given.text, COORD_KEEP.has(key)), given)) return;
   } finally {
     COORD_SENDING.delete(key);
   }
-  COORD_ANSWERED.set(key, answer.trim());
+  COORD_ANSWERED.set(key, { text: answer.trim(), after: POLL_SEQ });
   COORD_OWN.delete(key);
   COORD_KEEP.delete(key);
   // On to the next question still waiting.
   COORD_TAB = null;
   renderCoordView();
+  renderCoordinator();
+  renderMergeQueue();
 }
 
 async function sendCoordMessage() {
@@ -502,7 +537,8 @@ function coordKeydown(ev) {
     if (own) { ev.preventDefault(); own.focus(); }
   } else if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
     ev.preventDefault();
-    openCoordAsk(+card.dataset.q + (ev.key === "ArrowRight" ? 1 : -1));
+    const c = coordState(), places = coordShown(c).map(n => c.report.needs_you.indexOf(n));
+    openCoordAsk(places[places.indexOf(+card.dataset.q) + (ev.key === "ArrowRight" ? 1 : -1)]);
   }
 }
 document.addEventListener("keydown", coordKeydown);

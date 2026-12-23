@@ -198,17 +198,17 @@ X-Board-Token: <the t parameter of the URL>
 | `pr` | required | The pull request's number, as a number or a string, with or without a leading `#` |
 | `action` | `"open"` | `open`, `review`, `fix`, `converge`, `rebase`, `merge`, `reopen-review`, `reopen-converge`, or the `id` of a button in `[[actions.buttons]]` that has a `command` |
 | `attach` | `false` | Also open the session in a terminal window, as `[sessions] terminal` says. A tool should leave it false |
-| `force` | `false` | Replace the session even when it is busy |
+| `force` | `false` | Replace the session even when it is busy. For `converge`, also start beside an agent of a crashed run that could not be stopped, once an earlier request was refused because of that agent. Until then a request with `force` is refused too, with `retry` |
 | `in_kind` | none | For `merge`: the live session kind to type the merge into, when it is live |
 | `cid` | none | A conversation id this session replaced earlier, to bring that conversation back |
 | `text` | none | For `open`, `reopen-review` and `reopen-converge`: the first message to start the session on. A running session gets it as a message |
-| `model` | none | For the same actions: the model to start on, as the model pickers name it. The board's default, or the one the conversation last ran on, otherwise. A running session keeps its own |
+| `model` | none | For the same actions and `converge`: the model to start on, as the model pickers name it. The board's default, or the one the conversation last ran on, otherwise. `converge` also takes `antigravity:neon`, and `[converge] model` is its default when set. A running session keeps its own |
 | `effort` | none | For the same actions: the effort level to start at, one the model takes, or an empty one for the default: the board's for a new conversation, the agent's own for a resumed one. The board's default, or the one the conversation last ran at, otherwise. A new conversation the board has no default for starts at the model's own default, where the board knows it. A level the model lacks is dropped |
 | `mode` | none | For the same actions: the permission mode to start in, `{"permission_mode": "plan"}` for Claude, or `{"approval_policy": "on-request", "sandbox": "read-only"}` for Codex. Settings decides otherwise |
 | `new` | `false` | For `open`: start a new conversation instead of resuming the last one. The old one is kept, and `cid` brings it back |
 | `from` | none | For `converge`: the session asking, by name. When it is one of the pull request's sessions holding the worktree, the board parks it to make way instead of refusing the request |
 
-`open` attaches to the pull request's main session, starting it if needed. The other actions type the command `[actions]` names for them. `review`, `converge` and a configured button start a fresh conversation, and `fix` and `rebase` resume the one there. `merge` types into a live session of the pull request when there is one, and starts a fresh one otherwise. A session runs in the pull request's worktree when it has one, and in the main checkout otherwise. `converge` needs the worktree. `merge` and configured buttons always start in the main checkout.
+`open` attaches to the pull request's main session, starting it if needed. The other actions type the command `[actions]` names for them. `review`, `converge` and a configured button start a fresh conversation, and `fix` and `rebase` resume the one there. `merge` types into a live session of the pull request when there is one, and starts a fresh one otherwise. It never types into an Antigravity session or a Codex Converge, and it is refused while a Codex or Antigravity Converge runs or its agent is busy. A session runs in the pull request's worktree when it has one, and in the main checkout otherwise. `converge` needs the worktree. `merge` and configured buttons always start in the main checkout.
 
 ### Reply
 
@@ -218,15 +218,15 @@ Success is `200` with:
 {"ok": true, "message": "converge on #412", "session": "rocket-pr-412-converge"}
 ```
 
-A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry": true` when sending the same request again with `"force": true` would override it. Nothing has run when the board refuses, except for two kinds of `409`. A zmx failure can come after the session was restarted and its review verdict cleared. A `text` that did not reach a running terminal session may still sit in its input box.
+A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry": true` when sending the same request again with `"force": true` would override it. Nothing has run when the board refuses, except for three kinds of `409`. A zmx failure can come after the session was restarted and its review verdict cleared. A `text` that did not reach a running terminal session may still sit in its input box. An agent of a crashed Converge that cannot be stopped is found only after the board ended the pull request's converge session, if that ran in Agent view. The other sessions in the worktree keep running.
 
 | Status | Why |
 |--------|-----|
-| `400` | `pr` is not a number, `action` is unknown, the body is not a JSON object, `text`, `model`, `effort`, `mode` or `new` is sent with an action that types its own command, `new` is sent with anything but `open`, `model` or `effort` is not one the board knows, or `mode` is not an object of strings or not a mode the agent has |
+| `400` | `pr` is not a number, `action` is unknown, the body is not a JSON object, `text`, `model`, `effort`, `mode` or `new` is sent with an action that types its own command (except `model` with `converge`), `new` is sent with anything but `open`, `model` or `effort` is not one the board knows, or `mode` is not an object of strings or not a mode the agent has |
 | `401` | The token is missing or wrong |
 | `403` | The `Host`, `Content-Type` or `Origin` is not acceptable |
 | `404` | The config gives the action no command |
-| `409` | The board will not do it now. The `error` says why: zmx is not installed, the pull request is stacked on another open one (converge only), it has no worktree (converge only), another of its sessions already works in that worktree, the command needs a branch the board has not read yet, a session is moving to another account, there is no saved conversation to bring back, `cid` names a conversation this session never replaced, `model` belongs to another agent than the conversation's, `text` did not reach the running terminal session, zmx failed, or the session is busy (with `retry`) |
+| `409` | The board will not do it now. The `error` says why: the repo is paused or still resuming (`force` does not override it), zmx is not installed, the pull request is stacked on another open one (converge only), it has no worktree (converge only), another of its sessions already works in that worktree, the command needs a branch the board has not read yet, a session is moving to another account, there is no saved conversation to bring back, `cid` names a conversation this session never replaced, `model` belongs to another agent than the conversation's, `text` did not reach the running terminal session, zmx failed, Node.js is missing for a Converge on Codex or Antigravity, `antigravity:neon` is used with a Converge command other than the built-in one, the saved record of a Converge cannot be read (`reopen-converge` only), a Codex or Antigravity Converge is running or its agent is busy (merge only), the session is busy (with `retry`), or an agent of a crashed Converge could not be stopped (with `retry`) |
 | `500` | The board hit an error of its own |
 
 ## Session environment
@@ -320,12 +320,12 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
     "ci_skip": [],
     "request": "/manki review"
   },
-  "converge": {"push": "each-fix"},
+  "converge": {"model": null, "push": "each-fix"},
   "sources": ["/home/you/src/rocket/.pullman.toml"]
 }
 ```
 
-`root` is the main checkout. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. `converge.push` is `each-fix` or `ready`, from `[converge] push`, and `each-fix` without the table. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
+`root` is the main checkout. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. `converge.model` is the model from `[converge] model`, and null when the config sets none. `converge.push` is `each-fix` or `ready`, from `[converge] push`, and `each-fix` without the table. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
 
 | Exit | Meaning |
 |------|---------|
@@ -503,7 +503,7 @@ Asks the running board to start a converge on a pull request, exactly as its Con
 
 ```
 pullman request converge --pr <n> [--root <worktree>] [--base <branch>]
-                         [--max-lines 20] [--max-files 3] [--force] [--dry-run]
+                         [--model <model>] [--max-lines 20] [--max-files 3] [--force] [--dry-run]
 ```
 
 It finds the board through `PULLMAN_STATE_DIR` first, then from the config in `--root`. It reads the pull request with `gh`, and requires `--root` (default: the current directory) to be on the pull request's branch. Then it skips the pull request when:
@@ -513,7 +513,7 @@ It finds the board through `PULLMAN_STATE_DIR` first, then from the config in `-
 - its base is the branch of another open pull request, so it is stacked (even with `--force`),
 - its diff against `origin/<base>` only moves files, only touches documentation, or changes at most `--max-lines` lines across at most `--max-files` files (unless `--force`).
 
-Otherwise it posts to [`/api/session`](#post-apisession) with `"attach": false` and `from` set to the asking session's name (`$PULLMAN_SESSION`, else `$ZMX_SESSION`), so a session of the pull request that asks from its worktree is parked to make way. Every `gh` call reads the repo at `--root`, even when the caller sets `GH_REPO`. `--dry-run` decides and reports, and posts nothing. Run from inside that pull request's own converge session, it refuses, since the board would answer by restarting that same session.
+Otherwise it posts to [`/api/session`](#post-apisession) with `"attach": false` and `from` set to the asking session's name (`$PULLMAN_SESSION`, else `$ZMX_SESSION`), so a session of the pull request that asks from its worktree is parked to make way. A `--model` is posted as `model` and overrides `[converge] model` for that run. Every `gh` call reads the repo at `--root`, even when the caller sets `GH_REPO`. `--dry-run` decides and reports, and posts nothing. Run from inside that pull request's own converge session, it refuses, since the board would answer by restarting that same session.
 
 | Exit | Meaning |
 |------|---------|

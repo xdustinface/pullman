@@ -16,7 +16,7 @@ import threading
 from pathlib import Path
 
 from . import sessions
-from .actions.common import ActionError
+from .actions.common import ActionError, adopt_builds, running_builds
 from .providers import run
 from .providers.worktrees import parse_worktree_list
 
@@ -29,6 +29,8 @@ LAUNCH_HOME_ENV = "PULLMAN_LAUNCH_HOME"
 KEPT_TOKEN_ENV = "PULLMAN_KEPT_TOKEN"  # noqa: S105 - a variable name, not a secret
 # The children of the board before its last restart, which only it can reap.
 ADOPT_ENV = "PULLMAN_ADOPT"
+# The gates and app runs among those children, as JSON, so a pause can still stop them.
+BUILDS_ENV = "PULLMAN_BUILDS"
 # How long the target's code may take to load the config before it counts as broken.
 PREFLIGHT_SECONDS = 30.0
 
@@ -192,6 +194,7 @@ def environment(token: str) -> dict[str, str]:
         LAUNCH_HOME_ENV: str(launch_home()),
         KEPT_TOKEN_ENV: token,
         ADOPT_ENV: " ".join(str(pid) for pid in children()),
+        BUILDS_ENV: json.dumps(running_builds()),
     }
 
 
@@ -216,11 +219,13 @@ def adopt() -> None:
     kept_home = os.environ.pop(LAUNCH_HOME_ENV, "")
     _launch_home = Path(kept_home) if kept_home else _folder_of(_launch)
     _kept_token = os.environ.pop(KEPT_TOKEN_ENV, "") or None
-    pids = os.environ.pop(ADOPT_ENV, "").split()
+    pids = {int(pid) for pid in os.environ.pop(ADOPT_ENV, "").split() if pid.isdigit()}
+    builds = json.loads(os.environ.pop(BUILDS_ENV, "[]"))
+    adopt_builds(builds)
     os.environ.pop(sessions.SESSION_ENV, None)
-    for pid in pids:
-        if pid.isdigit():
-            threading.Thread(target=_reap, args=(int(pid),), daemon=True).start()
+    # A build is reaped where it is tracked. A second waiter would take its exit.
+    for pid in pids - {build["pid"] for build in builds}:
+        threading.Thread(target=_reap, args=(pid,), daemon=True).start()
 
 
 def settle(checkout: Path) -> None:

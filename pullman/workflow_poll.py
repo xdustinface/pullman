@@ -215,6 +215,201 @@ def _forget_reask(pr: str) -> None:
         workflow.set_reasked(pr, None)
 
 
+# What `workflow.snapshot` reports about the gate of a pull request.
+GATE_FIELDS = ("gate", "gate_sha", "gate_log", "gate_stale")
+
+
+def over_cached(cached: dict, local: dict) -> dict:
+    """Returns the last poll's answer with the session fields of `local`, a `paused` reading.
+
+    `paused` reads the recorded gates and reviews but no live session states or fresh GitHub
+    facts. The entries that need them stay as `cached` has them, and `local` only adds the ids
+    `cached` lacks. Only a pull request's gate result comes from `local`, since the pause itself
+    can stop a gate. What cards wait on stays as `cached` too, so a pause changes none of it.
+    """
+    merged = {**cached, **local}
+    for key in ("work_attention", "work_choosing", "work_waits"):
+        merged[key] = cached.get(key, local[key])
+    for key in ("workflow", "work_cards"):
+        merged[key] = {**local[key], **(cached.get(key) or {})}
+    for pr, entry in local["workflow"].items():
+        if entry.get("gate"):
+            kept = {k: v for k, v in merged["workflow"][pr].items() if k not in GATE_FIELDS}
+            gate = {k: entry[k] for k in GATE_FIELDS if k in entry}
+            merged["workflow"][pr] = {**kept, **gate}
+    merged["pins"] = sorted({*(cached.get("pins") or []), *local["pins"]})
+    return merged
+
+
+def paused(server) -> dict:
+    """Read local session and card state while the normal poll is blocked.
+
+    Drivers rejoin asynchronously. Keep reading their current descriptions until the
+    board resumes, without running maintenance, prompting agents or refreshing GitHub.
+    """
+    now = time.time()
+    # Read before the driven ones, so a session that joins in between is in one of them.
+    joining = server.drivers.unjoined()
+    driver_facts = server.drivers.facts(now)
+    driven = driven_sessions(driver_facts, now)
+    names = {s.name for s in driven}
+    joining = [s for s in joining if s.name not in names]
+    agents = {s.name: {"view": "agent"} for s in joining}
+    agents.update({s.name: server.drivers.describe(s.name) for s in driven})
+    live = sessions.not_driven(backends.current().live(), driven + joining) + driven + joining
+    kinds = pr_sessions(live)
+    snap = {**(server.last_state or {}), "todos": server.board.work_cards()}
+    by_pr = {str(p["number"]): p for p in snap.get("pulls") or []}
+    # Session records can outlive the in-memory GitHub snapshot.
+    pulls = [*by_pr.values(), *({"number": n} for n in kinds if n not in by_pr)]
+    opened = server.board.opened_prs()
+    started = started_cards(snap, live)
+    folded = folded_cards(started, by_pr, opened)
+    # The pause serves the saved reading of these without asking GitHub.
+    linked = {n for c in started for n in (*labelled_prs(c), *(opened.get(c) or {}))}
+    finished = server.board.finished_prs(linked, set(by_pr))
+    # Only a joined driver says what it waits on without a read of its screen.
+    waiting = dict.fromkeys((s.name for s in live), None)
+    waiting.update(watch_driven(server, driven, driver_facts, now))
+    # A session the pause interrupted waits on Resume, unless it also asks the reader something.
+    for name in server.pause.interrupted() & driver_facts.keys():
+        if not server.attention.choosing(name, now):
+            waiting[name] = None
+    asks = open_asks(server, driven, waiting, now)
+    attention, choosing = pr_waits(
+        live, folded, {str(p["number"]): p for p in pulls}, waiting, asks
+    )
+    snapshot = workflow.snapshot(pulls, {}, attention_since=attention, choosing=choosing)
+    joined = [s for s in live if s not in joining]
+    # `Board.work_facts` can be older than the last scan, since the pause blocks its refresh.
+    try:
+        counts = opened_prs.counts()
+    except UnreadableState:
+        counts = {}
+    # A terminal's `waiting` is unknown here, so it does not count as working.
+    working = {
+        s.pr for s in driven + joining if s.kind == sessions.WORK_KIND and waiting[s.name] is None
+    }
+    return {
+        "agent_sessions": agents,
+        "pr_sessions": kinds,
+        "workflow": snapshot,
+        "pins": sorted(pr for pr, entry in snapshot.items() if entry.get("pinned")),
+        "work_attention": work_attention(live, waiting),
+        "work_choosing": work_choosing(live, asks),
+        "work_lost": lost_cards(server, joined, driver_facts),
+        "work_folded": folded,
+        "work_cards": work_cards(snap, by_pr, finished, opened, server.board.work_facts()),
+        "work_waits": work_waits(
+            snap.get("todos") or [], snap.get("worktrees") or [], by_pr, counts, working
+        ),
+    }
+
+
+def watch_driven(server, driven: list, driver_facts: dict, now: float) -> dict[str, float | None]:
+    """Records what each driver session is doing, and returns since when each one waits."""
+    waiting = {}
+    for sess in driven:
+        state, quiet = driver_facts[sess.name]
+        server.attention.observe_state(sess.name, state, now, quiet)
+        waiting[sess.name] = server.attention.waiting_since(sess.name, now)
+    return waiting
+
+
+def open_asks(server, live_sessions: list, waiting: dict, now: float) -> dict[str, dict]:
+    """Returns what each session at a menu, an approval or a question asks, by session name.
+
+    A terminal's menu is only known to be open, and since when.
+    """
+    return {
+        s.name: server.drivers.asked(s.name) or {"at": waiting[s.name]}
+        for s in live_sessions
+        if server.attention.choosing(s.name, now)
+    }
+
+
+def work_attention(live_sessions: list, waiting: dict) -> dict[str, float]:
+    """Returns since when each waiting task session waits, by todo id."""
+    return {
+        s.pr: waiting[s.name]
+        for s in live_sessions
+        if s.kind == sessions.WORK_KIND and waiting[s.name] is not None
+    }
+
+
+def work_choosing(live_sessions: list, asks: dict[str, dict]) -> dict[str, dict]:
+    """Returns the `open_asks` of the task sessions, by todo id."""
+    return {
+        s.pr: asks[s.name] for s in live_sessions if s.kind == sessions.WORK_KIND and s.name in asks
+    }
+
+
+def started_cards(snap: dict, live_sessions: list) -> list[str]:
+    """Returns the todo ids that have a session.
+
+    A card whose session is parked counts, and so does a live session whose card was just
+    removed.
+    """
+    started = [str(t["id"]) for t in snap.get("todos") or [] if t.get("session")]
+    started += [s.pr for s in live_sessions if s.kind == sessions.WORK_KIND]
+    return list(dict.fromkeys(started))
+
+
+def folded_cards(started: list[str], by_pr: dict, opened: dict) -> dict[str, list[str]]:
+    """Returns the pull requests each started card's sessions opened or work on, by todo id.
+
+    The page folds the task card into them. An absent id means "keep the task card where it is".
+    """
+    return {
+        card_id: prs
+        for card_id in started
+        if (prs := linked_prs(card_id, by_pr, opened.get(card_id) or {}))
+    }
+
+
+def shown_on(sess: sessions.Session, folded: dict[str, list[str]]) -> str | None:
+    """Returns the pull request `sess` is shown on, which a task session's card is folded into."""
+    return folded.get(sess.pr, [None])[0] if sess.kind == sessions.WORK_KIND else sess.pr
+
+
+def pr_waits(
+    live_sessions: list, folded: dict, by_pr: dict, waiting: dict, asks: dict
+) -> tuple[dict[str, float], dict[str, dict]]:
+    """Returns since when each pull request waits on the reader, and what its session asks.
+
+    A pull request waits only when every session of it does, timed from the longest wait. Never
+    one waiting on a broken trunk, since the board restarts it once the trunk is fixed. One with
+    any session at a menu is in the second result however busy the rest are.
+    """
+    held: dict[str, list[float | None]] = {}
+    choosing: dict[str, dict] = {}
+    for sess in live_sessions:
+        pr = shown_on(sess, folded)
+        if pr not in by_pr:
+            continue
+        held.setdefault(pr, []).append(waiting[sess.name])
+        if sess.name in asks:
+            choosing.setdefault(pr, {**asks[sess.name], "session": sess.kind})
+    attention = {
+        pr: min(since)
+        for pr, since in held.items()
+        if all(at is not None for at in since) and not trunkred.waiting_on_trunk(by_pr[pr])
+    }
+    return attention, choosing
+
+
+def lost_cards(server, live_sessions: list, driver_facts: dict) -> dict[str, str]:
+    """Returns why the board could not reconnect to a task session after a restart, by todo id."""
+    # A start can still fail, so a session is forgotten only once its agent runs.
+    starting = {name for name, (state, _) in driver_facts.items() if state == "starting"}
+    lost = server.drivers.lost({s.name for s in live_sessions} - starting)
+    return {
+        parsed[0]: reason
+        for name, reason in lost.items()
+        if (parsed := sessions.parse_name(name)) and parsed[1] == sessions.WORK_KIND
+    }
+
+
 def poll(server) -> dict:
     """Returns where each pull request stands: reviews running, verdicts, gates.
 
@@ -232,6 +427,8 @@ def poll(server) -> dict:
     busy: set[str] = set()
     printing: set[str] = set()
     work: dict[str, str] = {}
+    # What each pull request's sessions of any kind do, as `session_state` says.
+    states: dict[str, set[str]] = {}
     printed_before = server.printed_last
     by_pr = {str(p.get("number")): p for p in pulls}
     watch = server.attention
@@ -251,11 +448,9 @@ def poll(server) -> dict:
     for sess in live_sessions:
         watch.observe(sess.name, facts[sess.name][2], now, quiet_for[sess.name], drawn_by(sess))
         waiting[sess.name] = watch.waiting_since(sess.name, now)
+    waiting.update(watch_driven(server, driven, driver_facts, now))
     for sess in driven:
-        state, quiet = driver_facts[sess.name]
-        watch.observe_state(sess.name, state, now, quiet)
-        waiting[sess.name] = watch.waiting_since(sess.name, now)
-        ended[sess.name], quiet_for[sess.name] = False, quiet
+        ended[sess.name], quiet_for[sess.name] = False, driver_facts[sess.name][1]
     watch.forget({s.name for s in live_sessions + driven})
     live_sessions = live_sessions + driven
     account_move = advance_account_move(server, engine, live_sessions, facts, waiting, by_pr)
@@ -280,44 +475,21 @@ def poll(server) -> dict:
         by_pr,
         now,
     )
-    work_attention = {
-        s.pr: waiting[s.name]
-        for s in live_sessions
-        if s.kind == sessions.WORK_KIND and waiting[s.name] is not None
-    }
+    attention_by_card = work_attention(live_sessions, waiting)
     working = {
         s.pr for s in live_sessions if s.kind == sessions.WORK_KIND and waiting[s.name] is None
     }
-    choosing = {s.name for s in live_sessions if watch.choosing(s.name, now)}
-    # What each of those asks. A terminal's menu is only known to be open, and since when.
-    asks = {name: server.drivers.asked(name) or {"at": waiting[name]} for name in choosing}
-    work_choosing = {
-        s.pr: asks[s.name]
-        for s in live_sessions
-        if s.kind == sessions.WORK_KIND and s.name in choosing
-    }
-    # Todo id to the pull requests its sessions opened or work on, so the page can fold the task
-    # card into them. An absent id means "keep the task card where it is". A card whose session is
-    # parked keeps its links, and so does a live session whose card was just removed.
+    asks = open_asks(server, live_sessions, waiting, now)
     opened = server.board.opened_prs()
-    started = [str(t["id"]) for t in snap.get("todos") or [] if t.get("session")]
-    started += [s.pr for s in live_sessions if s.kind == sessions.WORK_KIND]
-    folded = {
-        card_id: prs
-        for card_id in dict.fromkeys(started)
-        if (prs := linked_prs(card_id, by_pr, opened.get(card_id) or {}))
-    }
+    started = started_cards(snap, live_sessions)
+    folded = folded_cards(started, by_pr, opened)
     linked = {n for c in started for n in (*labelled_prs(c), *(opened.get(c) or {}))}
     finished = server.board.finished_prs(linked, set(by_pr))
-    pr_waiting: dict[str, list[float | None]] = {}
     # The API error each pull request's or task card's session stopped on, by number or todo id.
     errors: dict[str, dict] = {}
     work_errors: dict[str, dict] = {}
-    # A pull request with any session at a menu, which waits on the reader however busy the rest,
-    # to what that session asks and its kind.
-    pr_choosing: dict[str, dict] = {}
     for sess in live_sessions:
-        pr = folded.get(sess.pr, [None])[0] if sess.kind == sessions.WORK_KIND else sess.pr
+        pr = shown_on(sess, folded)
         error = server.error_retry.report(sess.name, now)
         if error and sess.kind == sessions.WORK_KIND:
             work_errors[sess.pr] = error
@@ -326,20 +498,18 @@ def poll(server) -> dict:
         # One that waits on the reader outranks one the board still retries.
         if error and (pr not in errors or error["needs_you"]):
             errors[pr] = {**error, "session": sess.kind}
-        pr_waiting.setdefault(pr, []).append(waiting[sess.name])
-        if sess.name in choosing:
-            pr_choosing.setdefault(pr, {**asks[sess.name], "session": sess.kind})
         quiet = quiet_for[sess.name]
         # Zero means the output grew since the last poll.
         if not ended[sess.name] and quiet == 0.0:
             printing.add(sess.name)
             if sess.name in printed_before:
                 busy.add(pr)
+        state_now = session_state(ended[sess.name], quiet, waiting[sess.name] is not None)
+        states.setdefault(pr, set()).add(state_now)
         if sess.kind == sessions.WORK_KIND:
-            work[pr] = session_state(ended[sess.name], quiet, waiting[sess.name] is not None)
+            work[pr] = state_now
             continue
         if sess.kind == "converge":
-            state_now = session_state(ended[sess.name], quiet, waiting[sess.name] is not None)
             if state_now == "idle" and (by_pr[pr].get("pr_run") or {}).get("running"):
                 try:
                     cid = workflow.claude_id(pr, "converge")
@@ -367,49 +537,35 @@ def poll(server) -> dict:
             idle.add(pr)
     server.printed_last = printing
     reask_lost_questions(
-        server, engine, live_sessions, facts, by_pr, ended, waiting, choosing, driven
+        server, engine, live_sessions, facts, by_pr, ended, waiting, set(asks), driven
     )
     # Only a merged or closed card ends its task session, so no other session is checked.
     resting = [
         s
         for s in live_sessions
-        if s.pr in work_attention
+        if s.pr in attention_by_card
         and not ended[s.name]
         and any(by_pr[pr].get("state", "OPEN") != "OPEN" for pr in folded.get(s.pr, []))
     ]
-    # Waiting only when every session of the pull request is, timed from the longest wait.
-    # Never one waiting on a broken trunk, since the board restarts it once the trunk is fixed.
-    attention_by_pr = {
-        pr: min(held)
-        for pr, held in pr_waiting.items()
-        if held
-        and all(h is not None for h in held)
-        and not trunkred.waiting_on_trunk(by_pr.get(pr))
-    }
+    attention_by_pr, pr_choosing = pr_waits(live_sessions, folded, by_pr, waiting, asks)
+    at_work = {pr for pr, found in states.items() if "running" in found}
     snapshot = workflow.snapshot(
-        pulls, live, converge, idle, work, attention_by_pr, pr_choosing, errors
+        pulls, live, converge, idle, work, attention_by_pr, pr_choosing, errors, at_work
     )
     server.board.stopped_on_error = {
         pr: error["text"] for pr, error in errors.items() if error["needs_you"]
     }
     work_facts = server.board.work_facts()
-    # A start can still fail, so a session is forgotten only once its agent runs.
-    starting = {name for name, (state, _) in driver_facts.items() if state == "starting"}
-    lost = server.drivers.lost({s.name for s in live_sessions} - starting)
     return {
         "workflow": snapshot,
         "pins": sorted(pr for pr, entry in snapshot.items() if entry.get("pinned")),
         "busy": sorted(busy),
-        "work_attention": work_attention,
+        "work_attention": attention_by_card,
         # Todo id to what its task session asks, for one at a menu, an approval or a question.
-        "work_choosing": work_choosing,
+        "work_choosing": work_choosing(live_sessions, asks),
         "work_errors": work_errors,
         # Todo id to why the board could not reconnect to its task session after a restart.
-        "work_lost": {
-            parsed[0]: reason
-            for name, reason in lost.items()
-            if (parsed := sessions.parse_name(name)) and parsed[1] == sessions.WORK_KIND
-        },
+        "work_lost": lost_cards(server, live_sessions, driver_facts),
         # Todo ids on a merged or closed card whose task session rests at its prompt but may
         # still run something.
         "work_background": background_work(server, engine, resting, driver_facts, now),

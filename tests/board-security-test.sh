@@ -114,7 +114,7 @@ for name in ('my-project', 'Two Words.v2', 'board_test'):
 # and not by port. The browser sends both cookies to each board.
 out=$(py "
 import threading, types, urllib.request, urllib.error
-from pullman import server
+from pullman import server, state
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -122,6 +122,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def start(name):
     board = types.SimpleNamespace(cfg=types.SimpleNamespace(name=name), features={}, forget_snapshot=lambda: None)
+    state.adopt(state.default_dir(name))
     httpd = server.BoardServer(('127.0.0.1', 0), board, 'token-' + name, False)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd
@@ -163,7 +164,7 @@ echo "== with [desktop] only, the page opens in the desktop app alone =="
 mkdir -p "$WORK/home/.config/pullman" "$WORK/root"
 out=$(py "
 import pathlib, threading, types, urllib.request, urllib.error
-from pullman import server
+from pullman import server, state
 
 machine = pathlib.Path('$WORK/home/.config/pullman/machine.toml')
 key = pathlib.Path('$WORK/root/.app-key')
@@ -173,6 +174,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 board = types.SimpleNamespace(cfg=types.SimpleNamespace(name='rocket'), features={}, forget_snapshot=lambda: None)
+state.adopt(state.default_dir('rocket'))
 httpd = server.BoardServer(('127.0.0.1', 0), board, 'token-rocket', False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
 base = f'http://127.0.0.1:{httpd.server_address[1]}'

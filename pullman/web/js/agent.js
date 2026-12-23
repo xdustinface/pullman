@@ -78,9 +78,9 @@ const AGENT_PEER_LEAD = /^\s*(?:Another Claude session sent a message:\s*)?<(?:c
 const AGENT_PEER = /<(cross-session-message|teammate-message|agent-message)\b((?:[^>"]|"[^"]*")*)>([\s\S]*?)<\/\1>/g;
 // The attribute that names the sender, by tag. A cross-session message's `from` is a socket path.
 const AGENT_PEER_NAME = { "cross-session-message": "from-name", "teammate-message": "teammate_id", "agent-message": "from" };
-// How the messages Pullman itself sends a session start, after a turn stopped short or a restart
-// closed a question. The log does not mark them, so their words tell them from the reader's.
-const AGENT_BOARD_LEAD = /^(?:Your last turn (?:stopped on an error|was cut off)\b|The question or approval you last waited on is no longer open\b)/;
+// How the messages Pullman itself sends a session start, after a turn stopped short, a restart
+// closed a question or a pause ended. The log does not mark them, so their words tell them from the reader's.
+const AGENT_BOARD_LEAD = /^(?:Your last turn (?:stopped on an error|was cut off)\b|The question or approval you last waited on is no longer open\b|Pullman paused this session\b)/;
 // How a report that nothing changed opens, and one on a notice from a watch that is over. Agents say
 // the second without looking at anything, so after a step the same words are about the work.
 const AGENT_SAME = /^(?:no changes?|nothing (?:new|(?:has |have )?changed|to (?:do|report))|no response requested)\b/i;
@@ -280,6 +280,12 @@ function agentFold(events, sent) {
    standing caution to the model, neither of which is the sender's words. */
 function agentSent(text) {
   const raw = String(text || "");
+  // The board sends the full workflow result back for the report. The pinned card
+  // already holds the details, and the JSON is not a message from the reader.
+  if (raw.startsWith("Pullman's Converge workflow returned. The board stamped the result.\n"))
+    return { text: "Converge returned its result for the report.", from: "Pullman", board: true };
+  const launch = /^(Run Pullman Converge for PR #\d+) in this worktree\.\nRead /.exec(raw);
+  if (launch) return { text: launch[1], from: "Pullman", board: true };
   if (AGENT_BOARD_LEAD.test(raw)) return { text: raw, from: "Pullman", board: true };
   if (!AGENT_PEER_LEAD.test(raw)) return { text: raw };
   const found = [...raw.matchAll(AGENT_PEER)];
@@ -2280,7 +2286,7 @@ function labelViewSwitch() {
   const session = shownSession();
   const fixed = isCoordSession(session) || session === (panel("trunk_red").data || {}).lead_session;
   b.hidden = FIXTURE || fixed || !session || !!(AGENT_VIEW && AGENT_VIEW.rest)
-    || AGENT_SESSIONS[session]?.agent === "antigravity";
+    || AGENT_SESSIONS[session]?.agent === "antigravity" || !!AGENT_SESSIONS[session]?.hosted;
   if (b.hidden) return;
   const shows = VIEW_MOVES.get(session) || (AGENT_SESSIONS[session] ? "agent" : "terminal");
   const view = shows === "agent" ? "terminal" : "agent";

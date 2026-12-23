@@ -340,8 +340,25 @@ def _records():
             continue
 
 
+def _codex_roles_path() -> Path:
+    return directory() / "codex-roles.txt"
+
+
+def record_codex_role(cid: str) -> None:
+    """Records the conversation of a Converge role for good, so `codex_ids` returns it.
+
+    An id of another agent is left out. Roles start in parallel, so each id is appended rather
+    than written into a shared record.
+    """
+    if not agents.codex_id(cid):
+        return
+    directory().mkdir(parents=True, exist_ok=True)
+    with _codex_roles_path().open("a", encoding="utf-8") as held:
+        held.write(f"{cid}\n")
+
+
 def codex_ids() -> set[str]:
-    """Every Codex conversation the records hold, current or replaced.
+    """Every Codex conversation of a Converge role or in the records, current or replaced.
 
     A Codex launch learns its id by looking, so it must never take one of these.
     """
@@ -350,6 +367,8 @@ def codex_ids() -> set[str]:
         ids = list((record.get("claude") or {}).values())
         ids += [c for kept in (record.get("superseded") or {}).values() for c in kept or []]
         held.update(c for c in ids if isinstance(c, str) and agents.codex_id(c))
+    with contextlib.suppress(OSError):
+        held.update(_codex_roles_path().read_text("utf-8", "replace").split())
     return held
 
 
@@ -412,13 +431,18 @@ def _pid_alive(pid: int) -> bool:
 
 
 def _gate_state(gate: dict) -> str:
-    """Returns running, passed, blocked, superseded or failed, from the exit file, then the pid.
+    """Returns the gate result, distinguishing a board pause from a failed command.
 
     The exit file is written last, so a dead pid without one means the run was killed.
     """
     exit_file = gate.get("exit_file") or ""
     try:
         code = Path(exit_file).read_text("utf-8").strip()
+        if code == "stopped":
+            return "stopped"
+        if code == "stopping":
+            # Written with the signal, while the command can still be cleaning up.
+            return "running" if _pid_alive(int(gate.get("pid") or 0)) else "stopped"
         if code == "0":
             return "passed"
         if gate.get("blocked_exit") is not None and code == str(gate["blocked_exit"]):
@@ -440,6 +464,7 @@ def snapshot(
     attention_since: dict[str, float] | None = None,
     choosing: dict[str, dict] | None = None,
     errors: dict[str, dict] | None = None,
+    working: set[str] | None = None,
 ) -> dict:
     """Returns workflow state per pull request number, for the page.
 
@@ -447,7 +472,8 @@ def snapshot(
     `work_sessions` map a number to its session's state (`running`, `idle`, `stalled` or
     `ended`). `choosing` maps a number with a session waiting on a choice, such as a menu, to
     what `Drivers.asked` says of it and the `session` kind. `errors` maps a number with a
-    session an API error stopped to what `error_retry` reports about it.
+    session an API error stopped to what `error_retry` reports about it. `working` holds the
+    numbers with a session of any kind at work.
     A pull request with nothing going on is absent.
     """
     converge_sessions = converge_sessions or {}
@@ -455,6 +481,7 @@ def snapshot(
     work_sessions = work_sessions or {}
     attention_since = attention_since or {}
     choosing = choosing or {}
+    working = working or set()
     out: dict[str, dict] = {}
     for pull in pulls:
         pr = str(pull.get("number") or "")
@@ -511,13 +538,13 @@ def snapshot(
                 cid: at[cid] for ids in replaced.values() for cid in ids if cid in at
             }
 
-        session_state = converge_sessions.get(pr)
-        if session_state:
-            entry["converge_session"] = session_state
-
-        work_state = work_sessions.get(pr)
-        if work_state:
-            entry["work_session"] = work_state
+        for key, value in (
+            ("converge_session", converge_sessions.get(pr)),
+            ("work_session", work_sessions.get(pr)),
+            ("working", pr in working),
+        ):
+            if value:
+                entry[key] = value
 
         # A timestamp, not a duration, so the payload stays identical between polls and the
         # page can skip a redraw.

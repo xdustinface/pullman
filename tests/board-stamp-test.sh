@@ -240,6 +240,27 @@ out=$(pullman stamp --root "$T/plain" --phase review 2>&1)
     pass "a directory outside any repo is warned about, never stamped, and not an error" ||
     fail "plain directory: $out"
 
+section "a run directory that is a symlink"
+
+LINKED="$T/linked"
+mkdir -p "$LINKED" "$T/elsewhere"
+git -C "$LINKED" init -q -b topic
+git -C "$LINKED" commit -q --allow-empty -m one
+ln -s "$T/elsewhere" "$LINKED/.pr-runs"
+printf 'mine\n' >"$T/elsewhere/topic.json"
+for args in "--phase review" "--clear"; do
+    # shellcheck disable=SC2086
+    out=$(pullman stamp --root "$LINKED" $args --pid $$ 2>&1)
+    [ $? = 1 ] && printf '%s' "$out" | contains "is a symlink" && [ "$(cat "$T/elsewhere/topic.json")" = mine ] &&
+        pass "stamp $args refuses it and leaves its target alone" || fail "symlinked .pr-runs, $args: $out"
+done
+rm "$LINKED/.pr-runs"
+ln -s "$T/elsewhere" "$LINKED/.converge-runs"
+printf '{"budget": 9}\n' >"$T/elsewhere/topic.json"
+pullman stamp --root "$LINKED" --phase review --pid $$
+[ "$(field "$LINKED/.pr-runs/topic.json" budget)" = None ] && pass "and an old one is not read either" ||
+    fail "record: $(cat "$LINKED/.pr-runs/topic.json" 2>&1)"
+
 section "a task session's card hears of it too"
 
 STATE="$T/state"

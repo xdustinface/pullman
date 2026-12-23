@@ -153,6 +153,7 @@ class AgentDriver(Protocol):
     def stop_task(self, item: str) -> None:
         """Stops the background command, subagent or workflow the tool call `item` started.
 
+        `item` can also be `task:<task_id>`, for a task whose tool call is not known yet.
         Does nothing when it already ended.
         """
 
@@ -670,10 +671,18 @@ class Emitter:
     log: EventLog
     listener: Listener | None
     _state: str
+    # A workflow role has its own provider conversation but no Pullman session or event log.
+    # Its parent logs its progress.
+    transient = False
     # The skills last logged, so an unchanged list is not logged again.
     _skills: list[dict] | None = None
 
     def _emit(self, kind: str, /, **fields) -> dict:
+        if self.transient:
+            event = {"type": kind, **fields}
+            if self.listener:
+                self.listener(event)
+            return event
         event = self.log.append(self.session, kind, fields)
         if self.listener is not None:
             # A listener's failure is its own and must not stop the log.

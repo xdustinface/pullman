@@ -544,6 +544,7 @@ class ConvergeConfig:
     """
 
     push: str = "each-fix"
+    model: str | None = None
 
 
 PROMPTS_OFF_MODE = "bypassPermissions"
@@ -1171,7 +1172,10 @@ def _converge(table: object, source: Path | None) -> ConvergeConfig:
     if push not in CONVERGE_PUSHES:
         wanted = " or ".join(f'"{p}"' for p in CONVERGE_PUSHES)
         raise ConfigError(f"{source or '<config>'} [converge] push must be {wanted}")
-    return ConvergeConfig(push=push)
+    model = settings.work_model(table.get("model"))
+    if "model" in table and not model:
+        raise ConfigError(f"{source or '<config>'} [converge] model is unknown")
+    return ConvergeConfig(push=push, model=model)
 
 
 def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitHubConfig | None:

@@ -24,6 +24,7 @@ if (FIXTURE) {
     FIXTURE_STATE = makeFixture(SCENARIO === "calm");
     startStatusbar();
     startSysbar();
+    startPauses();
     // Ages are frozen so two screenshots of the fixture are comparable.
     FETCHED_AT = Date.now() / 1000;
     poll().then(() => FIRST_WORKFLOW).then(bootViews);
@@ -33,6 +34,7 @@ if (FIXTURE) {
 } else {
   startStatusbar();
   startSysbar();
+  startPauses();
   // A repo opened from another repo's page draws what that page had read, and the poll checks it.
   const handed = takeHandoff();
   const first = poll();

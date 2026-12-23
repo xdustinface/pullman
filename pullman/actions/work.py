@@ -430,6 +430,12 @@ class BacklogAutosend:
         self.drivers = drivers
         self.on_sent = on_sent
         self.delay = delay
+        self.blocked = lambda: False
+        self._deferred = set()
+        # The subjects cancelled since they were last armed. `suspend` hands the countdowns to
+        # the pause, so a later `cancel` can only reach them through this.
+        self._cancelled: set[str] = set()
+        self._sending = 0
         self._lock = threading.Lock()
         self._waits: dict[str, tuple[float, threading.Timer]] = {}
 
@@ -448,6 +454,8 @@ class BacklogAutosend:
 
     def arm(self, subject: str) -> None:
         """Starts the wait for `subject`, unless its queue is empty, held or unreadable."""
+        with self._lock:
+            self._cancelled.discard(subject)
         try:
             data = backlog.load(subject)
         except UnreadableState:
@@ -465,9 +473,42 @@ class BacklogAutosend:
 
     def cancel(self, subject: str) -> None:
         with self._lock:
+            self._cancelled.add(subject)
+            self._deferred.discard(subject)
             wait = self._waits.pop(subject, None)
         if wait is not None:
             wait[1].cancel()
+
+    def sending(self) -> bool:
+        with self._lock:
+            return self._sending > 0
+
+    def cancelled(self) -> set[str]:
+        """Returns the subjects cancelled since they were last armed."""
+        with self._lock:
+            return set(self._cancelled)
+
+    def suspend(self) -> set[str]:
+        """Save the countdowns that should restart when the board resumes."""
+        with self._lock:
+            for _, timer in self._waits.values():
+                timer.cancel()
+            subjects = self._deferred.union(self._waits)
+            self._waits.clear()
+            self._deferred.clear()
+            return subjects
+
+    def resume(self, subjects: list[str]) -> None:
+        """Restart saved countdowns and any that expired while sessions reconnected.
+
+        Skips the ones cancelled since `suspend`.
+        """
+        with self._lock:
+            waiting = self._deferred.union(subjects) - self._cancelled
+            self._deferred.clear()
+            self._cancelled.clear()
+        for subject in waiting:
+            self.arm(subject)
 
     def due(self, subject: str) -> float | None:
         """Returns when `subject`'s top prompt goes by itself, or None when it waits for a press."""
@@ -477,11 +518,28 @@ class BacklogAutosend:
 
     def _fire(self, subject: str) -> None:
         with self._lock:
-            if self._waits.pop(subject, None) is None:
+            wait = self._waits.get(subject)
+            if not wait or wait[1] is not threading.current_thread():
                 return
+            self._waits.pop(subject)
+            if self.blocked():
+                self._deferred.add(subject)
+                return
+            self._sending += 1
+        try:
+            self._send(subject)
+        finally:
+            with self._lock:
+                self._sending -= 1
+
+    def _send(self, subject: str) -> None:
         name = backlog_session(subject)
+        # Read before `running`, since a session gets its driver before it stops `rejoining`.
+        rejoining = self.drivers.rejoining(name)
         # Only a driven session, since the terminal's screen says too little to type into safely.
         if self.drivers.running(name) is None:
+            if rejoining:
+                self.arm(subject)
             return
         try:
             if backlog.load(subject)["held"]:

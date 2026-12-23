@@ -28,7 +28,7 @@ from .. import (
     todos,
     workflow,
 )
-from ..agent_driver import AgentDriver, AgentError, board_env_pairs
+from ..agent_driver import AgentDriver, AgentError, board_env_pairs, log_path
 from ..antigravity_driver import conversation_missing
 from ..cache import Cache
 from ..claude_driver import ALLOW_NEVER_ASKING, list_models
@@ -226,12 +226,16 @@ def resumable_conversation(
 def conversation_age(
     pr: str, kind: str, cwd: Path, home: Path | None = None, cid: str | None = None
 ) -> float | None:
-    """Returns seconds since this kind's transcript was last written, or None."""
+    """Returns seconds since this kind's conversation was last written, or None."""
     cid = cid or workflow.claude_id(pr, kind)
     if not cid:
         return None
     if agents.of_conversation(cid) == agents.CODEX:
         path = agents.codex_rollout(cid)
+    elif agents.of_conversation(cid) == agents.ANTIGRAVITY:
+        # Google keeps the transcript, so the session's own log tells the age.
+        name = sessions.session_name(pr, kind)
+        path = None if conversation_missing(name, cid) else log_path(name)
     else:
         found = conversation_home(cid, cwd, home)
         path = None if found is None else _conversation_path(found, cid)
@@ -252,11 +256,11 @@ def _chosen_model(model: object) -> str | None:
     return settings.clean_model(model) or settings.model() or _CLAUDE.model
 
 
-def _agent_for(kind: str, model: object) -> str:
+def new_agent(kind: str, model: object) -> str:
     """Returns the agent a new conversation of this kind starts in."""
     if kind in sessions.FIXED or kind == sessions.QUESTION_KIND:
         return agents.CLAUDE
-    if kind == sessions.WORK_KIND and model == agents.NEON:
+    if kind in (sessions.WORK_KIND, "converge") and model == agents.NEON:
         return agents.ANTIGRAVITY
     return agents.of_model(_chosen_model(model))
 
@@ -342,7 +346,7 @@ def next_agent(pr: str, kind: str, model: object) -> str:
         raise ActionError(str(exc), 409) from exc
     if launch is not None and _launched_conversation(pr, kind, launch) is not None:
         return agents.CODEX
-    return _agent_for(kind, model)
+    return new_agent(kind, model)
 
 
 def _codex_mode_flags(mode: dict | None) -> list[str]:
@@ -794,7 +798,7 @@ def _plan_conversation(
             cid = found
             if not read_only:
                 workflow.set_claude_id(pr, kind, found)
-        elif _agent_for(kind, model) == agents.CODEX:
+        elif new_agent(kind, model) == agents.CODEX:
             # Codex never wrote it, so it starts again under the same launch record.
             return plan(agents.CODEX, cwd, model=model, effort=effort)
         else:
@@ -805,8 +809,8 @@ def _plan_conversation(
     forget_launch = partial(workflow.clear_codex_launch, pr, kind)
     # A conversation resumes in the agent that holds it, whatever is picked now.
     if agents.of_conversation(cid) == agents.ANTIGRAVITY:
-        if kind != sessions.WORK_KIND:
-            raise ActionError("Google Antigravity is available on task cards only", 409)
+        if kind not in (sessions.WORK_KIND, "converge"):
+            raise ActionError("Google Antigravity supports tasks and Converge only", 409)
         return plan(agents.ANTIGRAVITY, cwd, cid, resume=True, model=agents.NEON)
     if agents.codex_id(cid):
         found = conversation_cwd(cid)
@@ -822,9 +826,9 @@ def _plan_conversation(
             kept, level = account_moves.conversation_model(_conversation_path(found, cid))
             chosen = (kept or model, level or effort)
             return plan(agents.CLAUDE, found, cid, True, *chosen, record=forget_launch)
-    if _agent_for(kind, model) == agents.ANTIGRAVITY:
+    if new_agent(kind, model) == agents.ANTIGRAVITY:
         return plan(agents.ANTIGRAVITY, cwd, model=agents.NEON)
-    if _agent_for(kind, model) == agents.CODEX:
+    if new_agent(kind, model) == agents.CODEX:
         # Codex names its conversation only once it runs, so the launch is recorded for
         # `conversations.follow` to find the id. The prompt's opening tells two launches apart.
         probe = " ".join((prompt or "").split())[: agents.PROMPT_PROBE]

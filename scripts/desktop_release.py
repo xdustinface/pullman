@@ -59,6 +59,8 @@ def stage_board(dest: Path) -> None:
         dest / "pullman",
         ignore=shutil.ignore_patterns("tauri", "host", "__pycache__", "*.pyc"),
     )
+    for folder in ("skills/converge", "scripts"):
+        shutil.copytree(ROOT / "plugin" / folder, dest / "pullman/plugin" / folder)
     for name in ("__main__.py", "LICENSE", "pyproject.toml"):
         shutil.copy2(ROOT / name, dest)
 

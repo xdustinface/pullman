@@ -3789,6 +3789,15 @@ const check = (name, got, want) => {
   shownSession = () => "";
   el("pv-term").isConnected = true;
   mounted = null;
+  PRVIEW_REVIVED = null;
+  const running = STATE, showSavedPage = showSaved;
+  let saved = 0;
+  showSaved = async () => { saved++; return true; };
+  STATE = { ...running, pause: { phase: "paused" } };
+  await showNoSessionPage();
+  check("a paused board shows the saved conversation and can still revive it later", `${mounted} ${saved} ${PRVIEW_REVIVED}`, "null 1 null");
+  STATE = running;
+  showSaved = showSavedPage;
   await showNoSessionPage();
   await new Promise(r => setTimeout(r, 0));
   check("a session brought back by itself leaves the reader's tab", `${mounted} ${tabs}`, "rocket-pr-7-review ");
@@ -6001,7 +6010,7 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
 OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "switch true this=true all=false" "under a host Needs you has a switch, on this repo by default"
 expect_bar "noted ?fixture=1&hosted=1&needs=all" "every repo, once picked, is noted in the page's address, which a reload keeps"
-expect_bar "sections acme/rocket:3 cursors:1:nord acme-web:1:umber" \
+expect_bar "sections acme/rocket:6 cursors:1:nord acme-web:1:umber" \
     "every repo's asks sit in a section per repo, this one first, then the longest waiting, each dot in its repo's palette"
 expect_bar "waiting cursors:1:nord acme-web:1:umber" "and so they do while GitHub has not answered yet"
 expect_bar "own 1" "and this repo's section says so"
@@ -7158,7 +7167,7 @@ write(claude(talk), typed("go", 130))
 expect(answered(), BASE + 130, "a typed message answers")
 write(claude(talk), typed("<command-name>/model</command-name>\n<command-args>opus</command-args>", 131),
       typed("<bash-input>ls</bash-input>", 132), typed("Your last turn stopped. " + account_mover.CARRY_ON, 133),
-      typed(account_mover.REASK_PROMPT, 134), typed("notice", 135, origin={"kind": "task-notification"}),
+      typed(account_mover.REASK_PROMPT, 134), typed(account_mover.RESUMED_PROMPT, 134), typed("notice", 135, origin={"kind": "task-notification"}),
       {**result("no", "declined", 136), "toolUseResult": {"answers": {}}})
 expect(answered(), BASE + 130, "a local command, a prompt of the board's own or a declined question answered")
 write(claude(talk), typed("<command-message>pr</command-message>\n<command-name>/pr</command-name>", 137))
@@ -7514,7 +7523,7 @@ else
 fi
 
 if OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
-import copy, io, json, types
+import contextlib, copy, io, json, types
 
 from pullman.server import BoardHandler
 
@@ -7526,7 +7535,8 @@ def answer(state, query, tag=None):
     sent = {}
     handler = BoardHandler.__new__(BoardHandler)
     handler.server = types.SimpleNamespace(board=types.SimpleNamespace(
-        snapshot=lambda: copy.deepcopy(state), accounts=None))
+        snapshot=lambda: copy.deepcopy(state), accounts=None),
+        pause=types.SimpleNamespace(activity=lambda: contextlib.nullcontext(True), report=dict))
     handler.headers = {"If-None-Match": tag} if tag else {}
     handler.send_response = lambda status: sent.update(status=int(status))
     handler.send_header = lambda name, value: sent.setdefault(name, value)

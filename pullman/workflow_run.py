@@ -15,13 +15,17 @@ from pathlib import Path
 
 from .agents import claude_label
 
-# The outcome of a run stopped from the page. Every other one is the script's own word.
+# The outcomes of a run stopped from the page and of one a board restart cut off. Every other
+# one is the script's own word.
 STOPPED_BY_USER = "user"
+INTERRUPTED = "interrupted"
 CONVERGE = "converge"
 CONVERGE_PHASES = ["Review", "Verify", "Fix", "Verdict", "Gate"]
 CONVERGE_BUDGET = 5
 # From the third cycle on, converge fixes only critical findings.
 FULL_BAR_CYCLES = 2
+
+GRADES = ("critical", "warning", "suggestion", "nitpick")
 
 # Converge's agents that size up a review rather than do it.
 HELPERS = ("triage", "classify")
@@ -58,6 +62,21 @@ def _strings(value) -> list[str]:
 
 def _number(value, default: int = 0) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else default
+
+
+def _settle(verdicts: list[dict], own: str) -> dict:
+    """Returns the one of a finding's `verdicts` that Converge acts on, or {} without any.
+
+    The upholding one with the highest grade wins. One without a grade counts as `own`, the
+    reviewer's.
+    """
+
+    def rank(verdict):
+        grade = verdict.get("severity")
+        return GRADES.index(grade if grade in GRADES else own)
+
+    upheld = [v for v in verdicts if not v.get("refuted")]
+    return min(upheld, key=rank) if upheld else next(iter(verdicts), {})
 
 
 def _cut(text, limit: int) -> str:
@@ -196,7 +215,11 @@ class WorkflowRun:
 
     def event(self) -> dict:
         """Returns the fields of a `workflow` event: where the run stands now."""
-        self._answers = self._journal()
+        return self.snapshot(self._journal())
+
+    def snapshot(self, answers: dict) -> dict:
+        """Project provider answers into the shared workflow card."""
+        self._answers = answers
         converge = self.name == CONVERGE and set(CONVERGE_PHASES) <= set(self.phases)
         agents = self._numbered() if converge else self._plain()
         fields = {
@@ -276,6 +299,11 @@ class WorkflowRun:
             fixed = agent["phase"] == "Fix" or (fixed and agent["phase"] != "Review")
             agent["cycle"] = cycle
         return agents
+
+    def latest_step(self) -> tuple[str, int]:
+        """Returns the phase and converge cycle of the agent added last."""
+        agent = self._numbered()[-1]
+        return agent["phase"], agent["cycle"]
 
     def _steps(self, agents: list[dict], said: dict, why: dict) -> list[dict]:
         """Returns one entry per cycle and phase.
@@ -486,6 +514,10 @@ class Converge:
 
         A judge names findings by their place in the list it was given, counted from 1. The one
         judge gets them all, and `verify:<area>` those of that area's reviewers.
+
+        Of a finding and its duplicates, the first upheld one stays, with the highest grade among
+        the upheld. One that is not about a commit message goes first, since a `commit` finding
+        never blocks. All of them have to be refuted for the finding to be.
         """
         for judge in judges:
             area = judge["label"].removeprefix("verify:")
@@ -495,18 +527,32 @@ class Converge:
                 if judge["label"] == "judge"
                 or any(f"{label}:".startswith(f"scan:{area}:") for label in entry["from"])
             ]
-            verdicts = {_number(v.get("index")): v for v in _dicts(judge["answer"].get("verdicts"))}
+            verdicts = _dicts(judge["answer"].get("verdicts"))
+            roots: list[int] = []
+            groups: dict[int, list[dict]] = {}
             for index, entry in enumerate(items, 1):
-                verdict = verdicts.get(index, {})
+                said = [v for v in verdicts if _number(v.get("index")) == index]
+                verdict = _settle(said, entry["finding"].get("severity"))
                 root = _number(verdict.get("duplicateOf"))
-                if 0 < root < index:
-                    entry["folded"] = True
-                    items[root - 1]["by"] += entry["by"]
-                    continue
+                roots.append(roots[root - 1] if 0 < root < index else index)
+                groups.setdefault(roots[-1], []).append(entry)
                 entry["refuted"] = bool(verdict.get("refuted"))
                 entry["finding"]["ruled"] = verdict.get("reason")
-                if verdict.get("severity"):
+                if verdict.get("severity") in GRADES:
                     entry["finding"]["severity"] = verdict["severity"]
+            for group in groups.values():
+                upheld = [entry for entry in group if not entry["refuted"]]
+                kept = next(
+                    (e for e in upheld if e["finding"].get("category") != "commit"),
+                    (upheld or group)[0],
+                )
+                if upheld:
+                    grades = [entry["finding"]["severity"] for entry in upheld]
+                    kept["finding"]["severity"] = min(grades, key=GRADES.index)
+                kept["by"] = [by for entry in group for by in entry["by"]]
+                for entry in group:
+                    if entry is not kept:
+                        entry["folded"] = True
 
     def _bot(self, cycle: int, agents: list[dict]) -> None:
         """Reads a run whose reviewer is a bot on GitHub."""
@@ -526,9 +572,20 @@ class Converge:
             else {}
         )
         states = {"fix": "open", "reject": "rejected", "ask": "ask"}
-        kept, tally = [], dict.fromkeys(states, 0)
+        # Converge keeps one answer per key: a question over a fix, and a fix over a rejection.
+        calls = ("ask", "fix", "reject")
+        items: dict = {}
         for item in _dicts(judge["answer"].get("items")):
-            verdict = item.get("verdict") if item.get("verdict") in states else "fix"
+            item = {
+                **item,
+                "verdict": item.get("verdict") if item.get("verdict") in states else "fix",
+            }
+            held = items.get(item.get("key"))
+            if held is None or calls.index(item["verdict"]) < calls.index(held["verdict"]):
+                items[item.get("key")] = item
+        kept, tally = [], dict.fromkeys(states, 0)
+        for item in items.values():
+            verdict = item["verdict"]
             origin = raised.get(item.get("key"), {})
             # Converge leaves a maintainer's item to the person, whatever the judge said.
             if origin.get("source") == "maintainer":

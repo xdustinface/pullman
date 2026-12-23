@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 
 from . import agents, conversations, sessions, todos, workflow
-from .account_mover import CARRY_ON, REASK_PROMPT
+from .account_mover import BOARD_PROMPTS
 from .claude_driver import INTERRUPTED
 from .providers import UnreadableState, read_state, write_json
 
@@ -204,7 +204,7 @@ def _answers(obj: dict, text: str) -> bool:
     if isinstance(result, dict) and result.get("answers"):
         return True
     raw = "".join(conversations.text_blocks(obj) or [])
-    by_board = CARRY_ON in text or REASK_PROMPT in text
+    by_board = any(own in text for own in BOARD_PROMPTS)
     return bool(text) and not by_board and not raw.startswith(_LOCAL_COMMAND)
 
 

@@ -760,7 +760,7 @@ function renderQueueColumns() {
   }
 
   const wscores = todoScores((el("mqq") || {}).value || "");
-  const needs = needItems(asking, ((STATE && STATE.todos) || []).filter(t => !wscores || wscores.has(t.id)));
+  const needs = needItems(asking, ((STATE && STATE.todos) || []).filter(t => !wscores || wscores.has(t.id)), coordItems(scores));
   // The other repos' asks wait for this page's first snapshot, which the bar may have read before.
   if (HOSTED && REPO_READS.size && !REPO_NEEDS.size) takeRepoNeeds();
   const asks = needs.concat(otherRepoNeeds());

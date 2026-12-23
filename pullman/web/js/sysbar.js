@@ -161,14 +161,17 @@ function startSysbar() {
   }
   el("repo-segs").addEventListener("click", ev => {
     const pop = ev.target.closest("[data-pop]"), seg = ev.target.closest("[data-repo]");
-    if (pop) popOut(pop.dataset.pop);
+    const pause = ev.target.closest("[data-pause]");
+    if (pause) changePause(pause);
+    else if (ev.target.closest(".pause-wait, .paused-mark")) return;
+    else if (pop) popOut(pop.dataset.pop);
     else if (seg) { dismissTabCard(seg.dataset.repo); openRepo(seg.dataset.repo); }
     else if (ev.target.closest("[aria-current]")) returnToBoard();
   });
   el("repo-segs").addEventListener("keydown", ev => {
-    if (!["Enter", " "].includes(ev.key) || !ev.target.matches("[aria-current]")) return;
+    if (!["Enter", " "].includes(ev.key) || !ev.target.matches("span.seg")) return;
     ev.preventDefault();
-    returnToBoard();
+    ev.target.click();
   });
   watchTabCard();
   mountTabOrder();
@@ -279,6 +282,7 @@ async function readBoards() {
       HOST_BOARDS = (await res.json()).boards || [];
     } catch { return; }
   }
+  if (PAUSE_READY && pauseTargets().some(name => !PAUSES.has(name))) readPauses();
   // Let a first visit use the other tabs without waiting on every repo's snapshot.
   if (el("boot").classList.contains("opening")) drawSysbar();
   if (!STATE && el("deck").classList.contains("starting")) {
@@ -344,7 +348,7 @@ function takeRepoNeeds() {
 function goingOn(repo) {
   const open = (STATE.pulls || []).filter(p => !p.state || p.state === "OPEN");
   const todos = STATE.todos || [];
-  const items = needItems(open, todos).map(i => (repo ? { ...i, repo, html: needRow({ ...i, repo }) } : i));
+  const items = needItems(open, todos, coordItems()).map(i => (repo ? { ...i, repo, html: needRow({ ...i, repo }) } : i));
   const working = [
     ...todos.filter(todo => workState(todo).tone === "run")
       .map(todo => ({ todo, need: { kind: "working", ask: workFacts(todo).said || "" } })),
@@ -359,7 +363,7 @@ function goingOn(repo) {
    land while they are swapped. */
 function goingOnIn(name, { state, workflow }) {
   const kept = [STATE, WFLOW, WORK_ATTENTION, WORK_ERRORS, WORK_LOST, WORK_FOLDED, WORK_WAITS, WORK_CARDS,
-    WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK];
+    WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK, COORD_ANSWERED];
   try {
     // The ages keep this page's clock, since the other repo's snapshot can be older or lack one.
     STATE = { ...state, now: kept[0].now };
@@ -367,10 +371,11 @@ function goingOnIn(name, { state, workflow }) {
     // Every card of the repo counts as drawn, since its own page is not here to say which are.
     FOLD_HOSTS = new Set((state.pulls || []).map(p => String(p.number)));
     ENDING_WORK = new Map();
+    COORD_ANSWERED = new Map();
     return goingOn(name);
   } finally {
     [STATE, WFLOW, WORK_ATTENTION, WORK_ERRORS, WORK_LOST, WORK_FOLDED, WORK_WAITS, WORK_CARDS,
-      WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK] = kept;
+      WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK, COORD_ANSWERED] = kept;
   }
 }
 
@@ -508,6 +513,23 @@ function mountTabOrder() {
   });
 }
 
+/* Draws the tabs, and gives the focus back to the control that had it, or to its tab once that
+   control is gone. */
+function writeTabs(html) {
+  const segs = el("repo-segs"), had = document.activeElement, { dismissed } = TAB_CARD;
+  const tab = segs.contains(had) ? [...segs.children].find(t => t.contains(had)) : null;
+  segs.innerHTML = SEGS_DRAWN = html;
+  // The open repo's tab is the one without `data-repo`.
+  const now = tab && [...segs.children].find(t => t.dataset.repo === tab.dataset.repo);
+  if (!now) return;
+  const same = had !== tab && [...now.querySelectorAll("button")]
+    .find(b => Object.keys(had.dataset).every(k => b.dataset[k] === had.dataset[k]));
+  // Losing and taking the focus both forget a dismissed card, which would open it again.
+  TAB_CARD.dismissed = dismissed;
+  (same || now).focus({ preventScroll: true });
+  TAB_CARD.dismissed = dismissed;
+}
+
 function drawSysbar() {
   // A redraw would take the tab away from under the pointer that drags it.
   if (SORTING && SORTING.box === el("repo-segs")) return;
@@ -521,7 +543,7 @@ function drawSysbar() {
   const popped = poppedRepos();
   const html = tabs.map(tab => segment(tab, popped)).join("");
   // Drawn on every poll, so a button under the pointer is only replaced when it changed.
-  if (html !== SEGS_DRAWN) el("repo-segs").innerHTML = SEGS_DRAWN = html;
+  if (html !== SEGS_DRAWN) writeTabs(html);
   drawTabCard();
 }
 
@@ -571,7 +593,9 @@ function segment(tab, popped) {
   const here = board.name === HOSTED.name;
   const starting = STARTING.has(board.name);
   const { n, stopped: asks, working } = needCount(board.name);
-  const dot = working ? `<span class="sdot run" title="${working} session${working === 1 ? "" : "s"} at work"><i></i></span>` : "";
+  const pause = board.running ? pauseButton(board.name) : "";
+  const held = PAUSES.get(board.name);
+  const dot = working && (!held?.phase || held.phase === "running") ? `<span class="sdot run" title="${working} session${working === 1 ? "" : "s"} at work"><i></i></span>` : "";
   const count = n ? `<span class="c ${asks ? "warn" : "ok"}">${n}</span>` : "";
   const label = dot + tabName(tab), kbd = tabKey(tab);
   const drag = here && PINNED ? "" : ` draggable="true" data-tab="${name}"`;
@@ -579,13 +603,15 @@ function segment(tab, popped) {
     return `<span class="seg${PINNED ? " pinned" : ""}" role="tab" tabindex="0" aria-selected="true" aria-current="page"${drag}>`
       + `${label}${count}${PINNED ? `<span class="this">this window</span>` : ""}${kbd}`
       + `${PINNED ? "" : `<button class="pop" data-pop="${name}" aria-label="Open in its own window"`
-        + ` title="Open this repo in a window of its own, for another screen">${OWN_WINDOW_SVG}</button>`}</span>`;
+        + ` title="Open this repo in a window of its own, for another screen">${OWN_WINDOW_SVG}</button>`}${pause}</span>`;
   }
   const away = !PINNED && popped.has(board.name);
-  return `<button class="seg${PINNED ? " other" : ""}${board.running ? "" : " stopped"}" role="tab" aria-selected="false"`
+  const tag = pause ? "span" : "button";
+  return `<${tag} class="seg${PINNED ? " other" : ""}${board.running ? "" : " stopped"}" role="tab" aria-selected="false"`
+    + (pause ? ' tabindex="0"' : "")
     + ` data-repo="${name}" aria-controls="tabcard"${drag}${starting ? ` aria-busy="true"` : ""}>`
     + `${label}${count}${starting ? `<span class="sw">starting…</span>` : !board.running ? `<span class="sw">stopped</span>` : ""}`
-    + `${away ? `<span class="away" aria-hidden="true">⧉</span>` : ""}${kbd}</button>`;
+    + `${away ? `<span class="away" aria-hidden="true">⧉</span>` : ""}${kbd}${pause}</${tag}>`;
 }
 
 /* The card under another repo's tab: what waits for you there, as Needs you lists it, and its

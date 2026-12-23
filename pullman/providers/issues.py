@@ -278,6 +278,8 @@ class IssueProvider:
         self._reading = False
         # Whether `fresh` was asked for during a read, which then reads everything once it ends.
         self._again = False
+        # Whether a pause holds new reads.
+        self.blocked = lambda: False
         # Whether every open issue has been read once.
         self._complete = False
         # When every open issue was last read.
@@ -301,6 +303,10 @@ class IssueProvider:
     def _ask(self, query: str, **variables: object) -> dict:
         owner, _, name = self.repo.partition("/")
         return _graphql(query, owner=owner, name=name, **variables)["repository"]
+
+    def busy(self) -> bool:
+        with self._lock:
+            return self._reading
 
     # -- the open list -------------------------------------------------------
 
@@ -360,7 +366,11 @@ class IssueProvider:
                 self._error = error
                 if self._again:
                     self._again = False
-                    self._start(True)
+                    if self.blocked():
+                        # The first listing after the pause reads every issue instead.
+                        self._at = self._full_at = 0.0
+                    else:
+                        self._start(True)
 
     def _read_issues(self, full: bool) -> None:
         states = ["OPEN"] if full else ["OPEN", "CLOSED"]

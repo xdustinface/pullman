@@ -118,7 +118,7 @@ Stop the board with `Ctrl+C`. Your sessions keep running in zmx, and the next bo
 With only `[github]` configured, the board has four parts:
 
 - **The header** names the board, the repo and its trunk, and holds Settings and New task. App runner, Coordinator and Chat share the tab row with Tasks and Issues. Settings holds the default model and effort, permission prompts, the editor, build lanes, the theme and the shortcuts.
-- **The merge queue** sorts every open pull request into **Review** (ready for a look) and **In progress** (still moving). A card shows the checks, how far behind trunk the branch is, conflicts and labels. Click a card for the pull request view, with its checks, its commits and the session terminal. The footer of a card lists the tasks that opened the pull request or work on its branch, and a click on one opens its session. **Cards show** picks what the cards and their footers say. With a [coordinator](configuration.md#coordinator), the columns say who has each pull request instead: **Coordinated** or **WIP**. The **Issues** tab beside it lists the repo's issues, with filters and grouping, and opens each one the same way. **Needs you** lists what waits on you, such as a question, an approval or a pull request ready to merge, and a row opens the session that asks. A converge run that stopped on a question opens on its converge session, where you answer it and the run carries on. When that session no longer asks, because it ended or the question was closed, the click has it ask again first.
+- **The merge queue** sorts every open pull request into **Review** (ready for a look) and **In progress** (still moving). A card shows the checks, how far behind trunk the branch is, conflicts and labels. Click a card for the pull request view, with its checks, its commits and the session terminal. The footer of a card lists the tasks that opened the pull request or work on its branch, and a click on one opens its session. **Cards show** picks what the cards and their footers say. With a [coordinator](configuration.md#coordinator), the columns say who has each pull request instead: **Coordinated** or **WIP**. The **Issues** tab beside it lists the repo's issues, with filters and grouping, and opens each one the same way. **Needs you** lists what waits on you, such as a question, an approval or a pull request ready to merge, and a row opens the session that asks. The coordinator's own questions are listed there too, and open on its page. A converge run that stopped on a question opens on its converge session, where you answer it and the run carries on. When that session no longer asks, because it ended or the question was closed, the click has it ask again first.
 - **The Tasks tab** lists the prompts you saved and the sessions they started, in a column per stage: planning, building, in review, merged, questions and research, and not started. **Columns by** sorts them by when you last opened them instead, or into categories of your own. Add a column, click its name to rename it, describe it or move it, and drag cards between the columns. Claude Haiku files new cards into your categories, never adds one and never moves a card you placed. What it is unsure of stays under **Unsorted**, and **Claude files new cards** turns it off. A card shows what its session asks or said last, every pull request it opened and the one on the branch it works on, and **Cards show** picks what else is on it. **What's left?** in a card's ⋯ menu has Claude read the session and list what it left unfinished, each with the words that show it. The box above finds a card by its name, its prompt, the last reply, or the number or title of one of its pull requests.
 - **The status bar** along the bottom of the page has a unit for Claude and one for Codex, each with the account in use and the limit nearest its end. Holding the pointer on a unit shows every limit, and a click opens that provider's accounts to switch between. See [Configuration](configuration.md#accounts). With [`[[pools]]`](configuration.md#pools) or [`[processes]`](configuration.md#processes), the machine shows at its left too: busy lanes, waiting builds and how busy the cores are, and a click opens the machine drawer.
 
@@ -200,6 +200,24 @@ Claude and Codex share one `[work] prefix`. Google task cards send plain prompts
 
 To use the skill in other repositories, link the clone's `.agents/skills/pr` directory at `~/.agents/skills/pr`. The skill needs the `pullman` command on your PATH.
 
+### Converge with Codex or Google Antigravity
+
+Link the provider in Settings → Accounts and put Node.js and Pullman on the board's PATH. Both built-in action presets include Converge. To enable just that button and select Google for this repo, use the following configuration.
+
+```toml
+[actions]
+converge = "/converge"
+
+[converge]
+model = "antigravity:neon"
+```
+
+In a Pullman checkout, `$converge 42` asks the board to run PR #42 in Codex. For other repositories, link `.agents/skills/converge` at `~/.agents/skills/converge`.
+
+Use `model = "codex"` for the default Codex model. To choose a provider for one run, use `pullman request converge --pr 42 --model codex` from the branch's worktree. The **Converge** button and CLI both open Agent view for these providers. Pullman supplies the loop and rubrics. No Claude installation or separate Codex skill is needed for that button.
+
+Follow the pinned card for findings, fixes and gate progress. Answer permission prompts or review questions in the same session. A READY review can still be waiting for the gate. Check the final outcome before merging.
+
 ## Several boards
 
 Run one board per repo. Each reads its own config, keeps its own state in `~/.local/state/pullman/<name>`, and names its sessions after itself, so two boards on one machine never touch each other's. Each also gets its own port from its name, so their URLs differ without any setup.
@@ -231,6 +249,14 @@ Settings lists the machine's pages first: the default model and effort, the sess
 `pullman lane run` makes a command wait for a free lane of one of the machine's pools, whichever repo it comes from, and runs it there. Pullman's own test suite runs through it once it is built. See [Running a command in a lane](configuration.md#running-a-command-in-a-lane-pullman-lane).
 
 The desktop app can run the host for you, in a window of its own. See [One app for every repo](#one-app-for-every-repo).
+
+### Pause one repo or all repos
+
+The open repo’s tab always shows its pause button. Hover or focus another tab to pause it without switching repos. A paused repo keeps an amber pause mark. **Pause all** beside Settings applies to every board using the same state root, including hidden boards and boards started later. **Resume all** preserves individual pauses. Both switches survive a restart. A standalone board shows both controls in its header.
+
+During **Pausing…**, Pullman blocks new work, holds queued prompts, stops refreshing GitHub and waits for outstanding requests. It interrupts active agent turns, asks supported background tasks to stop, suspends the board’s terminal sessions and stops builds and gates launched by this board process, also before it restarted in place. You can still read the cached board and agent history, and copy text from a terminal. A request already sent to GitHub can finish. External processes, remote CI and work outside Pullman’s control can keep running.
+
+**Resuming…** stays visible while Pullman continues the terminals and waits for interrupted conversations to acknowledge a new turn. Sessions waiting for your answer stay that way. Hover over the spinner for details. If an agent does not confirm after 20 seconds, you can take over its restart manually. Stopped builds, gates and independent background tasks need restarting separately, and so does a Converge on Codex or Antigravity.
 
 ## The desktop app
 

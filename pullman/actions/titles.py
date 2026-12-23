@@ -13,6 +13,8 @@ from .common import ActionError
 
 THREAD_NAME = "board-card-title"
 BACKFILL_THREAD_NAME = "board-card-titles-backfill"
+_backfill_lock = threading.Lock()
+_backfill_thread: threading.Thread | None = None
 
 SYSTEM_PROMPT = """\
 You name cards on a developer's work board. Each message is one prompt that starts a coding \
@@ -39,8 +41,16 @@ def backfill() -> None:
     Cards saved before automatic titles existed would otherwise show their raw prompt for good.
     A card that still gets no title is tried again on the next start.
     """
-    if haiku.installed():
-        threading.Thread(target=_backfill, name=BACKFILL_THREAD_NAME, daemon=True).start()
+    global _backfill_thread
+    if not haiku.installed():
+        return
+    with _backfill_lock:
+        if _backfill_thread is not None and _backfill_thread.is_alive():
+            return
+        _backfill_thread = threading.Thread(
+            target=_backfill, name=BACKFILL_THREAD_NAME, daemon=True
+        )
+        _backfill_thread.start()
 
 
 def _backfill() -> None:
@@ -57,6 +67,8 @@ def _title(item: dict) -> None:
         title = _ask(item["prompt"])
         if title:
             todos.set_auto_title(item["id"], item["prompt"], title)
+    except haiku.Paused:
+        return  # Resume backfills missing titles.
     except (
         ActionError,
         OSError,

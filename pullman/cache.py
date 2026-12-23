@@ -82,6 +82,11 @@ class Cache:
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="board-refresh")
         self._dir = cache_dir(name)
         self._closed = False
+        self.blocked = lambda: False
+
+    def busy(self) -> bool:
+        with self._lock:
+            return bool(self._inflight)
 
     # -- persistence -------------------------------------------------------
 
@@ -151,6 +156,8 @@ class Cache:
                 entry = self._load_disk(key)
                 if entry is not None:
                     self._entries[key] = entry
+            if self.blocked():
+                return entry or Entry(value=None, ts=None, error="Repo paused")
             fresh = entry is not None and entry.ts is not None and (now - entry.ts) < ttl
             if fresh:
                 return entry

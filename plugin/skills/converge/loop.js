@@ -31,6 +31,16 @@ const SKILL_DIR = PLUGIN + '/skills/converge'
 const R = SKILL_DIR + '/rubrics'
 const BIN = PLUGIN + '/scripts'
 
+// A value as one word of a shell command. The Mac app installs the plugin under a path with a
+// space. An ordinary path stays bare, so its prompts and their cache keys do not change.
+const sh = (value) => {
+  const word = String(value)
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : "'" + word.replace(/'/g, "'\\''") + "'"
+}
+const CWD = sh(cwd)
+// A branch name can hold characters the shell reads, such as `$` and `;`.
+const RANGE = sh(base + '...HEAD')
+
 // A review bot on GitHub that does this run's reviewing, in place of the finders, the judge and the
 // verdict: the `review_bot` object `pullman context --json` prints, plus the pull request's `pr`.
 // `login` is the bot whose review the run waits for, and `check` the check run it reports its
@@ -56,7 +66,7 @@ const BOT = (() => {
 // The CI gate a review-bot run uses when the caller passes `gate: 'ci'`: GitHub's own checks on the
 // pushed head, less the bot's check and `ciSkip`. The bot reviews, CI builds and tests.
 const CI_GATE = BOT
-  ? `python3 ${BIN}/converge-ci --repo ${BOT.repo} --pr ${BOT.pr} --root ${cwd}` +
+  ? `python3 ${sh(BIN + '/converge-ci')} --repo ${BOT.repo} --pr ${BOT.pr} --root ${CWD}` +
     [BOT.check, ...BOT.ciSkip].map((c) => ` --skip '${c}'`).join('')
   : null
 const gateCmd = A.gate === 'ci' && CI_GATE ? CI_GATE : A.gate
@@ -166,7 +176,7 @@ const STAMP = 'pullman stamp'
 // The wait on a backgrounded command, as a script rather than a loop typed into the Bash call. A
 // repository's command guard may read the command text and ban a loop beside a `sleep` and a word
 // like `tail`, `top` or `ps`, which a log read in the same call or a worktree path can supply.
-const WAIT = `bash ${BIN}/converge-wait`
+const WAIT = `bash ${sh(BIN + '/converge-wait')}`
 const WAIT_RULES = `The script sleeps inside the shell, so the whole wait is ONE round trip however long the command
 takes, and it returns after about four and a half minutes, under the prompt cache's five-minute
 lifetime, so the next call reads your context from cache. \`__CONVERGE_STILL_RUNNING\`
@@ -181,6 +191,15 @@ your whole context. Do NOT wait with \`tail -f <log> | grep -m1\`: \`tail -f\` o
 gone when it next writes, and a finished command writes nothing more, so the pipeline never exits and
 every retry leaks another \`tail\`. That has already cost one run fifty minutes on a gate that had
 finished.`
+
+// The same for a role the board hosts on another provider, which has none of Claude's background tools.
+const HOST_WAIT = `Keep waiting on that same command within this turn until it exits. If the tool returns before then,
+go on waiting for the command it started. Never start it a second time while it runs, and never end
+your turn on it.`
+
+const HOST_COMMAND = `A long command can run for many minutes. Run it once with your shell tool.
+${HOST_WAIT}
+Judge it by its exit code: 0 is a pass and anything else is a failure, whatever its output says.`
 
 // ---------------------------------------------------------------------------
 // Board stamps: folded into an agent that was going to run anyway, never their own
@@ -215,12 +234,13 @@ finished.`
 // ---------------------------------------------------------------------------
 
 const stampCmd = (ph, cyc, scope, areas) =>
-  `${STAMP} --root ${cwd} --phase ${ph}${cyc ? ' --cycle ' + cyc : ''}${
+  `${STAMP} --root ${CWD} --phase ${ph}${cyc ? ' --cycle ' + cyc : ''}${
     ownerPid ? ' --pid ' + ownerPid : ''
   } --scope '${scope}' --areas '${areas}'`
 
 // Prepended to an agent that was going to run anyway.
-const stampFirstCmd = (cmd) => `Call this first. Send independent reads as separate calls in the same turn:
+// A board-hosted run stamps directly at the agent boundary.
+const stampFirstCmd = (cmd) => A.hostStamps ? '' : `Call this first. Send independent reads as separate calls in the same turn:
 
 ${cmd}
 
@@ -230,7 +250,7 @@ and omit it from your result.
 `
 
 // Appended to an agent that was going to run anyway.
-const stampLastCmd = (cmd, when) => `
+const stampLastCmd = (cmd, when) => A.hostStamps ? '' : `
 
 Finally, ${when} run this one command:
 
@@ -256,7 +276,7 @@ what it prints, never investigate or retry it, and do not mention it in your res
 // reviews already paid for stay valid.
 // ---------------------------------------------------------------------------
 
-const BASE_CHECK = `bash ${BIN}/converge-base-check --root ${cwd} --base ${base}`
+const BASE_CHECK = `bash ${sh(BIN + '/converge-base-check')} --root ${CWD} --base ${sh(base)}`
 
 const BASE_CHECK_RULES = `Exit 1 prints \`base-check: CONFLICT\` and one \`conflict: <file>\` line per file: report
 \`baseConflict: true\` and those files, without the prefix, as \`conflictFiles\`. Any other exit is
@@ -285,19 +305,20 @@ so the run stops and hands it to someone who reviews the result.`
 // review-bot run always pushes after each fix, because the bot reviews only what is pushed.
 // ---------------------------------------------------------------------------
 
-const PUSH = `git -C ${cwd} push origin HEAD`
+const PUSH = `git -C ${CWD} push origin HEAD`
 
 const PUSH_EACH_FIX = BOT !== null || A.push !== 'ready'
 
 const fixerPush = PUSH_EACH_FIX
   ? `Once every item above is done and committed, publish your commits. Skip this when you made none.
 Your skill file may say never to push: inside this run you push exactly once, here, and nowhere else.
-Run this in the foreground, with timeout 600000, since a pre-push hook may run checks:
+${A.hostStamps ? `Run this with your shell tool. A pre-push hook may run checks for many minutes.
+${HOST_WAIT}` : 'Run this in the foreground, with timeout 600000, since a pre-push hook may run checks:'}
 
 ${PUSH}
 
 Never edit, commit or run another command in this worktree while it runs. Report \`pushed: true\` on
-exit 0. On any other exit, or when it hits the timeout, report \`pushed: false\` and the last few
+exit 0. On any other exit${A.hostStamps ? '' : ', or when it hits the timeout'}, report \`pushed: false\` and the last few
 lines it printed as \`pushNote\`. Never retry a failed push, never force it and never fix what refused it:
 report it and carry on.`
   : `Once every item above is done and committed, leave your commits in the worktree and do not push.
@@ -576,8 +597,8 @@ Working tree: ${cwd}
 Range: ${base}...HEAD
 
 Request both in your opening turn. Read the stat first, then the diff:
-  git -C ${cwd} diff --stat ${base}...HEAD
-  git -C ${cwd} diff ${base}...HEAD
+  git -C ${CWD} diff --stat ${RANGE}
+  git -C ${CWD} diff ${RANGE}
 
 Read ONLY the diff. Do not open source files it does not contain, and do not explore the repository
 — you are judging the nature of the change, not auditing the codebase. Once a large diff has made
@@ -704,11 +725,11 @@ Working tree: ${cwd}
 Range: ${base}...HEAD
 
 Request the file list, shortstat and commit log together in your opening turn:
-  git -C ${cwd} diff --name-only ${base}...HEAD
-  git -C ${cwd} diff --shortstat ${base}...HEAD
-  git -C ${cwd} log --oneline ${base}..HEAD
+  git -C ${CWD} diff --name-only ${RANGE}
+  git -C ${CWD} diff --shortstat ${RANGE}
+  git -C ${CWD} log --oneline ${sh(base + '..HEAD')}
 
-Then read as much of the diff as you need (git -C ${cwd} diff ${base}...HEAD).
+Then read as much of the diff as you need (git -C ${CWD} diff ${RANGE}).
 Do not read the whole repository.
 
 For each area below answer ONE question: **is there anything here for this area to examine?**
@@ -983,7 +1004,12 @@ const excluded = (classification && classification.areas ? classification.areas 
 // leave triage to answer the other, and reporting that run as fully forced would hide who chose.
 const autoNote = !needsTriage ? '' : triage ? ' (triaged)' : ' (triage unavailable)'
 
-const reviewScope = BOT
+const twoReads =
+  depth === 'deep' ? CORRECTNESS_MODELS.length > 1 : depth === 'standard' && strength === 'opus' && paired
+
+const reviewScope = !BOT && A.hostModel
+  ? depth + autoNote + ' on ' + A.hostModel + (twoReads ? ' (paired)' : '')
+  : BOT
   ? 'review by ' + BOT.login + ' on GitHub' + (BOT.also.length ? ', also reading ' + BOT.also.join(', ') : '')
   : depth === 'quick'
     ? 'quick' + autoNote + ': 1 ' + strength + ' agent, all areas, self-refuting'
@@ -1232,7 +1258,7 @@ const reviewPrompt = (area) => `Review a code change and report findings in the 
 } only.
 
 Working tree: ${cwd}
-Diff: git -C ${cwd} diff ${base}...HEAD
+Diff: git -C ${CWD} diff ${RANGE}
 
 Read these rubrics FIRST, together in one turn. Apply each exactly as written:
 ${area.files.map((f) => R + '/' + f).join('\n')}
@@ -1291,15 +1317,30 @@ rules on: a missing or weak test is \`suggestion\`, because the table puts test 
 is duplicated code or a code-quality point. \`critical\` needs one of the consequences the table names
 for it. Omit \`severity\` only when you agree with the reviewer's grade.`
 
+const GRADES = FINDINGS.properties.findings.items.properties.severity.enum
+
+// Returns at most one verdict per finding. Of several, the upholding one with the highest grade
+// wins, because dropping a real defect costs more than a needless fix. A verdict without a grade
+// counts as the reviewer's.
+const settle = (items, verdicts) =>
+  items.flatMap((f, i) => {
+    const said = verdicts.filter((v) => v && v.index === i + 1)
+    const upheld = said.filter((v) => !v.refuted)
+    const rank = (v) => GRADES.indexOf(GRADES.includes(v.severity) ? v.severity : f.severity)
+    return (upheld.length ? upheld.sort((a, b) => rank(a) - rank(b)) : said).slice(0, 1)
+  })
+
+const refutedIn = (verdicts) => new Set(verdicts.filter((v) => v.refuted).map((v) => v.index))
+
 // Carries each verdict's re-grade onto the finding it numbers, in place, and returns how many moved.
 // A verdict naming no grade, or one outside the enum, keeps the reviewer's. The caller re-applies
 // `isBlocker`, which is what drops a finding the judge moved below the bar.
 const regrade = (items, verdicts) => {
   let moved = 0
   items.forEach((f, i) => {
-    const v = verdicts.find((x) => x && x.index === i + 1)
+    const v = verdicts.find((x) => x.index === i + 1)
     const to = v && v.severity
-    if (to && to !== f.severity && FINDINGS.properties.findings.items.properties.severity.enum.includes(to)) {
+    if (to && to !== f.severity && GRADES.includes(to)) {
       f.severity = to
       moved++
     }
@@ -1363,7 +1404,7 @@ Never build or run tests.`
 const judgePrompt = (items, finderCount) => `Judge which of these ${items.length} review findings are real.
 
 Working tree: ${cwd}
-Diff: git -C ${cwd} diff ${base}...HEAD
+Diff: git -C ${CWD} diff ${RANGE}
 
 ${
   finderCount > 1
@@ -1459,7 +1500,7 @@ would invalidate the result, and the gate can retry a failure without another re
 Read your own change instead. \`apply.md\` already tells you to self-review by READING, and a fix small
 enough to make from a finding is one you can check by eye.
 
-NEVER poll a running build. A wait loop of \`echo waiting\`, \`tail\` or \`sleep\` costs a full API round
+${A.hostStamps ? HOST_COMMAND + '\nThis replaces what `apply.md` says about waiting for a build.' : `NEVER poll a running build. A wait loop of \`echo waiting\`, \`tail\` or \`sleep\` costs a full API round
 trip per poll, each carrying your whole context, and it is the single most expensive mistake
 available to you here. The sin is the polling, not the backgrounding: a build under the 10-minute
 Bash ceiling runs in the FOREGROUND and blocks, and one that could exceed it MUST use
@@ -1480,7 +1521,7 @@ wait on. Redirect stdout and the sentinel lands where this wait cannot read it, 
 on a build that already finished. \`__CONVERGE_STREAM_DECOUPLED\` is exactly that case, the wrapper
 having exited with no sentinel, so re-launch without the redirect rather than waiting again.
 
-${WAIT_RULES}
+${WAIT_RULES}`}
 
 DO NOT push until the last step below says to. DO NOT run the full gate. Something downstream runs it.
 
@@ -1568,11 +1609,11 @@ ${decisionBlock([v.summary, ...items])}${scopeBlock()}${ESCALATION_RULES}`
 // ---------------------------------------------------------------------------
 
 const BOT_READ = BOT
-  ? `python3 ${BIN}/converge-bot-review --repo ${BOT.repo} --pr ${BOT.pr} --bot ${
+  ? `python3 ${sh(BIN + '/converge-bot-review')} --repo ${BOT.repo} --pr ${BOT.pr} --bot ${
       BOT.login
     } --check '${BOT.check}'` +
     BOT.also.map((l) => ` --also ${l}`).join('') +
-    ` --root ${cwd}`
+    ` --root ${CWD}`
   : null
 
 // Reads per wait agent, each sleeping up to 270 seconds in the shell: about two hours, because a
@@ -1637,7 +1678,9 @@ const BOT_JUDGED = {
 const botWaitPrompt = (requested, first) => `Wait for ${BOT.login}'s review of pull request #${BOT.pr} in ${BOT.repo}, then
 report what it found. Your only job is to run one command and copy what it prints.
 
-Run this in ONE Bash call, in the foreground (do NOT use \`run_in_background\`), with \`timeout: 600000\`:
+${A.hostStamps ? `Run this with your shell tool.
+${HOST_WAIT}
+Once it has exited, the rules below say whether to run it again.` : 'Run this in ONE Bash call, in the foreground (do NOT use `run_in_background`), with `timeout: 600000`:'}
 
   ${BOT_READ} --wait 270${first ? ' --open-items' : ''}${requested ? ' --requested' : ''}
 
@@ -1664,7 +1707,7 @@ const botJudgePrompt = (items) => `Decide what to do about the ${items.length} o
 pull request #${BOT.pr} in ${BOT.repo}.
 
 Working tree: ${cwd} (its HEAD is the pull request's head)
-Diff: git -C ${cwd} diff ${base}...HEAD
+Diff: git -C ${CWD} diff ${RANGE}
 
 Read the items with this command, which prints JSON:
 
@@ -1817,7 +1860,7 @@ const gateNote =
 const verdictPrompt = () => `Give the final merge-readiness verdict on this change.
 
 Working tree: ${cwd}
-Diff: git -C ${cwd} diff ${base}...HEAD
+Diff: git -C ${CWD} diff ${RANGE}
 
 Read these rubrics FIRST, together in one turn:
 ${R}/finding-format.md
@@ -1864,6 +1907,8 @@ these cost almost nothing here and save a whole second review pass:
 const safeScope = String(reviewScope).replace(/[^\w ,.:()|/+-]/g, ' ').replace(/\s+/g, ' ').slice(0, 400)
 const safeAreas = BOT ? '' : AREAS.map((a) => a.key).join(',')
 
+if (typeof A.hostScope === 'function') A.hostScope(reviewScope, safeAreas)
+
 const phaseStamp = (ph, cyc) => stampCmd(ph, cyc, safeScope, safeAreas)
 const stampFirst = (ph, cyc) => stampFirstCmd(phaseStamp(ph, cyc))
 const stampLast = (ph, cyc, when) => stampLastCmd(phaseStamp(ph, cyc), when)
@@ -1880,8 +1925,8 @@ const refute = (items, model, area) => {
     schema: VERDICTS,
     model,
   }).then((res) => {
-    const verdicts = (res && res.verdicts) || []
-    const killed = new Set(verdicts.filter((v) => v && v.refuted).map((v) => v.index))
+    const verdicts = settle(items, (res && res.verdicts) || [])
+    const killed = refutedIn(verdicts)
     regrade(items, verdicts)
     return items.filter((f, i) => !killed.has(i + 1) && isBlocker(f))
   })
@@ -1994,8 +2039,8 @@ const runJudged = async () => {
   // A dead or partial judge keeps everything, and groups nothing. Losing a real defect because the
   // judge failed to answer is the one outcome this stage must never produce, and an ungrouped
   // duplicate only costs a redundant fix.
-  const verdicts = (res && res.verdicts) || []
-  const killed = new Set(verdicts.filter((v) => v && v.refuted).map((v) => v.index))
+  const verdicts = settle(items, (res && res.verdicts) || [])
+  const killed = refutedIn(verdicts)
 
   // Fold each duplicate into the finding it names, so the fixer gets one work item per defect
   // instead of one per reviewer. Walk to the root, since 3 -> 2 -> 1 is a chain the judge may
@@ -2004,7 +2049,7 @@ const runJudged = async () => {
     const steps = new Set()
     let node = i
     for (;;) {
-      const v = verdicts.find((x) => x && x.index === node)
+      const v = verdicts.find((x) => x.index === node)
       const to = v && v.duplicateOf
       if (!to || to >= node || to < 1 || steps.has(to)) return node
       steps.add(to)
@@ -2012,31 +2057,37 @@ const runJudged = async () => {
     }
   }
 
-  const foldedInto = new Map()
+  const groups = new Map()
   items.forEach((f, i) => {
-    const idx = i + 1
-    const root = rootOf(idx)
-    if (root === idx) return
-    // A duplicate of a finding the judge refuted is not evidence of anything, so it is dropped with
-    // its root rather than promoted back into work.
-    foldedInto.set(idx, root)
-    const target = items[root - 1]
-    if (target) target.foundBy = [...new Set([...(target.foundBy || []), ...(f.foundBy || [])])]
+    const root = rootOf(i + 1)
+    groups.set(root, [...(groups.get(root) || []), i + 1])
   })
 
+  // One upheld member keeps the defect, even when the finding it points at was refuted. The fixer
+  // gets an upheld member's text, at the highest grade any upheld member has. A member that is not
+  // about a commit message is preferred, because a `commit` finding never blocks.
   const moved = regrade(items, verdicts)
-  const kept = items.filter((f, i) => !killed.has(i + 1) && !foldedInto.has(i + 1) && isBlocker(f))
+  const kept = []
+  for (const group of groups.values()) {
+    const upheld = group.filter((idx) => !killed.has(idx)).map((idx) => items[idx - 1])
+    if (!upheld.length) continue
+    const f = upheld.find((u) => u.category !== 'commit') || upheld[0]
+    f.severity = GRADES[Math.min(...upheld.map((u) => GRADES.indexOf(u.severity)))]
+    f.foundBy = [...new Set(group.flatMap((idx) => items[idx - 1].foundBy || []))]
+    if (isBlocker(f)) kept.push(f)
+  }
   kept.forEach((f) => {
     if ((f.foundBy || []).length > 1) f.confirmedBy = f.foundBy
   })
 
+  const folded = items.length - groups.size
   const both = kept.filter((f) => (f.foundBy || []).length > 1).length
   log(
     'judge: kept ' +
       kept.length +
       ' of ' +
       items.length +
-      (foldedInto.size ? ', ' + foldedInto.size + ' folded as duplicate(s)' : '') +
+      (folded ? ', ' + folded + ' folded as duplicate(s)' : '') +
       (moved ? ', ' + moved + ' re-graded' : '') +
       (both ? ', ' + both + ' raised by both models' : '')
   )
@@ -2242,7 +2293,7 @@ const gateRunPrompt = (cmd, note) => `Work in ${cwd}. Run exactly this command, 
 
 ${cmd}
 
-This gate runs well past the 10-minute foreground Bash ceiling, so start it with \`run_in_background\`,
+${A.hostStamps ? HOST_COMMAND : `This gate runs well past the 10-minute foreground Bash ceiling, so start it with \`run_in_background\`,
 wrapped so its exit code lands in the output as a sentinel:
 
   { ${cmd}; echo "__CONVERGE_RC=$?"; }
@@ -2272,11 +2323,11 @@ with no redirect and no trailing \`&\`. The script checks the sentinel before th
 lap, so a gate that finished during a sleep reports its code and never lands here.
 
 ${WAIT_RULES} If a hook blocks the wait anyway, say so in your report rather than falling back to a
-wait that cannot terminate.
+wait that cannot terminate.`}
 
 Run nothing beyond the bookkeeping command, the gate, and reads of its output. Do not fix anything,
 do not edit, do not commit, do not amend, do not push.
-Report whether it passed. On failure, read back enough of the output file to list the specific
+Report whether it passed. On failure, read back enough of the output${A.hostStamps ? '' : ' file'} to list the specific
 failures with file and message, enough for someone else to fix them without re-running it.
 
 Then answer a SECOND question about any failure: could this branch's code have caused it?
@@ -2405,7 +2456,13 @@ while (cycle < budget) {
         history.push('cycle ' + cycle + ': the agent judging the review items died')
         break
       }
-      const byKey = new Map((judged.items || []).map((j) => [j.key, j]))
+      // A key judged twice keeps the answer that loses least: a question, then a fix.
+      const calls = ['ask', 'fix', 'reject']
+      const byKey = new Map()
+      for (const j of judged.items || []) {
+        const held = byKey.get(j.key)
+        if (!held || calls.indexOf(j.verdict) < calls.indexOf(held.verdict)) byKey.set(j.key, j)
+      }
       for (const it of items) {
         const title = botTitle(it)
         const j = byKey.get(it.key)

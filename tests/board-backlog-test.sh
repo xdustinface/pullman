@@ -418,9 +418,16 @@ backlog.add(s, 'kept held')
 print('held-kept', backlog.load(s)['held'])
 
 auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
+# Long enough that a slow machine still moves the prompt before the wait ends.
+auto.delay = 2
 work.backlog_action({'action': 'hold', 'subject': s, 'held': False}, drivers, auto)
+auto.delay = 0.2
 print('released-at-rest', auto.due(s) is not None)
 backlog.move(s, backlog.load(s)['items'][1]['id'], -1)
+for _ in range(200):
+    if drivers.driver.sent[1:]:
+        break
+    time.sleep(0.05)
 settle()
 print('sends-the-top-it-finds', drivers.driver.sent[1:])
 
@@ -450,6 +457,20 @@ for i in backlog.load(s)['items']:
     backlog.remove(s, i['id'])
 auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
 print('empty', auto.due(s))
+
+joined = drivers.running
+backlog.add(s, 'after the restart')
+drivers.running, drivers.rejoining = lambda name: None, lambda name: True
+auto.arm(s)
+settle()
+drivers.running, drivers.rejoining = joined, lambda name: False
+settle()
+print('rejoined', drivers.driver.sent[-1:], queue())
+backlog.add(s, 'never sent')
+drivers.running = lambda name: None
+auto.arm(s)
+settle()
+print('gone', auto.due(s), queue())
 " autosend)
 [ "$(echo "$out" | sed -n '/^at /p')" = "at ['first', 'second-and-a-half', 'second']" ] \
     && pass "a prompt can be added at a place in the queue" || fail "at: $out"
@@ -487,6 +508,10 @@ echo "$out" | contains "^send-now None" \
     && pass "Rebase and Merge stop the wait before they type, and opening the session keeps it" || fail "buttons: $out"
 echo "$out" | contains "^empty None" \
     && pass "an empty queue has nothing to wait for" || fail "empty: $out"
+[ "$(echo "$out" | sed -n '/^rejoined/p')" = "rejoined ['after the restart'] []" ] \
+    && pass "a session still reconnecting gets its prompt once it is back" || fail "rejoined: $out"
+[ "$(echo "$out" | sed -n '/^gone/p')" = "gone None ['never sent']" ] \
+    && pass "and one that is gone does not wait again" || fail "gone: $out"
 
 echo
 echo "== a send by hand while the wait is sending is refused, and only the sent prompt is retired =="

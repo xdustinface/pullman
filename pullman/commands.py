@@ -187,6 +187,9 @@ def build_parser() -> argparse.ArgumentParser:
     request.add_argument("action", choices=REQUEST_ACTIONS, help="what to start")
     add_config_args(request)
     request.add_argument("--pr", required=True, help="the pull request's number")
+    request.add_argument(
+        "--model", help="model for this converge, such as codex or antigravity:neon"
+    )
     request.add_argument("--root", help="the pull request's worktree (default: this directory)")
     request.add_argument("--base", help="what it merges into (default: read from the pull request)")
     request.add_argument(
@@ -634,7 +637,7 @@ def context(args: argparse.Namespace) -> int:
         }
         if bot
         else None,
-        "converge": {"push": cfg.converge.push},
+        "converge": {"model": cfg.converge.model, "push": cfg.converge.push},
         "sources": [str(path) for path in cfg.sources],
     }
     if args.json:
@@ -911,7 +914,7 @@ def request(args: argparse.Namespace) -> int:
     if args.dry_run:
         _note(f"would start a {args.action} on #{pr}")
         return 0
-    return _post_session(url, pr, args.action)
+    return _post_session(url, pr, args.action, args.model)
 
 
 def _json_output(argv: list[str], cwd: Path) -> object:
@@ -1081,10 +1084,12 @@ def _post(url: str, route: str, body: dict) -> tuple[bool, str]:
     return ok, text
 
 
-def _post_session(url: str, pr: str, action: str) -> int:
+def _post_session(url: str, pr: str, action: str, model: str | None = None) -> int:
     """Posts to the board's `/api/session` as the card's button does."""
     # A session asking from the pull request's worktree is parked to make way, not refused.
     body = {"pr": pr, "action": action, "attach": False, "from": sessions.own_session()}
+    if model:
+        body["model"] = model
     ok, text = _post(url, "/api/session", body)
     if not ok:
         _say(f"the board refused to start it: {text}")

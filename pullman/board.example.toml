@@ -286,6 +286,9 @@ check_noise_seconds = 5.0
 # `pullman context` prints it for converge to read.
 # [converge]
 # push = "each-fix"
+# Override the board default for Converge only. The built-in command runs in
+# Agent view with Node.js for "codex", "codex:<model>" and "antigravity:neon".
+# model = "codex"
 
 # ---------------------------------------------------------------------------
 # How the board launches Claude.

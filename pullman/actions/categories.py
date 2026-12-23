@@ -7,13 +7,15 @@ import re
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
-from .. import settings, todos
-from ..providers import UnreadableState
+from .. import pause, settings, todos
+from ..providers import UnreadableState, read_state, write_json
 from . import haiku
 from .common import ActionError, ActionResult
 
 THREAD_NAME = "board-card-filing"
+DEFERRED = "paused-filing.json"
 # A whole board is read in a few calls rather than in one that forgets its start.
 BATCH = 40
 BATCH_TIMEOUT = 180.0
@@ -93,15 +95,30 @@ def suggest() -> list[dict]:
     return wanted
 
 
-def _start(cards: list[dict]) -> None:
+def resume(root: Path) -> None:
+    """Retry only the cards a pause prevented Claude from seeing."""
+    if (root / DEFERRED).exists() and haiku.installed():
+        _start(None)
+
+
+def _start(cards: list[dict] | None) -> None:
     threading.Thread(target=_file, args=(cards,), name=THREAD_NAME, daemon=True).start()
 
 
-def _file(cards: list[dict]) -> None:
+def _file(cards: list[dict] | None) -> None:
     """Asks for each card's category and stores it. A card it is unsure about stays unsorted."""
     with _filing:
         try:
+            root = todos.state_dir()
+            path = root / DEFERRED
             wanted = settings.categories()
+            retry = cards is None
+            if retry:
+                pending = set(read_state(path, list))
+                cards = [c for c in todos.load() if c["id"] in pending and unsorted(c)]
+                if not wanted or not cards:
+                    path.unlink(missing_ok=True)
+                    return
             by_name = {c["name"].casefold(): c["id"] for c in wanted}
             listed = "\n".join(
                 f"- {c['name']}" + (f": {c['note']}" * bool(c["note"])) for c in wanted
@@ -109,12 +126,23 @@ def _file(cards: list[dict]) -> None:
             for at in range(0, len(cards), BATCH):
                 batch = cards[at : at + BATCH]
                 text = f"<categories>\n{listed}\n</categories>\n{_numbered(batch)}"
-                answer = haiku.ask(FILE_PROMPT, text, timeout=BATCH_TIMEOUT) or ""
+                try:
+                    answer = haiku.ask(FILE_PROMPT, text, timeout=BATCH_TIMEOUT) or ""
+                except haiku.Paused:
+                    # Preserve manual batches too. Never re-file all unplaced cards on resume.
+                    pending = set() if retry else set(read_state(path, list))
+                    pending.update(c["id"] for c in cards[at:])
+                    write_json(path, sorted(pending))
+                    if not pause.requested(root):  # Resume raced the write.
+                        resume(root)
+                    return
                 for line in answer.splitlines():
                     said = _LINE.fullmatch(line)
                     category = by_name.get(said[2].casefold()) if said else None
                     if category and 1 <= int(said[1]) <= len(batch):
                         todos.file_unsorted(batch[int(said[1]) - 1]["id"], category, unsorted)
+            if retry:
+                path.unlink(missing_ok=True)
         except (
             ActionError,
             OSError,

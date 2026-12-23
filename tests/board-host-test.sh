@@ -86,9 +86,10 @@ H.GET_ROUTES["/"] = page
 
 ALL_ON = {name: True for name in features.ROUTE_FEATURES.values()}
 board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket"), features=ALL_ON, forget_snapshot=lambda: None)
+rocket = state.state_root() / "rocket"
+state.adopt(rocket)
 httpd = server.BoardServer(("127.0.0.1", 0), board, "board-tok", False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
-rocket = state.state_root() / "rocket"
 state.hold(rocket, "rocket", pathlib.Path(os.environ["T"]), url=httpd.url)
 
 host = subprocess.Popen(
@@ -675,6 +676,7 @@ def hold(name, url):
 def serve(name, accounts):
     on = {route: True for route in features.ROUTE_FEATURES.values()}
     board = types.SimpleNamespace(cfg=types.SimpleNamespace(name=name), features=on, accounts=accounts, forget_snapshot=lambda: None)
+    state.adopt(state.default_dir(name))
     httpd = server.BoardServer(("127.0.0.1", 0), board, f"{name}-tok", False)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     hold(name, httpd.url)

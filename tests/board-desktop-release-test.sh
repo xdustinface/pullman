@@ -51,6 +51,10 @@ except FileNotFoundError:
 else:
     raise AssertionError("missing Mac update")
 stage_board(folder / "board")
+package = folder / "board/pullman"
+assert (package / "converge.mjs").is_file()
+assert (package / "plugin/skills/converge/loop.js").is_file()
+assert (package / "plugin/scripts/converge-ci").is_file()
 PY
 pass "stable and nightly feeds require both platforms and matching signed versions"
 (cd "$TMPDIR" && python3 -I board --help >/dev/null && python3 -I board setup --help >/dev/null)

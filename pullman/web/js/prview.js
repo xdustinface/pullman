@@ -303,7 +303,7 @@ function applyWorkflow(body, askedAt) {
   // The deck first: where a card sits matters more than the header chip.
   renderMergeQueue();
   renderPRView();
-  if (STATE) { renderAccounts(); renderSettings(); }
+  if (STATE) { renderCoordinator(); renderAccounts(); renderSettings(); }
 }
 
 /* Takes the live session kinds by pull request from an answer asked for at `askedAt`, so the
@@ -377,6 +377,8 @@ function heldTrunkRedClaims(named) {
 
 /* Converge stops that only a person can clear, and what that person does. */
 const CONVERGE_FAILED = {
+  failed: "converge failed, check its session",
+  stopped: "converge stopped, check the worktree",
   "base-conflict": "converge stopped: conflicts with its base, rebase it",
   "fix-failed": "converge stopped: fixer died, check the worktree",
   "gate-failed": "converge stopped: gate agent died, check the worktree",
@@ -529,6 +531,8 @@ function wfDisplay(number) {
     return { tone: "warn", label: [...ticks, "gate running…"].join(" · "), ticks, rank: 3 };
   if (wf.review === "address" && !wf.review_stale)
     return { tone: "bad", label: "review: address findings first", ticks, rank: 2, claim: "Findings to address" };
+  if (wf.gate === "stopped" && !wf.gate_stale)
+    return { tone: "warn", label: [...ticks, "gate stopped by pause — re-run it"].join(" · "), ticks, rank: 4 };
   if (wf.gate === "failed" && !wf.gate_stale)
     return { tone: "bad", label: [...ticks, "gate failed — see its log"].join(" · "), ticks, rank: 2, fromGate: true };
   // The gate never got a device, so the branch was never judged. Re-run it once
@@ -2418,7 +2422,7 @@ function applyPrActionBusy() {
     if (spec) {
       b.textContent = armed ? `${spec.label} anyway?` : spec.label;
       b.title = armed
-        ? "Press again to replace the session that is busy"
+        ? "Press again to go ahead anyway"
         : prActionHint(spec, viewPull(PRVIEW));
     }
   });

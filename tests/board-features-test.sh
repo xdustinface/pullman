@@ -1848,6 +1848,7 @@ console.log("other repos", column("b-needs").includes('data-other-repo="cursors"
 otherRepoNeeds = otherNeeds;
 workNeed = needOfWork;
 STATE.todos = [];
+STATE.coordinator = null;
 renderQueueColumns();
 console.log("no claim", JSON.stringify(column("b-needs")));
 STATE.panels.github.error = "not logged in";
@@ -2090,14 +2091,14 @@ STATE.pulls.find(p => p.number === 409).base = "feat/web-invoice-export";
 STATE.features.coordinator = false;
 renderMergeQueue();
 console.log("stacked", groups().includes("#409"), /prnum">#409</.test(el("b-active").innerHTML));
-WFLOW = {}; WORK_WAITS = {}; WORK_CHOOSING = {};
+WFLOW = {}; WORK_WAITS = {}; WORK_CHOOSING = {}; STATE.coordinator = null;
 renderMergeQueue();
 console.log("empty", /Nothing needs you/.test(el("b-needs").innerHTML), el("c-needs").textContent);
 JS
 	}
 	OUT=$(draw_needs)
-	expect "needs Questions to answer 2: Find the slow queries behind the search page, Rebuild the settings page #405 | Plans to approve 1: Send rate-limit headers from the public API | Requests to allow 1: Retry failed webhook deliveries with backoff #407 = 4" \
-		"what waits on the reader is in a group per kind of ask, the longest waiting first in each"
+	expect "needs Questions to answer 5: Find the slow queries behind the search page, Rebuild the settings page #405, Invoice export — part 2, CSV rows #415, Label every address it hands out #427, Coordinator | Plans to approve 1: Send rate-limit headers from the public API | Requests to allow 1: Retry failed webhook deliveries with backoff #407 = 7" \
+		"what waits on the reader is in a group per kind of ask, the longest waiting first in each and the coordinator's undated questions last"
 	expect "ask Should the settings page keep the old URL as a redirect? | true true" \
 		"a row says what is asked and how long it has waited, and opens the session that asked"
 	expect "plan The plan has <strong>two steps</strong>: a counter per key in Redis, then the three headers." \
@@ -2119,7 +2120,7 @@ JS
 	expect 'line <b class="t-warn">Approve a command:</b> Run it' "a task card in Tasks says it too, in place of what the session said last"
 	expect "left false" "a pull request in Needs you is not drawn in its own column too"
 	expect "idle true false" "a session at rest with nothing asked keeps its column with a quiet idle chip, not the waiting tint"
-	expect "choose true true false 3" \
+	expect "choose true true false 6" \
 		"a menu in a task session folded into the card opens that task session, which the pull request's own sessions leave out"
 	expect "work 2 true false" "a task card waiting on the reader is marked in Tasks too, which shows in the merge queue's place"
 	expect "search slow queries true false" "a search that finds only a task card waiting on the reader points at Needs you"

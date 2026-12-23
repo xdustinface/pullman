@@ -504,7 +504,11 @@ class ClaudeSession(Emitter):
         if item in self._runs:
             self.stop_workflow(item)
             return
-        task = next((task for task, call in self._task_items.items() if call == item), None)
+        # A pause can arrive before task_started links the listed task to a tool call.
+        if item.startswith("task:"):
+            task = item.removeprefix("task:")
+        else:
+            task = next((task for task, call in self._task_items.items() if call == item), None)
         if task is None:
             raise AgentError("that task is not running here")
         if any(listed.get("task_id") == task for listed in self._listed):
@@ -976,6 +980,7 @@ class ClaudeSession(Emitter):
             started = task.get("start_time")
             tasks.append(
                 {
+                    "task_id": task.get("task_id"),
                     "item": self._task_items.get(task.get("task_id")),
                     "kind": BACKGROUND_KINDS.get(task.get("task_type"), "task"),
                     "title": task.get("description") or "",

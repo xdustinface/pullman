@@ -50,7 +50,9 @@ async function showNoSession() {
 
   // Recent work is revived on sight, without a button. Once per pull request, so
   // the poll re-running this cannot stack a second launch.
-  const revive = reviveOnOpen(ages);
+  // A paused board refuses the launch, so a later open revives it.
+  const paused = STATE && STATE.pause && STATE.pause.phase !== "running";
+  const revive = paused ? null : reviveOnOpen(ages);
   if (revive && PRVIEW_REVIVED !== pr) {
     PRVIEW_REVIVED = pr;
     host.innerHTML = `<div class="savednote">Bringing this pull request's session back…</div>${review ? savedReview(review) : ""}`;
@@ -70,8 +72,8 @@ async function showNoSession() {
   }
 }
 
-/* Shows the saved conversation of session `kind` in the view Settings chose. Returns false
-   when the board has none to show. */
+/* Shows the saved conversation of session `kind` in the view Settings chose, or in the agent
+   view when the board answers with events. Returns false when the board has none to show. */
 async function showSaved(host, rest, kind) {
   const inAgent = agentViewOn();
   const query = { pr: rest.pr, kind };
@@ -95,7 +97,7 @@ async function showSaved(host, rest, kind) {
   if (PRVIEW !== rest.pr || !host.isConnected || (inAgent ? shownSession() : TERM !== term)) return true;
   if (!found) { closeTerminal(); return false; }
   rest.agent = found.agent;
-  if (!inAgent) {
+  if (!found.events) {
     // The cursor is hidden, since nothing can be typed here.
     TERM.write(`${found.text}\x1b[?25l`);
     TERM_OBSERVER = window.ResizeObserver ? new ResizeObserver(() => fitTerminal()) : null;

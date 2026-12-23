@@ -29,6 +29,7 @@ from pathlib import Path
 
 from . import agents, efforts
 from .agent_driver import (
+    BUSY_STATES,
     DECISIONS,
     LIMIT_WINDOWS,
     AgentError,
@@ -96,7 +97,9 @@ CODEX_DECISIONS = {
 }
 TURN_ENDS = {"completed": "completed", "interrupted": "interrupted", "failed": "failed"}
 # How Codex refuses a request about a thread it no longer has.
-THREAD_GONE = ("thread not loaded", "no rollout found")
+THREAD_GONE = ("thread not loaded", "thread not found", "no rollout found")
+# How Codex refuses a request its version does not know.
+UNKNOWN_REQUEST = "unknown variant"
 # The `subAgentActivity` kinds that end a subagent. `interacted` means it was messaged again.
 AGENT_ENDS = ("completed", "interrupted")
 # The collab tools that message a subagent already started.
@@ -524,8 +527,20 @@ class CodexDriver(Emitter):
         # The subagents not known to have ended, kept in the meta so a reattach follows them
         # whatever turn started them. Each holds its turn and the item that started it.
         self._running: dict[str, dict] = {}
+        # The subagents `interrupt_children` found idle, and nothing was heard from since.
+        self._idle_children: set[str] = set()
+        # The threads `stop_commands` found without commands, and nothing was heard from since.
+        self._commandless: set[str] = set()
         # The `tool.start` fields of the subagent steps the log held open before this connection.
         self._left_open: dict[str, dict] = {}
+        # The turns whose start needs no logging.
+        self._started: set[str | None] = set()
+        # The turns known to have ended, which a late event must not adopt again.
+        self._ended: set[str | None] = set()
+        # The turn begun last on this connection.
+        self._begun: str | None = None
+        # Held until a start is logged, so the reader thread cannot log that turn's end before it.
+        self._begin_lock = threading.RLock()
         self._meta_lock = threading.Lock()
 
     @classmethod
@@ -595,10 +610,13 @@ class CodexDriver(Emitter):
         # Set before the thread opens, since a subagent it reports live saves the meta.
         self._picked = bool(held.get("model_picked")) and held.get("model") == self.model
         self._effort_picked = bool(held.get("effort_picked")) and held.get("effort") == self.effort
-        # A running turn is adopted again from the thread, by `_backfill` or by `turn/started`.
+        # A running turn is adopted again from the thread, by `_backfill`, by `turn/started`, by
+        # the first live item of the turn or by `adopt_turn`.
         self.turn = None
         self._running = self._recorded(held)
         self._left_open = self._open_steps() if conversation else {}
+        self._started, self._ended = self._known_turns() if conversation else (set(), set())
+        self._begun = None
         if conversation:
             self._end_left_requests()
         params = {"cwd": str(cwd), **self._settings(thread=True)}
@@ -619,12 +637,15 @@ class CodexDriver(Emitter):
                     params["developerInstructions"] = self.instructions
                 result = self._request("thread/start", params, on_result=self._adopt_thread)
             thread = result.get("thread") or {}
-            if not thread.get("id"):
-                raise AgentError("Codex opened a thread without an id")
+            opened = thread.get("id")
+            if not isinstance(opened, str) or not agents.CODEX_ID_RE.fullmatch(opened):
+                raise AgentError(f"Codex opened a thread without a valid id: {opened!r}")
+            if conversation and opened != thread_id:
+                raise AgentError(f"Codex resumed thread {opened} instead of {thread_id}")
         except AgentError:
             self.thread, self.cwd = previous
             raise
-        self.thread = thread["id"]
+        self.thread = opened
         self.opened_at = self.opened_at or time.time()
         # Applied before `_backfill`, so a live change arriving during its round trip stays.
         self._settle(_state_of(thread.get("status")))
@@ -632,8 +653,9 @@ class CodexDriver(Emitter):
             self._save()
         if conversation:
             self._backfill()
-        self._ask_limits()
-        self._ask_skills()
+        if not self.transient:
+            self._ask_limits()
+            self._ask_skills()
         return agents.CODEX_PREFIX + self.thread
 
     def send(self, text: str, skill: str | None = None) -> None:
@@ -656,6 +678,7 @@ class CodexDriver(Emitter):
                 self._save()
 
     def steer(self, text: str) -> None:
+        self.adopt_turn()
         if not self.turn:
             raise AgentError("no turn is running to steer")
         self._request(
@@ -670,9 +693,103 @@ class CodexDriver(Emitter):
     def unqueue(self, item: str) -> None:
         raise AgentError(f"Codex queues no message {item}")
 
+    def adopt_turn(self) -> None:
+        """Finds the running turn when a reattach could not read the history, and logs its start.
+
+        Until then nothing names a turn that is quiet or waits for the user's answer.
+        """
+        if self.turn is None and self._main_state in BUSY_STATES:
+            # A waiting request names its turn, also while Codex cannot list the turns.
+            for _, _, params in list(self._pending.values()):
+                turn = params.get("turnId")
+                if params.get("threadId") == self.thread and turn and turn not in self._ended:
+                    self._begin(turn)
+                    self.turn = turn
+                    return
+            latest = self._latest_turn(self._thread(), items="notLoaded") or {}
+            # The turn can end while the answer is on its way.
+            if latest.get("status") == "inProgress" and latest["id"] not in self._ended:
+                self._begin(latest["id"], latest.get("startedAt"))
+                self.turn = latest["id"]
+
     def interrupt(self) -> None:
+        self.adopt_turn()
         if self.turn:
             self._request("turn/interrupt", {"threadId": self._thread(), "turnId": self.turn})
+
+    def main_working(self) -> bool:
+        """Whether the main thread works, even while `state` reports a subagent that waits."""
+        return self._main_state == "working"
+
+    def interrupt_children(self, pending: set) -> bool:
+        """Interrupt only active turns in this session's subagent threads, even when
+        the parent has gone idle. Check again after Codex acknowledges the request.
+        Leave a subagent that waits for the user's answer alone. Raise the first error only
+        after trying every subagent.
+        """
+        # Copied first, because the reader thread changes `_pending`.
+        waiting = {params.get("threadId") for _, _, params in list(self._pending.values())}
+        with self._meta_lock:
+            children = [c for c in self._running if c not in waiting | self._idle_children]
+        active, failed = False, None
+        for child in children:
+            # Added before the read, so a turn that starts during it takes the subagent out again.
+            self._idle_children.add(child)
+            try:
+                latest = self._latest_turn(child, items="notLoaded")
+                if latest and latest.get("status") != "inProgress":
+                    continue
+                self._idle_children.discard(child)
+                if not latest:
+                    continue
+                key = (child, latest["id"])
+                if key not in pending:
+                    self._request("turn/interrupt", {"threadId": child, "turnId": latest["id"]})
+                    pending.add(key)
+                active = True
+            except AgentError as exc:
+                self._idle_children.discard(child)
+                if any(word in str(exc) for word in THREAD_GONE):
+                    self._forget(child)
+                else:
+                    failed = failed or exc
+        if failed:
+            raise failed
+        return active
+
+    def stop_commands(self, pending: set) -> bool:
+        """Stops the commands this conversation and its subagents left running in the background.
+        Returns whether any still runs. Raises the first error only after trying every thread.
+
+        A Codex version without these requests counts as running none.
+        """
+        with self._meta_lock:
+            threads = [self._thread(), *list(self._children), *self._running]
+        running, failed = False, None
+        for thread in dict.fromkeys(threads):
+            if thread in self._commandless:
+                continue
+            key = (thread, "commands")
+            # Added before the read, so a turn that starts during it takes the thread out again.
+            self._commandless.add(thread)
+            try:
+                if not self.background_commands(thread):
+                    pending.discard(key)
+                    continue
+                self._commandless.discard(thread)
+                if key not in pending:
+                    self._request("thread/backgroundTerminals/clean", {"threadId": thread})
+                    pending.add(key)
+                running = True
+            except AgentError as exc:
+                if any(word in str(exc) for word in (*THREAD_GONE, UNKNOWN_REQUEST)):
+                    self._commandless.add(thread)
+                else:
+                    self._commandless.discard(thread)
+                    failed = failed or exc
+        if failed:
+            raise failed
+        return running
 
     def background(self) -> None:
         raise AgentError("Codex cannot move a running command to the background")
@@ -800,7 +917,9 @@ class CodexDriver(Emitter):
     def stop(self, hand_over: bool = False) -> None:
         if self._proc is not None:
             try:
-                self.interrupt()
+                # Codex must let go of the conversation even when its turn cannot be interrupted.
+                with contextlib.suppress(AgentError):
+                    self.interrupt()
                 if self.thread:
                     self._request("thread/unsubscribe", {"threadId": self.thread})
                     # A private app-server lets go of the conversation as it exits.
@@ -820,9 +939,12 @@ class CodexDriver(Emitter):
                 return
             time.sleep(UNLOAD_POLL)
 
-    def background_commands(self) -> int:
-        """Returns how many commands the conversation left running, which end with its process."""
-        params = {"threadId": self._thread()}
+    def background_commands(self, thread: str | None = None) -> int:
+        """Returns how many commands the conversation left running, which end with its process.
+
+        With `thread`, counts those of that thread, such as a subagent's.
+        """
+        params = {"threadId": thread or self._thread()}
         return len(self._request("thread/backgroundTerminals/list", params).get("data") or ())
 
     def history(self, after: int = 0) -> list[dict]:
@@ -906,7 +1028,7 @@ class CodexDriver(Emitter):
 
     def _save(self) -> None:
         """Records what a reattach needs. The caller holds `_meta_lock`."""
-        if self.thread is None:
+        if self.transient or self.thread is None:
             return
         save_meta(
             self.session,
@@ -931,10 +1053,13 @@ class CodexDriver(Emitter):
         started = {key: item[key] for key in ("type", "id", "agentPath") if key in item}
         with self._meta_lock:
             self._running[child] = {"turn": turn, "item": started}
+            self._idle_children.discard(child)
+            self._commandless.discard(child)
             self._save()
 
     def _forget(self, child: str | None) -> None:
         with self._meta_lock:
+            self._idle_children.discard(child or "")
             if self._running.pop(child or "", None) is not None:
                 self._save()
 
@@ -980,6 +1105,8 @@ class CodexDriver(Emitter):
         # A new connection hears no more from the subagents of this one.
         self._children.clear()
         self._child_states.clear()
+        self._idle_children.clear()
+        self._commandless.clear()
         if proc is not None:
             end_child(proc)
 
@@ -1159,19 +1286,27 @@ class CodexDriver(Emitter):
             if self._pending.pop(key, None) is not None:
                 self._emit("approval.resolved", request=key, decision=None)
             return
+        self._commandless.discard(params.get("threadId"))
         if params.get("threadId") in self._children:
             self._on_child(params["threadId"], method, params)
             return
         if params.get("threadId") not in (None, self.thread):
             return
         turn = params.get("turnId")
+        if method.startswith("item/"):
+            self._heard_item(turn)
         if method == "thread/status/changed":
             self._settle(_state_of(params.get("status")))
         elif method == "turn/started":
             self.turn = (params.get("turn") or {}).get("id") or self.turn
-            self._emit("turn.start", turn=self.turn)
+            with self._begin_lock:
+                self._started.add(self.turn)
+                self._begun = self.turn
+                self._emit("turn.start", turn=self.turn)
         elif method == "turn/completed":
             done = params.get("turn") or {}
+            self._begin(done.get("id"), done.get("startedAt"))
+            self._ended.add(done.get("id"))
             if done.get("id") == self.turn:
                 self.turn = None
             fields = {"turn": done.get("id"), "status": TURN_ENDS.get(done.get("status"), "failed")}
@@ -1216,6 +1351,7 @@ class CodexDriver(Emitter):
 
         Its messages stay out of the conversation, and its last one becomes that call's output.
         """
+        self._idle_children.discard(thread)
         parent, turn = self._children[thread]
         if method == "item/started":
             self._item_started(turn, params.get("item") or {}, parent)
@@ -1328,6 +1464,61 @@ class CodexDriver(Emitter):
                 call, spawned_in = self._children[child]
                 self._remember(child, spawned_in, {**item, "id": call})
 
+    def _known_turns(self) -> tuple[set[str | None], set[str | None]]:
+        """Returns the ids of the turns whose start must not be logged again, and of the ended ones.
+
+        A `turn.start` after its own `turn.end` would read as a turn that still runs. A turn left
+        open by a `starting` or `exited` reads as interrupted, so one that still runs needs a new
+        start.
+        """
+        started, ended = set(), set()
+        for event in self.log.read():
+            kind = event.get("type")
+            if kind == "turn.start":
+                started.add(event.get("turn"))
+            elif kind == "turn.end":
+                ended.add(event.get("turn"))
+            elif kind == "state" and event.get("state") in ("starting", "exited"):
+                started.clear()
+        return started | ended, ended
+
+    def _begin(self, turn: str | None, at: float | None = None) -> None:
+        """Logs the start of a turn that began while nobody here listened, once."""
+        if not turn:
+            return
+        with self._begin_lock:
+            # A late event of an ended turn must not hide the turn that runs now.
+            if turn not in self._ended:
+                self._begun = turn
+            if turn not in self._started:
+                self._started.add(turn)
+                when = {} if at is None else {"at": at}
+                self._emit("turn.start", turn=turn, **when, backfill=True)
+
+    def _heard_item(self, turn: str | None) -> None:
+        """Logs the start of the turn of a live item if needed, and adopts that turn if it runs.
+
+        `_backfill` misses the running turn when Codex cannot list the history.
+        """
+        self._begin(turn)
+        if self.turn is None and self._main_state in BUSY_STATES and turn not in self._ended:
+            self.turn = turn
+
+    def _begin_missed(self, turn: dict, before: str | None) -> str | None:
+        """Logs the start of a turn read from history, and returns the turn begun last.
+
+        Skipped while `_begun` is neither `before`, the missed turn begun last, nor `turn` itself.
+        `_begun` was then heard live and is newer than `turn`. An older start logged after it would
+        read as the latest turn. The turns after `_begun` in the history still get their start.
+        """
+        with self._begin_lock:
+            if self._begun not in (before, turn.get("id")):
+                # A late event of the skipped turn must not log its start after its end.
+                self._started.add(turn.get("id"))
+                return before
+            self._begin(turn.get("id"), turn.get("startedAt"))
+            return self._begun
+
     def _logged(self) -> tuple[set, set]:
         """Returns the ids of the turns the log saw end and of the items it holds finished."""
         events = self.log.read()
@@ -1390,7 +1581,7 @@ class CodexDriver(Emitter):
             del self._left_open[item]
 
     def _backfill(self) -> None:
-        """Logs the finished messages, tool calls and turn ends of turns the log does not hold.
+        """Logs the starts, finished messages, tool calls and ends of turns the log does not hold.
 
         Those happened while nobody here listened, such as in Codex's own terminal. Turns are
         read newest first and the reading stops at the first turn the log saw end.
@@ -1422,7 +1613,9 @@ class CodexDriver(Emitter):
         read: set[str] = set()
         # The subagents that finished once and are running again, with the item to follow them by.
         rerun: dict[str, dict] = {}
+        begun = None
         for turn in reversed(missed):
+            begun = self._begin_missed(turn, begun)
             for item in turn.get("items") or ():
                 finished = None
                 # The subagents of an item logged before are followed again too.
@@ -1460,6 +1653,7 @@ class CodexDriver(Emitter):
                     fields["at"] = turn["completedAt"]
                 if turn.get("error"):
                     fields["error"] = turn["error"].get("message")
+                self._ended.add(turn.get("id"))
                 self._emit("turn.end", **fields, backfill=True)
             # A turn that ended live during the round trip has already left the state idle.
             if turn.get("status") == "inProgress" and self._state not in ("idle", "exited"):
@@ -1534,8 +1728,8 @@ class CodexDriver(Emitter):
                     break
         return found
 
-    def _latest_turn(self, thread: str) -> dict | None:
-        params = {"threadId": thread, "sortDirection": "desc", "limit": 1, "itemsView": "full"}
+    def _latest_turn(self, thread: str, items: str = "full") -> dict | None:
+        params = {"threadId": thread, "sortDirection": "desc", "limit": 1, "itemsView": items}
         return next(iter(self._request("thread/turns/list", params).get("data") or ()), None)
 
     def _turns(self, thread: str) -> Iterator[list[dict]]:

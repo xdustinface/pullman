@@ -153,6 +153,24 @@ gate.set()
 check("Refresh during a read reads everything after it", numbers(ended(p)) == [1] and not pages, pages)
 gh.run = fake
 
+gate.clear()
+gh.run = lambda *args, **more: gate.wait(10) and fake(*args, **more)
+pages[:] = [connection([node(6)]), connection([node(1)])]
+p._at = 0
+p.listing()
+p.listing(fresh=True)
+p.blocked = lambda: True
+check("a running read counts as busy", p.busy())
+gate.set()
+end = time.time() + 10
+while p.busy() and time.time() < end:
+    time.sleep(0.005)
+check("a pause holds the Refresh asked for during a read", len(pages) == 1 and not p.busy(), pages)
+gh.run = fake
+p.blocked = lambda: False
+p.listing()
+check("and the first listing after it reads everything", numbers(ended(p)) == [1] and not pages, pages)
+
 p._full_at = 0
 pages[:] = [connection([node(1, subIssuesSummary={"total": 2, "completed": 1})])]
 check("a full read now and then catches a closed part", read(p)["issues"][0]["parts"] == [1, 2])
