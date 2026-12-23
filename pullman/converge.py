@@ -649,7 +649,9 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 # Kept until the agent has it, so a board restart does not lose the result.
                 report=result if status == "completed" else None,
             )
-            write_json(self.path, self.saved)
+            # If this is lost, a board restart reads the finished run as interrupted.
+            with contextlib.suppress(OSError):
+                write_json(self.path, self.saved)
         if status == "completed":
             self.report(result, args)
 
@@ -892,7 +894,9 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         """Forgets the saved result once the agent has it, or it no longer applies."""
         if self.saved:
             self.saved["report"] = None
-            write_json(self.path, self.saved)
+            # If this is lost, a board restart can send the report once more.
+            with contextlib.suppress(OSError):
+                write_json(self.path, self.saved)
 
     def report(self, result, args):
         """Sends the `result` of a run on `args` once the agent runs no turn.

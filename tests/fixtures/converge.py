@@ -1258,9 +1258,12 @@ paused()
 
 
 def unsent_report():
-    """A result still waiting for a busy agent when the board stops is sent once it is back."""
+    """A result still waiting for a busy agent when the board stops is sent once it is back.
+
+    A full disk does not keep it from the agent.
+    """
     import threading
-    from unittest.mock import patch
+    from unittest.mock import DEFAULT, patch
 
     class Busy(Parent):
         now = "working"
@@ -1282,10 +1285,11 @@ def unsent_report():
         host.stamp = lambda *_args, **_kwargs: None
         host.attach("c5", fresh=True)
         args = {"cwd": str(root), "base": "origin/main", "gate": "none", "cycleCap": 5}
-        host.thread = threading.Thread(target=host.run, args=(args, "t"))
+        host.arguments = lambda _request: args
+        host.thread = threading.Thread(target=host._start, args=("PULLMAN_CONVERGE {}", "t"))
         host.thread.start()
         since = time.monotonic()
-        while not converge.hosted(parent.session, "c5").get("report"):
+        while not host.saved.get("report"):
             assert time.monotonic() - since < 10, host.saved
             time.sleep(0.02)
         return parent, host
@@ -1356,6 +1360,25 @@ def unsent_report():
             busy.thread.join(10)
         assert not busy.thread.is_alive() and len(parent.sent) == count, (rest, parent.sent)
         assert bool(converge.hosted(parent.session, "c5")["report"]) == (not count), rest
+
+    # The disk fills after the last role ended.
+    def refusal(_path, saved):
+        if saved.get("stop") == "ready":
+            raise OSError("disk full")
+        return DEFAULT
+
+    before = parent.log.seq
+    write = patch("pullman.converge.write_json", wraps=converge.write_json, side_effect=refusal)
+    with patch("pullman.converge.tree_hash", return_value="same"), write:
+        parent, host = live()
+        parent.now = "idle"
+        host.thread.join(10)
+    assert not host.thread.is_alive() and len(parent.sent) == 1, parent.sent
+    assert host.saved["stop"] == "ready" and not host.saved["report"], host.saved
+    assert converge.hosted(parent.session, "c5")["stop"] == "running"
+    assert not [e for e in parent.log.read(before) if e["type"] == "notice"]
+    assert not attached().sent
+    assert converge.hosted(parent.session, "c5")["stop"] == "interrupted"
 
 
 unsent_report()
