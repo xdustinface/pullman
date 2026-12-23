@@ -254,7 +254,7 @@ function prCard(pr, extraClass) {
 
 const GATE_WORD = {
   verified: "passed", failed: "failed", mutated: "mutated", stale: "stale", skipped: "skipped",
-  blocked: "never ran", superseded: "stood down", unverified: "not run", no_worktree: "no worktree",
+  blocked: "could not run", superseded: "replaced", unverified: "not run", no_worktree: "no worktree",
 };
 
 function reviewStep(pr) {
