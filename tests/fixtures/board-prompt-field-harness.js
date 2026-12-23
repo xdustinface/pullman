@@ -437,6 +437,25 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   back.putAhead("first ask");
   check("and an empty field gets the text alone", back.value === "first ask", back.value);
 
+  // --- the text of a prompt that was sent taken out ---
+  const sentIn = newField();
+  sentIn.value = `see ${SHOT} `;
+  uploads = [];
+  drop(sentIn, file("lost.log"));
+  uploads[0].answer(413, { error: "that file is too large" });
+  await turn();
+  drop(sentIn, file("late.log"));
+  clearFieldText(sentIn);
+  check("taking the text out keeps the failed file and the one on its way", states(sentIn) === "failed sending"
+    && !uploads[1].aborted && !sentIn.value.trim(), [states(sentIn), sentIn.value]);
+  uploads[1].answer(200, { path: LOG });
+  await turn();
+  check("which still lands, alone", states(sentIn) === "failed landed" && sentIn.value.trim() === LOG, [states(sentIn), sentIn.value]);
+  clearFieldText(sentIn);
+  sentIn.removeChip(sentIn.chips()[0]);
+  clearFieldText(sentIn);
+  check("and without such a file the field ends up empty", sentIn.value === "" && !sentIn.chips().length, [states(sentIn), sentIn.value]);
+
   // --- several at once, and a paste ---
   f.value = "";
   uploads = [];

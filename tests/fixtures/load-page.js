@@ -98,6 +98,7 @@ class FakeElement {
   release() {}
   holdOn() {}
   dropHistory() {}
+  chips() { return []; }
   putAhead(text) { this.value = this.value.trim() ? `${text}\n\n${this.value}` : text; }
   rangeOf() { return this; }
   atStart() { return !this.selectionStart && !this.selectionEnd; }

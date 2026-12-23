@@ -273,11 +273,12 @@ class AskPane {
   /* Writes `text` in the box. `held` is what the box last held, which a landing file adds to. */
   write(text) { this.held = this.field.value = text; }
 
-  /* Empties the box when it still holds `text`, which was sent. */
+  /* Empties the box when it still holds `text`, which was sent. A file not in the text yet stays. */
   clearSent(text) {
     if (this.field.value.trim() !== text) return;
     this.field.release();
-    this.write("");
+    clearFieldText(this.field);
+    this.held = this.field.value;
   }
 
   /* Puts the question's draft and its model in the box. */

@@ -696,6 +696,13 @@ const awaitsFiles = (field, go) => !!field && !!field.holdFor && field.holdFor(n
    out, and writing the field takes the file out. */
 const unfinishedFiles = field => ["sending", "failed"].some(state => !!field?.files?.(state).length);
 
+/* Takes the text out of `field` and keeps the files that are not in it yet. */
+function clearFieldText(field) {
+  const waits = id => ["sending", "failed"].includes(CHIPS.get(id)?.state);
+  // The space keeps what is typed next apart from the file's path.
+  field.value = field.chips().map(node => node.dataset.chip).filter(waits).map(id => `${chipMark(id)} `).join("");
+}
+
 /* Runs `draw`, which draws `box` again, and keeps each prompt field in it that has a `data-keep`
    key. One the redraw took out goes back where the same key is drawn, with its text, caret and
    files on their way. */
