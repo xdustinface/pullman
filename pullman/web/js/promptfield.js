@@ -813,7 +813,7 @@ async function showPeek(node) {
   box.hidden = false;
   const room = { above: at.top - PEEK_GAP - PEEK_EDGE, below: innerHeight - at.bottom - PEEK_GAP - PEEK_EDGE };
   let above = room.above >= box.offsetHeight;
-  // Left of the panel, so the popup never covers the rows around this one.
+  // Left of the panel when the popup fits there, so it does not cover the rows around this one.
   const left = at.left - PEEK_GAP - PEEK_EDGE, beside = source && left >= box.offsetWidth;
   if (pic) {
     // What the popup holds around the picture: its padding and the line with the name.
