@@ -631,6 +631,14 @@ class Drivers:
             items = f.task_items | {f.workflow_items[key] for key in f.runs}
             return f.turn, f.end, items
 
+    def stop_task(self, session: str, item: str) -> None:
+        """Stops the background task `item` of `session`, also a Converge the board hosts."""
+        driver = self.get(session)
+        if host := converge.of(driver):
+            host.command({"command": "stop_workflow", "item": item})
+        elif driver:
+            driver.stop_task(item)
+
     def turn_error(self, session: str) -> str:
         """Returns why the last turn of `session` failed, or "" when its log does not say."""
         with self._changed:

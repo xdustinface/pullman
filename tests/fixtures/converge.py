@@ -1187,6 +1187,50 @@ def shut_down():
 shut_down()
 
 
+def paused():
+    """A pause of the board stops a hosted run as Stop does, so it can carry on later."""
+    import threading
+    from unittest.mock import Mock
+
+    from pullman import drivers, pause
+
+    entered = threading.Event()
+
+    class Hanging(Worker):
+        def send(self, text):
+            assert text
+            entered.set()
+
+    for provider, model in ((agents.CODEX, "codex:gpt-5"), (agents.ANTIGRAVITY, agents.NEON)):
+        entered.clear()
+        parent = Parent(provider)
+        board = drivers.Drivers()
+        board.add(parent.session, parent)
+        host = converge.Host(parent, root, "41", lambda heard: Hanging(heard, None), None)
+        host.model = model
+        host.stamp = lambda *_args, **_kwargs: None
+        host.attach("c5", fresh=True)
+        args = {"cwd": str(root), "base": "origin/main", "gate": "none", "cycleCap": 5}
+        host.thread = threading.Thread(target=host.run, args=(args, "t"))
+        host.thread.start()
+        assert entered.wait(10)
+        pending = []
+        controller = pause.Controller(Mock(drivers=board))
+        controller.saved = {"turns": {}}
+        controller.agents(pending)
+        assert f"{parent.session} background task" in pending, pending
+        assert not any(": " in reason for reason in pending), pending
+        host.thread.join(10)
+        assert not host.thread.is_alive()
+        assert converge.hosted(parent.session, "c5")["stop"] == "stopped"
+        pending = []
+        controller.agents(pending)
+        assert not pending and not parent.sent, (pending, parent.sent)
+
+
+paused()
+
+
 def unsent_report():
     """A result still waiting for a busy agent when the board stops is sent once it is back."""
     import threading
