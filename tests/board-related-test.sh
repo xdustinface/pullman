@@ -454,15 +454,18 @@ assert(menu.hidden);
   const start = await peek("/s/a.md"), end = await peek("/s/a.log");
   assert.match(start, /<pre class="wrap">&lt;0&gt;\n&lt;1&gt;/);
   assert(end.includes("&lt;39&gt;") && end.includes("&lt;28&gt;") && !end.includes("&lt;27&gt;"));
-  assert.deepEqual(asked, ["bytes=0-3999", "bytes=-4000"]);
+  assert.deepEqual(asked, ["bytes=0-3999", "bytes=-4001"]);
   assert.match(await peek("/s/a.html"), /<iframe sandbox="" /);
   assert.match(await peek("/s/a.mp4"), /<video /);
   const broken = { tagName: "VIDEO", outerHTML: "" };
   el("filepeek").dispatchEvent({ type: "error", target: broken });
   assert.equal(broken.outerHTML, `<p>${VIDEO_UNSHOWN}</p>`);
   for (const path of ["/s/a.pdf", "/s/unlisted.md"]) assert((await peek(path)).includes(`<p class="mono">${path}</p>`));
-  answer(206, "cut\r\none\rtwo\r\n");
-  assert.deepEqual((await artifactPeek("/s/a.log", look)).tail, ["one", "two"]);
+  // The first line is dropped unless the read began at a line break or held the whole file.
+  for (const [size, text] of [[9000, "cut\r\none\rtwo\r\n"], [9000, "\none\ntwo\n"], [4001, "one\ntwo\n"]]) {
+    answer(206, text);
+    assert.deepEqual((await artifactPeek("/s/a.log", { ...look, look: async () => ({ size }) })).tail, ["one", "two"]);
+  }
   answer(416, "");
   assert((await peek("/s/a.md")).includes(FILE_EMPTY));
   look.look = async () => ({ gone: FILE_UNREAD });

@@ -84,12 +84,13 @@ async function artifactPeek(path, source) {
   const look = await source.look(path);
   if (look.gone || (kind !== "text" && kind !== "markdown")) return { ...look, body };
   const end = /\.log$/i.test(path);
-  const text = await loadText(source.url(path), end ? `-${PEEK_TEXT_BYTES}` : `0-${PEEK_TEXT_BYTES - 1}`);
+  // One byte more of an end, so a line that starts right where the preview does stays whole.
+  const text = await loadText(source.url(path), end ? `-${PEEK_TEXT_BYTES + 1}` : `0-${PEEK_TEXT_BYTES - 1}`);
   if (!text) return { ...look, body: `<p>${text === null ? FILE_UNREAD : FILE_EMPTY}</p>` };
   if (!end) return { ...look, body: `<pre class="wrap">${esc(text.trimEnd())}</pre>` };
   const lines = text.trimEnd().split(/\r\n?|\n/);
-  // The first line of an end is cut where the read began.
-  if (look.size > PEEK_TEXT_BYTES && lines.length > 1) lines.shift();
+  // The first line of an end is cut where the read began, or empty when that was at a line break.
+  if (look.size > PEEK_TEXT_BYTES + 1 && lines.length > 1) lines.shift();
   return { ...look, tail: lines.slice(-PEEK_LINES).map(line => line.slice(0, PEEK_LINE_MAX)) };
 }
 
