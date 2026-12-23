@@ -273,8 +273,13 @@ def told(over):
     said = error(own, over)
     return said.removeprefix(str(personal)).lstrip(": ") if said.startswith(str(personal)) else said
 print("named twice", told("[[actions.buttons]]\nid = \"ship\"\n[[actions.buttons]]\nid = \"ship\"\nlabel = \"x\"\nrun = \"x\"\n"))
-print("device twice", error(own, "[appruns.lanes.phone]\ndevices = [{ id = \"b\" }, { id = \"b\", virtual = true }]\n") == f"{personal}: [appruns.lanes.phone] devices names two devices the same")
-print("provider twice", error(own, "[[providers]]\nname = \"disk\"\n[[providers]]\nname = \"disk\"\ncommand = [\"du\"]\n") == f"{personal}: [[providers]] names two providers the same")
+print("device twice", told("[appruns.lanes.phone]\ndevices = [{ id = \"b\" }, { id = \"b\", virtual = true }]\n"))
+print("provider twice", told("[[providers]]\nname = \"disk\"\n[[providers]]\nname = \"disk\"\ncommand = [\"du\"]\n"))
+build = "[[pools]]\nname = \"build\"\n"
+print("dropped twice", told(build + "total = 6\n" + build + off), "|", told(build + off + build + "total = 6\n"))
+print("new twice", told("[[github.steps]]\nname = \"Mine\"\ncheck = \"m\"\n[[github.steps]]\nname = \"Mine\"\n" + off))
+disk = "[[providers]]\nname = \"disk\"\ncommand = [\"df\"]\n"
+print("project twice", error(disk + disk, "") == f"{project}: [[providers]] names two providers the same")
 print("both kinds", told("[[actions.buttons]]\nid = \"ship\"\ncommand = \"/ship\"\nrun = \"ship\"\n"))
 print("broken entry", told("[[pools]]\nname = \"mine\"\nkind = \"slots\"\ndir = \"m\"\n"))
 for total in ("6.5", "6.0", "\"6\"", "true"):
@@ -316,9 +321,12 @@ expect "stray app None" "switching off an app the project lacks does not turn [p
 expect "bare section True" "while an empty personal section still does"
 expect "stray device ['phone'] None" "switching off a device adds no lane"
 expect "stray step None" "and switching off a step needs no [github]"
-expect "named twice [actions]: button id 'ship' names another button already" "one file cannot name an entry twice"
-expect "device twice True" "nor a device of a lane"
-expect "provider twice True" "nor a provider, and both errors name the personal file"
+expect "named twice [[actions.buttons]] names 'ship' twice" "one file cannot name an entry twice"
+expect "device twice [[appruns.lanes.phone.devices]] names 'b' twice" "nor a device of a lane"
+expect "provider twice [[providers]] names 'disk' twice" "nor a provider"
+expect "dropped twice [[pools]] names 'build' twice | [[pools]] names 'build' twice" "in either order, also when one is switched off"
+expect "new twice [[github.steps]] names 'Mine' twice" "nor an entry the project lacks"
+expect "project twice True" "and the project file cannot name a provider twice"
 expect "both kinds [actions]: button ship needs either a command or a run, not both" "nor give a button both a command and a run"
 expect "broken entry [[pools]] #3 (mine): a slots pool needs total >= 1" "an error in an added entry names it and the personal file"
 for total in 6.5 6.0 '"6"' true; do

@@ -783,6 +783,8 @@ def _merge(base: dict, over: dict, path: tuple[str, ...] = ()) -> dict:
         at = (*path, key)
         below = merged.get(key)
         identity = _list_key(at) if value and isinstance(value, list) else ""
+        if identity:
+            _refuse_repeats(value, identity, at)
         if isinstance(value, dict) and isinstance(below, dict):
             merged[key] = _merge(below, value, at)
         elif value and isinstance(value, dict) and key not in base:
@@ -797,6 +799,20 @@ def _merge(base: dict, over: dict, path: tuple[str, ...] = ()) -> dict:
         else:
             merged[key] = value
     return merged
+
+
+def _named(entry: object, identity: str) -> object:
+    return entry.get(identity) if isinstance(entry, dict) else None
+
+
+def _refuse_repeats(entries: list, identity: str, path: tuple[str, ...]) -> None:
+    """Raises when two entries share an identity, since only one could merge into the project's."""
+    seen: list[object] = []  # Not a set, since a wrong value may be unhashable.
+    for entry in entries:
+        name = _named(entry, identity)
+        if name is not None and name in seen:
+            raise ConfigError(f"[[{'.'.join(path)}]] names {name!r} twice")
+        seen.append(name)
 
 
 def _only_drops(entry: object, identity: str) -> bool:
@@ -819,22 +835,16 @@ def _combine(base: list, over: list, identity: str, exclusive: dict[str, str]) -
 
     A key set in `over` drops the one `exclusive` maps it to from the namesake.
     """
-
-    def named(entry: object) -> object:
-        return entry.get(identity) if isinstance(entry, dict) else None
-
     merged = list(base)
-    names = [named(entry) for entry in base]
+    names = [_named(entry, identity) for entry in base]
     for entry in over:
-        name = named(entry)
+        name = _named(entry, identity)
         if name is None or name not in names:
             merged.append(entry)
             continue
         at = names.index(name)
         replaced = {other for key, other in exclusive.items() if entry.get(key)}
         merged[at] = _merge({k: v for k, v in base[at].items() if k not in replaced}, entry)
-        # A second entry of this name is appended, so the check for duplicates refuses it.
-        names[at] = None
     return merged
 
 
