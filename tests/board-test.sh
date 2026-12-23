@@ -4572,7 +4572,7 @@ startup_page() {
     cat <<'JS'
 document.hidden = true;
 window.__pullmanPrepareRepo = true;
-setInterval = () => 0;
+setInterval = setTimeout = () => 0;
 const pending = {}, frames = [];
 const settle = () => new Promise(done => require("timers").setImmediate(done));
 requestAnimationFrame = fn => frames.push(fn);
@@ -4648,8 +4648,11 @@ fi
 OUT=$(startup_page <<'JS' | page_js - --search 'b/rocket/#issues' 2>&1
 (async () => {
   sessionStorage.setItem(VIEWS_KEY, JSON.stringify({ rocket: { hash: "issues", deck: "issues" } }));
-  const current = { closest: key => key === "[aria-current]", matches: () => true };
   const tabs = el("repo-segs");
+  const current = {
+    closest: key => key === "[aria-current]", matches: () => true,
+    click() { tabs.dispatchEvent({ type: "click", target: this }); },
+  };
   tabs.dispatchEvent({ type: "click", target: current });
   console.log("before snapshot", location.hash || "clear", keptViews().rocket || "forgotten");
   pending.state(makeFixture(false));
