@@ -568,6 +568,12 @@ async function reviewCategories() {
 
 function showReview() {
   if (!REVIEW) return;
+  // The board refuses a review of columns that are no longer the ones it read.
+  if (JSON.stringify(REVIEW.was) !== JSON.stringify(workCategories())) {
+    dropReview();
+    toast("The columns changed since this review, so review them again", null, true);
+    return;
+  }
   renderReview();
   el("reviewdim").hidden = false;
   // The focus is not on Apply, since it can open while the reader is typing. A dialog over the sheet keeps it.

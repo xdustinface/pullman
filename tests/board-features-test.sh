@@ -2414,6 +2414,21 @@ closeInnermostView(true);
 console.log("escape", el("reviewdim").hidden, button());
 cat("review");
 console.log("again", sent.length, el("reviewdim").hidden);
+const renamed = was.map(c => (c.id === "bbbb" ? { ...c, name: "Manuals" } : c));
+closeInnermostView(true);
+STATE.settings.categories = renamed;
+cat("review"); await settle();
+console.log("outdated", sent.length, REVIEW, el("reviewdim").hidden, button(), toasts.at(-1).text);
+STATE.settings.categories = was;
+hold = new Promise(done => { answered = done; });
+cat("review");
+STATE.settings.categories = renamed;
+toasts.length = 0;
+answered(); hold = null; await settle();
+console.log("overtaken", sent.length, REVIEW, el("reviewdim").hidden, button(), toasts.map(t => t.text).join("|"));
+STATE.settings.categories = was;
+cat("review"); await settle();
+console.log("reviewed again", sent.length, el("reviewdim").hidden, el("review-ok").textContent);
 STATE.todos.push({ id: "5", title: "Late", prompt: "x", category: "dddd" });
 renderReview();
 console.log("filled", flat().match(/Remove 'Old'\|[^|]*/)[0]);
@@ -2467,10 +2482,13 @@ JS
 	expect "ticked Apply 7 changes true" "and with it back the card is ticked again"
 	expect "escape true Show suggestions" "Escape shuts the sheet and keeps the suggestions"
 	expect "again 1 false" "which the bar's button opens again without asking Claude"
+	expect "outdated 1 null true Review columns The columns changed since this review, so review them again" "but not once the columns changed, since the board would refuse it"
+	expect "overtaken 2 null true Review columns The columns changed since this review, so review them again" "nor when they changed while Claude was reading"
+	expect "reviewed again 3 false Apply 7 changes" "and the next press asks Claude again"
 	expect "filled Remove 'Old'|1 card in it" "a column to remove that got a card since says so"
 	expect "filed since cccc>aaaa dddd>aaaa null>aaaa null>aaaa" "a card filed since into a column that ends moves out of that one, any other is left for the board to skip"
 	expect "removed since 4 1,2,3" "a card removed since is not sent, so the toast does not say it stayed"
-	expect "refused 7 the columns changed false Apply 5 changes" "a refused save is sent once and keeps the sheet as it was"
+	expect "refused 9 the columns changed false Apply 5 changes" "a refused save is sent once and keeps the sheet as it was"
 	expect "applied apply Billing,Docs,Search 1:aaaa>nnnn,4:cccc>aaaa,3:cccc>bbbb" "only what is ticked is sent, and a merged column's other cards go along"
 	expect "said Columns updated. 1 card changed since and stayed true Review columns" "the toast says which cards stayed"
 	expect "undo {\"action\":\"apply\",\"was\":[],\"categories\":[{\"id\":\"aaaa\",\"name\":\"Billing\",\"note\":\"\"},{\"id\":\"bbbb\",\"name\":\"Docs\",\"note\":\"\"},{\"id\":\"cccc\",\"name\":\"Guides\",\"note\":\"\"},{\"id\":\"dddd\",\"name\":\"Old\",\"note\":\"\"}],\"moves\":[]} Put back, except 1 card moved since" "and its Undo sends back what the board returned, and says which cards it left"
