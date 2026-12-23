@@ -453,13 +453,27 @@ function toggleCoordTerm() {
   renderCoordView();
 }
 
+/* Where the question with `key` stands now, or -1. A new report can move or drop a question
+   while a file is on its way. */
+const coordAskIndex = key => (((coordState() || {}).report || {}).needs_you || []).findIndex(n => coordKey(n) === key);
+
 /* Opens the tab of the question at `index`. */
 function openCoordAsk(index) {
   const need = (((coordState() || {}).report || {}).needs_you || [])[index];
+  if (need) openCoordTab(coordKey(need));
+}
+
+function openCoordTab(key) {
   // The next tab takes this one's field away, and a file on its way with it.
-  if (!need || awaitsFiles(document.querySelector("#pv-coord [data-coown]"), () => openCoordAsk(index))) return;
-  COORD_TAB = coordKey(need);
+  if (awaitsFiles(document.querySelector("#pv-coord [data-coown]"), () => openCoordTab(key)) || coordAskIndex(key) < 0) return;
+  COORD_TAB = key;
   renderCoordView();
+}
+
+/* Sends the own answer in `field` once its files have landed. */
+function sendCoordOwn(field) {
+  if (awaitsFiles(field, () => sendCoordOwn(field))) return;
+  answerCoordinator(coordAskIndex(field.dataset.keep), field.value);
 }
 
 async function mergeFromCoordinator(pr) {
@@ -498,10 +512,9 @@ document.addEventListener("input", ev => {
   const t = ev.target;
   if (!t.closest || !t.closest("#pv-coord")) return;
   if (t.id === "cv-msg") { coordFitBox(); return; }
-  const needs = ((coordState() || {}).report || {}).needs_you || [];
-  if (t.dataset.coown == null || !needs[+t.dataset.coown]) return;
+  if (t.dataset.coown == null || coordAskIndex(t.dataset.keep) < 0) return;
   // Stays on the question being answered when a new one arrives.
-  COORD_TAB = coordKey(needs[+t.dataset.coown]);
+  COORD_TAB = t.dataset.keep;
   COORD_OWN.set(COORD_TAB, t.value);
 });
 
@@ -517,8 +530,7 @@ function coordKeydown(ev) {
   if (ev.isComposing || ev.keyCode === 229) return;
   if (t.dataset && t.dataset.coown != null && ev.key === "Enter" && !ev.shiftKey) {
     ev.preventDefault();
-    const send = () => answerCoordinator(+t.dataset.coown, t.value);
-    if (!awaitsFiles(t, send)) send();
+    sendCoordOwn(t);
     return;
   }
   if (t.id === "cv-msg" && ev.key === "Enter" && !ev.shiftKey) {

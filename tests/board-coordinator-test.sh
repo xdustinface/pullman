@@ -410,6 +410,35 @@ message.holdFor = () => false;
 message.value = "see it";
 landed();
 console.log("message-waits", held, did.join());
+
+// While a file is on its way, a new report moves the question it belongs to, and then drops it.
+renderCoordView = () => {};
+const mine = Object.assign(document.createElement("prompt-field"), waiting("mine"), {
+  dataset: { coown: "0", keep: coordKey(needs[0]) }, closest: sel => (sel === "#pv-coord" ? mine : null) });
+document.querySelector = sel => (sel === "#pv-coord [data-coown]" ? mine : null);
+const reported = asks => { did.length = 0; STATE.coordinator.report.needs_you = asks; };
+reported(needs);
+sendCoordOwn(mine);
+landed();
+console.log("failed-file", did.length);
+reported([{ pr: 10, question: "Newer?", options: [] }, ...needs]);
+document.listeners.input.forEach(fn => fn({ target: mine }));
+console.log("saved", COORD_TAB === mine.dataset.keep, COORD_OWN.get(mine.dataset.keep), COORD_OWN.has("10|Newer?"));
+openCoordAsk(2);
+const openTab = landed;
+sendCoordOwn(mine);
+const sendOwn = landed;
+mine.holdFor = () => false;
+reported(needs);
+openTab();
+console.log("tab", COORD_TAB === coordKey(needs[1]));
+reported(needs.slice(1));
+sendOwn();
+const dropped = did.length;
+reported([...needs.slice(1), needs[0]]);
+sendOwn();
+console.log("moved", dropped, did.join().split("\n")[0]);
+reported(needs);
 answerCoordinator = (i, text) => did.push(`answer ${i} ${text}`);
 sendCoordMessage = () => did.push("message");
 const opt = k => ({ click: () => did.push(`pick ${k}`) });
@@ -418,7 +447,7 @@ openCoordAsk = i => did.push(`tab ${i}`);
 const card = { dataset: { q: "1" }, querySelector: sel => (sel === "[data-coown]" ? own : (sel.match(/data-opt="(\d)"/) || [])[1] < 2 ? opt(+sel.match(/data-opt="(\d)"/)[1]) : null) };
 el("pv-coord").querySelector = sel => (sel === ".cvask" ? card : null);
 const page = { dataset: {}, closest: () => null };
-const box = { dataset: { coown: "0" }, value: "Later", closest: () => true };
+const box = { dataset: { coown: "0", keep: coordKey(needs[0]) }, value: "Later", closest: () => true };
 const msg = { id: "cv-msg", dataset: {}, closest: () => true };
 const press = (key, target = page, extra = {}) => {
   did.length = 0;
@@ -427,7 +456,7 @@ const press = (key, target = page, extra = {}) => {
 };
 console.log("keys", [press("2"), press("3"), press("o"), press("Enter", box), press("Enter", msg), press("Enter", msg, { shiftKey: true }), press("ArrowRight"), press("ArrowLeft")].join(" | "));
 const slow = Object.assign({}, box, waiting(""));
-console.log("answer-waits", press("Enter", slow), (slow.value = "with file", landed(), did.join()), press("Enter", box, { shiftKey: true }));
+console.log("answer-waits", press("Enter", slow), (slow.value = "with file", slow.holdFor = () => false, landed(), did.join()), press("Enter", box, { shiftKey: true }));
 console.log("typing", [press("1", { dataset: {}, closest: () => true }), press("1", page, { metaKey: true }), press("o", box)].join(" | "));
 console.log("composing", press("Enter", box, { isComposing: true }), press("Enter", box, { keyCode: 229 }));
 el("askdim").hidden = false;
@@ -443,6 +472,10 @@ expect "field true true" "an own answer is a prompt field kept through a redraw 
 expect "chips 1 2" "a file in an answer or a message to the coordinator shows as a chip"
 expect "message-waits true told see it" "a message waits for a file on its way, also when it holds nothing else"
 expect "answer-waits none answer 0 with file none" "so does an own answer, and Shift-Enter starts a new line in it"
+expect "failed-file 0" "an answer whose file did not arrive is not sent"
+expect "saved true mine false" "a file that lands saves the text under the question it was written for, wherever that stands now"
+expect "tab true" "a tab picked while a file is on its way opens the question it showed"
+expect 'moved 0 told Answer to your question on #9: "New?"' "and the answer goes to its own question after the list shifted, or nowhere once that is gone"
 expect "keys pick 1 | none | own | answer 0 Later | message | none | tab 2 | tab 0" "number keys pick an answer, o goes to own words, Enter sends them or the message, Shift-Enter starts a new line, and the arrows move between questions"
 expect "typing none | none | none" "keys typed into a field or with a modifier are left alone"
 expect "composing none none" "and an Enter that ends an IME composition sends nothing"
