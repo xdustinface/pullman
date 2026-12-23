@@ -323,6 +323,12 @@ function startCard(host, rest) {
       <button class="rbtn go" id="start-go"><span id="start-word"></span> <span class="mono" data-keycap="start">${esc(shortcutLabel("start"))}</span></button></div>
   </div></div>`;
   const box = el("start-text"), list = el("start-skills"), go = el("start-go");
+  const session = `${sessionNames().pr_prefix}${rest.pr}`;
+  // The session's draft, such as a message the board refused after the reader left the card.
+  const kept = agentDrafts()[session] || "";
+  box.value = kept;
+  // A draft kept since then holds other text.
+  const dropKept = () => { if (agentDrafts()[session] === kept) agentSaveDraft(session, ""); };
   const spec = () => AGENT_SPECS[rest.agent];
   const matches = () => (cmd ? null : skillMatches(composeSkills(rest.agent, STATE), spec().sigil, box.value)) || [];
   const drawSkills = () => {
@@ -361,7 +367,13 @@ function startCard(host, rest) {
     rest.starting = true;
     draw();
     const text = `${cmd ? `${spec().sigil}${cmd} ` : ""}${box.value}`.trim();
-    if (await prAction(rest.action, "", true, restPicks(rest, text))) return;
+    let ok;
+    PROMPTS_HELD++;
+    try { ok = await prAction(rest.action, "", true, restPicks(rest, text)); }
+    finally { PROMPTS_HELD--; }
+    if (ok) { dropKept(); return; }
+    // A closed view leaves its markup in the page, so the box alone does not say the reader left.
+    if (text && (PRVIEW !== rest.pr || !box.isConnected)) { dropKept(); agentGiveBack({ session }, text); }
     rest.starting = false;
     if (box.isConnected) { model.refreshAgent(); draw(); }
   };
