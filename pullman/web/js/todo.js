@@ -527,7 +527,7 @@ let TODO_SKILLS_ALL = false;
 /* The snapshot of the repo the compose sheet writes to. */
 function composeState() {
   const read = COMPOSE_REPO && REPO_READS.get(COMPOSE_REPO);
-  return read ? read.state : STATE;
+  return read ? read.state : (TODO_MOVING && TODO_MOVING.state) || STATE;
 }
 
 /* A setting of the repo the compose sheet writes to. */
@@ -680,6 +680,7 @@ function pickComposeRepo(name) {
   // A prompt waiting for its files would otherwise go to the new repo by itself.
   el("todo-prompt").release();
   COMPOSE_REPO = HOSTED && name !== HOSTED.name ? name : null;
+  if (TODO_MOVING) TODO_MOVING.state = (REPO_READS.get(name) || {}).state;
   TODO_CMD = (TODO_MOVING && TODO_MOVING.cmd) ?? (STATE ? workPrefixCommand() : null);
   TODO_SKILLS_ALL = false;
   renderModels();

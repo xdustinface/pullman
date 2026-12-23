@@ -7,7 +7,8 @@
    to the board that started it, so the new card's session is told where to read them. */
 
 /* Set while the compose sheet moves the card it edits. `cmd` is a command the card has of its own,
-   or null for one that follows each repo's work prefix. */
+   or null for one that follows each repo's work prefix. `state` is the picked repo's snapshot, used
+   while that repo restarts and is not read. */
 let TODO_MOVING = null;
 
 /* Whether a move is being sent. The Start shortcut ignores disabled buttons, so a second press is

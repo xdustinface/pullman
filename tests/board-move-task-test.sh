@@ -225,10 +225,14 @@ const go = async (id, kind, failing = {}) => {
   console.log("offered", offered("new"), offered("run"), offered("prd"));
   await todoAction("move", "new");
   console.log("sheet", tabs(), el("todo-cmd-name").textContent, el("todo-prompt").value, el("todo-category-chip").hidden, note());
-  const first = COMPOSE_REPO, read = REPO_READS.get(first);
+  const first = COMPOSE_REPO, read = REPO_READS.get(first), prefix = STATE.project.work_prefix;
+  el("todo-category").value = "c1";
   REPO_READS.delete(first);
+  STATE.project.work_prefix = "";
   renderModels();
-  console.log("restarting", COMPOSE_REPO === first, el("compose").hidden);
+  console.log("restarting", COMPOSE_REPO === first, el("compose").hidden, /value="c1" selected/.test(el("todo-category").innerHTML),
+    JSON.stringify(composePrompt("do it")));
+  STATE.project.work_prefix = prefix;
   REPO_READS.set(first, read);
   await todoAction("close");
   console.log("closed", TODO_MOVING, TODO_EDITING, note());
@@ -238,7 +242,6 @@ const go = async (id, kind, failing = {}) => {
   console.log("own", el("todo-cmd-name").textContent, el("todo-prompt").value, note());
   await todoAction("repo", "cursors");
   console.log("picked", COMPOSE_REPO, el("todo-cmd-name").textContent);
-  const prefix = STATE.project.work_prefix;
   STATE.project.work_prefix = "";
   for (const id of ["cmd", "new"]) {
     await todoAction("move", id);
@@ -310,7 +313,7 @@ OUT=$(printf '%s' "$PAGE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect "no target false" "with no other repo running, a card has nowhere to move"
 expect "offered true true false" "a card can move, started or not, until it has a pull request"
 expect "sheet [shop] cursors rocket-lumen /create do it false -" "the sheet opens on another repo with its command and categories, and warns of nothing for an unstarted card"
-expect "restarting true false" "a repo that restarts stays picked and the sheet stays open"
+expect 'restarting true false true {"prompt":"do it","plain":false}' "a repo that restarts stays picked with its category and its prefix, and the sheet stays open"
 expect "closed null null -" "closing the sheet leaves nothing of the move behind"
 expect "running This ends the running session. The new session is told to read the earlier conversation and carry on from there. Its branch and files stay where they are." \
     "a running card says its session ends and what the next one knows"
