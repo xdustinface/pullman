@@ -69,7 +69,7 @@ async function loadText(url) {
   if (!res) return null;
   // An empty file has no first byte to ask for.
   if (res.status === 416) return "";
-  return res.ok ? res.text() : null;
+  return res.ok ? res.text().catch(() => null) : null;
 }
 
 // Whether `text` is quick to draw as Markdown. The link patterns take quadratic time on a line.
