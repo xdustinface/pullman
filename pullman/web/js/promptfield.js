@@ -777,8 +777,9 @@ const fileFacts = (look, pic = null) => (!look || look.gone || look.size == null
 const lookLine = line =>
   `<span class="${/\b(?:E\/|error|fatal|panic)/i.test(line) ? "t-bad" : /\b(?:W\/|warn)/i.test(line) ? "t-warn" : ""}">${esc(line)}</span>`;
 
-/* The popup's contents. `look` is null for a file the board did not store, and its `body` is
-   shown as it is. `pic` is the size of a picture the browser can show, and `url` its address. */
+/* The popup's contents. `look` is null for a chip's file that the board did not store. A row of the
+   panel always has one, and its `body`, when set, is shown as it is. `pic` is the size of a picture
+   the browser can show, and `url` its address. */
 function peekHTML(path, look, inField, pic = null, url = dropUrl(path)) {
   const name = `<b>${esc(fileLabel(path))}</b><span>${fileFacts(look, pic)}</span>${
     inField ? `<button type="button" data-chipact="remove">Remove</button>` : ""}`;
