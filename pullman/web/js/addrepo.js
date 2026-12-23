@@ -19,17 +19,24 @@ let ADD_ERROR = "";
 let ADD_PICK = null;
 let ADD_TIMER = 0;
 let PLACE_TIMER = 0;
-// The repos seen on their way in, so the page says so once they are there.
+// The repos seen on their way in, in lower case, so the page says so once they are there.
 const ADDING_SEEN = new Set();
 
 /* ---- the repos on their way in ---- */
 
-/* Every repo being added or added lately, by the board of any repo this page reads. */
+const underWay = one => one.step === "cloning" || one.step === "starting";
+
+/* Every repo being added or added lately, once each, by the board of any repo this page reads.
+   A board lists an old failure until it restarts, so a try under way or one that worked counts first. */
 function repoAdds() {
-  return [STATE, ...[...REPO_READS.values()].map(read => read.state)].flatMap(state => (state && state.adding) || []);
+  const rank = one => (underWay(one) ? 0 : one.step === "ready" ? 1 : 2), adds = new Map();
+  for (const one of [STATE, ...[...REPO_READS.values()].map(read => read.state)].flatMap(state => (state && state.adding) || [])) {
+    const key = one.repo.toLowerCase(), held = adds.get(key);
+    if (!held || rank(one) < rank(held)) adds.set(key, one);
+  }
+  return [...adds.values()];
 }
 
-const underWay = one => one.step === "cloning" || one.step === "starting";
 const addingWord = one => (one.step === "starting" ? "starting…" : one.new ? "checking out…" : "setting up…");
 const beingAdded = name => repoAdds().some(one => one.name === name && underWay(one));
 const boardOfRepo = repo => HOST_BOARDS.find(b => sameName(repoSlug(b), repo));
@@ -44,8 +51,9 @@ function addingTabs() {
 /* Says once that a repo is there, or why it is not. */
 function noteAdding() {
   for (const one of repoAdds()) {
-    if (underWay(one)) { ADDING_SEEN.add(one.repo); continue; }
-    if (!ADDING_SEEN.delete(one.repo)) continue;
+    const key = one.repo.toLowerCase();
+    if (underWay(one)) { ADDING_SEEN.add(key); continue; }
+    if (!ADDING_SEEN.delete(key)) continue;
     if (one.step === "failed") toast(`${one.repo} could not be added: ${one.error}`, () => openAddRepo(one.repo), true, "Try again");
     else readBoards().then(() => toast(`${one.repo} is ready`, () => openRepo(one.name), false, "Open"));
   }
@@ -227,7 +235,7 @@ async function addPicked() {
   el("addrepo-go").disabled = true;
   try {
     await askRepos({ op: "add", repo: pick.repo, path: pick.path, on_bar: el("addrepo-bar").checked });
-    ADDING_SEEN.add(pick.repo);
+    ADDING_SEEN.add(pick.repo.toLowerCase());
     closeAddRepo();
     poll();
   } catch (err) {

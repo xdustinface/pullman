@@ -837,7 +837,8 @@ function peekBack(name) {
 async function closePeek(name) {
   const back = name === HOSTED.name && peekBack(name);
   hideTabCard();
-  await setPeek(null);
+  // The hidden repo on screen has a tab even while the one for now is another repo's.
+  if (HOST_PEEK && HOST_PEEK.name === name) await setPeek(null);
   if (back) openRepo(back.name); else readBoards();
 }
 

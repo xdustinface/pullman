@@ -5643,6 +5643,12 @@ el("sysbar").hidden = true;
     await closePeek("rocket");
     console.log("back", location.href);
     clearNavigation(false);
+    const reopen = openRepo;
+    openRepo = () => {};
+    await setPeek({ name: "<i>", from: "sandbox" });
+    await closePeek("rocket");
+    console.log("spared", peek && peek.name);
+    openRepo = reopen;
     location = { href: "" };
     await openRepo("zz");
     console.log("refused", location.href || "-", el("repo-segs").innerHTML.includes("starting…"), el("toast-text").textContent);
@@ -5682,6 +5688,7 @@ expect_bar 'data-unpeek="old" aria-label="Close this tab"' "and a way to close i
 expect_bar "read true acme-web:key sandbox:key zz:key old:- rocket:-" "it is read like a repo on the bar, comes last and takes no key"
 expect_bar 'closed /host/api/peek {"peek":null} false true' "closing it from another repo only takes the tab away"
 expect_bar "back /b/sandbox/" "and closing the one on screen goes back to the repo it was opened from"
+expect_bar "spared <i>" "but never takes away the tab another repo has for now"
 expect_bar "escaped true true" "a repo's name is escaped in the menu"
 expect_bar 'unhid /host/api/hidden {"name":"old","hidden":false} true true old is back on the bar' \
     "ticking a repo asks the host to show it, which puts it back on the bar, reads it, and says so"
@@ -6576,6 +6583,8 @@ ADDING_JS='
 setInterval = () => 0;
 FIXTURE_STATE = makeFixture(false);
 FIXTURE_STATE.panels.github.data = { loading: true };
+// Another repo still lists an old failure, which must never count over the later tries.
+FIXTURE_STATE.host_repos.shop.state.adding = [{ repo: "acme/probe", path: "~/GIT/probe", step: "failed", new: true, error: "an old failure", name: "" }];
 const adds = (step, error = "") => { FIXTURE_STATE.adding = [{ repo: "acme/probe", path: "~/GIT/probe", step, new: true, error, name: "" }]; };
 const shown = () => (el("repo-segs").innerHTML.match(/class="seg adding".*?acme\/<.*?class="sw">([^<]*)/) || [])[1] || "-";
 const said = [];
