@@ -423,8 +423,8 @@ function settingsSections() {
       keywords: ["provider model effort coordinator.model chat review fix merge converge claude codex titles filing",
         ...Object.keys(MODEL_JOBS).filter(jobOffered).map(job => MODEL_JOBS[job][0])].join(" "),
       blurb: "Choose the provider and model for new sessions. Existing conversations keep their provider." },
-    { id: "layout", label: "Board layout", blurb: "Choose what appears on queue cards in this repo.",
-      keywords: "queue branch labels pull request", pane: () => cardPartsPane(QUEUE_PARTS, "queue_view", queueShows) },
+    ...(feature("github") ? [{ id: "layout", label: "Board layout", blurb: "Choose what appears on queue cards in this repo.",
+      keywords: "queue branch labels pull request", pane: () => cardPartsPane(QUEUE_PARTS, "queue_view", queueShows) }] : []),
     { id: "tasks", label: "Tasks", blurb: "Organise your tasks in this repo.", keywords: "categories filing column cards",
       pane: () => `<div class="rows">${workflow.join("")}</div>` + cardPartsPane({"Task cards": WORK_PARTS}, "work_view", workShows) },
     { id: "sessions", label: "Sessions", blurb: "How sessions open and where you edit worktrees.", rows: sessionsRows(s, now) },
@@ -448,11 +448,12 @@ function settingsSections() {
   ];
 }
 
-/* The section on screen. Appearance stands in for a repo's page until the bar lists that repo. */
+/* The section on screen. Appearance stands in for a repo's page until the bar lists that repo,
+   and for Board layout while `[github]` is off. */
 function shownSection() {
-  const missing = HOSTED && SETTINGS_SECTION.startsWith(repoSection(""))
+  const unlisted = HOSTED && SETTINGS_SECTION.startsWith(repoSection(""))
     && !barOrder().some(b => repoSection(b.name) === SETTINGS_SECTION);
-  return missing ? "appearance" : SETTINGS_SECTION;
+  return unlisted || (SETTINGS_SECTION === "layout" && !feature("github")) ? "appearance" : SETTINGS_SECTION;
 }
 
 const SETTINGS_ICONS = {

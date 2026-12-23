@@ -165,7 +165,10 @@ const JOB_GROUPS = {
 // The jobs that exist only while one of their board features is set up. `converge` is always
 // offered, because `pullman context` reports its pick even without a Converge button.
 const JOB_FEATURES = { coordinator: ["coordinator"], trunkred: ["trunk_red"], review: ["review", "fix"], merge: ["merge"] };
-const jobOffered = job => !JOB_FEATURES[job] || JOB_FEATURES[job].some(feature);
+// The jobs that work on pull requests, which a board without `[github]` has none of.
+const GITHUB_JOBS = ["main", "review", "merge"];
+const jobOffered = job => (feature("github") || !GITHUB_JOBS.includes(job))
+  && (!JOB_FEATURES[job] || JOB_FEATURES[job].some(feature));
 let SETTINGS_JOB = "chat-question";
 let SETTINGS_PROVIDER = "";
 let SETTINGS_MORE = false;

@@ -526,10 +526,21 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
       "work,chat-question,coordinator,main,review,converge,trunkred,titles,filing,remaining"],
     ["without a coordinator or trunk repair offers no model for them", { coordinator: false, trunk_red: false },
       "work,chat-question,main,review,converge,merge,titles,filing,remaining"],
+    ["without `[github]` offers no pull request model but Converge's", { github: false },
+      "work,chat-question,coordinator,converge,trunkred,titles,filing,remaining"],
   ]) {
     const jobs = jobsWith(flags);
     check(`a board ${board}`, jobs === wanted, jobs);
   }
+  STATE.features = features;
+  openSettings("layout");
+  check("a board with `[github]` has a Board layout section",
+    nav().includes('data-section="layout"') && pane().includes("<h1>Board layout</h1>"), nav());
+  STATE.features = { ...features, github: false };
+  renderSettings();
+  check("without it the section goes and Appearance shows in its place",
+    !nav().includes('data-section="layout"') && pane().includes("<h1>Appearance</h1>"), nav());
+  jobsWith({ coordinator: false, trunk_red: false });
   openSettings("coordinator");
   check("and its Coordinator page keeps only the merge row",
     !pane().includes('data-job="coordinator"') && pane().includes("Coordinator merges"), pane());
