@@ -302,13 +302,13 @@ def last_written(cid: str | None) -> float | None:
     return last_write(transcript_files(cid))
 
 
-def subagents_written(cid: str | None) -> float | None:
+def subagents_written(cid: str | None, window: float = WORK_QUIET_SECONDS) -> float | None:
     """Returns when a subagent of this conversation last wrote its transcript, or None.
 
-    A Codex subagent counts only when that was within `WORK_QUIET_SECONDS`.
+    A Codex subagent counts only when that was within the last `window` seconds.
     """
     if agents.of_conversation(cid) == agents.CODEX:
-        since = time.time() - WORK_QUIET_SECONDS
+        since = time.time() - window
         return last_write(agents.codex_subagent_rollouts(cid, since))
     return last_write(transcript_files(cid)[1:])
 

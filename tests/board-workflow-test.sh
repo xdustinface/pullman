@@ -938,7 +938,7 @@ table = [*at_rest, {'pid': 3, 'ppid': 2, 'command': '/bin/zsh -c npm run build'}
 print('building', act(Fake(kinds=['converge'], screen=resting)))
 print('building forced', act(Fake(kinds=['converge'], screen=resting), force=True))
 table = at_rest
-actions.pr_sessions.conversations.subagents_written = lambda cid: time.time()
+actions.pr_sessions.conversations.subagents_written = lambda cid, *window: time.time()
 print('subagent', act(Fake(kinds=['converge'], screen=resting)))
 ")
 echo "$out" | contains "^busy refused:#9's converge session is busy: it is working.*retry=True" \
@@ -3545,12 +3545,37 @@ print('moved', moved, 'held', m.pending()['sessions'])
 print('typed', typed == [(n, account_mover.CARRY_ON_PROMPT) for n in ('rocket-pr-14', 'rocket-pr-15')])
 print('reasked', *(workflow.reasked(pr) for pr in ('10', '11', '12', '15')))
 print('lost', workflow.reasked('14'), m.pending()['unprompted'])
+# A Codex session waits mid-turn on its subagent, whose transcript lies among all the others.
+from pullman import agents, conversations
+waits = sessions.session_name('916', 'main')
+parent, sub = '0b9e6a52-9001-7001-8a00-000000000916', '0b9e6a52-9004-7004-8a00-000000000916'
+workflow.set_claude_id('916', 'main', agents.CODEX_PREFIX + parent)
+(d / (waits + '.jsonl')).write_text(json.dumps({'type': 'event_msg', 'payload': {'type': 'task_started'}}) + chr(10))
+os.utime(d / (waits + '.jsonl'), (old, old))
+rollout = agents._sessions_dir() / '2026/12/01' / ('rollout-2026-12-01T00-00-00-' + sub + '.jsonl')
+rollout.parent.mkdir(parents=True, exist_ok=True)
+rollout.write_text(json.dumps({'type': 'session_meta', 'payload': {'id': sub, 'session_id': parent}}) + chr(10))
+pid[waits] = 700
+m.process_table = lambda: [{'pid': 700, 'ppid': 1, 'command': 'bash', 'started': 4000.0},
+                           {'pid': 701, 'ppid': 700, 'command': 'codex resume x', 'started': 4000.0}]
+m._path().unlink()
+m.owe_restart([waits], login_at=6000.0)
+def codex_moves(wrote):
+    os.utime(rollout, (wrote, wrote))
+    live = [sessions.Session(name=waits, pr='916', kind='main', touched=0.0)]
+    account_mover.advance_account_move(server, Engine(), live, {waits: (False, 0.0, working)}, {waits: None})
+    deadline = time.time() + 5
+    while time.time() < deadline and m.is_moving(waits): time.sleep(0.02)
+    return waits in moved
+print('codex', codex_moves(time.time() - conversations.WORK_QUIET_SECONDS - 60), codex_moves(old))
+rollout.unlink()
 ")
 expect "moved ['rocket-pr-14', 'rocket-pr-15', 'rocket-pr-11', 'rocket-pr-12', 'rocket-pr-13'] held ['rocket-pr-10']" \
 	"every stuck terminal session is restarted but the one at a question, and a limit's own menu is not one"
 expect "typed True" "only the ones cut off on the account left are told to carry on"
 expect "reasked None None 100.0 100.0" "the one told to carry on and the one whose turn had closed are recorded, so the poll presses only the one cut off mid-turn"
 expect "lost None ['rocket-pr-14']" "a stop whose prompt did not land is not recorded, so the poll asks again"
+expect "codex False True" "a terminal Codex session is stuck only once its subagents went as silent as it did"
 
 echo "== a converge stopped on a question a restart closed asks it again, once =="
 out=$(py "

@@ -224,14 +224,15 @@ def runs_under(root: int | None, agent: str) -> bool:
     return rows is None or root is None or account_moves.agent_under(rows, root, agent)[1]
 
 
-def subagents_wrote(name: str) -> bool:
-    """Whether a subagent of the session `name` wrote its transcript lately, or that cannot be
-    read."""
+def subagents_wrote(name: str, window: float = conversations.WORK_QUIET_SECONDS) -> bool:
+    """Whether a subagent of the session `name` wrote its transcript in the last `window` seconds,
+    or that cannot be read."""
     try:
-        written = conversations.subagents_written(workflow.claude_id(*sessions.parse_name(name)))
+        cid = workflow.claude_id(*sessions.parse_name(name))
+        written = conversations.subagents_written(cid, window)
     except UnreadableState:
         return True
-    return written is not None and time.time() - written < conversations.WORK_QUIET_SECONDS
+    return written is not None and time.time() - written < window
 
 
 def runs_behind(name: str, driver, drivers) -> bool:

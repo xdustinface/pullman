@@ -623,7 +623,8 @@ def stuck(
 
     `asked_at` is when it was last seen waiting on an answer. That wait is the user's, and an
     approved command can write nothing until it ends, so the time counts from there. A session
-    that delegated to subagents writes nothing itself, so their transcripts count too.
+    that delegated to subagents writes nothing itself, so the transcripts of Claude's count too.
+    Codex keeps those elsewhere, so the caller checks them.
     """
     if name not in record.get("login_owed", []) or transcript is None:
         return False

@@ -160,12 +160,7 @@ def advance_account_move(
                 )
             if asking:
                 server.account_watch.asked_at[name] = time.time()
-            stuck = account_moves.stuck(
-                record,
-                name,
-                transcript or None,
-                asked_at=server.account_watch.asked_at.get(name, 0.0),
-            )
+            stuck = _stuck(server, record, name, transcript or None, agent, name in cut_off)
             open_turn = (
                 account_moves.turn_open(transcript, agent) if transcript and not driver else None
             )
@@ -550,6 +545,20 @@ def driver_of(server, name: str, facts: dict):
 def _agent(sess, driver) -> str:
     """Returns the agent a session runs. Raises `ActionError` when its record cannot be read."""
     return driver.agent if driver is not None else session_agent(sess.pr, sess.kind)
+
+
+def _stuck(
+    server, record: dict, name: str, transcript: Path | None, agent: str, cut_off: bool
+) -> bool:
+    """Whether a session owed a restart for an ended login, and its subagents, stopped for good."""
+    asked_at = server.account_watch.asked_at.get(name, 0.0)
+    if not account_moves.stuck(record, name, transcript, asked_at=asked_at):
+        return False
+    # `account_moves.stuck` finds only Claude's subagents beside the transcript. A usage limit
+    # stops those of a session it cut off.
+    if agent != agents.CODEX or cut_off:
+        return True
+    return not subagents_wrote(name, account_moves.LOGIN_STUCK_SECONDS)
 
 
 def _codex(driver) -> bool:
