@@ -1139,14 +1139,13 @@ class CodexDriver(Emitter):
 
         With `thread`, counts those of that thread, such as a subagent's.
         """
-        return len(self._background_terminals(thread=thread))
+        params = {"threadId": thread or self._thread()}
+        return len(self._request("thread/backgroundTerminals/list", params).get("data") or ())
 
-    def _background_terminals(
-        self, deadline: float | None = None, thread: str | None = None
-    ) -> list[dict]:
+    def _background_terminals(self, deadline: float | None = None) -> list[dict]:
         if deadline is None:
             deadline = time.monotonic() + self.timeout
-        params = {"threadId": thread or self._thread(), "limit": TASK_PAGE}
+        params = {"threadId": self._thread(), "limit": TASK_PAGE}
         commands = []
         items: set[str] = set()
         processes: set[str] = set()
