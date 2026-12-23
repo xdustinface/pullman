@@ -265,7 +265,9 @@ def _todo_start(
             started = drivers.running(name) is None
             if started:
                 launch = plan_launch(item["id"], "work", home, fresh, prompt=prompt, **picks)
-                launch_driver(drivers, keep_settings(launch, drivers) if resuming else launch)
+                if resuming:
+                    launch = keep_settings(launch, drivers, item.get("model"))
+                launch_driver(drivers, launch)
         elif google:
             # A terminal still runs under this name, with the agent the card had before.
             engine.touch(name)

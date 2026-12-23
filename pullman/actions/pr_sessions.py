@@ -29,6 +29,7 @@ from .claude import (
     CLAUDE_BOOT_TIMEOUT,
     Launch,
     _brief,
+    _conversation_path,
     _terminal_line,
     launch_driver,
     mark_fresh,
@@ -842,9 +843,18 @@ def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) 
     return launch if in_terminal else keep_settings(launch, drivers)
 
 
-def keep_settings(launch: Launch, drivers) -> Launch:
+def _answered(launch: Launch) -> bool:
+    """Whether a reply in the Claude conversation of `launch` names its model."""
+    transcript = _conversation_path(launch.cwd, launch.conversation)
+    return account_moves.conversation_model(transcript)[0] is not None
+
+
+def keep_settings(launch: Launch, drivers, asked: str | None = None) -> Launch:
     """Returns `launch` with the permission mode its conversation last had in the agent view, and
     with a picked model or effort that has not replied yet.
+
+    A Claude conversation without a reply also keeps the model it started on, unless `launch` is
+    on the model the caller `asked` for.
 
     A picked effort that is the agent's own level becomes `efforts.OWN`. A session that ended keeps
     no mode that never asks, since prompts may be on by now.
@@ -856,7 +866,17 @@ def keep_settings(launch: Launch, drivers) -> Launch:
         raise ActionError(str(exc), 409) from exc
     if meta.get("conversation") != launch.conversation:
         return launch
-    model = meta.get("model") if meta.get("model_picked") else launch.model
+    model = launch.model
+    if meta.get("model_picked") or (
+        "model" in meta
+        and not (asked and asked == model)
+        and launch.agent == agents.CLAUDE
+        # Claude writes no transcript before the first message, so a running session may not resume.
+        and (launch.resume or drivers.running(name) is not None)
+        and not _answered(launch)
+    ):
+        # A saved None stands for Claude's own default, which the job's model must not replace.
+        model = meta.get("model")
     effort = (meta.get("effort") or efforts.OWN) if meta.get("effort_picked") else launch.effort
     mode = meta.get("mode")
     if mode and never_asks(mode) and drivers.running(name) is None:

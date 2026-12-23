@@ -3845,6 +3845,23 @@ pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, restart=True)
 back = board.running("rocket-pr-7")
 if back.conversation != cid or len(started()) != before + 4 or "--effort" in started()[-1]["argv"]:
     raise SystemExit("the restart replaced the picked default effort: " + repr(started()[-1]["argv"]))
+# Until a reply names a model, a restart keeps the one the session started on over its job model.
+meta = agent_driver.load_meta("rocket-pr-7")
+whole = saved.read_text()
+settings.set_personal("repo", {"job_main": "sonnet"})
+reply = json.dumps({"type": "assistant", "message": {"id": "m", "model": "claude-opus-5-5", "content": []}}) + "\n"
+for start, text, want in (("opus", whole, "opus"), (None, whole, None), ("opus", None, "opus"), ("haiku", whole + reply, "claude-opus-5-5")):
+    saved.unlink(missing_ok=True)
+    if text:
+        saved.write_text(text)
+    agent_driver.save_meta("rocket-pr-7", {**meta, "model": start, "model_picked": False})
+    pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, force=True, restart=True)
+    if flag(started()[-1]["argv"], "--model") != want:
+        raise SystemExit("a session started on " + repr(start) + " restarted with " + repr(started()[-1]["argv"]))
+saved.write_text(whole)
+settings.set_personal("repo", {"job_main": None})
+agent_driver.save_meta("rocket-pr-7", meta)
+back = board.running("rocket-pr-7")
 for name, view in (("rocket-pr-9", "agent"), ("rocket-coordinator", "agent"), ("rocket-trunk-red-lead", "agent"), ("rocket-pr-7", "tui")):
     try:
         pr_sessions.switch_view(WORK, name, view, term, board)
@@ -4102,6 +4119,16 @@ if [e["type"] for e in agent_driver.read_events(agent_driver.log_path(work))].co
 args = started()[-1]["argv"]
 if flag(args, "--resume") != ran or flag(args, "--permission-mode") != "plan":
     raise SystemExit("the parked task card reopened with " + repr(args))
+# A model set on the card since wins over the one its unanswered session started on.
+settings.set_personal("repo", {"job_work": "sonnet"})
+for model, want in ((None, "opus"), ("haiku", "haiku")):
+    board.end(work)
+    agent_driver.save_meta(work, {**agent_driver.load_meta(work), "model": "opus"})
+    todos.edit(card["id"], card["prompt"], False, model)
+    working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board)
+    if flag(started()[-1]["argv"], "--model") != want:
+        raise SystemExit("a card on " + repr(model) + " reopened with " + repr(started()[-1]["argv"]))
+settings.set_personal("repo", {"job_work": None})
 board.end(work)
 # Prompts turned on leave a running session in its mode, and hold for one that ended.
 never = {"permission_mode": "bypassPermissions"}
