@@ -384,12 +384,12 @@ class AskPane {
       const box = el("todo-prompt");
       const prompt = askWorkPrompt(row);
       const unsent = unsentPrompt();
-      if (unsent && unsent !== prompt.trim() &&
+      if ((unfinishedFiles(box) || (unsent && unsent !== prompt.trim())) &&
           !await askConfirm("Replace your unsaved task prompt with this question and answer?", { ok: "Replace" })) return;
       // Set first, so the sheet opens on it and not on the draft it replaces.
       box.value = prompt;
       // Not stored yet, even when an earlier draft had the same text.
-      COMPOSE_SYNCED = null;
+      COMPOSE_SYNCED = COMPOSE_FILE_DRAFT = null;
       todoAction("open");
       box.focus();
       box.setSelectionRange(0, 0);

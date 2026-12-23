@@ -6673,7 +6673,7 @@ const type = text => { box.value = text; box.dispatchEvent({ type: "input" }); }
 const reload = () => {
   for (const id of ["todo-prompt", "todo-model", "todo-effort", "todo-category"]) el(id).value = "";
   el("compose").hidden = true;
-  COMPOSE_REPO = null; TODO_CMD = ""; TODO_EDITING = null; COMPOSE_SYNCED = null;
+  COMPOSE_REPO = null; TODO_CMD = ""; TODO_EDITING = null; COMPOSE_SYNCED = COMPOSE_FILE_DRAFT = null;
   REPO_READS.clear();
 };
 const sheet = () => el("compose").hidden ? "shut"
@@ -6887,18 +6887,34 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
     console.log(`removed elsewhere${file}`, box.value || "-", composeDraft());
   }
   // In a box that holds only a file on its way, the text is the space after it.
+  if (HOSTED) { await readRepo("shop"); await todoAction("repo", "shop"); }
+  await todoAction("cmdset", "review");
+  el("todo-model").value = "opus";
+  el("todo-category").value = "c1";
+  box.files = state => (state === "sending" ? [{}] : []);
   type(" ");
   await todoAction("close");
+  const storedAlone = composeDraft();
   await openCompose();
-  const whileSending = JSON.stringify(box.value);
+  const whileSending = JSON.stringify(sheet());
   await todoAction("close");
+  yes = false;
+  asked = 0;
+  returnPrompt({ id: null, repo: null, text: "an older prompt", cmd: "", model: null, effort: null, category: null }, "no");
+  const leftShut = el("compose").hidden;
+  el("toast-undo").click();
+  await new Promise(done => setTimeout(done));
+  console.log("refused over a file", leftShut, asked, JSON.stringify(box.value));
+  el("toast-dismiss").click();
+  delete box.files;
   type("/tmp/d.png ");
   const landedAlone = composeDraft()?.text;
   await openCompose();
-  const reopened = box.value;
+  const reopened = sheet();
   reload();
   await openCompose();
-  console.log("only a file", whileSending, "/", landedAlone, "/", reopened, "/", box.value);
+  console.log("only a file", storedAlone, whileSending, "/", landedAlone, "/", reopened, "/", sheet());
+  if (HOSTED) await todoAction("repo", "rocket");
   type("sent here");
   storeElsewhere("unsent elsewhere");
   answer(200, { ok: true, message: "Saved" });
@@ -6996,7 +7012,8 @@ expect_bar "reload held true true false true" "a reload waits while a prompt is 
 expect_bar "dismissed true true true false" "dismissing that offer leaves the draft alone and lets the page reload"
 expect_bar "removed elsewhere - null" "a prompt another tab sent or emptied does not come back from the closed sheet"
 expect_bar "removed elsewhere /tmp/c.png - null" "nor when a file lands in it afterwards"
-expect_bar 'only a file " " / /tmp/d.png  / /tmp/d.png  / /tmp/d.png ' "a sheet that holds only a file keeps it when shut, and a file landing then outlives a reload"
+expect_bar 'refused over a file true 1 " "' "a prompt given back asks before it replaces a sheet that holds only a file"
+expect_bar 'only a file null "shop /review opus c1  " / /tmp/d.png  / shop /review opus c1 /tmp/d.png  / shop /review opus c1 /tmp/d.png ' "a sheet that holds only a file keeps it and its picks when shut, and a file landing then outlives a reload with them"
 expect_bar "sent here unsent elsewhere / unsent elsewhere" "sending a prompt leaves the draft another tab stored meanwhile, and the next open shows it"
 expect_bar "open sheet open elsewhere / open elsewhere / later elsewhere" "an open sheet shows the draft another tab stores, but not while a file is on its way into it"
 expect_bar "open and sent elsewhere shop  opus c1 later elsewhere / - null - /pr - - |" "and empties when the other tab sends it, with its repo, command, model and category"

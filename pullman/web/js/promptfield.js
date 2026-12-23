@@ -681,6 +681,10 @@ customElements.define("prompt-field", PromptField);
    input. It is called once they have landed. */
 const awaitsFiles = (field, go) => !!field && !!field.holdFor && field.holdFor(null, go);
 
+/* Whether `field` has a file on its way or one that did not arrive. Its text leaves such a file
+   out, and writing the field takes the file out. */
+const unfinishedFiles = field => ["sending", "failed"].some(state => !!field?.files?.(state).length);
+
 /* Runs `draw`, which draws `box` again, and keeps each prompt field in it that has a `data-keep`
    key. One the redraw took out goes back where the same key is drawn, with its text, caret and
    files on their way. */

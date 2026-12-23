@@ -526,6 +526,12 @@ const COMPOSE_DRAFT_KEY = "board.composedrafts";
 // The prompt this tab last stored or restored. Box text equal to it is not newer than the
 // stored draft, which another tab may have replaced.
 let COMPOSE_SYNCED = null;
+// The box's text and picks while it has a file on its way or one that did not arrive. Storage
+// keeps no draft of a box that holds only such a file.
+let COMPOSE_FILE_DRAFT = null;
+
+/* Whether the box last held such a file and no text. */
+const composeFileAlone = () => !!COMPOSE_FILE_DRAFT && !COMPOSE_FILE_DRAFT.text.trim();
 
 function composeDraft() {
   return (STATE && storedIn(COMPOSE_DRAFT_KEY)[repoKey("new")]) || null;
@@ -537,10 +543,12 @@ function composeDraft() {
    while the draft's own is not read. */
 function keepComposeDraft() {
   if (!STATE || TODO_EDITING || el("compose").hidden) return;
-  const stored = composeDraft();
-  if (!el("todo-prompt").value.trim() && stored && stored.text !== COMPOSE_SYNCED) return;
-  storeComposeDraft({ repo: COMPOSE_REPO, text: el("todo-prompt").value, cmd: TODO_CMD, model: el("todo-model").value,
-    effort: el("todo-effort").value, category: el("todo-category").value });
+  const box = el("todo-prompt"), stored = composeDraft();
+  const draft = { repo: COMPOSE_REPO, text: box.value, cmd: TODO_CMD, model: el("todo-model").value,
+    effort: el("todo-effort").value, category: el("todo-category").value };
+  COMPOSE_FILE_DRAFT = unfinishedFiles(box) ? draft : null;
+  if (!draft.text.trim() && stored && stored.text !== COMPOSE_SYNCED) return;
+  storeComposeDraft(draft);
 }
 
 function storeComposeDraft(draft) {
@@ -562,17 +570,27 @@ function dropSentDraft() {
   COMPOSE_SYNCED = "";
 }
 
-/* The new prompt not sent yet, or "". Box text equal to `COMPOSE_SYNCED` is not newer than the
-   draft, and after a reload the box is empty, so the draft counts in both cases. */
+/* The text of the new prompt not sent yet, or "". Box text equal to `COMPOSE_SYNCED` is not newer
+   than the draft, and after a reload the box is empty, so the draft counts in both cases. A file
+   that is not in the text yet does not count here, so callers check `unfinishedFiles` too. */
 function unsentPrompt() {
   const text = el("todo-prompt").value;
   return (text.trim() && text !== COMPOSE_SYNCED ? text : (composeDraft() || { text: "" }).text).trim();
 }
 
 /* Fills the open sheet with the draft and its picks, unless the box holds a prompt
-   that was never stored, which then becomes the draft. */
+   that was never stored, which then becomes the draft. A box with a file that is not in its text
+   yet stays as it is and gets its own picks back. */
 function restoreCompose() {
-  const draft = composeDraft(), text = el("todo-prompt").value;
+  const box = el("todo-prompt"), draft = composeDraft(), text = box.value;
+  // A file that was alone can land while the sheet is shut and another tab's draft is stored.
+  if (unfinishedFiles(box) || (composeFileAlone() && text.trim() && text !== COMPOSE_SYNCED)) {
+    if (COMPOSE_FILE_DRAFT) fillCompose({ ...COMPOSE_FILE_DRAFT, text });
+    else renderCompose();
+    keepComposeDraft();
+    return;
+  }
+  COMPOSE_FILE_DRAFT = null;
   if (draft && (!text || text === draft.text || text === COMPOSE_SYNCED)) {
     COMPOSE_SYNCED = draft.text;
     fillCompose(draft);
@@ -580,7 +598,7 @@ function restoreCompose() {
   }
   // The text was stored and its draft is gone, so another tab sent or emptied this prompt.
   if (STATE && !draft && text && text === COMPOSE_SYNCED) {
-    el("todo-prompt").value = "";
+    box.value = "";
     // The next prompt must not go to the repo or model picked for that one.
     pickComposeRepo(null);
   }
@@ -806,6 +824,9 @@ function reopenPrompt(kept) {
     fillCompose(kept);
     return;
   }
+  const box = el("todo-prompt");
+  // Replaced below, so the sheet must not open on the text and files it had.
+  if (box.value !== kept.text) box.value = "";
   todoAction("open");
   fillCompose(kept);
   storeComposeDraft(kept);
@@ -829,9 +850,10 @@ function fillCompose(kept) {
   renderCompose();
 }
 
-/* Whether opening `kept` would lose text: changes to the card being edited, or a new prompt not
-   sent yet. */
+/* Whether opening `kept` would lose text or a file: changes to the card being edited, or a new
+   prompt not sent yet. */
 function losesText(kept) {
+  if (unfinishedFiles(el("todo-prompt"))) return true;
   if (TODO_EDITING) {
     const text = el("todo-prompt").value, item = ((STATE && STATE.todos) || []).find(t => t.id === TODO_EDITING);
     if (text !== kept.text && text !== (item ? composeSplit(item)[1] : "")) return true;
@@ -862,7 +884,8 @@ function offerPrompt(kept, why) {
    opening it to a press on the toast. */
 function returnPrompt(kept, why, offer) {
   // A prompt begun since then is not written over unasked. An edit leaves the draft alone.
-  const ask = offer || !el("compose").hidden || (!editsCard(kept) && !!unsentPrompt());
+  const ask = offer || !el("compose").hidden || unfinishedFiles(el("todo-prompt"))
+    || (!editsCard(kept) && !!unsentPrompt());
   if (ask) { offerPrompt(kept, why); return; }
   toast(why, null, true);
   reopenPrompt(kept);
@@ -964,10 +987,12 @@ el("todo-prompt").addEventListener("input", () => {
   const shut = STATE && el("compose").hidden && !TODO_EDITING, draft = shut && composeDraft();
   if (!shut) { offerUnreadDraft(); keepComposeDraft(); }
   else if (draft && draft.text === COMPOSE_SYNCED) storeComposeDraft({ ...draft, text: el("todo-prompt").value });
-  // The sheet held only this file, so there was no draft yet.
-  else if (!draft && COMPOSE_SYNCED === "") storeComposeDraft({ repo: null, text: el("todo-prompt").value });
+  // The sheet held only this file, so there was no draft yet. One that another tab stored stays.
+  else if (composeFileAlone()) {
+    if (!draft) storeComposeDraft({ ...COMPOSE_FILE_DRAFT, text: el("todo-prompt").value });
+  }
   // Another tab replaced or removed this prompt's draft, so the next open must not store it again.
-  else if (draft ? COMPOSE_SYNCED !== null : COMPOSE_SYNCED) COMPOSE_SYNCED = el("todo-prompt").value;
+  else if (COMPOSE_SYNCED) COMPOSE_SYNCED = el("todo-prompt").value;
 });
 el("compose").addEventListener("change", keepComposeDraft);
 el("todo-model").addEventListener("change", () => {
