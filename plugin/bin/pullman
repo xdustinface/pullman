@@ -19,8 +19,9 @@ if [ -n "${PULLMAN_STATE_DIR:-}" ] && [ -r "$PULLMAN_STATE_DIR/launch-code" ]; t
 fi
 
 if [ -f "$code/pullman/__main__.py" ] && [ -x "$python" ]; then
-    # `-P` keeps the current directory, which can be an outside branch's worktree, off the path.
-    exec "$python" -P -c \
+    # The current directory can be an outside branch's worktree. `-I` keeps it off the path, and
+    # `PYTHONPATH` too, whose entries can be relative to it.
+    exec "$python" -I -c \
         'import sys; sys.path.insert(0, sys.argv.pop(1)); from pullman.cli import main; sys.exit(main())' \
         "$code" "$@"
 fi
@@ -31,7 +32,7 @@ while IFS= read -r found; do
     [ "$found" -ef "$here/pullman" ] || exec "$found" "$@"
 done < <(type -ap pullman)
 
-[ -x "$here/../../bin/pullman" ] && exec "$here/../../bin/pullman" "$@"
+[ -f "$here/../../bin/pullman" ] && exec python3 -I "$here/../../bin/pullman" "$@"
 
 echo "pullman: this plugin cannot find Pullman. Install it with \`pipx install <a Pullman clone>\`," \
     "or add the plugin from a clone." >&2
