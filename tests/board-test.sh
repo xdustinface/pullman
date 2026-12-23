@@ -7365,6 +7365,14 @@ const field = (value, { shown = true, drafts = false, chip = null } = {}) => ({ 
   showReview("in a closed view", false);
   console.log("closed review box", isWriting());
   openReviews = [];
+  const lineBox = { number: "412", head: "", path: "a.py", line: 3, side: "RIGHT" };
+  const typeLine = text => reviewInput({ target: { dataset: { pvrDraft: lineBoxKey(lineBox) }, value: text } });
+  typeLine("why this line?");
+  const lineHolds = [lineBox, null].map(box => { REVIEW_BOX = box; return isWriting(); });
+  REVIEW_BOX = lineBox;
+  typeLine("");
+  console.log("line box", lineHolds.join(" "), isWriting());
+  REVIEW_BOX = null;
   keepComposer("typed before");
   el("agv-in").value = "an older message";
   AGENT_VIEW.recall = { draft: "typed before", at: 0 };
@@ -7407,6 +7415,7 @@ expect_bar "landed in Chat true false" "nor one with a file that landed in Chat 
 expect_bar "draft in composer false true true false" "nor one with a message to an agent whose stored draft another tab replaced or removed"
 expect_bar "draft in review false true true false" "nor one with such a review comment"
 expect_bar "closed review box false" "unless its view is closed"
+expect_bar "line box true false false" "a comment open on a line holds the reload although it is stored, until it is closed or empty"
 expect_bar "recalled message false true" "a recalled message holds no reload, only the draft behind it once that is not stored"
 expect_bar "done 1 1" "it reloads once when the writing is done, even if the board has nothing new to say"
 

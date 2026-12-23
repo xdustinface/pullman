@@ -155,7 +155,7 @@ document.addEventListener("keydown", ev => {
   if (ev.target?.closest?.(".xterm")) LAST_TYPED = performance.now();
 }, true);
 // These boxes bring their text back after a reload from storage, so `holdsUnstoredDraft` compares
-// them with it.
+// them with it. An open line box does not come back, so it holds the reload while it has text.
 const DRAFT_BOXES = "#agv-in, [data-pvr-draft]";
 const WRITING_BOXES = "textarea, prompt-field, input.askinput, input[data-agown], input[data-coown], #acct-code";
 // Prompt boxes that come back with their tab or drawer. A closed Up next has none left.
@@ -174,7 +174,8 @@ function holdsOwnAnswer() {
 }
 
 /* Whether the agent composer, or a review box on screen, holds text that a reload would not bring
-   back. Another tab can have replaced or dropped its stored draft, or storing it failed. */
+   back. Another tab can have replaced or dropped its stored draft, or storing it failed. The open
+   line box counts even when stored, since its line can be gone from the diff after a push. */
 function holdsUnstoredDraft() {
   // A text box turns the CRLF of a comment from GitHub into a plain newline.
   const plain = text => String(text || "").replace(/\r\n?/g, "\n").trim();
@@ -182,6 +183,7 @@ function holdsUnstoredDraft() {
   const v = AGENT_VIEW;
   // A recalled message is never stored, only the draft it took the place of.
   if (v && unstored(v.recall ? v.recall.draft : el("agv-in")?.value, agentDrafts()[v.session])) return true;
+  if (REVIEW_BOX && reviewDraft(lineBoxKey(REVIEW_BOX)).trim()) return true;
   const drafts = storedIn(REVIEW_DRAFT_KEY);
   return [...document.querySelectorAll("[data-pvr-draft]")].some(box =>
     box.getClientRects().length && unstored(box.value, drafts[repoKey(box.dataset.pvrDraft)]));
