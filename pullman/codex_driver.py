@@ -732,8 +732,8 @@ class CodexDriver(Emitter):
             opened = thread.get("id")
             if not isinstance(opened, str) or not agents.CODEX_ID_RE.fullmatch(opened):
                 raise AgentError(f"Codex opened a thread without a valid id: {opened!r}")
-            if conversation and opened != thread_id:
-                raise AgentError(f"Codex resumed thread {opened} instead of {thread_id}")
+            if conversation and opened != conversation:
+                raise AgentError(f"Codex resumed thread {opened} instead of {conversation}")
         except AgentError:
             self.thread, self.cwd = previous
             raise
@@ -1266,6 +1266,11 @@ class CodexDriver(Emitter):
     def _publish(self, kind: str, /, **fields) -> dict:
         """Logs an event and queues it for the listener. The caller holds the publication lock
         and calls `_deliver` after letting go of it."""
+        if self.transient:
+            # No log holds the event, so it waits here however slow the listener is.
+            event = {"type": kind, **fields}
+            self._publications.append(event)
+            return event
         event = self.log.append(self.session, kind, fields)
         if self._unread is None and len(self._publications) < PUBLICATION_LIMIT:
             self._publications.append(event)

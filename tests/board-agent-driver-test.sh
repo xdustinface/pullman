@@ -221,6 +221,22 @@ print("ok")'
 
 section "the Codex driver against a fake app-server"
 
+probe "a Codex workflow role hands every event to its listener and logs none" '
+heard = []
+role = CodexDriver("role-1")
+role.transient = True
+def slow(event):
+    heard.append(event["text"])
+    if len(heard) == 1:
+        # More than the queue of a logged session holds, all while the listener is busy.
+        for n in range(1, codex_driver.PUBLICATION_LIMIT + 5):
+            role._emit("notice", text=str(n))
+role.listener = slow
+role._emit("notice", text="0")
+if heard != [str(n) for n in range(codex_driver.PUBLICATION_LIMIT + 5)] or agent_driver.log_path("role-1").exists():
+    raise SystemExit("heard " + str(len(heard)) + " events")
+print("ok")'
+
 probe "a turn through the shared daemon reports its events, an approval and the usage" '
 driver = CodexDriver("rocket-pr-7", **argvs("turn"))
 cid = driver.open(WORK, model="codex:gpt-6-luna", mode={"approval_policy": "on-request", "sandbox": "workspace-write"}, effort="high")

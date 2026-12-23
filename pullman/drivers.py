@@ -643,7 +643,9 @@ class Drivers:
     def stop_task(self, session: str, item: str) -> None:
         """Stops the background task `item` of `session`, also a Converge the board hosts."""
         driver = self.get(session)
-        if host := converge.of(driver):
+        host = converge.of(driver)
+        # A session that hosts a Converge can have background commands of its own.
+        if host and host.flow and host.flow.item == item:
             host.command({"command": "stop_workflow", "item": item})
         elif driver:
             driver.stop_task(item)
