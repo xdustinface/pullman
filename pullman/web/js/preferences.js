@@ -192,16 +192,17 @@ function modelsPane() {
     <p>${claudeJob(job) ? "This job currently requires Claude." : job === "work" ? "Google requires Agent view and a linked account." : "Providers installed on this machine."}</p></aside></div>`;
 }
 
-/* Sets one text size over the native ones, or goes back to them for null. Its attribute on the
-   root turns on the stylesheet's rules for it. */
+/* Sets one text size, or goes back to the native ones for null. The stylesheet scales each
+   surface's own size by the choice over its default. The live preview and the terminal use the
+   size itself. */
 function applyTextSize(key, size) {
   const root = document.documentElement, name = key.replace("_", "-");
   if (size) {
     root.style.setProperty("--" + name, size + "px");
-    root.setAttribute("data-" + name, "");
+    root.style.setProperty(`--${name}-scale`, size / TEXT_SIZES[key][3]);
   } else {
     root.style.removeProperty("--" + name);
-    root.removeAttribute("data-" + name);
+    root.style.removeProperty(`--${name}-scale`);
   }
 }
 

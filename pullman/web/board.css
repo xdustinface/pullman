@@ -701,7 +701,7 @@
 html, body { height: 100%; overflow: hidden; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
-  font-family: var(--ui); font-size: 13.5px; line-height: 1.45;
+  font-family: var(--ui); font-size: calc(13.5px * var(--ui-size-scale, 1)); line-height: 1.45;
   -webkit-font-smoothing: antialiased; overflow: hidden;
 }
 /* Clears the native shell's title bar, where the window controls float over the
@@ -1127,7 +1127,7 @@ prompt-field [data-caret="before"]::after { left: -3px; }
 .filepeek .top b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--ink); }
 .filepeek .top button { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; }
 .filepeek .top button:hover { text-decoration: underline; }
-.filepeek pre { margin: 0; padding: 9px 12px; border-top: 1px solid var(--line); font: 11.5px/1.55 var(--mono); white-space: pre; overflow: hidden; }
+.filepeek pre { margin: 0; padding: 9px 12px; border-top: 1px solid var(--line); font: calc(11.5px * var(--code-size-scale, 1))/1.55 var(--mono); white-space: pre; overflow: hidden; }
 /* A picture takes the popup's whole width, with its name under it. */
 .refcard.filepeek.pic { padding: 6px; border-radius: var(--r-lg); box-shadow: var(--shadow-lg); }
 .filepeek img { display: block; width: 100%; margin: 0 auto; border-radius: calc(var(--r-lg) - 6px); cursor: zoom-in; }
@@ -1548,7 +1548,7 @@ button.cvpass:hover { background: var(--surf2); }
 .cvpassbody .cvwoke { color: var(--mut); }
 .cvyou { width: fit-content; max-width: 120ch; padding: 8px 12px; border-radius: var(--r-sm); background: var(--accent-wash); color: var(--ink); white-space: pre-line; }
 .cvreply { max-width: 120ch; }
-.cvreply .am { font-size: 13px; line-height: 20px; }
+.cvreply .am { font-size: calc(13px * var(--reading-size-scale, 1)); line-height: calc(20px * var(--reading-size-scale, 1)); }
 .cvfacts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .cvwarn { font-size: 12.5px; color: var(--warn); }
 .cvswitch { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 11px 0 8px; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf2); color: var(--ink2); font-size: 12.5px; cursor: pointer; }
@@ -1724,7 +1724,7 @@ button.cvpass:hover { background: var(--surf2); }
 
 /* A message sent to the agent: the reader's own, or another session's with only its words. */
 .agview .um { padding: 9px 12px; background: var(--accent-wash); border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius: var(--r);
-  font-size: 13.5px; line-height: 20px; color: var(--ink); }
+  font-size: calc(13.5px * var(--reading-size-scale, 1)); line-height: calc(20px * var(--reading-size-scale, 1)); color: var(--ink); }
 .agrow.peer .um { background: var(--surf2); border-color: var(--line); }
 .agview .um .from { display: flex; align-items: baseline; gap: 8px; margin-bottom: 3px; font-size: 11px; color: var(--faint); }
 .agview .um .from b { color: var(--mut); font-weight: 600; }
@@ -1736,11 +1736,11 @@ button.cvpass:hover { background: var(--surf2); }
 .agview .um.steer { border-style: dashed; }
 .agview .skill { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-wash);
   padding: 1px 5px; border-radius: 4px; }
-.agview .am { font-size: 13.5px; line-height: 1.55; color: var(--ink); }
+.agview .am { font-size: calc(13.5px * var(--reading-size-scale, 1)); line-height: 1.55; color: var(--ink); }
 .agview .am p { margin: 0 0 6px; }
 .agview .am p:last-child { margin-bottom: 0; }
 .agview .am ul { margin: 0 0 6px; padding-left: 20px; }
-.agview .am pre { margin: 0 0 6px; padding: 7px 10px; font-family: var(--mono); font-size: 11.5px; background: var(--surf2);
+.agview .am pre { margin: 0 0 6px; padding: 7px 10px; font-family: var(--mono); font-size: calc(11.5px * var(--code-size-scale, 1)); background: var(--surf2);
   border: 1px solid var(--line); border-radius: var(--r-sm); white-space: pre-wrap; }
 .agview .am.live > :last-child::after { content: ""; display: inline-block; width: 7px; height: 14px; margin-left: 2px; vertical-align: -2px;
   background: var(--accent); opacity: .7; animation: agcaret 1s steps(2) infinite; }
@@ -1749,7 +1749,7 @@ button.cvpass:hover { background: var(--surf2); }
    note's, with a firmer edge. */
 .agrow.rep { --y: 8px; }
 .agrep { padding: 9px 12px; background: color-mix(in srgb, var(--ink) 4%, var(--surf)); border: 1px solid var(--line2); border-radius: var(--r); }
-.agrep .am { font-size: 14px; line-height: 22px; color: var(--ink); }
+.agrep .am { font-size: calc(14px * var(--reading-size-scale, 1)); line-height: calc(22px * var(--reading-size-scale, 1)); color: var(--ink); }
 .agrep .am p, .agrep .am ul { margin-bottom: 9px; }
 .agrep .am > :last-child { margin-bottom: 0; }
 .agrep .am li + li { margin-top: 3px; }
@@ -1814,10 +1814,10 @@ div.agworkh:hover { background: none; }
 .agsub { margin: 3px 0 10px 26px; padding: 9px 14px; border: 1px solid var(--line); border-radius: var(--r);
   background: color-mix(in srgb, var(--ink) 4%, var(--surf)); }
 .agsub > :is(.grp, .tl) { margin: -2px -6px; }
-.agsub > .am { line-height: 21px; }
+.agsub > .am { line-height: calc(21px * var(--reading-size-scale, 1)); }
 .agsub > * + .am { margin-top: 8px; }
-.agsub > .am h2, .agsub > .am h3 { margin: 14px 0 5px; font-size: 14.5px; line-height: 20px; font-weight: 650; }
-.agsub > .am h3 { font-size: 13.5px; }
+.agsub > .am h2, .agsub > .am h3 { margin: 14px 0 5px; font-size: calc(14.5px * var(--reading-size-scale, 1)); line-height: calc(20px * var(--reading-size-scale, 1)); font-weight: 650; }
+.agsub > .am h3 { font-size: calc(13.5px * var(--reading-size-scale, 1)); }
 .agsub > .am > :first-child { margin-top: 0; }
 
 /* A background workflow's card, between the turns. */
@@ -1957,7 +1957,7 @@ div.agworkh:hover { background: none; }
 .agview .agbehind { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 500; }
 /* The message box, built like the New task dialog: the field, then one row for all the rest. */
 .agview .cp { position: relative; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surf); box-shadow: var(--shadow); container-type: inline-size; }
-.agview .cp prompt-field { min-height: 68px; }
+.agview .cp prompt-field { min-height: 68px; font-size: calc(13.5px * var(--reading-size-scale, 1)); }
 .agview .cpbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; }
 .agview .cpbar > :not(.sp) { flex-shrink: 0; }
 /* Together on the next line when the row is too narrow for them. */
@@ -2542,7 +2542,7 @@ div.agworkh:hover { background: none; }
 .irow.lrow > .ghicon { width: 16px; height: 16px; align-self: flex-start; margin-top: 3px; }
 .irow.lrow > .ibox { align-self: flex-start; height: 22px; }
 .irow.lrow > .lmain { flex: 1; display: grid; gap: 5px; min-width: 0; }
-.l1 { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 22px; font-size: 14px; line-height: 21px; }
+.l1 { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 22px; font-size: calc(14px * var(--ui-size-scale, 1)); line-height: calc(21px * var(--ui-size-scale, 1)); }
 .l1 .ittl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .l1 .ipre { font-weight: 450; }
 .lnum { flex: none; color: var(--faint); }
@@ -2986,7 +2986,7 @@ div.agworkh:hover { background: none; }
 .snav { position: sticky; top: 0; align-self: start; display: grid; gap: 2px; }
 .snav button { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left;
   padding: 7px 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink2);
-  font-family: inherit; font-size: 13px; cursor: pointer; }
+  font-family: inherit; font-size: calc(13px * var(--ui-size-scale, 1)); cursor: pointer; }
 .snav button:hover { background: var(--surf2); }
 .snav button[aria-selected="true"] { background: var(--accent-wash); color: var(--accent); font-weight: 600;
   box-shadow: inset 2px 0 0 var(--accent); }
@@ -3070,7 +3070,7 @@ div.agworkh:hover { background: none; }
 .srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 28px; padding: 14px 0 12px;
   border-top: 1px solid var(--line); }
 .srow:last-child { border-bottom: 1px solid var(--line); }
-.srow .lbl { font-size: 13px; font-weight: 600; color: var(--ink); }
+.srow .lbl { font-size: calc(13px * var(--ui-size-scale, 1)); font-weight: 600; color: var(--ink); }
 .srow .help { margin-top: 3px; font-size: 12px; line-height: 1.45; color: var(--mut); max-width: 470px; }
 .srow .ctl { display: flex; align-items: center; gap: 10px; justify-self: end; align-self: start; padding-top: 1px; }
 .srow .ctl .detail { font-size: 11px; color: var(--mut); }
@@ -3338,10 +3338,10 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvth-path .chip { font-size: 11px; }
 .pvth-who { font-size: 12px; color: var(--faint); white-space: nowrap; }
 .pvthread.folded .pvth-path { border-bottom: 0; }
-.pvexcerpt { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/20px var(--mono); border-bottom: 1px solid var(--line); }
+.pvexcerpt { width: 100%; border-collapse: collapse; table-layout: fixed; font: calc(12px * var(--code-size-scale, 1))/calc(20px * var(--code-size-scale, 1)) var(--mono); border-bottom: 1px solid var(--line); }
 .pvexcerpt col.n { width: 50px; }
 .pvexcerpt td { padding: 0; vertical-align: top; }
-.pvexcerpt td.pvn { text-align: right; padding: 0 10px 0 4px; color: var(--faint); -webkit-user-select: none; user-select: none; font-size: 11.5px; }
+.pvexcerpt td.pvn { text-align: right; padding: 0 10px 0 4px; color: var(--faint); -webkit-user-select: none; user-select: none; font-size: calc(11.5px * var(--code-size-scale, 1)); }
 .pvexcerpt td.pvc { position: relative; padding: 0 16px 0 22px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
 .pvmk { position: absolute; left: 8px; color: var(--mut); }
 .pvexcerpt tr.add td { background: var(--ok-wash); }
@@ -3583,11 +3583,11 @@ a.pvsha:hover { color: var(--accent); }
 .pvpair figure + figure { border-left: 1px solid var(--line); }
 .pvpair figcaption { padding: 9px 18px 0; font-size: 12px; font-weight: 600; }
 .pvpair .pvstage { padding-top: 10px; }
-.pvdiff { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/20px var(--mono); }
+.pvdiff { width: 100%; border-collapse: collapse; table-layout: fixed; font: calc(12px * var(--code-size-scale, 1))/calc(20px * var(--code-size-scale, 1)) var(--mono); }
 .pvdiff col.n { width: 50px; }
 /* `:where`, so a table in a review comment keeps its own padding. */
 :where(.pvdiff) td { padding: 0; vertical-align: top; }
-.pvdiff td.pvn { text-align: right; padding: 0 10px 0 4px; color: var(--faint); -webkit-user-select: none; user-select: none; font-size: 11.5px; }
+.pvdiff td.pvn { text-align: right; padding: 0 10px 0 4px; color: var(--faint); -webkit-user-select: none; user-select: none; font-size: calc(11.5px * var(--code-size-scale, 1)); }
 .pvdiff td.pvc { position: relative; padding: 0 16px 0 22px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
 .pvdiff td.add, .gh td.gh-blob-code-addition { background: var(--ok-wash); }
 .pvdiff td.pvn.add, .gh td.gh-blob-num-addition { background: color-mix(in srgb, var(--ok) 24%, transparent); color: var(--ink2); }
@@ -3888,8 +3888,8 @@ a.rbtn { text-decoration: none; }
 .prcard .n .sp, .prcard .foot .sp { flex: 1; }
 .prcard .n .diffstat { font-size: 11.5px; margin-right: 4px; }
 .prcard .n .basechip { font: 12px var(--ui); }
-.prcard h5, .bucket.ready .prcard h5, .buckets.coordinated .bucket.ready .prcard h5 { margin: 5px 0 0; font-size: 14px; line-height: 1.35; text-wrap: pretty; }
-.bucket.stale .prcard h5 { font-size: 13px; }
+.prcard h5, .bucket.ready .prcard h5, .buckets.coordinated .bucket.ready .prcard h5 { margin: 5px 0 0; font-size: calc(14px * var(--ui-size-scale, 1)); line-height: 1.35; text-wrap: pretty; }
+.bucket.stale .prcard h5 { font-size: calc(13px * var(--ui-size-scale, 1)); }
 .prcard .why { font-size: 12px; margin-top: 4px; }
 .prcard .prbranch { margin-top: 4px; font-size: 11px; color: var(--faint); }
 .prcard .wfstrip { margin: 8px 0 0; font-size: 12px; }
@@ -4050,10 +4050,10 @@ button.step { cursor: pointer; } button.step:hover { background: var(--surf3); }
 .askempty p { margin: 0 auto; color: var(--mut); font-size: 15px; line-height: 1.55; max-width: 50ch; }
 .askentry { padding: 24px 0 14px; }
 .askmine { width: fit-content; max-width: 90%; margin: 0 0 20px auto; border-radius: 18px 18px 5px 18px;
-  padding: 12px 17px; background: var(--accent-wash); font: 500 15px/1.55 var(--ui); white-space: pre-wrap; overflow-wrap: anywhere; }
-.askreply { font-size: 15px; line-height: 1.625; overflow-wrap: anywhere; }
+  padding: 12px 17px; background: var(--accent-wash); font: 500 calc(15px * var(--reading-size-scale, 1))/1.55 var(--ui); white-space: pre-wrap; overflow-wrap: anywhere; }
+.askreply { font-size: calc(15px * var(--reading-size-scale, 1)); line-height: 1.625; overflow-wrap: anywhere; }
 .askreply p, .askreply ul, .askreply ol { max-width: 86ch; margin: 8px 0; }
-.askreply pre { overflow: auto; padding: 14px; background: var(--surf); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.askreply pre { overflow: auto; padding: 14px; background: var(--surf); border: 1px solid var(--line); border-radius: 10px; font-size: calc(13px * var(--code-size-scale, 1)); }
 .askwho { color: var(--accent); font-size: 14px; font-weight: 650; }
 .askwho > span { display: flex; gap: 6px; font-weight: 400; color: var(--mut); font-size: 12px; }
 .askpane .btn { min-height: 32px; font-size: 13px; border-radius: 9px; }
@@ -4091,17 +4091,10 @@ button.step { cursor: pointer; } button.step:hover { background: var(--surf3); }
   .askhead { gap: 5px; padding: 12px; flex-wrap: wrap; }
 }
 
-/* Personal appearance, including live samples. Keep the native UI sizes until chosen. */
-body { font-size: var(--ui-size, 13.5px); }
+/* Personal appearance, including live samples. A chosen text size is a scale on each surface's
+   own size, set by `applyTextSize`, so a smaller step never enlarges a surface. */
 :root[data-density=compact] :is(.prcard,.gonecard,.workcard) { padding: 7px 9px; margin-bottom: 5px; }
 :root[data-density=compact] .prcard .foot { margin-top: 5px; }
-:root[data-ui-size] :is(.prcard h5,.workcard h5,.srow .lbl,.snav button,.ilrow .l1) { font-size: var(--ui-size); }
-:root[data-reading-size] :is(.agview .am,.agview .um,.askmine,.askreply,.agview .cp textarea) {
-  font-size: var(--reading-size); line-height: 1.55;
-}
-:root[data-code-size] :is(.pvdiff,.pvexcerpt,.agview .am pre,.askreply pre,.filepeek pre) {
-  font-size: var(--code-size); line-height: 1.55;
-}
 :root[data-labels=themed] [data-tone=ok] { --label-tone: var(--ok); }
 :root[data-labels=themed] [data-tone=accent] { --label-tone: var(--accent); }
 :root[data-labels=themed] [data-tone=bad] { --label-tone: var(--bad); }

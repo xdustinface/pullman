@@ -318,8 +318,8 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     { ...document.documentElement.style });
 
   const root = document.documentElement;
-  const sized = () => Object.keys(TEXT_SIZES).map(k => k.replace("_", "-"))
-    .filter(name => root.hasAttribute("data-" + name) || "--" + name in root.style);
+  const sized = () => Object.keys(TEXT_SIZES).map(k => "--" + k.replace("_", "-"))
+    .filter(name => name in root.style || name + "-scale" in root.style);
   check("no text size is set until one is chosen", !sized().length, sized());
   check("labels keep GitHub's own colours until a look is picked", root.getAttribute("data-labels") === "github"
     && pane().includes('data-key="labels" data-value="github" aria-checked="true"'), root.getAttribute("data-labels"));
@@ -327,10 +327,20 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     dataset: { appearance: "code_size" }, nextElementSibling: { querySelector: () => ({}) } });
   for (const fn of document.listeners.input) fn({ target: slider });
   check("dragging a size previews it before it is saved",
-    root.hasAttribute("data-code-size") && root.style["--code-size"] === "18px", sized());
+    root.style["--code-size"] === "18px" && root.style["--code-size-scale"] > 1, { ...root.style });
   await savePersonal({ code_size: 18 });
   await savePersonal({ code_size: null });
   check("resetting a size goes back to the native ones", !sized().length, sized());
+  const paneClick = document.listeners.click.find(fn => String(fn).includes("#settings-pane button"));
+  for (const key of Object.keys(TEXT_SIZES)) {
+    const minus = Object.assign(document.createElement("button"), { dataset: { bump: key, by: "-0.5" } });
+    minus.closest = () => minus;
+    paneClick({ target: minus });
+    await new Promise(r => setTimeout(r, 0));
+    const scale = root.style[`--${key.replace("_", "-")}-scale`];
+    check(`one step down from the default ${key} makes every surface smaller`, scale > 0 && scale < 1, scale);
+    await savePersonal({ [key]: null });
+  }
   const fonts = { ui: "Project Sans" };
   applyThemeTokens({ theme: { day: fonts, night: fonts } });
   await savePersonal({ font: "serif" });
