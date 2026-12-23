@@ -462,8 +462,9 @@ def load_meta(session: str) -> dict:
         raise AgentError(str(exc)) from exc
 
 
-# How many events a log holds while the disk takes none, and how many bytes of them. The bytes
-# stay below `MESSAGE_LIMIT`, since a Claude host sends all it holds in one message.
+# How many events a log holds while the disk takes none, and how many bytes of them. The newest
+# event always stays, even when it is larger. The limit is well below `MESSAGE_LIMIT`, since a
+# Claude host sends all it holds in one message.
 HELD_EVENTS = 10_000
 HELD_BYTES = 16 * 1024 * 1024
 # The part of each limit that dropping events leaves in use, so not every next event drops more.
