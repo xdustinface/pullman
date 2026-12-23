@@ -1533,7 +1533,9 @@ cfg = load(gh + self_review + own)
 print("self_review joined", cfg.github.steps, [b.id for b in cfg.actions.buttons], cfg.actions.preset)
 print("self_review joined note", "buttons = [\"selfreview\", \"selfreviewed\"] on" in cfg.notes[0])
 others = [f"[[github.steps]]\nname = \"S{i}\"\ncheck = \"x{i}\"\n" for i in range(4)]
-print("self_review fourth", [s.name for s in load(gh + self_review + "".join(others[:3])).github.steps])
+full = load(gh + self_review + "".join(others[:3]))
+room = ". A card has room for 3 steps, so remove one of yours first"
+print("self_review fourth", [s.name for s in full.github.steps], full.notes[0].endswith(room), room in load(gh + self_review + "".join(others[:2])).notes[0])
 print("self_review many", verdict(self_review + "".join(others)))
 named = "[[github.steps]]\nname = \"self-review\"\ncheck = \"x\"\n"
 print("self_review named", [(s.name, s.check) for s in load(gh + self_review + named).github.steps])
@@ -1581,7 +1583,8 @@ expect "self_review note ('[github.self_review] is an older setting. Replace it 
 expect "self_review joined (StepConfig(name='Hygiene', check='PR Hygiene', waiting_label='waiting-self-review', done_label='done', buttons=('selfreview', 'selfreviewed'), in_verdict=False),) ['selfreview', 'selfreviewed'] claude-toolbox" \
 	"a step that already reads the check takes it over and keeps its own buttons"
 expect "self_review joined note True" "and the note lists those buttons too"
-expect "self_review fourth ['S0', 'S1', 'S2', 'Self-review']" "the added step fits beside three steps of the repo's own"
+expect "self_review fourth ['S0', 'S1', 'S2', 'Self-review'] True False" \
+	"the added step fits beside three steps of the repo's own, and only then the note says to remove one before writing it out"
 expect "self_review many refused: a card has room for 3 steps, not 4" "but four of the repo's own are still refused"
 expect "self_review named [('self-review', 'x'), ('Self-review 2', 'PR Hygiene')]" "and it takes a free name when a step reading another check has its own"
 expect "self_review typed id (('selfreviewa',), [('selfreviewed', ''), ('selfreviewa', 'gh pr comment {pr} --body /self-reviewed')])" \

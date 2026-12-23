@@ -1593,7 +1593,7 @@ def _self_review_as_step(
     check, comment, label = values["check"], values["comment"], values["waiting_label"]
     github = {key: value for key, value in github.items() if key != "self_review"}
     actions = table.get("actions", {})
-    steps = github.get("steps", [])
+    own = steps = github.get("steps", [])
     buttons = actions.get("buttons", []) if isinstance(actions, dict) else None
     lists = isinstance(steps, list) and isinstance(buttons, list)
     if not lists or not all(isinstance(entry, dict) for entry in [*steps, *buttons]):
@@ -1632,11 +1632,13 @@ def _self_review_as_step(
             "confirm": f"Post {said} on #{{pr}}? It goes out under your GitHub name.",
         }
         buttons = [*buttons, button]
+    full = at is None and len(own) >= MAX_STEPS
+    room = f". A card has room for {MAX_STEPS} steps, so remove one of yours first" if full else ""
     note = (
         f'[github.self_review] is an older setting. Replace it with waiting_label = "{label}", '
         f"in_verdict = false and buttons = {json.dumps(offered, default=str)} on the "
         f'[[github.steps]] step for "{check}", and an [[actions.buttons]] button with '
-        f'id = "{bid}", when = "waiting" and a run that posts "{comment}"'
+        f'id = "{bid}", when = "waiting" and a run that posts "{comment}"{room}'
     )
     table = {
         **table,
