@@ -517,10 +517,10 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
     peekHTML(LOG, { size: 5 }, true).includes("Remove") && !peekHTML(LOG, { size: 5 }, false).includes("Remove"));
   check("and says when the board no longer has it", peekHTML(SHOT, { gone: true }, false).includes("this one is gone")
     && !peekHTML(SHOT, { gone: true }, false).includes("<img"));
-  const answer = (status, body) => ({ ok: status < 400, status, json: async () => JSON.parse(body) });
+  const reply = (status, body) => ({ ok: status < 400, status, json: async () => JSON.parse(body) });
   const answers = [
-    () => { throw new Error("no board"); }, () => answer(404, `{"error":"no such endpoint"}`), () => answer(401, "{}"),
-    () => answer(500, "{}"), () => answer(200, "<html>"), () => answer(200, `{"size":5}`),
+    () => { throw new Error("no board"); }, () => reply(404, `{"error":"no such endpoint"}`), () => reply(401, "{}"),
+    () => reply(500, "{}"), () => reply(200, "<html>"), () => reply(200, `{"size":5}`),
   ];
   const fetched = globalThis.fetch, looks = [];
   globalThis.fetch = async () => answers.shift()();
