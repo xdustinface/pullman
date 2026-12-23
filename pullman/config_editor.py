@@ -199,9 +199,11 @@ def _paths(cfg: config.BoardConfig) -> dict[str, Path]:
 def _read(paths: dict[str, Path]) -> dict[str, bytes]:
     if not paths.get("project", paths["personal"]).is_file():
         raise ValueError("The board configuration is missing. Restart the board.")
+    if len({path.resolve() for path in paths.values()}) < len(paths):
+        raise ValueError("The project and personal paths are the same file. Edit it directly.")
     result = {}
     for scope, path in paths.items():
-        if path.is_symlink() or (path.exists() and not path.is_file()):
+        if path.exists() and not path.is_file():
             raise ValueError(f"Edit {path.name} directly because it is not a regular file")
         result[scope] = path.read_bytes() if path.exists() else b""
     return result
@@ -307,6 +309,9 @@ def edit(cfg: config.BoardConfig, payload: dict) -> dict:
         scope, changes = payload.get("scope"), payload.get("changes")
         if scope not in paths or not isinstance(changes, dict) or not changes:
             raise ValueError("Choose one configuration file and at least one change")
+        # Saving replaces the path, which would turn a link into a plain file.
+        if paths[scope].is_symlink():
+            raise ValueError(f"Edit {paths[scope].name} directly because it is a symlink")
         for key, value in changes.items():
             field = fields.get(key)
             if not field or field.private and scope == "project":

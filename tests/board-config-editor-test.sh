@@ -114,6 +114,26 @@ verdict = {"github.verdict":"artifacts"}
 assert editor.edit(board, request("personal",verdict))["diff"]
 refused(request("project",verdict))
 print("checked a project file completed by the personal one")
+linked = personal.with_name("split.toml")
+target = root / "dotfiles.toml"
+target.write_text('[github]\ntrunk = "mine"\n')
+linked.unlink()
+linked.symlink_to(target)
+original = target.read_bytes()
+assert read()["personal"] == {"github.trunk":"mine"}
+apply(request("project",{"github.stale_days":7}))
+assert b"stale_days = 7" in project.read_bytes()
+refused(request("personal",{"github.trunk":"other"}))
+assert linked.is_symlink() and target.read_bytes()==original
+linked.unlink()
+linked.symlink_to(project)
+try:
+    read()
+except ValueError as exc:
+    assert "same file" in str(exc), exc
+else:
+    raise AssertionError("one file was read as both layers")
+print("checked a symlinked personal file")
 multi = b'[github]\nrepo = "org/repo"\nrequired_checks = [\n"lint", # keep\n]\n'
 try:
     editor.patch(multi, {"github.required_checks":["new"]})
