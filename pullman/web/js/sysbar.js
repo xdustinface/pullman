@@ -885,6 +885,7 @@ async function openRepo(name, hash = "", pick = null) {
   const board = HOST_BOARDS.find(b => b.name === name);
   const shell = shellWindows();
   const main = PINNED && !shell ? mainWindow() : null;
+  const mainPath = windowPath(main);
   // Let a same-origin main window own the wait from the click, including any
   // stopped-board start. Its current tab and pop-out controls can then stop it.
   if (main) {
@@ -944,11 +945,14 @@ async function openRepo(name, hash = "", pick = null) {
     const url = scope => repoUrl(name, `${scope === "all" ? "?needs=all" : ""}${choice.hash && `#${choice.hash}`}`);
     if (PINNED) {
       // The main window shows it, so this one keeps its own repo.
-      if (!main) { window.open(url("this"), "_blank"); return; }
+      // It may have closed, or moved on to a newer choice, while a stopped board started.
+      const target = mainWindow();
+      if (!target) { window.open(url("this"), "_blank"); return; }
       // An open page reads its hash only when it loads, so it is told the view directly.
-      if (choice.hash && windowShows(main, name)) main.openViewForHash(choice.hash);
-      else main.location.href = url(windowNeedsScope(main));
-      main.focus();
+      if (choice.hash && windowShows(target, name)) target.openViewForHash(choice.hash);
+      else if (target === main && windowPath(target) !== mainPath) return;
+      else target.location.href = url(windowNeedsScope(target));
+      target.focus();
       return;
     }
     handOff(name);
@@ -989,9 +993,14 @@ function windowNeedsScope(win) {
   try { return addressNeedsScope(win.location.search); } catch { return "this"; }
 }
 
+/* The path window `win` is on, or null when there is no window or it left the host and cannot be read. */
+function windowPath(win) {
+  try { return win.location.pathname; } catch { return null; }
+}
+
 /* Whether window `win` has repo `name`'s page open. */
 function windowShows(win, name) {
-  try { return win.location.pathname === repoUrl(name) && typeof win.openViewForHash === "function"; } catch { return false; }
+  try { return windowPath(win) === repoUrl(name) && typeof win.openViewForHash === "function"; } catch { return false; }
 }
 
 function keptViews() {

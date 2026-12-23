@@ -4693,6 +4693,34 @@ else
 fi
 
 OUT=$(page_js - --search 'b/rocket/?window=pinned' 2>&1 <<'JS'
+window.open = url => console.log("new tab", url);
+readBoards = async () => { HOST_BOARDS[0].running = true; };
+(async () => {
+  const during = {
+    waits() {},
+    moves(main) { main.location.pathname = "/b/other/"; },
+    closes(main) { main.closed = true; },
+  };
+  for (const [what, act] of Object.entries(during)) {
+    HOST_BOARDS = [{ name: "slow", running: false }];
+    const main = window.opener = { location: { pathname: "/b/main/", search: "" }, focus() {} };
+    fetchWithin = async () => { act(main); return { ok: true }; };
+    await openRepo("slow", "issues");
+    console.log(what, main.location.href || "untouched");
+  }
+})();
+JS
+)
+if [ "$OUT" = 'waits /b/slow/#issues
+moves untouched
+new tab /b/slow/#issues
+closes untouched' ]; then
+    pass "a slow start for an older main page yields to a tab opened there and outlives its window"
+else
+    fail "slow start for an older main page: $OUT"
+fi
+
+OUT=$(page_js - --search 'b/rocket/?window=pinned' 2>&1 <<'JS'
 const { loadPage, runHarness } = require("./load-page.js");
 const main = loadPage({ search: "b/main/" });
 const other = loadPage({ search: "b/other/?window=pinned" });
