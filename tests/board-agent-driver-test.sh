@@ -3878,6 +3878,16 @@ if f"{allow} --permission-mode plan " not in term.lines[-1] or "bypassPermission
     raise SystemExit("the terminal dropped the picked mode: " + term.lines[-1])
 if "--effort" in term.lines[-1]:
     raise SystemExit("the terminal replaced the picked default effort: " + term.lines[-1])
+# Until a reply names a model, a terminal session keeps the one its Claude runs with over its job model.
+from pullman import account_moves
+term.launched = lambda name: (term.held.get(name), 10)
+settings.set_personal("repo", {"job_main": "sonnet"})
+for view, command, want in (("terminal", "claude -- try --model haiku", "sonnet"), ("terminal", "claude --model opus", "opus"), ("agent", "claude --model opus", "opus")):
+    account_moves.process_table = lambda: [{"pid": 10, "ppid": 1, "command": "-zsh"}, {"pid": 11, "ppid": 10, "command": command}]
+    pr_sessions.switch_view(WORK, "rocket-pr-7", view, term, board, force=True, restart=True)
+    args = started()[-1]["argv"] if view == "agent" else term.lines[-1].split()
+    if flag(args, "--model") != want:
+        raise SystemExit("a terminal running " + repr(command) + " reopened in " + view + " with " + repr(args))
 print("ok")'
 
 probe "an account switch ends a cut-off Claude host, waits for it, and resumes the conversation in a new one told to carry on" "$LAUNCH"'

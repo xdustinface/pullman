@@ -828,19 +828,26 @@ def switch_view(
 def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) -> Launch:
     """Returns the launch that resumes the conversation of a session in the folder it ran in.
 
-    A session the agent view runs, or ran last, keeps what `keep_settings` says. Refused when the
-    session has no conversation to resume yet.
+    A session the agent view runs, or ran last, keeps what `keep_settings` says. One in a terminal
+    keeps the model its Claude runs with until a reply names one. Refused when the session has no
+    conversation to resume yet.
     """
     name = sessions.session_name(pr, kind)
     home = todos.main_checkout(repo_root)
     in_terminal = drivers.running(name) is None and engine.exists(name)
     # A driver's saved directory outlives its process, so an exited driver still resumes there.
-    where = engine.launched(name)[0] if in_terminal else drivers.launched(name)
+    where, root = engine.launched(name) if in_terminal else (drivers.launched(name), None)
     launch = plan_launch(pr, kind, where or home, False, home, brief=_brief(kind))
     # A launch on any other id would start a new conversation rather than move this one.
     if not launch.conversation or launch.conversation != workflow.claude_id(pr, kind):
         raise ActionError("that session has no conversation to move yet", 409)
-    return launch if in_terminal else keep_settings(launch, drivers)
+    if not in_terminal:
+        return keep_settings(launch, drivers)
+    if launch.agent == agents.CLAUDE and not _answered(launch):
+        running, _ = account_moves.agent_under(account_moves.process_table() or [], root)
+        model = running and account_moves.flag_of(running["command"], "--model")
+        return replace(launch, model=model or launch.model)
+    return launch
 
 
 def _answered(launch: Launch) -> bool:
