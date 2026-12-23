@@ -498,13 +498,24 @@ def set_personal(scope: str, changes: dict) -> None:
     for key, value in changes.items():
         if key not in known or (value is not None and not _valid_pick(key, value)):
             raise ValueError(f"Invalid preference for {key}")
-    if scope == "all" and "mode" in changes and shared():
-        if len(changes) != 1:
-            raise ValueError("Save the shared mode separately")
-        set_mode(changes["mode"] or "system")
-        return
+    shares_mode = scope == "all" and "mode" in changes
+    if shares_mode:
+        # `_shared_turn` takes no lock without the directory.
+        state.private_dir(_shared_path().parent)
+    with _STORE_LOCK, _shared_turn("mode") if shares_mode else contextlib.nullcontext():
+        # A host starting now takes the mode from `preferences.json` under the same lock.
+        if not (shares_mode and shared()):
+            _patch_layer(scope, changes)
+            return
+    if len(changes) != 1:
+        raise ValueError("Save the shared mode separately")
+    set_mode(changes["mode"] or "system")
+
+
+def _patch_layer(scope: str, changes: dict) -> None:
+    """Writes checked `changes` to the file that holds `scope`. Needs `_STORE_LOCK` held."""
     path = _defaults_path() if scope == "all" else _path()
-    with _STORE_LOCK, state.locked(path.with_suffix(".lock")):
+    with state.locked(path.with_suffix(".lock")):
         values = read_state(path, dict)
         picks = values if scope == "all" else values.setdefault("personal", {})
         if not isinstance(picks, dict):

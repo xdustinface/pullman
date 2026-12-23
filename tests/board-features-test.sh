@@ -851,6 +851,31 @@ expect "refused True {" "and a save names the file and leaves it as it is"
 expect "repo still saves True umber" "while a repo's own settings still save"
 expect "own default pullman" "a repo that picked the default theme keeps it when the All repos theme changes"
 
+OUT=$(PULLMAN_STATE_ROOT="$WORK/first-host" py '
+import json, threading
+from pullman import settings
+state.adopt(state.default_dir("acme"))
+host = state.state_root() / ".host"
+settings.set_personal("all", {"mode": "day"})
+print("no host", settings.mode(), json.loads((host / "preferences.json").read_text()))
+saving = threading.Thread(target=settings.set_personal, args=("all", {"mode": "night"}))
+with state.locked(host / "settings.lock"):
+    saving.start()
+    saving.join(0.5)
+    print("waits", saving.is_alive())
+    (host / "settings.json").write_text(json.dumps({"mode": "day"}))
+saving.join(30)
+print("first host", saving.is_alive(), settings.mode(), json.loads((host / "settings.json").read_text()))
+try:
+    settings.set_personal("all", {"mode": "day", "labels": "flat"})
+except ValueError as exc:
+    print("mixed", exc, settings.mode())
+')
+expect "no host day {'mode': 'day'}" "an All repos mode is kept with the personal defaults while no host has run"
+expect "waits True" "saving one waits for a host that is making the shared file"
+expect "first host False night {'mode': 'night'}" "and then lands in that file"
+expect "mixed Save the shared mode separately night" "a shared mode sent with another preference is refused"
+
 PAGE_HEAD=$(sed -n '/<head>/,/<\/head>/p' "$PKG/web/index.html")
 if printf '%s\n' "$PAGE_HEAD" | grep -A1 'src="board-theme.js"' | contains -F 'src="js/theme.js"'; then
 	pass "the page loads the board's theme straight before the script that paints it"
