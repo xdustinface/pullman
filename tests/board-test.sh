@@ -6984,6 +6984,15 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   await openCompose();
   console.log("file landed in text", textHeld, "/", box.value, "/", el("toast-undo").textContent, "/", composeDraft().text);
   el("toast-dismiss").click();
+  box.files = state => (state === "sending" ? [{}] : []);
+  type("text in an open sheet");
+  storeElsewhere("stored while it was sent");
+  delete box.files;
+  box.value = "text in an open sheet /tmp/e.png";
+  box.dispatchEvent({ type: "input", landed: true });
+  const openOffer = el("toast").hidden ? "no offer" : el("toast-undo").textContent;
+  el("toast-dismiss").click();
+  console.log("file landed in an open sheet", composeDraft().text, "/", box.value, "/", openOffer, "/", isWriting());
   const landedHolds = [];
   for (const end of [() => type("/tmp/e.png and more"), () => todoAction("add"), () => type("")]) {
     await openCompose();
@@ -7180,6 +7189,7 @@ expect_bar "failed file and sent elsewhere sent beside a file null" "a prompt an
 expect_bar "opened over it over a file / over a file true" "which opens when asked for"
 expect_bar "lone file landed over a lone file / /tmp/e.png  / Open the prompt / over a lone file" "a file landing alone in the shut sheet stays beside a draft another tab stored, also once reopened"
 expect_bar "file landed in text true / text beside a file /tmp/e.png / Open the prompt / over text and a file" "and so does one landing in a prompt whose draft another tab replaced"
+expect_bar "file landed in an open sheet stored while it was sent / text in an open sheet /tmp/e.png / Open the prompt / true" "and one landing in an open sheet, which offers that draft and holds the reload"
 expect_bar "reload held for a landed file true false true false true false" "and holds the reload until its prompt is stored, sent or emptied"
 expect_bar "file for an unread repo - /pr - - for the shop / shop /review opus c1 for the shop / shop" "a prompt with a file keeps its repo and picks when it is reopened while that repo cannot be read"
 expect_bar "open and sent elsewhere shop  opus c1 later elsewhere / - null - /pr - - |" "and empties when the other tab sends it, with its repo, command, model and category"

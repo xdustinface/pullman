@@ -526,15 +526,15 @@ const COMPOSE_DRAFT_KEY = "board.composedrafts";
 // The prompt this tab last stored or restored. Box text equal to it is not newer than the
 // stored draft, which another tab may have replaced.
 let COMPOSE_SYNCED = null;
-// The box's text and picks while it has a file on its way or one that did not arrive. Storage
-// keeps no draft of a box that holds only such a file.
+// The box's text and picks while it has a file on its way, one that did not arrive, or one that
+// landed beside another tab's draft. Storage keeps no draft of a box that holds only such a file.
 let COMPOSE_FILE_DRAFT = null;
 
-/* Whether the box last held such a file and no text. */
+/* Whether the box last held a file and no text. */
 const composeFileAlone = () => !!COMPOSE_FILE_DRAFT && !COMPOSE_FILE_DRAFT.text.trim();
 
 /* Whether the box holds a file that is stored nowhere else: one that has not arrived, or one that
-   landed in the shut sheet beside a draft another tab stored. */
+   landed beside a draft another tab stored. */
 function composeHoldsFile() {
   const box = el("todo-prompt"), text = box.value;
   return unfinishedFiles(box) || (!!COMPOSE_FILE_DRAFT && !!text.trim() && text !== COMPOSE_SYNCED);
@@ -553,14 +553,17 @@ function composeDraft() {
 /* Keeps what the open sheet holds as the draft, or drops the draft once the prompt is empty.
    An empty sheet leaves a draft that another tab stored. An edited card is no draft, since the
    card still has its text. Never called by a redraw, which can fall back to this page's repo
-   while the draft's own is not read. */
-function keepComposeDraft() {
+   while the draft's own is not read. When a file `landed` in the box, a draft that another tab
+   stored stays and is offered, since nobody typed here. */
+function keepComposeDraft(landed = false) {
   if (!STATE || TODO_EDITING || el("compose").hidden) return;
   const box = el("todo-prompt"), stored = composeDraft();
   const draft = { repo: COMPOSE_REPO, text: box.value, cmd: TODO_CMD, model: el("todo-model").value,
     effort: el("todo-effort").value, category: el("todo-category").value };
-  COMPOSE_FILE_DRAFT = unfinishedFiles(box) ? draft : null;
-  if (!draft.text.trim() && stored && stored.text !== COMPOSE_SYNCED) return;
+  const other = !!stored && stored.text !== COMPOSE_SYNCED, beside = landed && other;
+  COMPOSE_FILE_DRAFT = beside || unfinishedFiles(box) ? draft : null;
+  if (beside) { offerOtherDraft(); return; }
+  if (!draft.text.trim() && other) return;
   storeComposeDraft(draft);
 }
 
@@ -1005,13 +1008,13 @@ function composeKey(ev) {
 
 el("todo-prompt").addEventListener("keydown", composeKey);
 el("todo-prompt").addEventListener("scroll", placeComposeCmd);
-el("todo-prompt").addEventListener("input", () => {
+el("todo-prompt").addEventListener("input", ev => {
   TODO_SKILL = 0;
   TODO_SKILLS_ALL = false;
   renderComposeSkills();
   // A file can land after the sheet was closed, when only the draft still has the prompt's picks.
   const shut = STATE && el("compose").hidden && !TODO_EDITING, draft = shut && composeDraft();
-  if (!shut) { offerUnreadDraft(); keepComposeDraft(); }
+  if (!shut) { offerUnreadDraft(); keepComposeDraft(!!ev?.landed); }
   else if (draft && draft.text === COMPOSE_SYNCED) storeComposeDraft({ ...draft, text: el("todo-prompt").value });
   // The sheet held only this file, so there was no draft yet. One that another tab stored stays.
   else if (composeFileAlone()) {
@@ -1021,7 +1024,7 @@ el("todo-prompt").addEventListener("input", () => {
   // Beside a replacement, a file that landed here is stored nowhere else, so the box stays unsynced.
   else if (COMPOSE_SYNCED && !(draft && COMPOSE_FILE_DRAFT)) COMPOSE_SYNCED = el("todo-prompt").value;
 });
-el("compose").addEventListener("change", keepComposeDraft);
+el("compose").addEventListener("change", () => keepComposeDraft());
 el("todo-model").addEventListener("change", () => {
   const level = el("todo-effort").value, state = composeState();
   renderCompose();
