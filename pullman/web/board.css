@@ -2984,6 +2984,7 @@ div.agworkh:hover { background: none; }
 @media (max-width: 900px) { .sgrid { grid-template-columns: minmax(0, 1fr); gap: 18px; } }
 
 .snav { position: sticky; top: 0; align-self: start; display: grid; gap: 2px; }
+@media (max-width: 900px) { .snav { position: static; } }
 .snav button { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left;
   padding: 7px 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink2);
   font-family: inherit; font-size: 13px; cursor: pointer; }
@@ -3073,10 +3074,7 @@ div.agworkh:hover { background: none; }
   .ax { grid-template-columns: minmax(0, 1fr) auto; }
   .ax .lims { grid-column: 1 / -1; grid-row: 2; justify-content: start; }
 }
-@media (max-width: 900px) {
-  .sbody.wide .sgrid { grid-template-columns: minmax(0, 1fr); }
-  .sbody.wide .snav { position: static; }
-}
+@media (max-width: 900px) { .sbody.wide .sgrid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) {
   .ax .lims { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lim { width: auto; }
