@@ -771,6 +771,9 @@ def act(engine, action, cwd=Path('$WORK'), acts=TOOLBOX, **extra):
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc) + ':retry=' + str(exc.retry)
 
+from pullman import account_moves
+at_rest = [{'pid': 1, 'ppid': 0, 'command': 'zsh'}, {'pid': 2, 'ppid': 1, 'command': 'claude'}]
+account_moves.process_table = lambda: at_rest
 working = '⏵⏵ on' + chr(10) + '⏺ reading the diff'
 def parked(engine, action='converge', **extra):
     return act(engine, action, **extra) + ':killed=' + ','.join(engine.killed) + ':restarted=' + ','.join(engine.restarted)
@@ -882,15 +885,17 @@ class Sess:
         self.name = f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'
 
 class Fake:
-    def __init__(self, kinds=(), screen=''):
+    def __init__(self, kinds=(), screen='', root=1):
         self.sessions = [Sess('9', k) for k in kinds]
         self._screen = screen
+        self.root = root
         self.restarted = []
     def available(self): return True
     def live(self): return self.sessions
     def name(self, pr, kind):
         return f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'
     def exists(self, nm): return any(nm == self.name(s.pr, s.kind) for s in self.sessions)
+    def launched(self, nm): return (None, self.root)
     def screen(self, nm): return self._screen
     def restart(self, pr, cwd, cmd, kind):
         self.restarted.append(kind)
@@ -912,12 +917,22 @@ def act(engine, **extra):
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc) + ':retry=' + str(exc.retry)
 
+from pullman import account_moves
+at_rest = [{'pid': 1, 'ppid': 0, 'command': 'zsh'}, {'pid': 2, 'ppid': 1, 'command': 'claude'}]
+table = at_rest
+account_moves.process_table = lambda: table
 print('busy', act(Fake(kinds=['converge'], screen=working)))
 print('menu', act(Fake(kinds=['converge'], screen=menu)))
 print('idle', act(Fake(kinds=['converge'], screen=resting)))
 print('forced', act(Fake(kinds=['converge'], screen=working), force=True))
 print('unreadable', act(Fake(kinds=['converge'], screen='')))
 print('absent', act(Fake(screen=working)))
+print('no pid', act(Fake(kinds=['converge'], screen=resting, root=None)))
+table = None
+print('no table', act(Fake(kinds=['converge'], screen=resting)))
+table = [*at_rest, {'pid': 3, 'ppid': 2, 'command': '/bin/zsh -c npm run build'}]
+print('building', act(Fake(kinds=['converge'], screen=resting)))
+print('building forced', act(Fake(kinds=['converge'], screen=resting), force=True))
 ")
 echo "$out" | contains "^busy refused:#9's converge session is busy: it is working.*retry=True" \
 	&& pass "a working session is not replaced, and the refusal says it may be insisted past" \
@@ -934,6 +949,13 @@ echo "$out" | contains "^unreadable refused:" \
 echo "$out" | contains "^absent ok:converge" \
 	&& pass "a session that does not exist is not a replacement, so the first press never refuses" \
 	|| fail "absent: $out"
+echo "$out" | contains "^building refused:#9's converge session is busy: it still runs something in the background.*retry=True" \
+	&& pass "a terminal at its prompt with a command still running is not replaced on the first press" \
+	|| fail "building: $out"
+echo "$out" | contains "^no pid refused:.*in the background" && echo "$out" | contains "^no table refused:.*in the background" \
+	&& pass "nor is one whose processes cannot be read" || fail "unread processes: $out"
+echo "$out" | contains "^building forced ok:converge" \
+	&& pass "and a second press ends the command with it" || fail "building forced: $out"
 
 echo
 echo "== a replaced conversation stays reachable =="
@@ -1018,11 +1040,15 @@ import pullman.actions.pr_sessions
 from pullman import actions, workflow
 from pathlib import Path
 
+from pullman import account_moves
+account_moves.process_table = lambda: [{'pid': 1, 'ppid': 0, 'command': 'zsh'}, {'pid': 2, 'ppid': 1, 'command': 'claude'}]
+
 class Fake:
     def __init__(self, view): self.view, self.calls = view, []
     def available(self): return True
     def live(self): return []
     def exists(self, nm): return True
+    def launched(self, nm): return (None, 1)
     def screen(self, nm): return self.view
     def ensure(self, pr, cwd, cmd, kind): self.calls.append(('ensure', cmd)); return ('rocket-pr-79-converge', False)
     def restart(self, pr, cwd, cmd, kind): self.calls.append(('restart', cmd)); return 'rocket-pr-79-converge'

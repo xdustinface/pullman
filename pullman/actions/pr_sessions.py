@@ -215,6 +215,12 @@ def left_running(driver) -> bool:
         return True
 
 
+def runs_under(root: int | None, agent: str) -> bool:
+    """Whether a command runs under the `agent` process below `root`, or that cannot be read."""
+    rows = account_moves.process_table()
+    return rows is None or root is None or account_moves.agent_under(rows, root, agent)[1]
+
+
 def runs_behind(name: str, driver, drivers) -> bool:
     """Whether the driver session `name`, at rest, may still run something in the background."""
     if driver.agent == agents.CODEX:
@@ -224,8 +230,7 @@ def runs_behind(name: str, driver, drivers) -> bool:
     if driver.agent != agents.CLAUDE:
         return False
     # A Claude host on older code may not log its background commands, but its processes show them.
-    rows, root = account_moves.process_table(), drivers.root(name)
-    return rows is None or root is None or account_moves.agent_under(rows, root, driver.agent)[1]
+    return runs_under(drivers.root(name), driver.agent)
 
 
 def refuse_busy_replace(
@@ -239,20 +244,27 @@ def refuse_busy_replace(
 ) -> None:
     """Refuses to end this session while it is busy, unless `force` is set.
 
-    An idle session is ended silently, unless a driver session still runs something in the
-    background, which ends with its process. `ending` names what a second press does to it. With
-    `timers`, a driver session that set itself a timer is refused too. That is not the
-    default, since a timer that already fired still counts.
+    An idle session is ended silently, unless it still runs something in the background, which
+    ends with its process. `ending` names what a second press does to it. With `timers`, a
+    driver session that set itself a timer is refused too. That is not the default, since a
+    timer that already fired still counts.
     """
     if force:
         return
     name = sessions.session_name(pr, kind)
     driver = drivers.running(name) if drivers is not None else None
     why = busy_reason(pr, kind, engine, driver)
-    if why is None and driver is not None and runs_behind(name, driver, drivers):
-        why = "it still runs something in the background, which would stop"
-    if why is None and timers and driver is not None and drivers.keeps_timer(name):
-        why = "it set itself a timer, which would be lost"
+    if why is None:
+        if driver is not None:
+            behind = runs_behind(name, driver, drivers)
+        else:
+            behind = engine.exists(name) and runs_under(
+                engine.launched(name)[1], session_agent(pr, kind)
+            )
+        if behind:
+            why = "it still runs something in the background, which would stop"
+        elif timers and driver is not None and drivers.keeps_timer(name):
+            why = "it set itself a timer, which would be lost"
     if why is None:
         return
     called = "chat" if kind == sessions.ASK_KIND else kind
