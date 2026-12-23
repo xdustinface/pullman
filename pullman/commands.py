@@ -649,7 +649,8 @@ def context(args: argparse.Namespace) -> int:
         "converge": {
             "model": settings.converge_model(cfg.converge.model)
             or settings.job_model("converge")
-            or settings.model(),
+            or settings.model()
+            or cfg.claude.model,
             "push": cfg.converge.push,
         },
         "sources": [str(path) for path in cfg.sources],

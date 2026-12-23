@@ -497,6 +497,11 @@ out="$(cd "$CTX" && pullman context --state-dir "$T/ctx-state" 2>&1)"
 printf '%s\n' "$out" | contains -x "converge.model: haiku" &&
     pass "a PR sessions pick wins over the default model when nothing else sets Converge's" ||
     fail "context with a PR sessions pick: $out"
+printf 'name = "bare"\n[claude]\nmodel = "sonnet"\n' >"$CTX/.pullman.toml"
+out="$(cd "$CTX" && pullman context 2>&1)"
+printf '%s\n' "$out" | contains -x "converge.model: sonnet" &&
+    pass "Converge follows [claude] model when nothing else sets one" ||
+    fail "context with only a Claude model: $out"
 
 printf 'name = "bare"\n[converge]\npush = "never"\n' >"$CTX/.pullman.toml"
 out="$(cd "$CTX" && pullman context 2>&1)"
