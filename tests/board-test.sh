@@ -4787,6 +4787,7 @@ readBoards = async () => { HOST_BOARDS[0].running = true; };
     moves(main) { delete main.PINNED_PICK; },
     picks(main) { main.cover.hidden = false; },
     "other pinned"(main) { main.PINNED_PICK = {}; },
+    leaves(main) { Object.defineProperty(main, "document", { get() { throw new Error("another site"); } }); },
     closes(main) { main.closed = true; },
   };
   for (const [what, act] of Object.entries(during)) {
@@ -4815,6 +4816,7 @@ repeats /b/slow/#pulls
 moves untouched
 picks untouched
 other pinned untouched
+leaves untouched
 new tab /b/slow/#issues
 closes untouched
 no message -
@@ -6119,7 +6121,7 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
   setNeedsScope("this");
   console.log("this", scope(), sections() || "-", el("b-needs").innerHTML.includes("data-other-repo"), location.search);
   console.log("bar", /data-repo="cursors"[^>]*>(?:(?!<\/button>).)*<span class="c warn">1</.test(el("repo-segs").innerHTML));
-  const main = { location: { search: "?needs=all" }, focus() {} };
+  const main = { document: { getElementById: () => null }, location: { search: "?needs=all" }, focus() {} };
   window.opener = main;
   location = { href: "" };
   openRepo("cursors", "pr=88");

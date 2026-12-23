@@ -1002,17 +1002,17 @@ function windowNeedsScope(win) {
 
 /* Leaves this window's pick on older main page `win`, for `pickReplaced`. */
 function notePick(win, choice) {
-  try { win.PINNED_PICK = choice; } catch { /* it left this host */ }
+  try { win.PINNED_PICK = choice; choice.noted = true; } catch { /* it left this host */ }
 }
 
 /* Whether older main page `win` got a newer pick than `choice`. Another pinned window replaces
    the noted pick, a page change drops it, and a pick of the page's own that waits for its board
-   shows its cover. */
+   shows its cover. A window on another site counts only if it went there after the pick. */
 function pickReplaced(win, choice) {
   try {
     const cover = win.document.getElementById("switching");
     return win.PINNED_PICK !== choice || Boolean(cover && !cover.hidden);
-  } catch { return false; /* it left this host */ }
+  } catch { return Boolean(choice.noted); }
 }
 
 /* Whether window `win` has repo `name`'s page open. */
