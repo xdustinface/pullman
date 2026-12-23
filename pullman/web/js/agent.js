@@ -2651,7 +2651,7 @@ function agentAct(act, data = {}) {
   } else if (act === "attach") {
     pickFiles(el("agv-in"));
   } else if (act === "skill") {
-    el("agv-in").value = `${v.spec.sigil}${data.skill} `;
+    writeFieldText(el("agv-in"), `${v.spec.sigil}${data.skill} `);
     agentKeepDraft();
     agentRenderSkills();
     agentFitComposer();
@@ -2731,13 +2731,14 @@ function agentSentTexts(v) {
 /* Steps the composer to the previous (`-1`) or next (`1`) message sent in this session,
    as Claude's terminal does on Up and Down. It moves only from the first row up or the
    last row down, wrapped rows included, so the arrows still move the caret inside a longer
-   message. Past the newest message the composer gets back what was typed before. Returns
-   whether it moved. */
+   message. Past the newest message the composer gets back what was typed before. A file still
+   on its way or failed keeps it from moving, since a recalled message would drop that file.
+   Returns whether it moved. */
 function agentRecall(step) {
   const v = AGENT_VIEW;
   const box = el("agv-in");
   const caret = box.selectionStart;
-  if (caret !== box.selectionEnd) return false;
+  if (caret !== box.selectionEnd || unfinishedFiles(box)) return false;
   const edge = step < 0 ? box.value.slice(0, caret) : box.value.slice(caret);
   if (edge.includes("\n")) return false;
   const ends = step < 0 ? [0, caret] : [caret, box.value.length];

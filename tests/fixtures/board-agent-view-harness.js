@@ -1692,6 +1692,20 @@ agentRenderSkills();
 check("typing narrows the list", text(el("agv-skills").innerHTML) === "Skills /fixup Fix comments", el("agv-skills").innerHTML);
 agentAct("skill", { skill: "pr" });
 check("picking a skill fills it in", el("agv-in").value === "/pr ", el("agv-in").value);
+// Puts a file in `state` in the message box, and returns what takes it out again. Writing the
+// box with the file kept leaves the file's mark in its value here.
+const holdFile = (field, state) => {
+  CHIPS.set("900", { field, state });
+  field.chips = () => [{ dataset: { chip: "900" } }];
+  field.files = wanted => (wanted === state ? [CHIPS.get("900")] : []);
+  return () => { CHIPS.delete("900"); delete field.chips; delete field.files; };
+};
+for (const state of ["sending", "failed"]) {
+  const drop = holdFile(el("agv-in"), state);
+  agentAct("skill", { skill: "pr" });
+  check(`picking a skill keeps a ${state} file`, el("agv-in").value === `/pr ${chipMark("900")} `, el("agv-in").value);
+  drop();
+}
 
 // --- bringing back sent messages ---------------------------------------------------
 SEQ = 0;
@@ -1729,6 +1743,12 @@ box.setSelectionRange(0, 2);
 composerKey("ArrowUp");
 check("Up with text selected keeps the selection's meaning", box.value === "my draft", box.value);
 caretAt(8);
+for (const state of ["sending", "failed"]) {
+  const drop = holdFile(box, state);
+  composerKey("ArrowUp");
+  check(`Up beside a ${state} file leaves the draft in place`, box.value === "my draft" && !v.recall, box.value);
+  drop();
+}
 agentFieldKey({ key: "ArrowUp", shiftKey: true, target: box, preventDefault() {}, stopPropagation() {} });
 check("Shift+Up is left to the browser", box.value === "my draft", box.value);
 composerKey("ArrowUp");
@@ -2322,6 +2342,12 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   await settled();
   check("what is typed while Later saves stays in the box", posted.pop().prompt === "first" && box.value === "first and more", box.value);
   backlogPost = async payload => { posted.push(payload); return true; };
+  box.value = "first";
+  agentAct("later");
+  const drop = holdFile(box, "sending");
+  await settled();
+  check("and so does a file attached meanwhile", posted.pop().prompt === "first" && box.value === `${chipMark("900")} `, box.value);
+  drop();
   const queued = BACKLOG_DATA;
   BACKLOG_DATA = { ...queued, items: [{ id: "f", prompt: "read /a/notes.txt" }], sent: [{ id: "g", prompt: "see /a/notes.txt", sent_at: 1001 }] };
   v.upSent = true;

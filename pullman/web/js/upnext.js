@@ -288,8 +288,8 @@ async function upnextLater(v) {
   PROMPTS_HELD++;
   try {
     if (!await backlogPost({ action: "add", prompt })) return;
-    // What the reader typed while the board answered stays.
-    if (box.value === taken) box.value = "";
+    // What the reader typed or attached while the board answered stays.
+    if (box.value === taken) writeFieldText(box, "");
     v.recall = null;
     agentKeepDraft();
   } finally { PROMPTS_HELD--; }
