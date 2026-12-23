@@ -289,7 +289,7 @@ function agentFold(events, sent) {
 /* Whether `ev` is the agent itself getting on with its turn. A subagent's steps, a message sent to
    the agent and a notice are not. Nor is a call's output, which a command in the background prints too. */
 const agentBeats = ev => ev.parent == null && (ev.type === "tool.start" || ev.type === "tool.end" || ev.type === "message.delta"
-  || ev.type === "approval.resolved" || (ev.type === "message" && ev.role !== "user") || (ev.type === "usage" && !!ev.last));
+  || ev.type === "retry.over" || ev.type === "approval.resolved" || (ev.type === "message" && ev.role !== "user") || (ev.type === "usage" && !!ev.last));
 
 /* What a user message says and, when the reader did not send it, who did: another session by
    its name, or Pullman. Claude wraps another session's message in a tag and follows it with a

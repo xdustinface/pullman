@@ -2290,6 +2290,33 @@ if busy() or queued() != [["first"], [], ["recalled"], []]:
     raise SystemExit("still held a place after " + repr(queued()))
 print("ok")'
 
+probe "Claude and Codex say once that a retry got through, and a retry that ended with its turn is not carried on" '
+from pullman.claude_driver import ClaudeSession
+def told(session):
+    texts = ("Claude is retrying", "Reconnecting")
+    return [e.get("turn", "retry") for e in session.log.read()
+            if e["type"] == "retry.over" or (e["type"] == "notice" and e["text"].startswith(texts))]
+claude = ClaudeSession("rocket-cl-retry", **fake("turn"))
+begin = {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg_1"}}}
+retry = {"type": "system", "subtype": "api_retry", "error": "overloaded"}
+init = lambda turn: {"type": "system", "subtype": "init", "uuid": turn}
+for message in (init("t1"), begin, retry, retry, {**begin, "parent_tool_use_id": "toolu_1"}, begin, begin,
+                retry, {"type": "result", "subtype": "success"}, init("t2"), begin):
+    claude._on_message(message)
+if told(claude) != ["retry", "retry", "t1", "retry"]:
+    raise SystemExit("Claude told " + repr(told(claude)))
+codex = CodexDriver("rocket-codex-retry", **argvs("turn"))
+codex.thread, codex._children = TH, {"child": ("call", "t1")}
+def hear(method, turn="t1", thread=TH, **params):
+    codex._on_notification(method, {"threadId": thread, "turnId": turn, "turn": {"id": turn, "status": "completed"}, **params})
+begun = lambda *where: hear("item/started", *where, item={"type": "reasoning", "id": "r"})
+retries = lambda: hear("error", willRetry=True, error={"message": "Reconnecting... 1/5"})
+hear("turn/started"), begun(), retries(), retries(), begun("t1", "child"), begun(), begun()
+retries(), hear("turn/completed"), hear("turn/started", "t2"), begun("t2")
+if told(codex) != ["retry", "retry", "t1", "retry"]:
+    raise SystemExit("Codex told " + repr(told(codex)))
+print("ok")'
+
 probe "a prompt reaches the agent when a turn starts or ends just before it, and is sent once" '
 from pullman.agent_driver import WrongTurn, deliver
 class Turns:

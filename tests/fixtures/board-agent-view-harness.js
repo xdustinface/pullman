@@ -386,7 +386,9 @@ for (const agent of Object.keys(AGENT_SPECS)) {
       E("notice", { level: "warning", text: words, at: ago(40) }), E("notice", { level: "warning", text: words, at: ago(30) }));
     step("until it is heard from", "Thinking 20s", E("usage", { turn: "w", last: { total: 10 }, at: ago(20) }));
   }
-  step("a subagent's step is not the agent's own", "Thinking 20s", E("tool.start", { turn: "w", item: "x1", parent: "s1", kind: "command", title: "ls", at: ago(5) }));
+  step("a retry ends once the service answers, and the reply it cut off is not written again", "Thinking 18s", E("message.delta", { turn: "w", item: "m0", text: "Half", at: ago(19) }),
+    E("notice", { level: "warning", text: "Claude is retrying: overloaded", at: ago(19) }), E("retry.over", { turn: "w", at: ago(18) }));
+  step("a subagent's step is not the agent's own", "Thinking 18s", E("tool.start", { turn: "w", item: "x1", parent: "s1", kind: "command", title: "ls", at: ago(5) }));
   step("a command in the background is not what it is on", "Thinking 15s", E("tool.start", { ...make, item: "b1", at: ago(15) }),
     E("tasks", { tasks: [{ task_id: "k", item: "b1", kind: "command", title: "make a", started: ago(15) }] }));
   step("nor is what that command prints", "Thinking 15s", E("tool.output", { turn: "w", item: "b1", text: "a\n", at: ago(14) }));

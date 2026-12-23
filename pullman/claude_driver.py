@@ -369,6 +369,8 @@ class ClaudeSession(Emitter):
         self._stderr: collections.deque[str] = collections.deque(maxlen=20)
         self._stopping = False
         self._interrupted = False
+        # Whether Claude said it retries a request and has not begun a reply since.
+        self._retrying = False
         self._checked = False
         self._cost = 0.0
         # Each model's context window as Claude's results report it, and the conversation's model.
@@ -989,6 +991,7 @@ class ClaudeSession(Emitter):
         if self.turn is None:
             self.turn = turn or str(uuid.uuid4())
             self._interrupted = False
+            self._retrying = False
             self._begun = False
             self._pick_runs = self._picked
             self._effort_runs = self._effort_picked
@@ -1045,6 +1048,7 @@ class ClaudeSession(Emitter):
         elif subtype == "compact_boundary":
             self._emit("notice", level="info", text="Claude compacted the conversation.")
         elif subtype == "api_retry":
+            self._retrying = True
             error = message.get("error") or "the API failed"
             self._emit("notice", level="warning", text=f"Claude is retrying: {error}")
 
@@ -1139,6 +1143,9 @@ class ClaudeSession(Emitter):
         event = message.get("event") or {}
         if event.get("type") == "message_start":
             self._message = (event.get("message") or {}).get("id")
+            if self._retrying:
+                self._retrying = False
+                self._emit("retry.over", turn=self.turn)
         elif event.get("type") == "content_block_delta":
             delta = event.get("delta") or {}
             if delta.get("type") == "text_delta" and delta.get("text"):

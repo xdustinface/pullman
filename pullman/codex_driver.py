@@ -650,6 +650,8 @@ class CodexDriver(Emitter):
         self._ended: set[str | None] = set()
         # The turn begun last on this connection.
         self._begun: str | None = None
+        # Whether Codex said it retries a request of the main thread and began no item since.
+        self._retrying = False
         # Held until a start is logged, so the reader thread cannot log that turn's end before it.
         self._begin_lock = threading.RLock()
         self._meta_lock = threading.Lock()
@@ -1829,6 +1831,7 @@ class CodexDriver(Emitter):
             self._settle(_state_of(params.get("status")))
         elif method == "turn/started":
             self.turn = (params.get("turn") or {}).get("id") or self.turn
+            self._retrying = False
             with self._begin_lock:
                 self._started.add(self.turn)
                 self._begun = self.turn
@@ -1867,7 +1870,8 @@ class CodexDriver(Emitter):
             self._ask_skills()
         elif method == "error":
             error = params.get("error") or {}
-            level = "warning" if params.get("willRetry") else "error"
+            self._retrying = bool(params.get("willRetry"))
+            level = "warning" if self._retrying else "error"
             text = error.get("message") or "Codex reported an error"
             self._emit("notice", level=level, text=text)
         elif method in ("warning", "configWarning", "deprecationNotice"):
@@ -1964,6 +1968,9 @@ class CodexDriver(Emitter):
             self._emit("tool.start", **fields)
 
     def _item_started(self, turn: str | None, item: dict, parent: str | None = None) -> None:
+        if self._retrying and not parent:
+            self._retrying = False
+            self._emit("retry.over", turn=turn)
         self._adopt_live(turn, item, parent)
         tool = _tool(item)
         if tool:
