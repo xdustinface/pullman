@@ -103,6 +103,7 @@ const fixed = (over = {}) => ({
 })
 
 const READY_VERDICT = {
+  head: 'c0ffee',
   verdict: 'READY',
   summary: 'fine',
   blockers: [],
@@ -148,8 +149,8 @@ console.log('\n1. A gate failure the fixer could not fix in the tree re-gates, i
   })
   const afterFirstGate = labels.slice(labels.indexOf('fix:gate:1') + 1)
   check(
-    'the result names the run that produced it',
-    JSON.stringify(result.source) === JSON.stringify({ cwd: BASE_ARGS.cwd, ownerPid: BASE_ARGS.ownerPid, runId: BASE_ARGS.runId }),
+    'the result names the run that produced it and the commit its verdict covered',
+    JSON.stringify(result.source) === JSON.stringify({ cwd: BASE_ARGS.cwd, ownerPid: BASE_ARGS.ownerPid, runId: BASE_ARGS.runId, head: READY_VERDICT.head }),
     JSON.stringify(result.source)
   )
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)

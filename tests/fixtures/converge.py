@@ -32,6 +32,14 @@ root = Path.home()
 state.adopt(root / "state")
 sessions.adopt("rocket")
 
+READY = {
+    "head": "c0ffee",
+    "verdict": "READY",
+    "summary": "fine",
+    "whatThisDoes": "x",
+    "whatToTest": "y",
+}
+
 
 class Parent(Emitter):
     def __init__(self, agent):
@@ -124,7 +132,7 @@ def exercise(provider, gate, transport="proxy"):
         },
         [f"All done.\n{json.dumps(fix)}", json.dumps(fix)],
         {"findings": []},
-        {"verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"},
+        READY,
         gate,
         *([gate] if gate.get("environment") else []),
     ]
@@ -469,7 +477,7 @@ def controls():
     answers = [
         {"trivial": True, "subtle": False, "paired": False, "why": "tiny"},
         {"findings": []},
-        {"verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"},
+        READY,
     ]
     host.worker = lambda listener: Worker(listener, answers.pop(0))
     host.run({**args, "gate": "none"}, "saved")
@@ -1029,7 +1037,7 @@ def dead_roles():
             "touchedFiles": ["a.py"],
         },
         {"findings": []},
-        {"verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"},
+        READY,
         list(dead),
         {"passed": True, "summary": "green"},
     )
@@ -1309,7 +1317,7 @@ def unsent_report():
         answers = [
             {"trivial": True, "subtle": False, "paired": False, "why": "tiny"},
             {"findings": []},
-            {"verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"},
+            READY,
         ]
         parent = Busy(agents.CODEX)
         host = converge.Host(
@@ -1354,7 +1362,7 @@ def unsent_report():
         assert check in sent[0].splitlines() and "CLAUDE_PLUGIN_ROOT" not in sent[0], sent
         script = shlex.quote(str(converge.PLUGIN / "scripts/converge-result"))
         check = f"python3 {script} check-pr --root {shlex.quote(str(root))} --pr 41"
-        assert check in sent[0].splitlines(), sent
+        assert f"{check} --head {READY['head']}" in sent[0].splitlines(), sent
         assert "`decision-unapplied` stop cannot resume" in sent[0], sent
         assert not attached().sent
     host.path.write_text(json.dumps(unsent))

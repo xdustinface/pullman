@@ -288,12 +288,13 @@ WT_HEAD=$(git -C "$H/wt" rev-parse HEAD)
 
 # `result_of <python that changes d>` writes the output file of one launch.
 result_of() {
-    python3 - "$H" "$1" <<'PY'
+    python3 - "$H" "$WT_HEAD" "$1" <<'PY'
 import json
 import sys
 
-h, change = sys.argv[1:]
-d = {"stop": "ready", "summaryBlock": "one", "source": {"cwd": f"{h}/wt", "ownerPid": 12, "runId": "r1"}}
+h, head, change = sys.argv[1:]
+source = {"cwd": f"{h}/wt", "ownerPid": 12, "runId": "r1", "head": head}
+d = {"stop": "ready", "summaryBlock": "one", "source": source}
 exec(change)
 with open(f"{h}/task.output", "w") as out:
     json.dump({"result": json.dumps(d)}, out)
@@ -327,9 +328,11 @@ tied check-pr --pr 4 "${RUN[@]}"
 [ "$RC" = 0 ] && printf '%s\n' "$OUT" | contains -F '"summaryBlock": "one"' &&
     pass "a pull request at the pushed head passes, and the result is printed" ||
     fail "check-pr: exit $RC, $OUT"
-tied check-pr --pr 4
+tied check-pr --pr 4 --head "$WT_HEAD"
 [ "$RC" = 0 ] && [ -z "$OUT" ] && pass "a run the board hosts checks the pull request alone" ||
     fail "check-pr without a result: exit $RC, $OUT"
+tied check-pr --pr 4
+[ "$RC" = 2 ] && pass "but not without the commit its verdict covered" || fail "check-pr without a commit: exit $RC, $OUT"
 while read -r state fork branch head; do
     pull_of "$state" "$fork" "$branch" "$head"
     tied check-pr --pr 4 "${RUN[@]}"
@@ -345,6 +348,16 @@ pull_of OPEN false feat "$WT_HEAD"
 result_of 'd["stop"] = "needs-input"'
 tied check-pr --pr 4 "${RUN[@]}"
 [ "$RC" = 1 ] && pass "a run that did not finish ready publishes nothing" || fail "not ready: exit $RC, $OUT"
+result_of 'del d["source"]["head"]'
+tied check-pr --pr 4 "${RUN[@]}"
+[ "$RC" = 1 ] && pass "refused: a result that names no commit" || fail "no commit: exit $RC, $OUT"
+result_of "pass"
+git -C "$H/wt" commit -q --allow-empty -m late
+pull_of OPEN false feat "$(git -C "$H/wt" rev-parse HEAD)"
+tied check-pr --pr 4 "${RUN[@]}"
+[ "$RC" = 1 ] && pass "refused: a commit made and pushed after the run ended" || fail "late commit: exit $RC, $OUT"
+tied check-pr --pr 4 --head "$WT_HEAD"
+[ "$RC" = 1 ] && pass "refused in a run the board hosts too" || fail "late commit, hosted: exit $RC, $OUT"
 
 section "the converge loop, driven with stubbed agents"
 

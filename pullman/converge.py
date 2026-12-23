@@ -923,6 +923,9 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         script = shlex.quote(str(PLUGIN / "scripts/converge-base-check"))
         root, base = shlex.quote(str(self.root)), shlex.quote(args["base"])
         checker = shlex.quote(str(PLUGIN / "scripts/converge-result"))
+        # Only a `ready` run publishes anything. The check refuses without a commit.
+        head = (result.get("source") or {}).get("head") if result.get("stop") == "ready" else None
+        reviewed = f" --head {shlex.quote(head)}" if head else ""
         # The agent can read as idle a moment before its turn ends.
         text = f"""{REPORTED} The board stamped the result.
 Follow the reporting and publication instructions in {SKILL} for this stop reason.
@@ -932,7 +935,7 @@ Before resuming, check for conflicts with this command. Exit 1 means do not resu
 bash {script} --root {root} --base {base}
 Before you undraft the pull request, and again before you edit its body, run this check. Leave the
 pull request alone when it fails.
-python3 {checker} check-pr --root {root} --pr {self.pr}
+python3 {checker} check-pr --root {root} --pr {self.pr}{reviewed}
 A fresh run starts only from the PR card. A review-bot run leaves the PR body and draft alone.
 The board resumes a run only on the unchanged worktree, so do not revert files and then resume.
 Before the user answers a scope question, say that leaving the work out needs a fresh run from
