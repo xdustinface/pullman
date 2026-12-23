@@ -346,31 +346,32 @@ function diffSide(node) {
 
 const QUOTED_CELL = ".pvexcerpt td.pvc", DIFF_CELL = ".pvdiff tr.pvline > td.pvc:not(.empty)";
 
-/* All of `sel` as one range, and the element where the drag began. Firefox splits a selection
-   around text that cannot be selected, and its anchor belongs to only one of the parts. */
+/* The ranges of `sel`, all of them as one, and the element where the drag began. Firefox splits
+   a selection around text that cannot be selected, and its anchor belongs to only one part.
+   It also keeps selections made with Ctrl or Cmd apart, so the joined range can hold more. */
 function selectedRange(sel) {
   const parts = Array.from({ length: sel.rangeCount }, (_, i) => sel.getRangeAt(i));
   const range = parts[0].cloneRange(), last = parts[parts.length - 1];
   range.setEnd(last.endContainer, last.endOffset);
   const forward = parts.some(p => p.startContainer === sel.anchorNode && p.startOffset === sel.anchorOffset);
-  return { range, start: elementAt(forward ? range.startContainer : range.endContainer) };
+  return { parts, range, start: elementAt(forward ? range.startContainer : range.endContainer) };
 }
 
 /* The cells of code that `sel` reaches, only quoted ones when it starts on a quoted line. None
    when it starts in a comment or outside a diff, so that text is copied as usual. */
 function selectedCode(sel) {
   if (!sel || sel.isCollapsed || !sel.rangeCount) return [];
-  const { range, start } = selectedRange(sel), shared = elementAt(range.commonAncestorContainer);
+  const { parts, range, start } = selectedRange(sel), shared = elementAt(range.commonAncestorContainer);
   if (!start || !shared) return [];
   const quoted = start.closest(".pvexcerpt");
   if (!quoted && (!start.closest(".pvdiff") || start.closest(".pvtrow"))) return [];
   const code = quoted ? QUOTED_CELL : DIFF_CELL, side = diffSide(start), only = shared.closest(code);
-  return (only ? [only] : [...shared.querySelectorAll(code)]).filter(c => range.intersectsNode(c)
+  return (only ? [only] : [...shared.querySelectorAll(code)]).filter(c => parts.some(p => p.intersectsNode(c))
     && !c.closest(".pvtrow, [hidden]") && (!c.closest(".split") || diffSide(c) === side));
 }
 
-/* One cell's line, its mark first, and which part of it `range` holds. */
-function selectedLine(cell, range) {
+/* One cell's line, its mark first, and which part of it the selection's ranges `parts` hold. */
+function selectedLine(cell, parts) {
   const upTo = (node, offset) => {
     const part = document.createRange();
     part.setStart(cell, 0);
@@ -381,19 +382,20 @@ function selectedLine(cell, range) {
     return copy.textContent.replace(/\n$/, "");
   };
   const text = upTo(cell, cell.childNodes.length);
+  const own = parts.filter(p => p.intersectsNode(cell)), first = own[0], last = own[own.length - 1];
   return {
     text, changed: !!cell.closest(".add, .del"),
-    from: cell.contains(range.startContainer) ? upTo(range.startContainer, range.startOffset).length : 0,
-    to: cell.contains(range.endContainer) ? upTo(range.endContainer, range.endOffset).length : text.length,
+    from: cell.contains(first.startContainer) ? upTo(first.startContainer, first.startOffset).length : 0,
+    to: cell.contains(last.endContainer) ? upTo(last.endContainer, last.endOffset).length : text.length,
   };
 }
 
 /* The selected lines as text, each with its mark. Unchanged lines alone go without, so they
    paste as plain code. */
-function diffText(lines) {
-  const several = lines.length > 1, last = lines[lines.length - 1];
+function diffText(reached) {
   // A selection of whole lines ends at the start of the next one.
-  if (several && (last.to === 0 || (last.to === 1 && last.text.length > 1))) return diffText(lines.slice(0, -1));
+  const lines = reached.length > 1 ? reached.filter(l => l.to > 1 || l.to === l.text.length) : reached;
+  const several = lines.length > 1;
   // A drag from the end of a changed line takes none of its code.
   const marked = lines.some(l => l.changed && !(l.from > 1 && l.from === l.text.length));
   return lines.map(l => {
@@ -408,8 +410,8 @@ document.addEventListener("copy", ev => {
   const sel = window.getSelection(), cells = selectedCode(sel);
   if (!cells.length) return;
   ev.preventDefault();
-  const { range } = selectedRange(sel);
-  ev.clipboardData.setData("text/plain", diffText(cells.map(c => selectedLine(c, range))));
+  const { parts } = selectedRange(sel);
+  ev.clipboardData.setData("text/plain", diffText(cells.map(c => selectedLine(c, parts))));
 });
 
 document.addEventListener("pointerdown", ev => {
