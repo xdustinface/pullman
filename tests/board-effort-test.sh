@@ -14,10 +14,10 @@ $script" 2>&1)
 }
 
 HARNESS='
-import contextlib, io, json, os, pathlib, tempfile
+import contextlib, io, json, os, pathlib, subprocess, tempfile
 import pullman.actions.claude as launching
-from pullman import agents, conversations, efforts, sessions, settings, state, todos
-from pullman.actions import claude_levels, titles, work
+from pullman import accounts, agents, config, conversations, efforts, sessions, settings, snapshot, state, todos, workflow
+from pullman.actions import accounts as moving, claude_levels, titles, work
 from pullman.actions.common import ActionError
 from pullman.actions.preferences import settings_action
 from pullman.config import ClaudeConfig, CodexConfig
@@ -61,6 +61,73 @@ for value, model, want in ((" HIGH ", "opus", "high"), ("max", None, "max"), ("u
     same(efforts.clean(value, model), want, repr((value, model)))
 print("ok")'
 
+probe "each model names the level it runs at by itself, and none while its agent names none it takes" '
+efforts.remember_claude(["claude", 1], CLAUDE, {"": "high", "opus": "max", "claude-opus-5-5": "ultra", "haiku": "low", "gone": "low"})
+catalog = agents.CODEX_HOME / "models_cache.json"
+held = json.loads(catalog.read_text())
+for model, level in zip(held["models"], ("ultra", "low", "low")):
+    model["default_reasoning_level"] = level
+catalog.write_text(json.dumps(held))
+claude = {"": "high", "opus": "max"}
+same(efforts.defaults(), claude | {"codex": "ultra", "codex:gpt-6-luna": "ultra", "codex:gpt-6-terra": "low"}, "each model its own")
+(agents.CODEX_HOME / "config.toml").write_text("model = \"gpt-6-terra\"\nmodel_reasoning_effort = \"high\"\n")
+agents.forget()
+same(efforts.defaults(), claude | {"codex": "high", "codex:gpt-6-terra": "high"}, "the level in the Codex config")
+same(efforts.claude_source(), ["claude", 1], "an answer with default levels")
+repo = home / "repo"
+repo.mkdir()
+subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+(repo / ".pullman.toml").write_text("name = \"rocket\"\n")
+board = snapshot.Board(config.load(str(repo / ".pullman.toml")))
+sent = board.snapshot(blocking=True)["settings"]["effort_defaults"]
+board.close()
+same([sent, sent.get("opus")], [efforts.defaults(), "max"], "the snapshot sends them")
+# The board adopted its own commands, and this machine need not have a `codex`.
+agents.adopt("python3", "python3")
+named = efforts.defaults()
+level = lambda: [launching._chosen_effort(None, model) for model in (None, "codex", "opus", "codex:gpt-6-terra")]
+same(level(), ["high", "high", "max", "high"], "a project without a config of its own")
+deeply_nested = "[" * 100000 + "]" * 100000
+for path, text, lost in ((".claude/settings.json", "{\"model\": \"haiku\"}", ""), (".claude/settings.local.json", "{\"model\": \"haiku\"}", ""),
+        (".claude/settings.json", "{\"env\": {\"ANTHROPIC_MODEL\": \"haiku\"}}", ""), (".claude/settings.local.json", "{\"env\": {\"ANTHROPIC_MODEL\": \"haiku\"}}", ""),
+        (".claude/settings.json", "{\"env\": []}", None),
+        (".codex/config.toml", "model = \"gpt-6-luna\"\n", "codex"), (".codex/config.toml", "model_reasoning_effort = \"low\"\n", None),
+        (".codex/config.toml", "\"model\" = \"gpt-6-luna\"\nx = " + deeply_nested, "codex"), (".codex/config.toml", "x = " + deeply_nested, None),
+        (".codex/config.toml", "#" * (agents.CONFIG_MAX + 1), "codex"), (".claude/settings.json", deeply_nested, None),
+        (".claude/settings.json", "not json", None), (".claude/settings.json", "[]", None)):
+    own = repo / path
+    own.parent.mkdir(exist_ok=True)
+    own.write_text(text)
+    same(efforts.defaults(), {name: value for name, value in named.items() if name != lost}, path + " with " + text[:60])
+    same(level(), [None if lost == "" else "high", None if lost == "codex" else "high", "max", "high"], "launched with " + text[:60])
+    own.unlink()
+for path in (".claude/settings.json", ".claude/settings.local.json"):
+    own = repo / path
+    for what, write in (("a level", lambda: own.write_text("{\"env\": {\"CLAUDE_CODE_EFFORT_LEVEL\": \"low\"}}")),
+            ("too many bytes", lambda: own.write_text("{}" + " " * agents.CONFIG_MAX)), ("a link to a device", lambda: own.symlink_to("/dev/zero"))):
+        write()
+        same(efforts.defaults(), {name: value for name, value in named.items() if name not in claude}, what + " in " + path)
+        same(level(), [None, "high", None, "high"], "launched with " + what + " in " + path)
+        own.unlink()
+own = agents.CODEX_HOME / "config.toml"
+kept = own.read_text()
+picking = ["-p deep", "--profile deep", "--profile=deep", "-m gpt-6-luna", "--model gpt-6-luna", "--model=gpt-6-luna",
+    *(form + pick for form in ("-c ", "-c", "-c=", "--config ", "--config=") for pick in ("profile=deep", "model=gpt-6-luna", "model_reasoning_effort=low"))]
+for text, command in (("profile = \"deep\"\n" + kept, "python3"), *((kept, "python3 " + words) for words in picking)):
+    own.write_text(text)
+    agents.adopt("python3", command)
+    same([efforts.defaults(), launching._chosen_effort(None, "codex")], [claude, None], "a Codex pick with " + repr((text, command)))
+own.write_text(kept)
+for command in ("python3 -c model_provider=local --config=model_reasoning_summary=none", "python3"):
+    agents.adopt("python3", command)
+    same(efforts.defaults(), named, "without a pick in " + command)
+answered = todos.state_dir() / efforts.CLAUDE_FILE
+answered.write_text(json.dumps({k: v for k, v in json.loads(answered.read_text()).items() if k != "defaults"}))
+same([efforts.claude_source(), efforts.offered()["opus"]], [None, CLAUDE["opus"]], "an answer kept without them is asked for again")
+answered.write_text(json.dumps({**json.loads(answered.read_text()), "defaults": None}))
+same(efforts.defaults().get("opus"), None, "a damaged answer")
+print("ok")'
+
 probe "the Codex default takes the levels of the model its own config names, none when that is not listed, and no Codex offers none" '
 (agents.CODEX_HOME / "config.toml").write_text("model = \"gpt-6-terra\"\n")
 same(efforts.offered()["codex"], ["low", "high"], "with a model of its own")
@@ -80,21 +147,21 @@ agents.adopt("python3", "no-such-codex-here")
 same([name for name in efforts.offered() if name.startswith("codex")], [], "without Codex")
 print("ok")'
 
-probe "Claude is asked again after an update, after a try that failed and once its answer is a day old" '
+probe "Claude is asked again after an update, a change of its settings or command, after a try that failed and once its answer is a day old" '
 installed = home / "claude"
 installed.write_text("#!/bin/sh\n")
 installed.chmod(0o755)
 agents.adopt(str(installed), "python3")
-asked, fail = [], []
+asked, fail, own = [], [], {"opus": "low"}
 def answer(command, **_):
     asked.append(command)
     if fail:
         raise claude_levels.AgentError("no answer")
-    return {"opus": ["low"]}
+    return {"opus": ["low"]}, own
 claude_levels.list_efforts = answer
 same([claude_levels.refresh(), claude_levels.refresh(), len(asked)], [True, True, 1], "one version")
-same(efforts.offered()["opus"], ["low"], "kept")
-if asked[0][-2:] != [str(installed), "--safe-mode"]:
+same([efforts.offered()["opus"], efforts.defaults()["opus"]], [["low"], "low"], "kept")
+if asked[0][-4:] != [str(installed), "--safe-mode", "--setting-sources", "user"]:
     raise SystemExit("asked " + repr(asked[0]))
 os.utime(installed, (1, 1))
 fail.append(True)
@@ -124,8 +191,30 @@ with contextlib.redirect_stderr(io.StringIO()) as said:
 same(said.getvalue(), "", "no Claude account said")
 listed.write_text(added)
 same([claude_levels.refresh(), len(asked)], [True, 7], "the first Claude account")
+(accounts.in_use(agents.CLAUDE).account.home / "settings.json").write_text("{}")
+same([claude_levels.refresh(), claude_levels.refresh(), len(asked)], [True, True, 8], "new settings")
+agents.adopt(str(installed) + " --effort low", "python3")
+same([claude_levels.refresh(), claude_levels.refresh(), len(asked)], [True, True, 9], "an option added to the command")
+agents.adopt(str(installed) + " --effort max", "python3")
+same([claude_levels.refresh(), len(asked)], [True, 10], "an option changed in the command")
 agents.adopt("no-such-claude-here", "python3")
-same([claude_levels.refresh(), len(asked)], [True, 7], "no Claude")
+same([claude_levels.refresh(), len(asked)], [True, 10], "no Claude")
+agents.adopt(str(installed), "python3")
+(todos.state_dir() / efforts.CLAUDE_FILE).unlink()
+own = None
+with contextlib.redirect_stderr(io.StringIO()) as said:
+    same([claude_levels.refresh(), efforts.offered()["opus"], efforts.defaults().get("opus")], [False, ["low"], None], "no default levels")
+same(said.getvalue().count("default effort levels are unknown"), 1, "no default levels said " + said.getvalue())
+own = {"opus": "low"}
+same([claude_levels.refresh(), efforts.defaults()["opus"], len(asked)], [True, "low", 12], "asked again for the default levels")
+held = json.loads(answered.read_text())
+answered.write_text(json.dumps({**held, "asked": held["asked"] - efforts.ASK_AGAIN_SECONDS}))
+own = None
+with contextlib.redirect_stderr(io.StringIO()):
+    same([claude_levels.refresh(), efforts.defaults().get("opus"), len(asked)], [False, "low", 13], "the default levels kept from the same Claude")
+    same([claude_levels.refresh(), efforts.defaults().get("opus"), len(asked)], [False, "low", 14], "still asked for the default levels")
+    os.utime(installed, (4, 4))
+    same([claude_levels.refresh(), efforts.defaults().get("opus"), len(asked)], [False, None, 15], "no default levels from another Claude")
 print("ok")'
 
 section "a launch"
@@ -160,6 +249,35 @@ if "-m gpt-6-sol -c model_reasoning_effort=max" not in line:
     raise SystemExit("a resumed thread lost its level: " + line)
 same([claude("claude-opus-4-8", level).partition("--effort ")[2] for level in ("max", None, "x; rm")], ["max", "", ""], "a Claude model that is not listed")
 settings.set_effort(None)
+defaults = {"": "low", "opus": "max", "claude-opus-5-5": "x; rm", "haiku": "low"}
+efforts.remember_claude(["claude", 1], CLAUDE, defaults)
+(agents.CODEX_HOME / "config.toml").write_text("model_reasoning_effort = \"high\"\n")
+agents.forget()
+sent = lambda line: (line.partition("--effort ")[2] or line.partition("model_reasoning_effort=")[2]).split(" ")[0]
+same([sent(line) for line in (claude("opus", None), claude(None, None), claude("opus", "low"), codex("codex:gpt-6-terra", None), codex("codex:gpt-6-terra", "low"))],
+    ["max", "low", "low", "high", "low"], "with nothing set the level the picker names is sent, and a pick still wins")
+same([sent(line) for line in (claude("claude-opus-5-5", None), claude("haiku", None), claude("opus", efforts.OWN), codex("codex:gpt-6-luna", None))],
+    [""] * 4, "a default the model does not take, or a pick of the agent default, sends none")
+same([picks("codex:gpt-6-terra", level)[1] for level in (None, "")], [None, ""], "a resumed thread is not sent the default")
+transcript = launching._conversation_path(tree, "cid-7")
+transcript.parent.mkdir(parents=True)
+transcript.write_text("{}")
+workflow.set_claude_id("7", "main", "cid-7")
+class Started:
+    def launch(self, *args, **kwargs): return kwargs
+def views(effort, resume):
+    launch = launching.Launch("7", "main", agents.CLAUDE, tree, "cid-7", resume, "opus", effort)
+    return [sent(launching._terminal_line(launch)), launching.launch_driver(Started(), launch)["effort"] or ""]
+moved = lambda effort: sent(moving.move_command(sessions.Session("rocket-pr-7", "7", "main", 1.0), tree, tree, "opus", effort)[0])
+same([views(None, False), views(None, True), moved(None)], [["max"] * 2, [""] * 2, ""], "only a new Claude conversation is sent the model default")
+same([views("low", True), moved("low")], [["low"] * 2, "low"], "a resumed Claude conversation keeps its level")
+settings.set_effort("high")
+same([views(None, True), moved(None)], [["high"] * 2, "high"], "a resumed Claude conversation with no level takes the board default")
+same(sent(claude("opus", None)), "high", "the board default wins over the model default")
+same(picks("codex:gpt-6-terra", efforts.OWN)[1], "", "a resumed thread put back on the agent default takes no board default")
+settings.set_effort(None)
+efforts.remember_claude(["claude", 1], CLAUDE)
+agents.forget()
 flags = lambda text: [flag in " " + text for flag in (" -m ", "reasoning_effort")]
 unnamed = "model = \"x; rm\"\n"
 for config, want in (("", "-m gpt-6-luna"), ("model = \"gpt-6-terra\"\n", "-m gpt-6-terra"),

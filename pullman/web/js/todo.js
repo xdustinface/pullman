@@ -34,6 +34,17 @@ function modelEfforts(id, state = STATE) {
   return ((state && state.settings && state.settings.efforts) || {})[id || ""] || [];
 }
 
+/* The effort level model `id` runs at when neither a pick nor the board names one, or null while
+   its agent has not told. */
+function modelDefaultEffort(id, state = STATE) {
+  return ((state && state.settings && state.settings.effort_defaults) || {})[id || ""] || null;
+}
+
+/* What an effort list calls its first option, which leaves the level to the default `level`. */
+function defaultEffortLabel(level) {
+  return withEffort("Default", level);
+}
+
 /* Whether model `id` is listed without the effort `level`. False for a model its agent has not
    listed, since nothing is known about its levels. */
 function modelLacksEffort(id, level, state = STATE) {
@@ -51,25 +62,25 @@ function withEffort(name, level) {
 }
 
 /* Fills the effort list `id` with `levels`, with `pick` chosen when it is one of them. The first
-   option names `standard`, the default level, where the model takes it. A model without levels
-   hides the list's chip. */
+   option names `standard`, the level that applies without a pick. A model without levels hides
+   the list's chip. */
 function drawEffort(id, levels, pick, standard = null) {
   const sel = el(id), level = levels.includes(pick) ? pick : "";
   // No option is marked `selected`, since a browser reads that back as `selected=""`. The markup
   // would never match and each redraw would replace an open list.
-  const wanted = effortOptions(levels, null, levels.includes(standard) ? `Default · ${effortLabel(standard)}` : "Default effort");
+  const wanted = effortOptions(levels, null, defaultEffortLabel(standard));
   if (sel.innerHTML !== wanted) sel.innerHTML = wanted;
   if (sel.value !== level) sel.value = level;
   el(`${id}-chip`).hidden = !levels.length;
 }
 
 /* Fills the effort list `id` for a session that would start on `model`. A `pick` stays in the list
-   while the model is not listed, so it can be seen and cleared. The board's default level never
-   applies to such a model. */
+   while the model is not listed, so it can be seen and cleared. The board's default level
+   `standard` applies where the model takes it, else the model's own does. */
 function drawStartEffort(id, model, pick, standard, state = STATE) {
   const levels = modelEfforts(model, state);
   if (pick && !levels.length && !modelLacksEffort(model, pick, state)) drawEffort(id, [pick], pick);
-  else drawEffort(id, levels, pick, standard);
+  else drawEffort(id, levels, pick, levels.includes(standard) ? standard : modelDefaultEffort(model, state));
 }
 
 /* The options of an effort list. The first one, `emptyLabel`, leaves the level to the default. */

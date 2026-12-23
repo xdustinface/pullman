@@ -1,0 +1,1 @@
+- 2026-12-22, no mockups. Release builds were missing from Artifacts. The owner approved a stable folder per task or PR session and an expandable folder view. It uses the file tree from Files changed, keeps bundles together, and offers Reveal folder on desktops or Show path in a browser. Existing uploads and reply links stay alongside it.

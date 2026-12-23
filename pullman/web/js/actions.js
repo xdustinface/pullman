@@ -238,7 +238,7 @@ async function pressPRButton(id) {
 }
 
 document.addEventListener("click", ev => {
-  if (openMention(ev) || boardLinkClick(ev)) return;
+  if (openMention(ev) || otherRepoClick(ev) || boardLinkClick(ev)) return;
   if (textClick(ev)) return;
   const deck = ev.target.closest("[data-deck]");
   if (deck) { showBoard(); showDeck(deck.dataset.deck); return; }

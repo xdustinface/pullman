@@ -212,12 +212,16 @@ class WorkflowRun:
             "phases": CONVERGE_PHASES if converge else self.phases,
         }
         if not converge:
-            return {**fields, "steps": self._steps(agents, {})}
+            return {**fields, "steps": self._steps(agents, {}, {})}
         read = Converge(agents, self.ended is not None, self.args)
         cap = _number(self.args.get("cycleCap")) or CONVERGE_BUDGET
         fields["bot"] = bool(self.args.get("reviewBot"))
         fields["budget"] = cap + _number(self.args.get("approvedCycles"))
-        return {**fields, "steps": self._steps(agents, read.said), "findings": read.findings}
+        return {
+            **fields,
+            "steps": self._steps(agents, read.said, read.why),
+            "findings": read.findings,
+        }
 
     def _file(self) -> Path:
         # `<session>/subagents/workflows/<run>` holds the agents, `<session>/workflows` the runs.
@@ -273,8 +277,11 @@ class WorkflowRun:
             agent["cycle"] = cycle
         return agents
 
-    def _steps(self, agents: list[dict], said: dict) -> list[dict]:
-        """Returns one entry per cycle and phase. `said` has the words for what each came to."""
+    def _steps(self, agents: list[dict], said: dict, why: dict) -> list[dict]:
+        """Returns one entry per cycle and phase.
+
+        `said` has the words for what each came to, and `why` the reasons it did not pass.
+        """
         groups: dict[tuple[int, str], list[dict]] = {}
         for agent in agents:
             groups.setdefault((agent["cycle"], agent["phase"]), []).append(agent)
@@ -305,6 +312,7 @@ class WorkflowRun:
                     "seconds": self._seconds(mine),
                     "result": result if state == "done" else "",
                     "hold": hold and state == "done",
+                    "why": why.get((cycle, phase), []) if state == "done" else [],
                 }
             )
         return steps
@@ -371,7 +379,7 @@ class Converge:
 
     `agents` are the run's agents with their cycle and answer, `args` the script's arguments.
     `said` maps a cycle and phase to `(words, hold)`, where `hold` marks a result that sends the
-    branch back for another fix.
+    branch back for another fix. `why` maps the same key to the reasons a gate gave for not passing.
     """
 
     def __init__(self, agents: list[dict], ended: bool, args: dict):
@@ -384,6 +392,7 @@ class Converge:
         self.decided = [str(asked.get(_norm(k)) or k) for k in _dict(args.get("decisions"))]
         self.findings: list[dict] = []
         self.said: dict[tuple[int, str], tuple[str, bool]] = {}
+        self.why: dict[tuple[int, str], list[str]] = {}
         self._keys: dict[str, dict] = {}
         # The GitHub id of each review bot's item, which the fixer knows it by, by finding id.
         self._github: dict[str, str] = {}
@@ -586,6 +595,9 @@ class Converge:
                     else "Failed",
                     True,
                 )
+                failures = [f for f in _strings(gate.get("failures")) if f.strip()]
+                reasons = failures or [str(gate.get("summary") or "")]
+                self.why[cycle, "Gate"] = [_cut(r, TEXT_MAX) for r in reasons if r.strip()]
             self._fix(cycle, [], agents, "fix:gate:", False)
 
     def _fix(

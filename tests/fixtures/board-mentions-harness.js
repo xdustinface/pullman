@@ -223,7 +223,7 @@ fetchWithin = async url => {
   const open = () => !pop.hidden;
   const text = () => pop.innerHTML.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
   let cards = { "up/x#1": { state: "open", repo: "Up/X", title: "fix: `a` <img src=x> [l](https://e.test)", opening: "Says <code>b</code>.",
-    event: "opened", at: now() - 7200, labels: ["<i>"], additions: 1200, deletions: 3, check_list: [{ state: "passed" }, { state: "running" }],
+    event: "opened", at: now() - 7200, labels: ["<i>"], head: "ann:fix/`a`<b>", base: "main", additions: 1200, deletions: 3, check_list: [{ state: "passed" }, { state: "running" }],
     author: "ann", bot: false, avatars: { ann: "https://avatars.githubusercontent.com/u/1" } } };
   let waiting = [], hold = false;
   fetchWithin = async url => {
@@ -245,7 +245,7 @@ fetchWithin = async url => {
   await hover(one);
   check("resting on a mention opens the popup", [open(), asked], [true, ["up/x#1"]]);
   check("it says what the mention is about", text(),
-    "Open pull request Up/X#1 fix: a &lt;img src=x&gt; [l](https://e.test) Says b . A ann opened 2h ago +1,200 −3 1/2 checks &lt;i&gt;");
+    "Open pull request Up/X#1 fix: a &lt;img src=x&gt; [l](https://e.test) ann:fix/`a`&lt;b&gt; → main Says b . A ann opened 2h ago +1,200 −3 1/2 checks &lt;i&gt;");
   check("and holds no link, and no picture but the author's", [/<a\b/.test(pop.innerHTML), pop.innerHTML.match(/<img[^>]*>/g)],
     [false, ['<img src="https://avatars.githubusercontent.com/u/1" alt="">']]);
   check("the icon learns the status too", refState("up/x#1"), "open");
@@ -332,7 +332,7 @@ fetchWithin = async url => {
   asked = [];
   hold = true;
   cards["up/x#2"] = { ...cards["up/x#1"], title: "second" };
-  cards["up/x#3"] = { ...cards["up/x#1"], title: "third", author: "renovate", bot: true, avatars: {} };
+  cards["up/x#3"] = { ...cards["up/x#1"], title: "third", author: "renovate", bot: true, avatars: {}, head: undefined, base: undefined };
   await hover(mention("up/x#2"));
   check("until the answer it says GitHub is asked", /Asking GitHub/.test(pop.innerHTML), true);
   await hover(mention("up/x#3"));
@@ -342,6 +342,7 @@ fetchWithin = async url => {
   waiting.shift()();
   await settled();
   check("whose own answer does", text().includes("third"), true);
+  check("a card without branches draws no line for them", /→|undefined/.test(text()), false);
   check("a bot author is marked as one", /R renovate bot opened/.test(text()), true);
   hold = false;
 
@@ -364,7 +365,7 @@ fetchWithin = async url => {
   STATE.pulls.push({ number: 98, state: "MERGED" });
   cards["acme/rocket#98"] = { ...good["up/x#1"], repo: "Acme/rocket" };
   await hover(mention("acme/rocket#98"));
-  check("the board's own status wins, and a merged one lists no checks", /^Merged pull request rocket#98 .*−3 &lt;i&gt;$/.test(text()), true);
+  check("the board's own status wins, and a merged one lists no checks", /^Merged pull request rocket#98 .* → main .*−3 &lt;i&gt;$/.test(text()), true);
   hideRefCard();
 
   // -- where a pull request stands, across the popup's top ----------------------------------

@@ -11,14 +11,15 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import agents, conversations, opened_prs
+from . import agents, conversations, opened_prs, session_outputs
 
 # Only uploads in prompts and deliberate links to deliverables in replies. Paths in
 # commands, tool output, and lists of edited source files would swamp both.
 _DROP = re.compile(r"""(?:^|[\s'"`(])((?:~?/)[^\s'"`<>]*?/drops/\d+-[0-9a-f]{8}/[\w.-]*\w)""")
 _LINK = re.compile(r"\]\(<?(?:file://(?:localhost)?)?((?:~/|/(?!/))[^<>\n)]+)>?\)")
 _OUTPUT = re.compile(
-    r"\.(?:md|html?|pdf|txt|log|csv|xlsx?|docx?|pptx?|zip|tar|gz|png|jpe?g|gif|webp|svg|mp4|mov)$",
+    r"\.(?:md|html?|pdf|txt|log|csv|xlsx?|docx?|pptx?|zip|tar|gz|png|jpe?g|gif|webp|svg|mp4|mov|"
+    r"apk|aab|ipa|xcarchive|app|dmg|pkg|exe|msi|appimage|deb|rpm|sig|sha256)$",
     re.I,
 )
 
@@ -52,7 +53,7 @@ class _Index:
             paths = [unquote(p.split("#", 1)[0]) for p in _LINK.findall(text)]
             paths = [p for p in paths if _OUTPUT.search(p)]
         for path in paths:
-            if len(path) <= 4096 and path.isprintable():
+            if len(path) <= 4096 and not session_outputs.has_control_character(path):
                 self.paths.append((self.turn, path, role))
 
 

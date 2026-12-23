@@ -12,6 +12,7 @@ import collections
 import contextlib
 import functools
 import html
+import itertools
 import json
 import os
 import re
@@ -22,6 +23,7 @@ import sys
 import threading
 import time
 import uuid
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from . import agents, config, conversations, efforts, restart, settings, todos
@@ -212,12 +214,17 @@ def efforts_of(info: dict) -> dict[str, list[str]]:
     for model in info.get("models") or ():
         if not isinstance(model, dict):
             continue
-        value = model.get("value")
         listed = efforts.levels(model.get("supportedEffortLevels"))
-        for name in ("" if value == "default" else value, model.get("resolvedModel")):
-            if isinstance(name, str):
-                found.setdefault(name, listed)
+        for name in _model_names(model):
+            found.setdefault(name, listed)
     return found
+
+
+def _model_names(model: dict) -> list[str]:
+    """Returns the board's names for a model Claude lists, as `efforts_of` uses them."""
+    value = model.get("value")
+    names = ("" if value == "default" else value, model.get("resolvedModel"))
+    return [name for name in names if isinstance(name, str)]
 
 
 def _offered(commands, kinds: dict[str, str]) -> list[dict]:
@@ -1399,43 +1406,103 @@ def _answer(request: dict, decision: str, answers: dict | None) -> dict:
 
 def list_models(claude: list[str], timeout: float = START_TIMEOUT) -> list[dict]:
     """Returns the models Claude offers, asked without a conversation."""
-    return _models(_ask_info(claude, timeout))
+    with _asking(claude, timeout) as ask:
+        return _models(ask({"subtype": "initialize", "hooks": None}))
 
 
-def list_efforts(claude: list[str], timeout: float = START_TIMEOUT) -> dict[str, list[str]]:
-    """Returns the effort levels of each model Claude offers, asked without a conversation."""
-    return efforts_of(_ask_info(claude, timeout))
+def list_efforts(
+    claude: list[str], timeout: float = START_TIMEOUT
+) -> tuple[dict[str, list[str]], dict[str, str] | None]:
+    """Returns the effort levels of each model Claude offers, and the one each runs at by itself.
+
+    Asked without a conversation. A model whose own level Claude does not tell is left out of the
+    second, which is None when Claude stopped answering before it was complete.
+    """
+    with _asking(claude, timeout) as ask:
+        info = ask({"subtype": "initialize", "hooks": None})
+        listed = efforts_of(info)
+        try:
+            return listed, _default_efforts(ask, info)
+        except AgentError:
+            return listed, None
 
 
-def _ask_info(claude: list[str], timeout: float) -> dict:
-    """Starts Claude only for its answer to `initialize`, saving no conversation."""
+def _default_efforts(ask: Callable[[dict], dict], info: dict) -> dict[str, str]:
+    """Switches Claude to each model of its `initialize` answer and reads the level it applies.
+
+    The model decides that level together with the user's settings, so neither tells it alone.
+    The empty name holds the level of the model the user's settings pick, which a launch without
+    `--model` runs. The `default` entry can be another model.
+    """
+
+    def level() -> str | None:
+        try:
+            applied = ask({"subtype": "get_settings"}).get("applied")
+        except _RefusedError:
+            return None
+        named = efforts.levels([applied.get("effort")]) if isinstance(applied, dict) else []
+        return named[0] if named else None
+
+    # Claude is on the model the user's settings pick only until the first `set_model`.
+    own = level()
+    found = {"": own} if own else {}
+    for model in info.get("models") or ():
+        if not isinstance(model, dict) or not efforts.levels(model.get("supportedEffortLevels")):
+            continue
+        try:
+            ask({"subtype": "set_model", "model": model.get("value")})
+        except _RefusedError:
+            continue
+        value = level()
+        for name in _model_names(model):
+            if name and value:
+                found.setdefault(name, value)
+    return found
+
+
+class _RefusedError(AgentError):
+    """Claude answered a request with an error, and still takes the next one."""
+
+
+@contextlib.contextmanager
+def _asking(claude: list[str], timeout: float) -> Iterator[Callable[[dict], dict]]:
+    """Starts Claude only to answer control requests, saving no conversation.
+
+    Yields a function that sends one request and returns its answer. All of them share `timeout`.
+    """
     proc = start_child([*claude, *STREAM_FLAGS, "--no-session-persistence"], None)
     stderr: collections.deque[str] = collections.deque(maxlen=20)
     threading.Thread(target=drain, args=(proc, stderr), daemon=True).start()
     pipe = Pipe(proc)
     deadline = time.monotonic() + timeout
-    request = {"subtype": "initialize", "hooks": None}
+    numbers = itertools.count(1)
+
+    def ask(request: dict) -> dict:
+        asked = f"pullman-models-{next(numbers)}"
+        try:
+            line = {"type": "control_request", "request_id": asked, "request": request}
+            JsonLines(pipe).send(json.dumps(line))
+            while True:
+                message = json.loads(pipe.until(b"\n", deadline))
+                if not isinstance(message, dict) or message.get("type") != "control_response":
+                    continue
+                reply = message.get("response") or {}
+                if reply.get("request_id") == asked:
+                    break
+        except TimeoutError:
+            raise AgentError("Claude did not list its models in time") from None
+        except (EOFError, OSError, ValueError):
+            raise AgentError(
+                last_words(proc, stderr, "Claude exited before listing its models")
+            ) from None
+        if reply.get("subtype") != "success":
+            raise _RefusedError(f"Claude refused to list its models: {reply.get('error')}")
+        return reply.get("response") or {}
+
     try:
-        line = {"type": "control_request", "request_id": "pullman-models", "request": request}
-        JsonLines(pipe).send(json.dumps(line))
-        while True:
-            message = json.loads(pipe.until(b"\n", deadline))
-            if not isinstance(message, dict) or message.get("type") != "control_response":
-                continue
-            reply = message.get("response") or {}
-            if reply.get("request_id") == "pullman-models":
-                break
-    except TimeoutError:
-        raise AgentError("Claude did not list its models in time") from None
-    except (EOFError, OSError, ValueError):
-        raise AgentError(
-            last_words(proc, stderr, "Claude exited before listing its models")
-        ) from None
+        yield ask
     finally:
         end_child(proc)
-    if reply.get("subtype") != "success":
-        raise AgentError(f"Claude refused to list its models: {reply.get('error')}")
-    return reply.get("response") or {}
 
 
 def _host_command() -> list[str]:

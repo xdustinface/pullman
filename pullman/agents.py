@@ -12,7 +12,9 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
+import stat
 import subprocess
 import time
 import tomllib
@@ -49,9 +51,12 @@ def account_home(value: str | os.PathLike) -> bool:
     return Path(value).is_relative_to(accounts_root() / "accounts")
 
 
-def account_words(agent: str, home: str | os.PathLike) -> list[str]:
-    """Returns the words that run `agent`'s command on the added account in `home`."""
-    return ["sh", str(SHELL_DIR / f"{agent}-account.sh"), Path(home).name]
+def account_words(agent: str, home: str | os.PathLike, script: str = "account") -> list[str]:
+    """Returns the words that run `agent`'s command on the added account in `home`.
+
+    `script` names which of the agent's scripts in `SHELL_DIR` runs it.
+    """
+    return ["sh", str(SHELL_DIR / f"{agent}-{script}.sh"), Path(home).name]
 
 
 def _own_codex_home() -> Path:
@@ -62,6 +67,11 @@ def _own_codex_home() -> Path:
 
 # Codex's own files, where `CODEX_HOME` puts them. A module global so tests can repoint it.
 CODEX_HOME = _own_codex_home()
+CODEX_SYSTEM = Path("/etc/codex")
+# The most bytes read of an agent's config, since a pull request can bring one of any size.
+CONFIG_MAX = 1024 * 1024
+# Stands for the `writable_roots` of a config the board refused to read.
+_UNREAD = object()
 
 _COMMANDS = {CLAUDE: "claude", CODEX: "codex", ANTIGRAVITY: "agy"}
 
@@ -177,6 +187,51 @@ def codex_default_effort() -> object:
     return _codex_config().get("model_reasoning_effort")
 
 
+def codex_writable_roots(home: Path, cwd: Path) -> list[str] | None:
+    """Returns the extra folders the Codex config in `home` lets its workspace sandbox write to.
+
+    Returns None when `command` selects a profile, which can hold a list of its own, or when
+    `command` or a project config for a session in `cwd` mentions `writable_roots`. Also None when
+    Codex would use the system's list, or when the board refused to read a config that may hold
+    one. A project's config beats the one in `home`, which beats the system's.
+    """
+    words = shlex.split(command(CODEX))
+    if any("writable_roots" in word or _CODEX_PROFILE_RE.match(word) for word in words):
+        return None
+    above = [cwd, *cwd.parents]
+    # Codex reads project configs from the git root down to `cwd`, or only in `cwd` outside git.
+    depth = next((n for n, path in enumerate(above) if (path / ".git").exists()), 0)
+    for path in above[: depth + 1]:
+        data = config_bytes(path / ".codex" / "config.toml")
+        # A pull request can bring this file, and parsing a small one can exhaust the memory.
+        # A mention in a comment only leaves the artifacts folder off the launch line.
+        if data is None or b"writable_roots" in data:
+            return None
+    roots = _writable_roots(home)
+    if roots is _UNREAD:
+        return None
+    if roots is None and _writable_roots(CODEX_SYSTEM) is not None:
+        return None
+    # Codex reads a relative path in its config from the folder the config is in.
+    return [
+        str(home / os.path.expanduser(root))
+        for root in (roots if isinstance(roots, list) else [])
+        if isinstance(root, str)
+    ]
+
+
+def _writable_roots(folder: Path) -> object:
+    """Returns the `writable_roots` of the Codex config in `folder`, or None when it has none.
+
+    Returns `_UNREAD` when the board refused to read that config.
+    """
+    config = _read_codex_config(folder)
+    if config is None:
+        return _UNREAD
+    table = config.get("sandbox_workspace_write")
+    return table.get("writable_roots") if isinstance(table, dict) else None
+
+
 def codex_efforts() -> dict[str, list]:
     """Returns the effort levels the catalog lists, by model value.
 
@@ -196,6 +251,37 @@ def _read_codex_efforts() -> dict[str, list]:
         ]
     own = f"{CODEX_PREFIX}{codex_default_model()}"
     return {CODEX: found[own], **found} if own in found else found
+
+
+def codex_default_efforts() -> dict[str, object]:
+    """Returns the level Codex runs each model at by itself, unchecked, by model value.
+
+    The one its config names, else the model's own. `codex` stands for Codex's default model.
+    Empty when a profile is selected, or when `command` sets a level or a model.
+    """
+    return _cached("codex_default_efforts", _read_codex_default_efforts)
+
+
+# A word of `command` that selects a profile. The value of a separate `-c` or `--config` is a word
+# of its own.
+_CODEX_PROFILE_RE = re.compile(r"-p|--profile|(-c=?|--config=)?profile\s*=")
+# A word of `command` that selects a profile or sets a level or a model.
+_CODEX_PICK_RE = re.compile(
+    _CODEX_PROFILE_RE.pattern + r"|-m|--model|(-c=?|--config=)?(model|model_reasoning_effort)\s*="
+)
+
+
+def _read_codex_default_efforts() -> dict[str, object]:
+    # A level sent by the board would replace the one a profile or `command` sets.
+    words = shlex.split(command(CODEX))
+    if _codex_config().get("profile") or any(_CODEX_PICK_RE.match(word) for word in words):
+        return {}
+    named = codex_default_effort()
+    found = {
+        CODEX_PREFIX + model["slug"]: named or model.get("default_reasoning_level")
+        for model in _catalog()
+    }
+    return {CODEX: found.get(f"{CODEX_PREFIX}{codex_default_model()}"), **found}
 
 
 def _catalog() -> list[dict]:
@@ -320,10 +406,44 @@ def codex_helper(command: str) -> bool:
 
 def _codex_config() -> dict:
     """Returns the user's own Codex config, or an empty one when it cannot be read."""
+    return _read_codex_config(CODEX_HOME) or {}
+
+
+def _read_codex_config(folder: Path) -> dict | None:
+    """Returns the Codex config in `folder`, or an empty one when it is missing or invalid.
+
+    Returns None for one that `config_bytes` refuses or that nests too deeply. Only for
+    trusted configs, because parsing a small one can exhaust the memory.
+    """
+    data = config_bytes(folder / "config.toml")
+    if data is None:
+        return None
     try:
-        return tomllib.loads((CODEX_HOME / "config.toml").read_text("utf-8"))
-    except (OSError, ValueError):
+        return tomllib.loads(data.decode("utf-8"))
+    except RecursionError:
+        return None
+    except ValueError:
         return {}
+
+
+def config_bytes(path: Path) -> bytes | None:
+    """Returns the bytes of the agent config at `path`, empty when it is missing or unreadable.
+
+    Returns None for one that is no regular file or is over `CONFIG_MAX`.
+    """
+    try:
+        # Opening a named pipe would otherwise wait for a writer.
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            with open(fd, "rb", closefd=False) as file:
+                data = file.read(CONFIG_MAX + 1)
+        finally:
+            os.close(fd)
+    except OSError:
+        return b""
+    return data if len(data) <= CONFIG_MAX else None
 
 
 def _mcp_servers() -> list[dict]:

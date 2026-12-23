@@ -114,6 +114,7 @@ class CardCfg(Cfg):
 CARD = {"__typename": "PullRequest", "state": "OPEN", "isDraft": False, "title": "feat: <b>",
         "bodyHTML": "<h2>Summary</h2><p>Says <code>a</code>.</p>", "createdAt": "2026-01-01T00:00:00Z",
         "closedAt": None, "mergedAt": None, "additions": 3, "deletions": 1,
+        "headRefName": "feat/a", "baseRefName": "main", "isCrossRepository": False, "headRepositoryOwner": {"login": "Acme"},
         "author": {"__typename": "User", "login": "ann", "avatarUrl": "https://avatars.githubusercontent.com/u/1"},
         "repository": {"nameWithOwner": "Acme/Web"}, "labels": {"nodes": [{"name": "api"}]},
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
@@ -125,7 +126,10 @@ def card(ref="acme/web#1", errors=(), **change):
     return gh.GitHubPRProvider(CardCfg()).ref_card(ref)[ref]
 
 got = card()
-print("card", {k: got[k] for k in ("state", "repo", "title", "opening", "event", "at", "labels", "additions", "deletions")})
+print("card", {k: got[k] for k in ("state", "repo", "title", "opening", "event", "at", "labels", "head", "base", "additions", "deletions")})
+print("card asks", all(name in SAW.read_text() for name in ("headRefName", "baseRefName", "isCrossRepository", "headRepositoryOwner")))
+print("card fork", card(isCrossRepository=True, headRepositoryOwner={"login": "ann"})["head"],
+      "/", card(isCrossRepository=True, headRepositoryOwner=None)["head"])
 print("card author", got["author"], got["bot"], got["avatars"])
 bot = card(author={"__typename": "Bot", "login": "renovate", "avatarUrl": "https://evil.test/a.png"})
 print("card bot", bot["author"], bot["bot"], bot["avatars"])
@@ -140,7 +144,7 @@ print("card bare", bare["opening"] == "", bare["labels"], bare["check_list"])
 says({"q0": {"issueOrPullRequest": {"__typename": "Issue", "state": "CLOSED", "stateReason": "NOT_PLANNED", "title": "t",
       "createdAt": DAY, "closedAt": DAY, "comments": {"totalCount": 2}, "author": None}}})
 got = gh.GitHubPRProvider(CardCfg()).ref_card("acme/web#2")["acme/web#2"]
-print("card issue", got["state"], got["repo"], got["event"], got["comments"], "additions" in got, got["author"], got["avatars"])
+print("card issue", got["state"], got["repo"], got["event"], got["comments"], "additions" in got, "head" in got, got["author"], got["avatars"])
 says({"q0": None}, [{"type": "NOT_FOUND", "path": ["q0"]}])
 print("card hidden", gh.GitHubPRProvider(CardCfg()).ref_card("acme/web#3"))
 SAYS.write_text("")
@@ -171,8 +175,10 @@ for name in limit login list silent; do
     expect "$name {} {}" "no usable answer ($name) caches nothing"
 done
 expect "bounded 1" "the cache is emptied once it is full"
-expect "card {'state': 'open', 'repo': 'Acme/Web', 'title': 'feat: <b>', 'opening': 'Says <code>a</code>.', 'event': 'opened', 'at': 1767225600.0, 'labels': ['api'], 'additions': 3, 'deletions': 1}" \
-    "a popup gets the title, the opening, the age, the size and the labels"
+expect "card {'state': 'open', 'repo': 'Acme/Web', 'title': 'feat: <b>', 'opening': 'Says <code>a</code>.', 'event': 'opened', 'at': 1767225600.0, 'labels': ['api'], 'head': 'feat/a', 'base': 'main', 'additions': 3, 'deletions': 1}" \
+    "a popup gets the title, the opening, the age, the size, the labels and the branches"
+expect "card asks True" "GitHub is asked for the branches"
+expect "card fork ann:feat/a / unknown fork:feat/a" "a fork's branch names its owner, or says the fork is gone"
 expect "card author ann False {'ann': 'https://avatars.githubusercontent.com/u/1'}" "and who opened it, with their picture"
 expect "card bot renovate True {}" "a bot is marked, and a picture off GitHub's hosts is dropped"
 expect "card checks [('unit', 'ci', 'passed'), ('lint', 'ci', 'failed'), ('deploy', None, 'pending')]" \
@@ -180,7 +186,7 @@ expect "card checks [('unit', 'ci', 'passed'), ('lint', 'ci', 'failed'), ('deplo
 expect "card own ['pending']" "a required check is missing only from the board's own repo"
 expect "card dates ['merged', 'closed'] 86400.0" "the age is of the merge or the close once there is one"
 expect "card bare True [] []" "a part GitHub withholds is left empty, and the rest still shows"
-expect "card issue issue_skipped acme/web closed 2 False ghost {}" "an issue has comments and no size, and a deleted author is ghost"
+expect "card issue issue_skipped acme/web closed 2 False False ghost {}" "an issue has comments, no size and no branches, and a deleted author is ghost"
 expect "card hidden {'acme/web#3': None}" "a hidden reference has no popup"
 expect "card silent {}" "which is told apart from no answer"
 rm -rf "$BIN"
@@ -242,6 +248,77 @@ elif OUT=$(page_js "$FIXTURES/board-mentions-harness.js" 2>&1); then
     echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
 else
     fail "page: $(echo "$OUT" | grep -v '^  ok' | head -12 | tr '\n' ' ')"
+fi
+
+echo
+echo "== a link to another repo =="
+
+read -r -d '' OTHER_REPO_JS <<'JS'
+setInterval = () => 0;
+const GH = "https://github" + ".com";
+STATE = { project: { repo: "acme/rocket" }, features: { github: true }, pulls: [{ number: 7 }] };
+HOST_BOARDS = makeFixture(false).host_boards.concat({ name: "rocket-copy", repo: "acme/rocket", running: true });
+let went = [];
+openRepo = (name, hash) => went.push(`${name} ${hash}`);
+openPRView = number => went.push(`here pr=${number}`);
+window.open = open = url => went.push(`browser ${url}`);
+const click = document.listeners.click.find(fn => String(fn).includes("openMention"));
+// Follows the link the page draws for `text`. "GitHub" is a click left to the browser.
+function follow(text, state, keys = {}) {
+  went = [];
+  REFS.clear();
+  const html = mdInline(text), attr = name => (new RegExp(` ${name}="([^"]*)"`).exec(html) || [])[1];
+  if (state !== undefined) REFS.set(attr("data-ref"), { state, at: 0 });
+  const a = { href: attr("href"), hash: "", dataset: { ref: attr("data-ref"), mention: attr("data-mention") }, getAttribute: attr };
+  let kept = false;
+  click({ button: 0, ...keys, preventDefault() { kept = true; }, stopPropagation() {},
+    target: { closest: sel => (sel === "a[href]" || (sel === "a[data-ref]" && a.dataset.ref)
+      || (sel === "a[data-mention]" && a.dataset.mention) ? a : null) } });
+  return kept ? went.join() : `GitHub${went.join()}`;
+}
+const print = (url, ev) => { went = []; REFS.clear(); openTranscriptLink(url, ev); return went.join(); };
+const url = path => `${GH}/acme/acme-web/${path}`;
+if (HOSTED) {
+  console.log("pr", follow("acme/acme-web#3", "open"), follow("acme/acme-web#3", "merged"));
+  console.log("issue", follow("acme/acme-web#3", "issue_open"), follow(url("pull/3"), "issue_completed"));
+  console.log("url", follow(url("pull/3")), follow(url("pull/3/")), follow(`[the fix](${url("pull/3")})`));
+  console.log("names", follow("Lumen-Labs/Rocket#4", "draft"));
+  console.log("stopped", follow("tinker/sandbox#5", "open"));
+  console.log("unknown", follow("acme/acme-web#3"), follow("acme/acme-web#3", null));
+  console.log("no board", follow("acme/old-site#3", "open"), follow("acme/nowhere#3", "open"));
+  console.log("part", ["#issuecomment-1", "#discussion_r1", "/files"].map(part => follow(url(`pull/3${part}`), "open")).join(" "));
+  console.log("keys", [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]
+    .map(keys => follow("acme/acme-web#3", "open", keys)).join(" "));
+  console.log("own", follow("acme/rocket#7"), follow(`${GH}/acme/rocket/pull/70`), print(`${GH}/acme/rocket/pull/70`));
+  console.log("printed", print(url("pull/3")), print(url("issues/3")));
+  console.log("printed keys", [{}, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true },
+    { button: 1 }, { button: 2 }]
+    .map(keys => print(url("pull/3"), keys)).join(" "));
+  console.log("printed out", print(url("pull/3/files")), print(`${GH}/acme/old-site/pull/3`), print("javascript:alert(1)") || "-");
+} else {
+  console.log("alone", follow("acme/acme-web#3", "open"), print(url("pull/3")));
+}
+JS
+if ! command -v node >/dev/null 2>&1; then
+    skip "node is not installed, so the page cannot be driven"
+else
+    out=$(printf '%s' "$OTHER_REPO_JS" | page_js - --search 'b/rocket/' 2>&1)
+    WEB="https://github.com/acme/acme-web"
+    expect "pr acme-web pr=3 acme-web pr=3" "a pull request opens in its repo's board"
+    expect "issue acme-web issue=3 acme-web issue=3" "so does an issue, whatever its address says"
+    expect "url acme-web pr=3 acme-web pr=3 acme-web pr=3" "a pull request's address is enough without a status"
+    expect "names rocket-lumen pr=4" "the board is found by its repo on GitHub, not by its name"
+    expect "stopped sandbox pr=5" "a stopped board is opened too"
+    expect "unknown GitHub GitHub" "a mention not known to be either goes to GitHub"
+    expect "no board GitHub GitHub" "so does one of a repo hidden from the bar or without a board"
+    expect "part GitHub GitHub GitHub" "and a link to a comment or a page under it"
+    expect "keys GitHub GitHub GitHub GitHub GitHub" "and a click asking for a new tab"
+    expect "own here pr=7 GitHub browser https://github.com/acme/rocket/pull/70" "this repo's own links never open its other board"
+    expect "printed acme-web pr=3 acme-web issue=3" "a link in a terminal opens there as its address says"
+    expect "printed keys acme-web pr=3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3" "a modifier key or another button on one goes to the browser"
+    expect "printed out browser $WEB/pull/3/files browser https://github.com/acme/old-site/pull/3 -" "any other goes to the browser"
+    out=$(printf '%s' "$OTHER_REPO_JS" | page_js - 2>&1)
+    expect "alone GitHub browser $WEB/pull/3" "a board without the host leaves them all to GitHub"
 fi
 
 finish

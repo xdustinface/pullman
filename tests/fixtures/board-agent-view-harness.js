@@ -1620,10 +1620,15 @@ agentAct("model", { value: "m2" });
 check("the model picker sends set_model", JSON.stringify(sent.pop()) === '{"command":"set_model","model":"m2"}');
 check("a model with no known levels shows no effort", el("agv-effort-chip").hidden === true);
 const withoutLevels = STATE.settings;
-STATE.settings = { ...withoutLevels, efforts: { m1: ["low", "ultra"], m2: ["low", "high"], codex: ["low"] } };
+STATE.settings = { ...withoutLevels, efforts: { m1: ["low", "ultra"], m2: ["low", "high"], codex: ["low"] },
+  effort: "low", effort_defaults: { m2: "high" } };
 agentRender();
-check("the effort list holds the levels of the session's model", !el("agv-effort-chip").hidden
-  && text(el("agv-effort").innerHTML) === "Default effort Low High", el("agv-effort").innerHTML);
+check("the effort list holds the levels of the session's model and names no default level", !el("agv-effort-chip").hidden
+  && text(el("agv-effort").innerHTML) === "Default Low High", el("agv-effort").innerHTML);
+v.agent = "claude";
+agentRender();
+check("nor does it for a Claude session", text(el("agv-effort").innerHTML) === "Default Low High", el("agv-effort").innerHTML);
+v.agent = "codex";
 agentAct("effort", { value: "high" });
 check("the effort picker sends set_effort", JSON.stringify(sent.pop()) === '{"command":"set_effort","effort":"high"}');
 AGENT_SESSIONS = { [v.session]: { commands: ["set_model"] } };
@@ -1872,15 +1877,18 @@ const tasksTurn = [
 ];
 const listed = [{ item: "ba", kind: "agent", title: "Masternode list sync", started: 1004 }, { item: "bc", kind: "command", title: "Run the suite", started: 1006 }];
 v = mount("claude", tasksTurn);
-check("nothing in the background shows no count", !el("agv-note").innerHTML.includes("agtaskpill") && el("agv-tasks").hidden, el("agv-note").innerHTML);
-agentEvents([E("tasks", { tasks: listed })]);
-check("the status line counts what runs in the background", text(el("agv-note").innerHTML).includes("idle Ready for a message 1 agent and 1 command in the background"), text(el("agv-note").innerHTML));
-check("the turn that started them says so under its answer", text(open()).endsWith("Both are running in the background. › The whole turn · 3 tools · 8.0s 1 agent and 1 command still working"), text(open()));
-check("the list stays shut until the count is pressed", el("agv-tasks").hidden, el("agv-tasks").innerHTML);
-agentAct("tasks");
 const tasksBox = () => el("agv-tasks").innerHTML;
-check("the count opens one row per task with its kind, turn and step",
-  !el("agv-tasks").hidden && text(tasksBox()).includes("Masternode list sync agent · Turn 1 · 1 step")
+const tasksFolded = () => !el("agv-tasks").hidden && tasksBox().includes('aria-expanded="false"') && !/class="agtask"|data-agact="task-stop"/.test(tasksBox());
+check("nothing in the background shows no line", el("agv-tasks").hidden, tasksBox());
+agentEvents([E("tasks", { tasks: listed })]);
+check("one line counts what runs in the background and names it, with how long the longest has run",
+  /1 agent and 1 command in the background Masternode list sync · Run the suite longest \S+/.test(text(tasksBox())), text(tasksBox()));
+check("the status line leaves the count to that line", text(el("agv-note").innerHTML).trim() === "idle Ready for a message", text(el("agv-note").innerHTML));
+check("the turn that started them says so under its answer", text(open()).endsWith("Both are running in the background. › The whole turn · 3 tools · 8.0s 1 agent and 1 command still working"), text(open()));
+check("the list stays folded until the line is pressed", tasksFolded(), tasksBox());
+agentAct("tasks");
+check("the line opens one row per task with its kind, turn and step",
+  tasksBox().includes('aria-expanded="true"') && text(tasksBox()).includes("1 agent and 1 command in the background") && text(tasksBox()).includes("Masternode list sync agent · Turn 1 · 1 step")
   && text(tasksBox()).includes("Read mnlist.rs") && text(tasksBox()).includes("Run the suite command · Turn 1") && text(tasksBox()).includes("cargo test --workspace"), text(tasksBox()));
 agentAct("task-stop", { item: "ba" });
 check("the first Stop asks again rather than stopping", !sent.length && text(tasksBox()).includes("Stop it"), sent);
@@ -1901,18 +1909,57 @@ check("the turn that started them still says how many work once a newer turn fol
 check("the open turn says nothing of them", !text(open()).includes("still working"), text(open()));
 agentAct("task-show", { item: "ba" });
 check("a task's name opens its turn down to the call that started it",
-  el("agv-tasks").hidden && /data-key="b1" data-open="1"/.test(past()) && past().includes('data-key="ba"'), past());
+  tasksFolded() && /data-key="b1" data-open="1"/.test(past()) && past().includes('data-key="ba"'), past());
 check("a subagent still listed reads as working, with the step it is on",
   /class="ckspin"[^>]*><\/svg><span class="t">Check the masternode list sync<\/span><span class="agnow"><span>Read<\/span><span class="t">mnlist.rs/.test(past()), past());
 check("a command still listed reads as running in the background", text(past()).includes("Ran cargo test --workspace in the background"), text(past()));
 agentEvents([E("tasks", { tasks: [listed[1]] })]);
-check("a task that ended leaves the count and its turn's line", text(el("agv-note").innerHTML).includes("1 command in the background")
-  && text(past()).includes("1 command still working"), text(el("agv-note").innerHTML));
+check("a task that ended leaves the line and its turn's line, and the last one shows what it runs",
+  text(tasksBox()).includes("1 command in the background Run the suite cargo test --workspace") && !text(tasksBox()).includes("Masternode")
+  && text(past()).includes("1 command still working"), text(tasksBox()));
 agentAct("tasks");
+agentEvents([E("tasks", { tasks: listed })]);
+check("an open list stays open as its tasks change", tasksBox().includes('aria-expanded="true"') && text(tasksBox()).includes("Masternode list sync agent"), text(tasksBox()));
 agentEvents([E("tasks", { tasks: [] })]);
-check("once nothing runs the count and the list go", !el("agv-note").innerHTML.includes("agtaskpill") && el("agv-tasks").hidden && !text(past()).includes("still working"), el("agv-note").innerHTML);
-agentEvents([E("tasks", { tasks: listed }), E("state", { state: "exited" })]);
-check("tasks end with the agent's process", !el("agv-note").innerHTML.includes("agtaskpill"), el("agv-note").innerHTML);
+check("once nothing runs the line and the list go", el("agv-tasks").hidden && !text(past()).includes("still working"), tasksBox());
+agentEvents([E("tasks", { tasks: [{ item: "ba", kind: "agent", title: "", started: 1004 }, { item: null, kind: "command", title: "", started: null }, { item: null, kind: "task", title: "<img src=x>", started: null }] })]);
+check("new tasks arrive folded, an untitled one goes by its call or its kind, and a title is escaped",
+  tasksFolded() && tasksBox().includes("Check the masternode list sync · Command · &lt;img src=x&gt;"), tasksBox());
+agentEvents([E("turn.start", { turn: "b3" }), E("tool.start", { turn: "b3", item: "bd", kind: "command", title: "cd /w/tree && npm test" }),
+  E("tool.end", { turn: "b3", item: "bd", kind: "command", title: "cd /w/tree && npm test", status: "completed", exit_code: 0 }), E("turn.end", { turn: "b3", status: "completed" })]);
+const foldedAndOpen = task => {
+  agentEvents([E("tasks", { tasks: [task] })]);
+  const folded = text(tasksBox());
+  agentAct("tasks");
+  const opened = text(tasksBox());
+  agentAct("tasks");
+  return [folded, opened];
+};
+const inTree = foldedAndOpen({ item: "bd", kind: "command", title: "Run the page tests", started: 1010 });
+check("a background command is shown without the `cd` it starts with, folded and open",
+  inTree.every(line => line.includes("Run the page tests") && line.includes("npm test") && !line.includes("cd /w")), inTree);
+for (const [item, command] of [["bc", "cargo test --workspace"], ["bd", "npm test"]]) {
+  const untitled = foldedAndOpen({ item, kind: "command", title: "", started: 1010 });
+  check(`an untitled command shows \`${command}\` once, folded and open`, untitled.every(line => line.split(command).length === 2 && !line.includes("cd /w")), untitled);
+}
+{
+  const patch = patchHTML;
+  let patched = [];
+  patchHTML = (box, html) => { patched.push(box.id); patch(box, html); };
+  const redraw = task => {
+    patched = [];
+    agentEvents([E("tasks", { tasks: [task] })]);
+    return patched.includes("agv-tasks");
+  };
+  const folded = redraw(listed[0]);
+  agentAct("tasks");
+  const opened = redraw(listed[1]);
+  agentAct("tasks");
+  patchHTML = patch;
+  check("a redraw patches the line in place, so it keeps the keyboard focus", folded && opened, { folded, opened });
+}
+agentEvents([E("state", { state: "exited" })]);
+check("tasks end with the agent's process", el("agv-tasks").hidden, tasksBox());
 check("words for several kinds", agentTaskWords([{ kind: "agent" }, { kind: "agent" }, { kind: "command" }, { kind: "monitor" }]) === "2 agents, 1 command and 1 task",
   agentTaskWords([{ kind: "agent" }, { kind: "agent" }, { kind: "command" }, { kind: "monitor" }]));
 
@@ -2319,6 +2366,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     ["turn.end", { turn: "t1", status: "completed" }], ["state", { state: "exited" }]];
   SEQ = 0;
   STATE.settings.efforts = { opus: ["low", "high"], "claude-opus-5-5": ["low", "high"], haiku: ["low"], codex: ["low", "ultra"] };
+  STATE.settings.effort_defaults = { opus: "low", haiku: "low" };
   Object.assign(STATE.settings, { model: "opus", effort: "high" });
   const levels = id => (el(`${id}-chip`).hidden ? "hidden" : `${text(el(id).innerHTML)} = ${el(id).value || "none"}`);
   saved = { agent: "claude", session: "rocket-pr-431", model: "claude-opus-5-5", effort: "high", mode: {}, events: told.map(([type, f]) => E(type, f)) };
@@ -2333,7 +2381,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("an old conversation shows in full, marked as not running",
     text(open()).includes("The timer starts too late.") && note().startsWith("not running Last written 1d") && note().includes("New conversation"), [note(), text(open())]);
   check("its composer says sending brings the agent back", box.placeholder === "Continue the conversation. Sending brings Claude back.", box.placeholder);
-  check("it shows the effort it ran at", levels("agv-effort") === "Default effort Low High = high", levels("agv-effort"));
+  check("it shows the effort it ran at", levels("agv-effort") === "Default Low High = high", levels("agv-effort"));
   agentAct("effort", { value: "low" });
   agentAct("mode", { value: "acceptEdits" });
   box.value = "go on";
@@ -2350,6 +2398,17 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("the session's own view takes over and shows the message once", !AGENT_VIEW.rest && text(stack()).includes("Once Claude runs ↳ go on") && times() === 1, [text(open()), text(stack())]);
   agentEvents([E("turn.start", { turn: "t2" }), E("message", { turn: "t2", item: "u2", role: "user", text: "go on" })]);
   check("then as its turn's prompt", !text(stack()).includes("Once Claude runs") && AGENT_VIEW.m.turns.at(-1).prompt.text === "go on", text(stack()));
+
+  const recorded = saved;
+  saved = { ...recorded, model: "opus", effort: null };
+  await shut();
+  check("a saved conversation without a recorded effort names no level", levels("agv-effort") === "Default Low High = none", levels("agv-effort"));
+  agentAct("model", { value: "haiku" });
+  check("nor does it on another model", levels("agv-effort") === "Default Low = none", levels("agv-effort"));
+  agentAct("effort", { value: "low" });
+  agentAct("effort", { value: "" });
+  check("nor once a pick is cleared", levels("agv-effort") === "Default Low = none", levels("agv-effort"));
+  saved = recorded;
 
   review = { modes, resumable: { main: 260000, converge: 90000 } };
   reply = { error: "the worktree is busy" };
@@ -2369,7 +2428,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   agentAct("send");
   await settled();
   check("a model without the effort it ran at asks for the default one", started.model === "haiku" && started.effort === ""
-    && levels("agv-effort") === "Default effort Low = none", [started, levels("agv-effort")]);
+    && levels("agv-effort") === "Default Low = none", [started, levels("agv-effort")]);
   check("a refused start gives the message back", box.value === "go on" && note().startsWith("not running") && !text(open()).includes("go on"), [box.value, note()]);
 
   agentAct("rest-new");
@@ -2422,11 +2481,11 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   said.length = 0;
   toast = message => said.push(message);
   agentAct("model", { value: "fable" });
-  check("a model that is not listed keeps the level picked and shows it", levels("agv-effort") === "Default effort High = high" && !said.length, [levels("agv-effort"), said]);
+  check("a model that is not listed keeps the level picked and shows it", levels("agv-effort") === "Default High = high" && !said.length, [levels("agv-effort"), said]);
   agentAct("model", { value: "codex" });
   toast = toastBefore;
   check("picking a Codex model makes it Codex's view", AGENT_VIEW.agent === "codex" && note().includes("Sending starts Codex"), note());
-  check("and drops the level Codex lacks and says so", levels("agv-effort") === "Default effort Low Ultra = none" && said.length === 1 && said[0].includes("has no High effort"), [levels("agv-effort"), said]);
+  check("and drops the level Codex lacks and says so", levels("agv-effort") === "Default Low Ultra = none" && said.length === 1 && said[0].includes("has no High effort"), [levels("agv-effort"), said]);
   agentAct("effort", { value: "ultra" });
   box.value = "have a look";
   agentAct("send");
@@ -2539,7 +2598,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     picker.options[0].textContent === "Default" && el("start-word").textContent === "Start Claude", picker.options);
   pick("codex");
   check("a Codex model renames the card's button", el("start-word").textContent === "Start Codex" && el("start-cmd-name").textContent === "$check", el("start-word").textContent);
-  check("the card offers that model's levels", levels("start-effort") === "Default effort Low Ultra = none", levels("start-effort"));
+  check("the card offers that model's levels", levels("start-effort") === "Default Low Ultra = none", levels("start-effort"));
   el("start-effort").dispatchEvent({ type: "change", target: { value: "ultra" } });
   first.value = "";
   el("start-cmd-x").click();

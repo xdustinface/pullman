@@ -325,6 +325,9 @@ is_issue, refuse, count = False, "", len(calls)
 check("a pull request's number is never closed",
       refused(lambda: p.set_state("2", "completed")) is not None and len(calls) == count + 1, calls[count:])
 one.clear()
+one["__typename"] = "PullRequest"
+check("a pull request's number says it is one, and is not kept", p.issue("2") == {"is_pull": True} and "2" not in p._issues)
+one.clear()
 check("a number that is no issue answers nothing", p.issue("2") is None)
 sys.exit(failed)
 PYSRC

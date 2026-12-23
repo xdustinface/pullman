@@ -421,10 +421,10 @@ def relaunched():
 if picked() != [None, None] or relaunched() != ("codex:gpt-6-terra", "low"):
     raise SystemExit("a model and effort nobody switched to count as picked")
 # This is what picking both on the page leaves.
-agent_driver.save_meta("rocket-pr-7", {**agent_driver.load_meta("rocket-pr-7"), "model_picked": True, "effort_picked": True})
+agent_driver.save_meta("rocket-pr-7", {**agent_driver.load_meta("rocket-pr-7"), "model_picked": True, "effort_picked": True, "folder": "/work/saved"})
 seen = agent_driver.EventLog(agent_driver.log_path("rocket-pr-7")).seq
 driver = CodexDriver.reattach("rocket-pr-7", **argvs("resume"))
-if request("thread/resume")["params"] != {"threadId": TH, "excludeTurns": True, "cwd": "/work/rocket", "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": {**UNLOADS, "model_reasoning_effort": "high"}}:
+if request("thread/resume")["params"] != {"threadId": TH, "excludeTurns": True, "cwd": "/work/rocket", "runtimeWorkspaceRoots": ["/work/rocket", "/work/saved"], "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": {**UNLOADS, "model_reasoning_effort": "high"}}:
     raise SystemExit("resumed with " + repr(request("thread/resume")))
 if picked() != [True, True] or relaunched() != ("codex:gpt-6-luna", "high"):
     raise SystemExit("a reattach forgot the picks: " + repr((picked(), relaunched())))
@@ -679,7 +679,9 @@ driver.detach()
 print("ok")'
 
 probe "a restarted board resolves the request the last one left open, and its card names the one Codex waits on" '
+from pullman import sessions
 from pullman.drivers import Drivers
+sessions.adopt("rocket")
 lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
 at = lambda part: next(i for i, line in enumerate(lines) if part in line)
 listed, limits = at("thread/turns/list"), at("account/rateLimits/read")
@@ -1345,9 +1347,45 @@ if not gone("rocket-cl-4", pid) or settled(driver, "exited") != "exited":
 idle = ClaudeDriver("rocket-cl-9", **fake("resume"))
 if idle.models() != want or "--no-session-persistence" not in argv() or "--session-id" in argv() or agent_driver.socket_path("rocket-cl-9").exists():
     raise SystemExit("listed the models with " + repr(argv()))
-named = claude_driver.list_efforts(idle.claude)
+lines = (CLAUDE / "resume.ndjson").read_text().splitlines()[:2]
+script = home / "defaults.ndjson"
+def asking(*flags):
+    script.write_text("\n".join(lines) + "\n")
+    return fake(str(script.with_suffix("")), *flags)["claude"]
+# Past the end of its script the fake refuses every request.
+named, own = claude_driver.list_efforts(asking())
+if own:
+    raise SystemExit("a Claude that tells no default level gave " + repr(own))
 if [named.get(name) for name in ("", "opus", "claude-opus-5-5", "claude-opus-4-8", "gpt-6-luna")] != [LEVELS, LEVELS, LEVELS, [], None]:
     raise SystemExit("the levels read " + repr(named))
+# A Claude that tells the level it applies to the model it was switched to, and refuses one model.
+applied = [("default", "medium"), ("opus", "medium"), ("fable", None), ("sonnet", "x; rm"), ("haiku", "high")]
+for n, (model, level) in enumerate(applied):
+    for subtype, more, answer in (("set_model", {"model": model}, {}), ("get_settings", {}, {"applied": {"effort": level}})):
+        rid = subtype + str(n)
+        refused = model == "fable"
+        reply = {"subtype": "error", "error": "no access"} if refused else {"subtype": "success", "response": answer}
+        lines.append(json.dumps({"dir": "out", "msg": {"type": "control_request", "request_id": rid, "request": {"subtype": subtype, **more}}}))
+        lines.append(json.dumps({"dir": "in", "msg": {"type": "control_response", "response": {**reply, "request_id": rid}}}))
+        if refused:
+            break
+# Before the first switch Claude is on the model the user picked, whose level can differ from the "default" entry.
+lines[2:2] = [
+    json.dumps({"dir": "out", "msg": {"type": "control_request", "request_id": "start", "request": {"subtype": "get_settings"}}}),
+    "",
+]
+for start, mine in ((None, {}), ("low", {"": "low"})):
+    lines[3] = json.dumps({"dir": "in", "msg": {"type": "control_response", "response": {"subtype": "success", "request_id": "start", "response": {"applied": {"effort": start}}}}})
+    own = claude_driver.list_efforts(asking())[1]
+    if own != {**mine, "opus": "medium", "claude-opus-5-5": "medium", "haiku": "high", "claude-haiku-5-5": "high"}:
+        raise SystemExit("the default levels read " + repr(own) + " with the level " + repr(start) + " at the start")
+if [c["model"] for c in controls("set_model")] != [model for model, _ in applied]:
+    raise SystemExit("switched to " + repr(controls("set_model")))
+# The first model has told its level by then.
+del lines[8:]
+partway = claude_driver.list_efforts(asking("--then-die", "gone"))
+if partway != (named, None):
+    raise SystemExit("a Claude that exits partway gave " + repr(partway))
 print("ok")'
 
 probe "a resume logs the turns of the transcript the log lacks, once, as backfill before the live turn" '
@@ -2015,7 +2053,9 @@ print("ok")'
 section "the board's driver sessions"
 
 probe "a restarted board rejoins a running Claude host and a Codex thread, and reads a dead host, a stopped session and an unfinished start as exited" '
+from pullman import sessions
 from pullman.drivers import Drivers
+sessions.adopt("rocket")
 live = ClaudeDriver("rocket-cl-7", **fake("turn"))
 cid = live.open(WORK)
 live.detach()
@@ -2026,6 +2066,8 @@ dead.detach()
 os.kill(pid, 9)
 gone("rocket-cl-8", pid)
 left_by_a_board("rocket-pr-4")
+question = "rocket-ask-0123456789ab"
+left_by_a_board(question)
 unstarted = ClaudeDriver("rocket-cl-9", **fake("turn"))
 unstarted.open(WORK)
 pid = unstarted._info["pid"]
@@ -2066,6 +2108,18 @@ if joined is None or joined.conversation != cid or joined.state() != "idle" or a
 codex = board.get("rocket-pr-4")
 if codex is None or codex.state() != "idle" or codex.transport != "proxy" or request("thread/resume")["params"]["threadId"] != TH:
     raise SystemExit("did not resume the Codex thread through the daemon")
+# The records name no artifacts folder, as ones an older board saved.
+saved_in = str(pathlib.Path(os.environ["AGENT_STATE"]).resolve() / "artifacts/rocket-pr-4")
+if ["/work/rocket", saved_in] not in [p.get("runtimeWorkspaceRoots") for p in asked("thread/resume")]:
+    raise SystemExit("the rejoined thread cannot write to its folder: " + repr(asked("thread/resume")))
+if agent_driver.load_meta("rocket-pr-4").get("folder") != saved_in:
+    raise SystemExit("the next restart would lose the folder: " + repr(agent_driver.load_meta("rocket-pr-4")))
+if board.get(question) is None or "folder" in agent_driver.load_meta(question):
+    raise SystemExit("a Chat question was not rejoined, or got a folder: " + repr(agent_driver.load_meta(question)))
+board.get(question).stop()
+# Later probes share this state and list every question left in it.
+agent_driver.log_path(question).unlink()
+agent_driver.meta_path(question).unlink()
 if board.get("rocket-cl-8") is not None or agent_driver.last_state(agent_driver.read_events(agent_driver.log_path("rocket-cl-8"))) != "exited":
     raise SystemExit("the dead host reads as " + repr(agent_driver.read_events(agent_driver.log_path("rocket-cl-8"))[-1]))
 logged = len(agent_driver.read_events(agent_driver.log_path("rocket-cl-8")))
@@ -2623,6 +2677,10 @@ if res.command[0] != "rocket-pr-7" or main is None or main.conversation != cid:
     raise SystemExit("open ran " + repr(res.command) + " holding " + repr(main and main.conversation))
 if flag(first["argv"], "--session-id") != cid or flag(first["argv"], "--model") != "haiku" or "--permission-mode" in first["argv"]:
     raise SystemExit("Claude started with " + repr(first["argv"]))
+def granted(args, session):
+    return flag(args, "--add-dir") == str(todos.state_dir().resolve() / "artifacts" / session) and args.count("--add-dir") == 1
+if not granted(first["argv"], "rocket-pr-7"):
+    raise SystemExit("Claude cannot write to its folder: " + repr(first["argv"]))
 if "they mean #7." not in pathlib.Path(flag(first["argv"], "--append-system-prompt-file")).read_text():
     raise SystemExit("Claude was not told its pull request: " + repr(first["argv"]))
 want = {"PULLMAN_BOARD": "rocket", "PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "PULLMAN_SESSION": "rocket-pr-7", "CLAUDE_CODE_CHILD_SESSION": None}
@@ -2670,6 +2728,8 @@ pr_sessions.switch_view(WORK, "rocket-pr-7-converge", "agent", engine, board)
 back = board.running("rocket-pr-7-converge")
 if back is None or back.conversation != ran or flag(started()[-1]["argv"], "--resume") != ran:
     raise SystemExit("a message to the exited converge started " + repr(started()[-1]["argv"]))
+if not granted(started()[-1]["argv"], "rocket-pr-7-converge"):
+    raise SystemExit("the resumed converge cannot write to its folder: " + repr(started()[-1]["argv"]))
 saved = launching._conversation_path(WORK, cid)
 saved.parent.mkdir(parents=True, exist_ok=True)
 saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
@@ -2697,8 +2757,11 @@ if prompts() != [[{"item": None, "text": "Rename the flag to --fast."}]]:
 cid = workflow.claude_id(item["id"], "work")
 params = request("thread/start")["params"]
 env = {**UNLOADS, "shell_environment_policy.set.PULLMAN_BOARD": "rocket", "shell_environment_policy.set.PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "shell_environment_policy.set.PULLMAN_SESSION": name}
-if driver is None or cid != "codex:" + TH or params.get("config") != env or params.get("model") != "gpt-6-luna":
+if driver is None or cid != "codex:" + TH or params.get("config") != env or params.get("model") != "gpt-6-luna" or name not in params.get("developerInstructions", ""):
     raise SystemExit("the task card opened " + repr(cid) + " with " + repr(params))
+folder = str(todos.state_dir().resolve() / "artifacts" / name)
+if params.get("runtimeWorkspaceRoots") != [str(WORK), folder] or agent_driver.load_meta(name).get("folder") != folder:
+    raise SystemExit("the task cannot write to its folder: " + repr(params))
 if "owner/repo#123" not in params.get("developerInstructions", "") or "they mean #" in params["developerInstructions"]:
     raise SystemExit("the task needs qualified references without a PR context")
 if (params["approvalPolicy"], params["sandbox"]) != ("never", "danger-full-access") or params["cwd"] != str(WORK):
@@ -3173,7 +3236,7 @@ if "private" in str(context) or context["pulls"][0]["checks"] != "failed" or not
     raise SystemExit("wrong board context")
 if flag(args, "--permission-mode") != "dontAsk" or "--allow-dangerously-skip-permissions" in args:
     raise SystemExit("a question inherited the board permission mode")
-if flag(args, "--append-system-prompt-file") != str(launching.brief_file(launching.ASK_BRIEF)):
+if pathlib.Path(flag(args, "--append-system-prompt-file")).read_text() != launching.brief_file(launching.ASK_BRIEF).read_text():
     raise SystemExit("a question started without its brief")
 settings.set_prompts("on")
 one = board.running(first)
@@ -3290,6 +3353,8 @@ driver = board.running("rocket-pr-7")
 resumed = request("thread/resume")["params"]
 if driver is None or resumed["threadId"] != thread or resumed["config"].get("shell_environment_policy.set.PULLMAN_BOARD") != "rocket":
     raise SystemExit("the agent view resumed " + repr(resumed))
+if resumed.get("runtimeWorkspaceRoots") != [str(WORK), str(todos.state_dir().resolve() / "artifacts" / "rocket-pr-7")]:
+    raise SystemExit("the resumed thread cannot write to its folder: " + repr(resumed))
 if term.order != [("ended", "rocket-pr-7", 0)] or workflow.claude_id("7", "main") != agents.CODEX_PREFIX + thread:
     raise SystemExit("the terminal was not ended first: " + repr(term.order))
 settings.set_prompts("off")

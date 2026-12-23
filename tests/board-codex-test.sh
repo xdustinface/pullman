@@ -56,9 +56,14 @@ def rollout(cwd, prompt, started=None, thread=None, more=()):
 def live(pr, kind):
     return sessions.Session(sessions.session_name(pr, kind), pr, kind, 0.0)
 
-def briefed(pr):
-    """Returns the words a new Codex thread of pull request `pr` gets its brief as."""
-    return ["-c", "developer_instructions=" + actions.claude._brief("main", pr).read_text().rstrip("\n")]
+def granted(pr, kind="main", *own):
+    """Returns the words that let the Codex sandbox write to the session folder and the `own` ones."""
+    folder = (home / "state").resolve() / "artifacts" / sessions.session_name(pr, kind)
+    return ["-c", "sandbox_workspace_write.writable_roots=" + json.dumps([*own, str(folder)])]
+
+def briefed(pr, kind="main"):
+    """Returns the words a new Codex thread of pull request `pr` gets its folder and its brief as."""
+    return [*granted(pr, kind), "-c", "developer_instructions=" + actions.claude._brief(kind, pr).read_text().rstrip("\n")]
 '
 
 section "a model names its agent"
@@ -200,8 +205,98 @@ if workflow.codex_launch("7", "main") is not None:
     raise SystemExit("the launch still waits after its id was found")
 settings.set_model("opus")
 line, where = actions.claude._claude_command("7", "main", home, False)
-if where != tree or run(line, where) != ["codex", "resume", "--no-alt-screen", "--no-daemon", cid.split(":")[1]]:
+if where != tree or run(line, where) != ["codex", "resume", "--no-alt-screen", "--no-daemon", *granted("7"), cid.split(":")[1]]:
     raise SystemExit("resumed " + repr(run(line, where)) + " in " + str(where))
+import pullman.actions.accounts
+moved, _ = actions.accounts.move_command(live("7", "main"), tree, tree, None)
+if run(moved) != ["codex", "resume", "--no-alt-screen", "--no-daemon", *granted("7"), cid.split(":")[1]]:
+    raise SystemExit("an account switch resumed " + repr(run(moved)))
+# The launch line replaces the folders the user already lets Codex write to, so it names them too.
+own = agents.CODEX_HOME / "config.toml"
+own.parent.mkdir(parents=True, exist_ok=True)
+own.write_text("[sandbox_workspace_write]\nwritable_roots = [\"/srv/my cache\", \"near\"]\n")
+line, _ = actions.claude._claude_command("7", "main", tree, False)
+many = ["/srv/a long folder name/" + str(n) * 40 for n in range(30)]
+own.write_text("[sandbox_workspace_write]\nwritable_roots = " + json.dumps(many) + "\n")
+crowded, _ = actions.claude._claude_command("8", "converge", tree, True, model="codex")
+own.unlink()
+from pullman import accounts, backends
+backends.ZmxBackend()._check_typed_length(crowded)
+if run(crowded)[3:5] != granted("8", "converge", *many):
+    raise SystemExit("a long list of folders was not passed on: " + repr(run(crowded)))
+# An added account can hold a config of its own instead of the link to the shared one.
+account = accounts.current("codex").home
+private = account / "config.toml"
+private.unlink(missing_ok=True)
+private.write_text("[sandbox_workspace_write]\nwritable_roots = [\"/srv/its own\"]\n")
+own.write_text("[sandbox_workspace_write]\nwritable_roots = [\"/srv/shared\"]\n")
+separate, _ = actions.claude._claude_command("9", "main", tree, True, model="codex")
+own.unlink()
+private.unlink()
+if run(separate)[3:5] != granted("9", "main", "/srv/its own"):
+    raise SystemExit("the config of the account was not used: " + repr(run(separate)))
+# Codex would use the list of a project or system config, and one on the line would replace it.
+nested = home / "project" / "sub"
+nested.mkdir(parents=True)
+(nested.parent / ".git").mkdir()
+agents.CODEX_SYSTEM = home / "system"
+for folder in (home / ".codex", nested.parent / ".codex", nested / ".codex", agents.CODEX_SYSTEM):
+    folder.mkdir(exist_ok=True)
+    listed = folder / "config.toml"
+    listed.write_text("[sandbox_workspace_write]\nwritable_roots = [\"/srv/theirs\"]\n")
+    other_config, _ = actions.claude._claude_command("10", "main", nested, True, model="codex")
+    listed.unlink()
+    # A folder above the git root is no part of the project.
+    if ("writable_roots" in other_config) != (folder == home / ".codex"):
+        raise SystemExit(f"the folders of {listed} were not left to Codex: {other_config}")
+# A config the board refuses to read may hold a list.
+deeply_nested = "x = " + "[" * 100000 + "]" * 100000
+refused = {
+    "endless": lambda path: path.symlink_to("/dev/zero"),
+    "oversized": lambda path: path.write_text("#" * (agents.CONFIG_MAX + 1)),
+    "deeply nested": lambda path: path.write_text(deeply_nested),
+}
+for folder in (nested / ".codex", account, agents.CODEX_SYSTEM):
+    for what, write in refused.items():
+        if what == "deeply nested" and folder == nested / ".codex":
+            continue
+        listed = folder / "config.toml"
+        listed.unlink(missing_ok=True)
+        write(listed)
+        unread, _ = actions.claude._claude_command("10", "main", nested, True, model="codex")
+        listed.unlink()
+        if "writable_roots" in unread:
+            raise SystemExit(f"the {what} config in {folder} was taken for one without folders: {unread}")
+# A pull request can bring any project config, so the board searches its text and never parses it.
+parsed = []
+loads = agents.tomllib.loads
+agents.tomllib.loads = lambda text: parsed.append(text) or loads(text)
+listed = nested / ".codex" / "config.toml"
+for what, text in (("deeply nested", deeply_nested), ("long key", ".".join(["a"] * 3000) + " = 1")):
+    listed.write_text(text)
+    unparsed, _ = actions.claude._claude_command("10", "main", nested, True, model="codex")
+    listed.unlink()
+    if text in parsed:
+        raise SystemExit(f"the {what} project config was parsed")
+    if run(unparsed)[3:5] != granted("10", "main"):
+        raise SystemExit(f"the {what} project config kept the folder from the session: {unparsed}")
+agents.tomllib.loads = loads
+# A list or a profile that the `command` picks would lose to the one on the line.
+for words, given in (
+    ("-c sandbox_workspace_write.writable_roots=[]", False),
+    ("--profile work", False),
+    ("-p work", False),
+    ("-c profile=work", False),
+    ("-m gpt-6-luna", True),
+    ("-c sandbox_workspace_write.network_access=true", True),
+):
+    actions.claude.adopt(ClaudeConfig(command=PRINT + " claude"), (), CodexConfig(command=PRINT + " codex " + words))
+    picked, _ = actions.claude._claude_command("10", "main", nested, True, model="codex")
+    if (granted("10", "main")[1] in run(picked)) != given:
+        raise SystemExit(f"a command with {words} got the wrong folders: {picked}")
+actions.claude.adopt(ClaudeConfig(command=PRINT + " claude"), (), CodexConfig(command=PRINT + " codex"))
+if run(line)[4:6] != granted("7", "main", "/srv/my cache", str(account / "near")):
+    raise SystemExit("the folders in the Codex config were dropped: " + repr(run(line)))
 if actions.claude.conversation_age("7", "main", tree) is None or not actions.claude.conversation_exists(cid):
     raise SystemExit("the Codex conversation is not seen as resumable")
 print("ok")'
@@ -228,8 +323,7 @@ conversations.follow([live("a0a0a0a0a0a0", "work")])
 if workflow.claude_id("a0a0a0a0a0a0", "work") != held:
     raise SystemExit("the prompted launch did not learn its id")
 line, _ = actions.claude._claude_command("b0b0b0b0b0b0", "work", tree, False)
-brief = actions.claude._brief("work").read_text().rstrip("\n")
-if workflow.claude_id("b0b0b0b0b0b0", "work") == held or run(line) != ["codex", "--no-alt-screen", "--no-daemon", "-c", "developer_instructions=" + brief]:
+if workflow.claude_id("b0b0b0b0b0b0", "work") == held or run(line) != ["codex", "--no-alt-screen", "--no-daemon", *briefed("b0b0b0b0b0b0", "work")]:
     raise SystemExit("took the parked session conversation: " + repr(run(line)))
 print("ok")'
 
@@ -260,7 +354,7 @@ if run(line) != ["codex", "--no-alt-screen", "--no-daemon", "-m", "gpt-6-luna", 
 cid = rollout(tree, "late first message")
 settings.set_model("opus")
 line, _ = actions.claude._claude_command("9", "main", tree, False)
-if run(line) != ["codex", "resume", "--no-alt-screen", "--no-daemon", cid.split(":")[1]]:
+if run(line) != ["codex", "resume", "--no-alt-screen", "--no-daemon", *granted("9"), cid.split(":")[1]]:
     raise SystemExit("the written conversation was not resumed: " + repr(run(line)))
 print("ok")'
 
@@ -294,7 +388,7 @@ actions.work.todo_action(tree, {"action": "start", "id": item["id"]})
 cid = rollout(tree, "open the search pull request")
 res, _ = actions.work.todo_action(tree, {"action": "start", "id": item["id"]})
 got = run(engine.cmd, engine.cwd)
-if got != ["codex", "resume", "--no-alt-screen", "--no-daemon", cid.split(":")[1]] or not res.message.startswith("brought back"):
+if got != ["codex", "resume", "--no-alt-screen", "--no-daemon", *granted(item["id"], "work"), cid.split(":")[1]] or not res.message.startswith("brought back"):
     raise SystemExit("restarted with " + repr(got) + ": " + res.message)
 print("ok")'
 

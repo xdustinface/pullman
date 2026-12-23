@@ -373,6 +373,17 @@ function fileCard(f) {
 function fileTreeHTML(files) {
   const shown = files.filter(fileMatches);
   if (!shown.length) return `<div class="t-mut">No file matches “${esc(FILES_UI.filter)}”.</div>`;
+  return fileTreeRows(shown, {
+    isClosed: path => FILES_UI.closed.has(path), filtered: !!FILES_UI.filter.trim(),
+    dirAttrs: path => `data-pvf="dir" data-path="${esc(path)}"`,
+    fileRow: (f, depth) => `<button class="pvtr file${f.viewed ? " viewed" : ""}${FILES_UI.active === f.path ? " on" : ""}" style="--d:${depth}"
+        data-pvf="goto" data-path="${esc(f.path)}" title="${esc(f.path)}">${pvIcon(f.viewed ? FILE_ICONS.check : FILE_ICONS.file)}
+        <span class="nm">${esc(f.path.split("/").pop())}</span>${fileTalk(f)}<span class="pvtstat">${fileTreeStat(f)}</span></button>`,
+  });
+}
+
+// The diff and session outputs share folder layout, with independent controls and state.
+function fileTreeRows(shown, { isClosed, filtered, dirAttrs, fileRow }) {
   const root = { dirs: new Map(), files: [] };
   for (const f of shown) {
     let at = root;
@@ -391,17 +402,14 @@ function fileTreeHTML(files) {
     }
     const path = parent + up + name;
     // A filter shows every match, so every folder stays open and its button is disabled.
-    const filtered = !!FILES_UI.filter.trim();
-    const open = filtered || !FILES_UI.closed.has(path);
-    return `<button class="pvtr dir${open ? " open" : ""}" style="--d:${depth}" data-pvf="dir" data-path="${esc(path)}" title="${esc(path)}"
+    const open = filtered || !isClosed(path);
+    return `<button class="pvtr dir${open ? " open" : ""}" style="--d:${depth}" ${dirAttrs(path)} title="${esc(path)}"
       aria-expanded="${open}"${filtered ? " disabled" : ""}>${pvIcon(FILE_ICONS.chev)}${pvIcon(FILE_ICONS.folder)}<span class="nm">${
       up ? `<span class="up">${esc(up.slice(0, -1))}</span><span class="leaf">/${esc(name)}</span>` : `<span class="leaf">${esc(name)}</span>`
     }</span></button>${open ? walk(sub, depth + 1, `${path}/`) : ""}`;
   };
   const walk = (nd, depth, parent) => [...nd.dirs].map(([name, sub]) => dirRow(name, sub, depth, parent)).join("")
-    + nd.files.map(f => `<button class="pvtr file${f.viewed ? " viewed" : ""}${FILES_UI.active === f.path ? " on" : ""}" style="--d:${depth}"
-        data-pvf="goto" data-path="${esc(f.path)}" title="${esc(f.path)}">${pvIcon(f.viewed ? FILE_ICONS.check : FILE_ICONS.file)}
-        <span class="nm">${esc(f.path.split("/").pop())}</span>${fileTalk(f)}<span class="pvtstat">${fileTreeStat(f)}</span></button>`).join("");
+    + nd.files.map(f => fileRow(f, depth)).join("");
   return walk(root, 0, "");
 }
 

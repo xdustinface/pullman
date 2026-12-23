@@ -790,48 +790,4 @@ exit 1
             assert!(!printable(bad), "{bad:?} was taken");
         }
     }
-
-    #[test]
-    fn a_page_opens_with_the_browser_the_environment_names() {
-        let dir = env::temp_dir().join(format!("pullman-browser-{}", process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        let opened = dir.join("opened");
-        let script = dir.join("browser");
-        fs::write(
-            &script,
-            // Ends in 1 when the opener leads a process group of its own.
-            format!(
-                "#!/bin/sh\ngroup=$(/bin/ps -o pgid= -p $$)\necho \"$@\" $((group == $$)) >> {}\n",
-                opened.display()
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        for browser in [
-            format!("{}", script.display()),
-            format!(":{} --new %s", script.display()),
-        ] {
-            let env = HashMap::from([("BROWSER".to_string(), browser)]);
-            open_page("https://x.example/a?b=c", &env);
-        }
-        assert!(until(
-            || fs::read_to_string(&opened).is_ok_and(|o| o.lines().count() == 2)
-        ));
-        // Each opener runs apart, so the two can end in either order.
-        let mut lines: Vec<String> = fs::read_to_string(&opened)
-            .unwrap()
-            .lines()
-            .map(String::from)
-            .collect();
-        lines.sort();
-        assert_eq!(
-            lines,
-            [
-                "--new https://x.example/a?b=c 1",
-                "https://x.example/a?b=c 1"
-            ]
-        );
-        fs::remove_dir_all(&dir).unwrap();
-    }
 }

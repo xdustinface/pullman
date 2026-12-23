@@ -472,6 +472,7 @@ class CodexDriver(Emitter):
         home: str | None = None,
         opened_at: float | None = None,
         instructions: str | None = None,
+        folder: Path | str | None = None,
     ):
         self.session = checked_session(session)
         # The folder of the added account it runs on. Only a test that passes every command leaves
@@ -487,6 +488,8 @@ class CodexDriver(Emitter):
         self.env = dict(env or {})
         # The developer instructions a new thread starts with. A resumed thread keeps its own.
         self.instructions = instructions
+        # A folder outside the checkout that a workspace sandbox may write to as well.
+        self.folder = str(folder) if folder else None
         words = agents.account_words(self.agent, home) if home else []
         self.proxy_argv = list(proxy_argv or [*words, *codex, "app-server", "proxy"])
         self.stdio_argv = list(stdio_argv or [*words, *codex, "app-server"])
@@ -537,6 +540,7 @@ class CodexDriver(Emitter):
                 " Settings, Accounts"
             )
         kwargs.setdefault("env", meta.get("env"))
+        kwargs.setdefault("folder", meta.get("folder"))
         kwargs.update(home=meta.get("home"), opened_at=meta.get("opened_at"))
         driver = cls(session, **kwargs)
         try:
@@ -598,6 +602,9 @@ class CodexDriver(Emitter):
         if conversation:
             self._end_left_requests()
         params = {"cwd": str(cwd), **self._settings(thread=True)}
+        if self.folder:
+            # Codex keeps these roots across mode changes, and a read-only sandbox ignores them.
+            params["runtimeWorkspaceRoots"] = [str(cwd), self.folder]
         # The reader drops messages for any other thread, so it must know the new id before it
         # reads what follows the reply. A subagent it records meanwhile saves this directory.
         previous = self.thread, self.cwd
@@ -914,6 +921,7 @@ class CodexDriver(Emitter):
                 "home": self.home,
                 "opened_at": self.opened_at,
                 "subagents": dict(self._running),
+                **({"folder": self.folder} if self.folder else {}),
                 **({"model_picked": True} if self._picked else {}),
                 **({"effort_picked": True} if self._effort_picked else {}),
             },

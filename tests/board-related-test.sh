@@ -7,11 +7,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 PYTHONPATH="$BOARD" python3 - "$(mktemp -d)" <<'PY'
 import json, sys
 from pathlib import Path
-from pullman import artifacts, conversations, server, state, todos, workflow
+from pullman import artifacts, conversations, server, sessions, state, todos, workflow
+from pullman.actions import claude
 from pullman.actions.common import ActionError
 
 root = Path(sys.argv[1])
 state.adopt(root)
+sessions.adopt("rocket")
 path = root / 'test.jsonl'
 cid = '12345678-1234-1234-1234-123456789abc'
 conversations._TRANSCRIPTS[cid] = path
@@ -50,6 +52,58 @@ except ActionError:
     pass
 else:
     raise AssertionError('invalid PR number')
+# A folder belongs to a board session, including before a transcript is available.
+folder = root.resolve() / 'artifacts' / 'rocket-work-abcd'
+brief = claude._brief('work', 'abcd')
+assert str(folder) in brief.read_text() and folder.is_dir()
+(folder / 'Android').mkdir()
+build = folder / 'Android' / 'build.aab'
+build.write_bytes(b'build')
+(folder / 'private').symlink_to(root, target_is_directory=True)
+(folder / 'other.zip').symlink_to(path)
+(folder / '.hidden').touch()
+(folder / 'two\nlines.txt').touch()
+shot = folder / 'Screenshot 9.41.00\u202fAM.png'
+shot.touch()
+nested = folder / 'Team\u3000\U0001f469\u200d\U0001f4bb' / 'report.pdf'
+nested.parent.mkdir()
+nested.touch()
+(folder / 'Mac.app').mkdir()
+(folder / 'Mac.app' / 'Contents').touch()
+claude._brief('work', 'abcd')
+other = claude._brief('review', '412')
+assert 'rocket-pr-412-review' in other.read_text() and 'they mean #412.' in other.read_text()
+pr_dir = folder.parent / 'rocket-pr-412-review'
+(pr_dir / 'notes.md').touch()
+server.BoardHandler._artifacts(h, {'work':['abcd', 'missing']})
+saved = {f['path']: f for f in h.body['files'] if 'folder' in f}
+assert set(saved) == {str(build), str(folder / 'Mac.app'), str(shot), str(nested)}, saved
+assert saved[str(build)]['size'] == 5
+server.BoardHandler._artifacts(h, {'pr':['412']})
+assert [f['path'] for f in h.body['files'] if 'folder' in f] == [str(pr_dir / 'notes.md')]
+# A merge or custom button session's folder is listed too, for its own pull request only.
+expected = [str(pr_dir / 'notes.md')]
+for number, kind in (('412', 'merge'), ('412', 'release'), ('413', 'release')):
+    claude._brief(kind, number)
+    installer = folder.parent / f'rocket-pr-{number}-{kind}' / 'app.deb'
+    installer.touch()
+    if number == '412':
+        expected.append(str(installer))
+# A task id can look like a pull request number.
+claude._brief('work', '4120')
+(folder.parent / 'rocket-work-4120' / 'task.md').touch()
+server.BoardHandler._artifacts(h, {'pr':['412', '4120']})
+assert [f['path'] for f in h.body['files'] if 'folder' in f] == expected
+(pr_dir.parent / 'rocket-pr-999').symlink_to(folder, target_is_directory=True)
+server.BoardHandler._artifacts(h, {'pr':['999']})
+assert not h.body['files']
+with path.open('a') as f:
+    f.write(record('assistant', '[Mac](/tmp/build.dmg) [iOS](/tmp/app.ipa) [Android](/tmp/build.aab)'))
+assert [p for p, _ in artifacts.read(cid)[:3]] == ['/tmp/build.aab', '/tmp/app.ipa', '/tmp/build.dmg']
+shot, team = '/tmp/Shot 9.41\u202fAM.png', '/tmp/\U0001f469\u200d\U0001f4bb.pdf'
+with path.open('a') as f:
+    f.write(record('assistant', f'[Shot]({shot}) [Team]({team}) [Bad](/tmp/two%0Alines.txt)'))
+assert [p for p, _ in artifacts.read(cid)[:3]] == [team, shot, '/tmp/build.aab']
 codex = 'codex:' + cid
 rollout = root / 'rollout.jsonl'
 conversations._TRANSCRIPTS[codex] = rollout
@@ -171,6 +225,52 @@ assert(!press("y"));
 assert.deepEqual(sent.map(c => [c.command, c.request, c.decision].join()), ["approve,r1,accept"]);
 JS
     pass "keys pressed over the artifact preview never answer the session behind it"
+    page_js - --search '?fixture=1' <<'JS'
+const assert = require("node:assert/strict");
+STATE = makeFixture(false);
+takeWorkflow(STATE.workflow_api);
+const card = STATE.todos.find(t => t.id === "3c4d5e6f7081");
+PRVIEW = "work:" + card.session;
+renderRelated(true, card);
+const folder = "/board/artifacts/" + card.session;
+const path = folder + "/Android/app & test.aab";
+RELATED.files = [
+  { work: card.id, path, role: "assistant" },
+  { work: card.id, folder, path, size: 1200 },
+  { work: card.id, folder, path: folder + "/<mac>.dmg", size: 8000 },
+];
+drawRelated();
+const side = () => el("pv-related").innerHTML;
+const toggle = value => el("pv-related").dispatchEvent({ type: "click", target: {
+  closest: sel => sel === "[data-folder]" ? { dataset: { folder: value } } : null,
+} });
+assert.match(side(), /Session files/);
+assert.match(side(), /&lt;mac&gt;.dmg/);
+assert.match(side(), /1 KB/);
+assert.equal(side().split('data-file="' + folder + '/Android/app &amp; test.aab"').length, 2);
+assert.doesNotMatch(side(), /Agent reply/);
+toggle(folder + "/Android");
+renderRelated(true, card);
+assert.doesNotMatch(side(), /app &amp; test/);
+assert.match(side(), /&lt;mac&gt;.dmg/);
+toggle(folder);
+assert.doesNotMatch(side(), /&lt;mac&gt;.dmg/);
+toggle(folder);
+assert.match(side(), /&lt;mac&gt;.dmg/);
+card.title = "Release builds";
+PRVIEW = "415";
+renderRelated(false);
+assert.deepEqual(RELATED.cards.map(t => t.id), [card.id]);
+RELATED.files = [
+  { work: card.id, folder, path, size: 1200 },
+  { work: card.id, path: "/tmp/notes.md", role: "assistant" },
+];
+drawRelated();
+assert.match(side(), /<span class="nm">Release builds<\/span>/);
+assert.match(side(), /Release builds · Agent reply/);
+assert.doesNotMatch(side(), /Session files/);
+JS
+    pass "saved files have collapsible folders, escaped names and sizes without duplicate links"
     page_js - <<'JS'
 const assert = require("node:assert/strict");
 (async () => {

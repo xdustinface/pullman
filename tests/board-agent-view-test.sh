@@ -29,6 +29,9 @@ grep -qE '\.agview \.cpnote > span:not\(\.chip\) \{[^}]*white-space: nowrap' "$P
 grep -qE '\.agview \.cpnote\.told > span \{ visibility: hidden;[^}]*\}' "$PAGE_SRC" ||
   fail "the status line repeats the running turn's line while that is in view, or shifts the transcript as it goes"
 
+grep -qF '.agdock .agtasks.open { flex: 0 1 auto; min-height:' "$PAGE_SRC" ||
+  fail "the folded line of background work takes the height of its open list"
+
 grep -qE '\.agturn \.trow \.facts \.files \{[^}]*contain: inline-size' "$PAGE_SRC" ||
   fail "a turn's list of changed files widens its column and squeezes the ask to a sliver"
 

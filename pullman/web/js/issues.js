@@ -520,6 +520,11 @@ async function readIssue(number) {
       const res = await fetchWithin(`${API}issue?number=${number}`, { cache: "no-store" }, ISSUES_TIMEOUT_MS);
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `status ${res.status}`);
+      if (body.is_pull) {
+        ISSUE_READS.delete(number);
+        if (ISSUE_OPEN === number) showIssueAsPull(number);
+        return;
+      }
       // With `again`, this answer may be older than a write made meanwhile. The next read replaces it.
       if (!entry.again || !entry.data) entry.data = body;
     }
@@ -539,6 +544,14 @@ async function readIssue(number) {
   // A redraw drops any selected text, so one that changes nothing is skipped.
   if (held && held.data && !held.error && !entry.error && convKey(held.data) === convKey(entry.data)) renewSignatures(entry.data);
   else drawIssue();
+}
+
+/* Opens the pull request that has the open issue view's number. It takes the view's place, so
+   closing it goes back to where the issue was opened from. */
+function showIssueAsPull(number) {
+  hideIssue();
+  setViewHash(`pr=${number}`, viewsUnder().filter(h => h !== `issue=${number}`));
+  openPRView(number);
 }
 
 /* Reads an issue again after a write. A read under way may predate it, so another follows. */

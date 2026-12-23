@@ -105,12 +105,15 @@ class AntigravityDriver(Emitter):
         argv: list[str] | None = None,
         env: dict[str, str] | None = None,
         instructions: str | None = None,
+        folder: Path | str | None = None,
         listener: Listener | None = None,
         timeout: float = 30,
     ):
         self.session = checked_session(session)
         self.listener = listener
         self._instructions = instructions
+        # A folder outside the checkout that the agent may work in as well.
+        self._folder = str(folder) if folder else None
         self.argv = argv if argv is not None else ["agy", "acp"]
         self.env, self.timeout = env, timeout
         self.log = EventLog(log_path(self.session))
@@ -138,6 +141,7 @@ class AntigravityDriver(Emitter):
         meta = load_meta(session)
         if meta.get("agent") != cls.agent or not meta.get("conversation") or not meta.get("cwd"):
             raise AgentError("No saved Antigravity session")
+        kwargs.setdefault("folder", meta.get("folder"))
         settle_exited(session)
         log_starting(session)
         driver = cls(session, **kwargs)
@@ -193,8 +197,11 @@ class AntigravityDriver(Emitter):
         if info.get("protocolVersion") != 1:
             raise AgentError("Antigravity requires a different ACP version")
         args = {"cwd": str(cwd), "mcpServers": []}
+        caps = (info.get("agentCapabilities") or {}).get("sessionCapabilities") or {}
+        # ACP allows this field only when the agent advertises it.
+        if self._folder and caps.get("additionalDirectories") is not None:
+            args["additionalDirectories"] = [self._folder]
         if conversation:
-            caps = info.get("agentCapabilities", {}).get("sessionCapabilities", {})
             if "resume" not in caps:
                 raise AgentError("Antigravity cannot resume this conversation")
             sid = conversation[len(agents.ANTIGRAVITY_PREFIX) :]
@@ -249,6 +256,7 @@ class AntigravityDriver(Emitter):
                     "cwd": str(cwd),
                     "model": MODEL,
                     "mode": {},
+                    **({"folder": self._folder} if self._folder else {}),
                 },
             )
             self._set_state("idle")
