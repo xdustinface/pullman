@@ -46,6 +46,9 @@ const ASK_DRAFTS = new Map();
 // The text and model this tab last showed or kept for each question, by the same key. A stored
 // draft that differs comes from another tab. The model is undefined until one is picked.
 const ASK_SYNCED = new Map();
+// The message being sent for each question, by the same key: the `text` its draft holds until the
+// answer, and the `files` in that text which landed too late to be sent.
+const ASK_SENDING = new Map();
 
 /* Returns what the box of `session` holds unsent and the model picked for it. Storage is read
    each time, since another tab can send or replace the draft. */
@@ -74,16 +77,25 @@ function keepAskDraft(session, draft = null, before = null) {
   } catch (e) { /* forgotten on reload */ }
 }
 
+/* Adds `files`, the text of each file that landed, to the draft of `session`. */
+function joinAskDraft(session, files) {
+  const draft = askDraft(session);
+  keepAskDraft(session, { text: [(draft?.text || "").trim(), ...files].filter(Boolean).join(" "), model: draft?.model });
+}
+
 /* Forgets the draft of `session` once `text` is sent. Newer text in this tab, or a draft another
-   tab stored, stays. */
-function dropSentAskDraft(session, text) {
+   tab stored, stays. So do `files`, which are part of `text` but landed too late to be sent. */
+function dropSentAskDraft(session, text, files = []) {
   const id = repoKey(session), drafts = storedIn(ASK_DRAFT_KEY);
   const sent = draft => draft?.text.trim() === text;
-  if (sent(ASK_DRAFTS.get(id))) ASK_DRAFTS.delete(id);
+  const own = sent(ASK_DRAFTS.get(id)), stored = sent(drafts[id]);
+  if (own) ASK_DRAFTS.delete(id);
   if (sent(ASK_SYNCED.get(id))) ASK_SYNCED.set(id, { text: "" });
-  if (!sent(drafts[id])) return;
-  delete drafts[id];
-  try { localStorage.setItem(ASK_DRAFT_KEY, JSON.stringify(drafts)); } catch (e) { /* it comes back on reload */ }
+  if (stored) {
+    delete drafts[id];
+    try { localStorage.setItem(ASK_DRAFT_KEY, JSON.stringify(drafts)); } catch (e) { /* it comes back on reload */ }
+  }
+  if (files.length && (own || stored)) joinAskDraft(session, files);
 }
 
 const askNew = () => `${sessionNames().ask}-new`;
@@ -287,9 +299,15 @@ class AskPane {
   }
 
   /* Keeps the text as it is with the files in `landed`. They landed while the box could not
-     follow a newer draft: `files` is the text of each, and `before` the box's text without them. */
+     follow a newer draft: `files` is the text of each, and `before` the box's text without them.
+     Files kept beside a text that is being sent are noted in `ASK_SENDING`. */
   keepLanded() {
-    if (this.landed) this.keep(undefined, this.landed.before);
+    if (!this.landed) return;
+    const { before, files } = this.landed, sending = ASK_SENDING.get(repoKey(this.key));
+    this.keep(undefined, before);
+    if (before.trim() !== sending?.text) return;
+    sending.text = this.held.trim();
+    sending.files.push(...files);
   }
 
   /* Empties the box when it still holds `text`, which was sent. A file not in the text yet stays. */
@@ -326,7 +344,7 @@ class AskPane {
     const synced = ASK_SYNCED.get(repoKey(this.key)), draft = askDraft(this.key), text = (draft?.text || "").trim();
     if (this.landed) {
       if (text === this.landed.before.trim()) { this.keepLanded(); return; }
-      keepAskDraft(this.key, { text: [text, ...this.landed.files].filter(Boolean).join(" "), model: draft?.model });
+      joinAskDraft(this.key, this.landed.files);
     } else if (text === this.held.trim() && (!draft || draft.model === synced?.model)) return;
     this.fillDraft(unfinishedChips(this.field));
   }
@@ -458,6 +476,8 @@ class AskPane {
     const key = this.key, opening = BOARD_OPEN;
     let taken = false;
     this.sending = true;
+    const sending = { text, files: [] };
+    ASK_SENDING.set(repoKey(key), sending);
     this.error = "";
     this.update(this.model);
     PROMPTS_HELD++;
@@ -467,11 +487,12 @@ class AskPane {
         files: [...this.field.querySelectorAll("[data-file]")].map(n => n.dataset.file).filter(Boolean),
       });
       taken = true;
-      dropSentAskDraft(key, text);
+      dropSentAskDraft(key, sending.text, sending.files);
       // The Chat tab and the popup can show the same question.
       for (const pane of [ASK_TAB, QUICK_ASK]) {
         if (!pane || pane === this || pane.key !== key || pane.sending) continue;
         pane.clearSent(text);
+        pane.refreshDraft();
         // The conversation runs on the model just sent.
         pane.questions = questions;
         pane.pickModel(pane.wantedModel());
@@ -500,6 +521,7 @@ class AskPane {
     } finally {
       PROMPTS_HELD--;
       this.sending = false;
+      ASK_SENDING.delete(repoKey(key));
       if (this.mounted) {
         this.update(this.model);
         // A refused text stays in the box, also over a draft another tab stored meanwhile.

@@ -1075,7 +1075,43 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   await refusing;
   check("one landing in a text that is refused stays with it, and leaves the draft another tab stored", storedText() === "Kept elsewhere"
     && ASK_TAB.field.value === "Refused here /tmp/d.png" && askDraft(ask).text === ASK_TAB.field.value, [storedDrafts(), ASK_TAB.field.value]);
+  const refused = answer;
+  for (const [what, reply, left] of [["accepted", taken, "/tmp/e.png /tmp/f.png"], ["refused", refused, "Sent with a file /tmp/e.png /tmp/f.png"]]) {
+    for (const leaving of ["closing the popup", "showing another question", "leaving Chat"]) {
+      keepAskDraft(ask);
+      ASK_TAB.show(ask, [question]);
+      if (leaving !== "leaving Chat") await openQuickAsk();
+      const pane = QUICK_ASK || ASK_TAB;
+      pane.show(ask, [question]);
+      type(pane, "Sent with a file");
+      pane.sendButton.disabled = false;
+      answer = reply;
+      const replying = pane.send();
+      land(pane, "/tmp/e.png");
+      if (leaving === "closing the popup") closeQuickAsk();
+      else if (leaving === "showing another question") pane.show(askNew(), [question]);
+      else { closeAskTab(); mountAskTab(ask, [question]); }
+      const kept = storedText();
+      if (QUICK_ASK) QUICK_ASK.show(ask, [question]);
+      land(QUICK_ASK || ASK_TAB, "/tmp/f.png");
+      await replying;
+      closeQuickAsk();
+      check(`files landing around ${leaving} before a message is ${what} leave ${what === "accepted" ? "only the files" : "all of it"}`,
+        kept === "Sent with a file /tmp/e.png" && storedText() === left && !ASK_DRAFTS.has(repoKey(ask)) && ASK_TAB.field.value === left,
+        [kept, storedDrafts(), ASK_TAB.field.value]);
+    }
+  }
+  keepAskDraft(ask);
+  ASK_TAB.show(ask, [question]);
+  type(ASK_TAB, "Sent beside another");
   answer = taken;
+  ASK_TAB.sendButton.disabled = false;
+  const beside = ASK_TAB.send();
+  land(ASK_TAB, "/tmp/g.png");
+  ASK_TAB.show(askNew(), [question]);
+  storeElsewhere("Written elsewhere");
+  await beside;
+  check("a draft with other text stays when the message is accepted", storedText() === "Written elsewhere", storedDrafts());
   for (const when of ["under the popup", "after the popup closed"]) {
     keepAskDraft(ask);
     storeElsewhere("With a file");
