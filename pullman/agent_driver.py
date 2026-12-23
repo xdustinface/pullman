@@ -380,86 +380,99 @@ def meta_path(session: str) -> Path:
 # How long a write the disk refused waits before it is tried again.
 HELD_RETRY = 5.0
 
-# The settings the disk has not taken yet, by session, each with the `file_stamp` of the file they
-# replace. Once that file changes or goes, they are outdated.
-_unsaved_meta: dict[str, tuple[str, dict]] = {}
+# The records the disk has not taken yet, by path, each with the `file_stamp` of the file it
+# replaces. Once that file changes or goes, the record is outdated.
+_unsaved: dict[Path, tuple[str, dict]] = {}
 # The same from a Claude host, which alone writes them, so an older copy never replaces newer ones.
-_copied_meta: dict[str, tuple[str, dict]] = {}
-_unsaved_meta_lock = threading.Lock()
+_copied: dict[Path, tuple[str, dict]] = {}
+_unsaved_lock = threading.Lock()
 
 
-def save_meta(session: str, meta: dict, *, keep: bool = False) -> None:
-    """Records what a reattach needs: the agent, its conversation, directory, model, effort and
-    mode.
+def save_record(path: Path, record: dict, *, keep: bool = False) -> None:
+    """Writes `record` to `path`, in place of any older one still to be written.
 
-    With `keep`, settings the disk does not take are kept in memory and written later instead
-    of raising `OSError`.
+    With `keep`, a record the disk does not take is kept in memory and written later instead of
+    raising `OSError`.
     """
-    path = meta_path(session)
-    with _unsaved_meta_lock:
+    with _unsaved_lock:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            write_json(path, meta, pretty=True)
+            write_json(path, record, pretty=True)
         except OSError:
             if not keep:
                 raise
-            waiting = session in _unsaved_meta
-            _unsaved_meta[session] = file_stamp(path), meta
+            waiting = path in _unsaved
+            _unsaved[path] = file_stamp(path), copy.deepcopy(record)
             if not waiting:
-                _save_meta_later(session)
+                _save_later(path)
         else:
-            _unsaved_meta.pop(session, None)
+            _unsaved.pop(path, None)
 
 
-def _save_meta_later(session: str) -> None:
-    retry = threading.Timer(HELD_RETRY, _save_unsaved_meta, (session,))
+def _save_later(path: Path) -> None:
+    retry = threading.Timer(HELD_RETRY, _save_unsaved, (path,))
     retry.daemon = True
     retry.start()
 
 
-def _save_unsaved_meta(session: str) -> None:
-    with _unsaved_meta_lock:
-        meta = _kept_meta(session, _unsaved_meta)
-        if meta is not None:
+def _save_unsaved(path: Path) -> None:
+    with _unsaved_lock:
+        record = _kept(path, _unsaved)
+        if record is not None:
             try:
-                write_json(meta_path(session), meta, pretty=True)
+                write_json(path, record, pretty=True)
             except OSError:
-                _save_meta_later(session)
+                _save_later(path)
                 return
-        _unsaved_meta.pop(session, None)
+        _unsaved.pop(path, None)
 
 
-def _kept_meta(session: str, kept: dict[str, tuple[str, dict]]) -> dict | None:
-    """Returns the settings in `kept` still to be written. The caller holds `_unsaved_meta_lock`."""
-    stamp, meta = kept.get(session, ("", None))
-    return meta if file_stamp(meta_path(session)) == stamp else None
+def _kept(path: Path, kept: dict[Path, tuple[str, dict]]) -> dict | None:
+    """Returns the record in `kept` still to be written. The caller holds `_unsaved_lock`."""
+    stamp, record = kept.get(path, ("", None))
+    return record if file_stamp(path) == stamp else None
+
+
+def load_record(path: Path) -> dict:
+    """Returns what `save_record` last took for `path`, or an empty dict without a file.
+
+    Raises `AgentError` when the file cannot be read.
+    """
+    with _unsaved_lock:
+        kept = _kept(path, _unsaved) or _kept(path, _copied)
+    if kept is not None:
+        return copy.deepcopy(kept)
+    try:
+        return read_state(path, dict)
+    except UnreadableState as exc:
+        raise AgentError(str(exc)) from exc
+
+
+def save_meta(session: str, meta: dict, *, keep: bool = False) -> None:
+    """Records what a reattach needs: the agent, its conversation, directory, model, effort and
+    mode. `keep` is as in `save_record`."""
+    save_record(meta_path(session), meta, keep=keep)
 
 
 def unsaved_meta(session: str) -> tuple[str, dict] | None:
     """Returns the settings this process still has to write and the `file_stamp` of the file they
     replace, or None when that file is current."""
-    with _unsaved_meta_lock:
-        if _kept_meta(session, _unsaved_meta) is None:
+    path = meta_path(session)
+    with _unsaved_lock:
+        if _kept(path, _unsaved) is None:
             return None
-        return _unsaved_meta[session]
+        return _unsaved[path]
 
 
 def copy_unsaved_meta(session: str, stamp: str, meta: dict) -> None:
     """Lets `load_meta` return what `unsaved_meta` gave in the session's Claude host."""
-    with _unsaved_meta_lock:
-        _copied_meta[session] = stamp, meta
+    with _unsaved_lock:
+        _copied[meta_path(session)] = stamp, meta
 
 
 def load_meta(session: str) -> dict:
     """Returns what `save_meta` recorded, or an empty dict for a session never opened."""
-    with _unsaved_meta_lock:
-        kept = _kept_meta(session, _unsaved_meta) or _kept_meta(session, _copied_meta)
-    if kept is not None:
-        return copy.deepcopy(kept)
-    try:
-        return read_state(meta_path(session), dict)
-    except UnreadableState as exc:
-        raise AgentError(str(exc)) from exc
+    return load_record(meta_path(session))
 
 
 # How many events a log holds while the disk takes none, and how many bytes of them. The newest
