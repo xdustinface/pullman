@@ -1529,6 +1529,7 @@ own = "[[github.steps]]\nname = \"Hygiene\"\ncheck = \"PR Hygiene\"\nwaiting_lab
 own += "[actions]\npreset = \"claude-toolbox\"\n[[actions.buttons]]\nid = \"selfreview\"\nlabel = \"Ready\"\nrun = \"gh pr ready {pr}\"\nwhen = \"draft\"\n"
 cfg = load(gh + self_review + own)
 print("self_review joined", cfg.github.steps, [b.id for b in cfg.actions.buttons], cfg.actions.preset)
+print("self_review joined note", "buttons = [\"selfreview\", \"selfreviewed\"] on" in cfg.notes[0])
 others = [f"[[github.steps]]\nname = \"S{i}\"\ncheck = \"x{i}\"\n" for i in range(4)]
 print("self_review fourth", [s.name for s in load(gh + self_review + "".join(others[:3])).github.steps])
 print("self_review many", verdict(self_review + "".join(others)))
@@ -1569,10 +1570,11 @@ expect "self_review step (StepConfig(name='Self-review', check='PR Hygiene', wai
 	"a [github.self_review] table of older versions is read as a step kept out of the verdict"
 expect "self_review button (ActionButton(id='selfreviewed', label='Self-reviewed', hint='', run='gh pr comment {pr} --body /self-reviewed', when='waiting', confirm='Post /self-reviewed on #{pr}? It goes out under your GitHub name.'),)" \
 	"with a button that posts its comment while the step waits"
-expect "self_review note ('[github.self_review] is an older setting. Replace it with in_verdict = false on the [[github.steps]] step for \"PR Hygiene\", and a button with when = \"waiting\" that posts \"/self-reviewed\"',) ()" \
+expect "self_review note ('[github.self_review] is an older setting. Replace it with waiting_label = \"waiting-self-review\", in_verdict = false and buttons = [\"selfreviewed\"] on the [[github.steps]] step for \"PR Hygiene\", and an [[actions.buttons]] button with id = \"selfreviewed\", when = \"waiting\" and a run that posts \"/self-reviewed\"',) ()" \
 	"and a note that says what to write instead"
 expect "self_review joined (StepConfig(name='Hygiene', check='PR Hygiene', waiting_label='waiting-self-review', done_label='done', buttons=('selfreview', 'selfreviewed'), in_verdict=False),) ['selfreview', 'selfreviewed'] claude-toolbox" \
 	"a step that already reads the check takes it over and keeps its own buttons"
+expect "self_review joined note True" "and the note lists those buttons too"
 expect "self_review fourth ['S0', 'S1', 'S2', 'Self-review']" "the added step fits beside three steps of the repo's own"
 expect "self_review many refused: a card has room for 3 steps, not 4" "but four of the repo's own are still refused"
 expect "self_review named [('self-review', 'x'), ('Self-review 2', 'PR Hygiene')]" "and it takes a free name when a step reading another check has its own"

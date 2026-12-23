@@ -1577,11 +1577,6 @@ def _self_review_as_step(table: dict, source: Path | None) -> tuple[dict, tuple[
             raise ConfigError(f"{where} self_review: {key} must be one line of text")
         values[key] = value.strip()
     check, comment, label = values["check"], values["comment"], values["waiting_label"]
-    note = (
-        "[github.self_review] is an older setting. Replace it with in_verdict = false on the "
-        f'[[github.steps]] step for "{check}", and a button with when = "waiting" that posts '
-        f'"{comment}"'
-    )
     github = {key: value for key, value in github.items() if key != "self_review"}
     actions = table.get("actions", {})
     steps = github.get("steps", [])
@@ -1589,7 +1584,7 @@ def _self_review_as_step(table: dict, source: Path | None) -> tuple[dict, tuple[
     lists = isinstance(steps, list) and isinstance(buttons, list)
     if not lists or not all(isinstance(entry, dict) for entry in [*steps, *buttons]):
         # `_steps` and `_actions` say what is wrong with them.
-        return {**table, "github": github}, (note,), 0
+        return {**table, "github": github}, (), 0
     by_id = {str(b.get("id")).strip(): b for b in buttons}
 
     def usable(bid: str) -> bool:
@@ -1604,7 +1599,8 @@ def _self_review_as_step(table: dict, source: Path | None) -> tuple[dict, tuple[
         taken = {str(s.get("name")).strip().lower() for s in steps}
         names = itertools.chain(["Self-review"], (f"Self-review {n}" for n in itertools.count(2)))
         name = next(n for n in names if n.lower() not in taken)
-        steps = [*steps, {"name": name, "check": check, **held, "buttons": [bid]}]
+        offered = [bid]
+        steps = [*steps, {"name": name, "check": check, **held, "buttons": offered}]
     else:
         offered = steps[at].get("buttons", [])
         if isinstance(offered, list) and bid not in offered:
@@ -1619,6 +1615,12 @@ def _self_review_as_step(table: dict, source: Path | None) -> tuple[dict, tuple[
             "confirm": f"Post {comment} on #{{pr}}? It goes out under your GitHub name.",
         }
         buttons = [*buttons, button]
+    note = (
+        f'[github.self_review] is an older setting. Replace it with waiting_label = "{label}", '
+        f"in_verdict = false and buttons = {json.dumps(offered, default=str)} on the "
+        f'[[github.steps]] step for "{check}", and an [[actions.buttons]] button with '
+        f'id = "{bid}", when = "waiting" and a run that posts "{comment}"'
+    )
     table = {
         **table,
         "github": {**github, "steps": steps},

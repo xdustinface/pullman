@@ -244,7 +244,7 @@ mv "$CFG.bak" "$CFG"
 cp "$CFG" "$CFG.bak"
 printf '\n[github.self_review]\ncheck = "Hygiene"\ncomment = "/signed"\nwaiting_label = "owed"\n' >>"$CFG"
 out="$(cd "$REPO" && pullman doctor 2>&1)"
-printf '%s\n' "$out" | contains -E '^on +github .*\[github.self_review\] is an older setting.*in_verdict = false.*"Hygiene".*"/signed"' &&
+printf '%s\n' "$out" | contains -E '^on +github .*\[github.self_review\] is an older setting.*waiting_label = "owed".*in_verdict = false.*buttons = \["selfreviewed"\].*"Hygiene".*id = "selfreviewed".*"/signed"' &&
     pass "and says what replaces a [github.self_review] table" || fail "self_review note: $out"
 mv "$CFG.bak" "$CFG"
 
