@@ -205,11 +205,22 @@ if page_js - <<'JS'
   openSettings("general");
   await new Promise(resolve => setTimeout(resolve, 0));
   check(FILE_EDIT.view, FILE_EDIT.error || "read");
+  // A list box holds its saved value, and a plain `textarea` selector would find it.
+  const find = document.querySelectorAll;
+  document.querySelectorAll = wanted => (!wanted.split(", ").includes("textarea") ? [] : [{ value: "test", querySelector: () => null,
+    getClientRects: () => [1], matches: () => false, closest: () => null }]);
+  check(!isWriting(), "an untouched list on screen holds no reload");
+  document.querySelectorAll = find;
   type("github.trunk", "project", "next");
+  LAST_TYPED = -Infinity;
   check(el("file-footer").innerHTML.includes("1 pending"), "pending edit");
+  el("settings").hidden = true;
+  check(isWriting(), "a pending edit holds the reload with Settings closed");
+  el("settings").hidden = false;
   el("settings-pane").innerHTML = "";
   press("discard", "project");
   check(pane().includes('value="main"') && !pane().includes("1 pending"), "discard redraws the saved value");
+  check(!isWriting(), "discarded edits hold no reload");
   type("actions.preset", "project", "");
   const preset = fileRow("actions.preset");
   check(fileFooter().includes("1 pending") && preset.includes("No preset")

@@ -157,7 +157,8 @@ document.addEventListener("keydown", ev => {
 // These boxes bring their text back after a reload from storage, so `holdsUnstoredDraft` compares
 // them with it. An open line box does not come back, so it holds the reload while it has text.
 const DRAFT_BOXES = "#agv-in, [data-pvr-draft]";
-const WRITING_BOXES = "textarea, prompt-field, input.askinput, input[data-agown], input[data-coown], #acct-code";
+// A configuration field starts with its saved value, so `filesDrafted` tells whether it was edited.
+const WRITING_BOXES = "textarea:not([data-file-key]), prompt-field, input.askinput, input[data-agown], input[data-coown], #acct-code";
 // Prompt boxes that come back with their tab or drawer. A closed Up next has none left.
 const TAB_BOXES = "#pv-backlog prompt-field, #agv-upnext:not([hidden]) [data-upedit]";
 
@@ -206,7 +207,7 @@ function answerLostFile() {
 function isWriting() {
   if (performance.now() - LAST_TYPED < TYPING_PAUSE_MS) return true;
   if (document.querySelector("[data-attaching]") || [...CHIPS.values()].some(c => c.state === "sending")) return true;
-  if (PROMPTS_HELD || TOAST_STAYS) return true;
+  if (PROMPTS_HELD || TOAST_STAYS || filesDrafted()) return true;
   // The draft of a review, comment or edit being sent is dropped only once GitHub took it.
   if (REVIEW_BUSY.size || TEXT_BUSY.size || ISSUE_SAYING.size) return true;
   if (holdsOwnAnswer() || holdsUnstoredDraft()) return true;

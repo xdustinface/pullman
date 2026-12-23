@@ -73,6 +73,8 @@ function configurationSections() {
 const FILE_EDIT = {
   view: null, drafts: { project: {}, personal: {} }, targets: {}, busy: false, error: "", saved: "", review: null,
 };
+/* Whether a configuration edit is not saved yet, also while Settings is closed. */
+const filesDrafted = () => Object.values(FILE_EDIT.drafts).some(draft => Object.keys(draft).length > 0);
 function fileButton(action, title, key = "", style = "linkbtn") {
   return `<button class="${style}" data-file-action="${action}" data-field="${esc(key)}"${FILE_EDIT.busy ? " disabled" : ""}>${esc(title)}</button>`;
 }
