@@ -161,6 +161,14 @@ if page_js - <<'JS'
     && !preset.includes(" selected") && !preset.includes(" disabled"), "no preset stays chosen and editable");
   type("actions.preset", "project", "pullman");
   check(!fileFooter().includes("pending"), "the old preset can be picked again");
+  type("github.required_checks", "project", " build \n\n lint ");
+  type("github.trunk", "project", " next ");
+  type("work.prefix", "project", "/pr ");
+  await fileRequest("review", "project");
+  check(JSON.stringify(requests.at(-1).changes) === JSON.stringify({
+    "github.required_checks": ["build", "lint"], "github.trunk": "next", "work.prefix": "/pr " }), "trimmed names");
+  press("cancel");
+  press("discard", "project");
   el("settings-search").value = "github.trunk";
   renderSettings();
   check(el("settings-nav").innerHTML.includes('data-section="general"'), "search by TOML key");

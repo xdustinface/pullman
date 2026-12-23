@@ -194,8 +194,9 @@ document.addEventListener("input", ev => {
   const { view, drafts } = FILE_EDIT;
   const scope = input.dataset.scope;
   const fallback = view.fields[key].default;
-  const raw = input.value;
-  const value = Array.isArray(fallback) ? raw.split("\n").filter(x => x.trim())
+  // The prefix goes straight before the prompt, so its trailing space is part of it.
+  const raw = key === "work.prefix" ? input.value : input.value.trim();
+  const value = Array.isArray(fallback) ? raw.split("\n").map(x => x.trim()).filter(Boolean)
     : typeof fallback === "number" && raw ? Number(raw) : typeof fallback === "boolean" ? raw === "true" : raw;
   const before = view[scope][key] ?? view.project[key] ?? fallback;
   if (fileValue(before) === fileValue(value)) delete drafts[scope][key];
