@@ -2279,7 +2279,7 @@ echo "== a merged pull request's sessions end once they are all at rest =="
 # its prompt for good once its pull request merges. Each card's sessions end once
 # all of them have been at rest for a while, through the Remove button's dismissal.
 out=$(REST="$REST" py "
-import json, os, time, types, pathlib
+import json, os, threading, time, types, pathlib
 from pullman import merged_cards, sessions, workflow, account_moves as m
 
 d = pathlib.Path('$WORK/merged'); d.mkdir(exist_ok=True)
@@ -2332,6 +2332,13 @@ class Terms:
 class Board:
     cfg = types.SimpleNamespace(repo_root=d)
     def forget_sessions(self): pass
+    def kept_merged(self, pr): return pr == '905'
+removed = []
+merged_cards.merged_worktrees.remove_clean = lambda board, pr: removed.append(pr) or []
+def cleaned():
+    for thread in threading.enumerate():
+        if thread.name == 'board-merged-cleanup': thread.join(30)
+    return removed
 drivers = Drivers()
 server = types.SimpleNamespace(terminals=Terms(), board=Board(), merged_checked_at=0.0, drivers=drivers)
 engine = Engine()
@@ -2351,6 +2358,7 @@ check = lambda: merged_cards.end_finished(
 
 print('ended', check())
 print('alive', sorted(engine.alive), drivers.alive)
+print('cleaned', cleaned())
 trash = workflow._dismissed()
 print('trash', [(e['pr'], e['title'], e['kinds'], e['branch']) for e in trash[1:2]])
 waiting['rocket-pr-905-converge'] = long_ago
@@ -2365,7 +2373,7 @@ workflow._dismissed_path().write_text('{')
 print('no trash', check(), 'rocket-pr-905-converge' in engine.alive)
 workflow._dismissed_path().write_text(kept)
 server.merged_checked_at = 0.0
-print('later', check())
+print('later', check(), cleaned())
 # 911 rests in one session while the board has yet to rejoin the other.
 drivers.alive.append('rocket-pr-911-converge')
 drivers.rejoining = [sessions.Session(name='rocket-pr-911-review', pr='911', kind='review', touched=0.0)]
@@ -2378,18 +2386,26 @@ drivers.alive.append('rocket-pr-911-review')
 drivers.rejoining = []
 server.merged_checked_at = 0.0
 print('rejoined', check(), filed())
+print('cleaned later', cleaned())
+drivers.alive.append('rocket-pr-911-converge')
+drivers.end = lambda name: True
+server.merged_checked_at = 0.0
+print('survived', check(), cleaned().count('911'))
 ")
 expect "ended ['rocket-pr-901-converge', 'rocket-pr-909-converge']" "a merged pull request whose sessions are all at rest has them ended, in either view"
 expect "alive ['rocket-pr-902-converge', 'rocket-pr-902-merge', 'rocket-pr-903-review', 'rocket-pr-904-converge', 'rocket-pr-905-converge', 'rocket-pr-906-converge', 'rocket-pr-907-converge', 'rocket-pr-908-converge'] ['rocket-pr-910-review']" \
 	"one still running something, one open in the board, an open one, one only briefly at rest, a pinned one, one mid-turn, one whose record is unreadable and a driver mid-turn all keep their sessions"
 expect "trash [('901', 'pull 901', ['converge'], 'fix/901')]" "the ended card goes to the trash, so it can be put back"
+expect "cleaned ['901', '909']" "a card that goes with its sessions has its rebuilt worktrees cleaned up"
 expect "throttled []" "the check does not run again within its interval"
 expect "blind []" "a process table that could not be read ends nothing"
 expect "no trash [] True" "a trash that could not be read ends nothing"
-expect "later ['rocket-pr-905-converge']" "a card at rest long enough is ended on a later check"
+expect "later ['rocket-pr-905-converge'] ['901', '909']" "a card at rest long enough is ended on a later check, and a merged card that stays keeps its worktrees"
 expect "rejoining [] True []" "a session the board has yet to rejoin keeps the whole card, and nothing is filed"
 expect "rejoined ['rocket-pr-911-converge', 'rocket-pr-911-review'] [['converge', 'review']]" \
 	"once it has rejoined, both sessions end and both can be put back"
+expect "cleaned later ['901', '909', '911']" "and its worktrees are cleaned up then"
+expect "survived ['rocket-pr-911-converge'] 1" "a session that outlives its end keeps the worktrees"
 
 echo "== a session cut off by a usage limit is moved at once and told to carry on =="
 # The transcript names a usage limit only in an API error entry Claude files for itself.
