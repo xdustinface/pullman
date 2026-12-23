@@ -3882,7 +3882,7 @@ if "--effort" in term.lines[-1]:
 from pullman import account_moves
 term.launched = lambda name: (term.held.get(name), 10)
 settings.set_personal("repo", {"job_main": "sonnet"})
-for view, command, want in (("terminal", "claude -- try --model haiku", "sonnet"), ("terminal", "claude --model opus", "opus"), ("agent", "claude --model opus", "opus")):
+for view, command, want in (("terminal", "claude -- try --model haiku", None), ("terminal", "vim", "sonnet"), ("terminal", "claude --model opus", "opus"), ("agent", "claude --model opus", "opus")):
     account_moves.process_table = lambda: [{"pid": 10, "ppid": 1, "command": "-zsh"}, {"pid": 11, "ppid": 10, "command": command}]
     pr_sessions.switch_view(WORK, "rocket-pr-7", view, term, board, force=True, restart=True)
     args = started()[-1]["argv"] if view == "agent" else term.lines[-1].split()

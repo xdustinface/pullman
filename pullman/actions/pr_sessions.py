@@ -844,8 +844,9 @@ def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) 
         return keep_settings(launch, drivers)
     if launch.agent == agents.CLAUDE and not _answered(launch):
         running, _ = account_moves.agent_under(account_moves.process_table() or [], root)
-        model = running and account_moves.flag_of(running["command"], "--model")
-        return replace(launch, model=model or launch.model)
+        if running:
+            # No flag stands for Claude's own default, which the job's model must not replace.
+            return replace(launch, model=account_moves.flag_of(running["command"], "--model"))
     return launch
 
 
