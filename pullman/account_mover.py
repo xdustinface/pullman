@@ -29,7 +29,6 @@ from .actions.claude import CLAUDE_BOOT_TIMEOUT, session_agent
 from .actions.common import ActionError
 from .actions.pr_sessions import awaits_rejoin, reopen, resume_launch, send_to_driver
 from .agent_driver import BUSY_STATES, AgentError, log_path
-from .drivers import left_running
 from .providers import UnreadableState
 
 # A login ends rarely, so the process table is not read for it on every poll.
@@ -551,6 +550,20 @@ def _home(server, name: str) -> Path | None:
     """Returns the account folder a Codex driver session runs on, None for Codex's own login."""
     home = server.drivers.account(name)[0]
     return home and Path(home)
+
+
+def left_running(driver) -> bool:
+    """Whether a Codex driver session at rest left commands running, which a move would end.
+
+    Its subagents count too. Also true when Codex does not say, since a build would be lost
+    without a word.
+    """
+    if driver.state() in BUSY_STATES:
+        return False
+    try:
+        return any(driver.background_commands(thread) for thread in driver.command_threads())
+    except AgentError:
+        return True
 
 
 def runs_unseen(

@@ -9,7 +9,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from pullman import pause, state
 from pullman.codex_driver import AgentError, CodexDriver
-from pullman.drivers import Drivers, left_running
+from pullman.account_mover import left_running
+from pullman.drivers import Drivers
 import threading
 from pullman.actions.common import ActionError
 

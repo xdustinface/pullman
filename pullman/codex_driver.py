@@ -1142,11 +1142,6 @@ class CodexDriver(Emitter):
                 return
             time.sleep(UNLOAD_POLL)
 
-    def runs_subagents(self) -> bool:
-        """Whether a subagent still runs, which it can after the main thread's turn ended."""
-        with self._meta_lock:
-            return bool(self._running.keys() - self._idle_children)
-
     def command_threads(self) -> list[str]:
         """Returns the conversation's thread and those of its subagents, the ended ones too.
 

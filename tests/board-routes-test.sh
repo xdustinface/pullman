@@ -169,8 +169,8 @@ expect "core still 200" "while a core route answers on the same board"
 section "the page learns of updated code, and what a restart would cut off"
 
 out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
-import pathlib, threading, time, types
-from pullman import account_moves, adbpair, drivers, restart, server, state as board_state
+import pathlib, threading, types
+from pullman import account_moves, adbpair, restart, server, state as board_state
 from pullman.actions import categories
 from pullman.antigravity_driver import AntigravityDriver
 from pullman.codex_driver import CodexDriver
@@ -196,13 +196,6 @@ restart._launch_home = None
 cut = {}
 def holds(what):
     cut[what] = httpd.update()["cuts"]
-# Codex is asked in a thread, so its answer shows on a later update.
-drivers.LEFT_RUNNING_SECONDS = 0
-def answered(named):
-    deadline = time.monotonic() + 10
-    while bool(cuts := httpd.update()["cuts"]) != named and time.monotonic() < deadline:
-        time.sleep(0.01)
-    return cuts
 account_moves.claim("routes-pr-1")
 holds("being moved, restarted")
 account_moves.release("routes-pr-1")
@@ -228,46 +221,19 @@ state = ["starting"]
 class Agy(AntigravityDriver):
     def state(self):
         return state[0]
-commands = {}
-answers, asked = threading.Event(), []
 class Codex(CodexDriver):
     def state(self):
         return state[0]
-    def background_commands(self, thread=None):
-        asked.append(thread)
-        answers.wait(10)
-        return commands.get(thread, 0)
 httpd.drivers.add("routes-pr-2", Agy("routes-pr-2"))
 holds("agent that is starting")
 state[0] = "working"
 holds("runs inside the board")
 codex = Codex("routes-pr-2", proxy_argv=["x"], stdio_argv=["x"])
 httpd.drivers.add("routes-pr-2", codex)
-codex.transport, codex.thread = "stdio", "main"
+codex.transport = "stdio"
 holds("inside the board")
 state[0] = "idle"
-began = time.monotonic()
-holds("starting or runs inside")
-holds("an agent that is starting or")
-print("silent Codex", time.monotonic() - began < 5, len(asked) <= 1)
-answers.set()
-print("idle inside", answered(False))
-answers.clear()
-httpd.drivers.touch("routes-pr-2")
-holds("is starting or runs")
-answers.set()
-answered(False)
-codex._remember("child", "turn", {"id": "call"})
-holds("or runs inside the board")
-codex._forget("child")
-commands["main"] = 1
-answered(True)
-holds("starting or runs inside the board")
-commands.clear()
-print("command over", answered(False))
-codex._children["ended"] = ("call", "turn")
-commands["ended"] = 1
-print("ended subagent", answered(True) == cut["starting or runs inside the board"])
+holds("idle Codex session")
 state[0] = "exited"
 print("exited inside", httpd.update()["cuts"])
 state[0] = "working"
@@ -286,11 +252,7 @@ expect "page alone None 2" "nor does a change to the page alone, which an open p
 expect "new code {'home': None, 'cuts': []} 2" "updated code is offered, and an open page waits for it"
 expect "on a worktree True" "a board on a worktree picked by hand restarts on that worktree"
 printf '%s' "$out" | contains "names each True" && pass "each thing a restart would cut off is named" || fail "cuts: $out"
-expect "silent Codex True True" "a Codex that does not answer holds up no update, is asked once and is named"
-expect "idle inside []" "an idle Codex session inside the board that left nothing running is not named"
-expect "command over []" "nor once its command ended"
-expect "ended subagent True" "a command that an ended subagent left running is named"
-expect "exited inside []" "nor is one whose process is gone"
+expect "exited inside []" "a Codex session whose process is gone is not named"
 expect "free again []" "and none once those are over"
 
 finish

@@ -488,6 +488,9 @@ class BoardServer(LocalServer):
                 self.drivers.hosts_converge()
             ),
             "an agent that is starting or runs inside the board": self.drivers.cut_by_restart(),
+            "anything an idle Codex session inside the board left running": (
+                self.drivers.codex_inside()
+            ),
         }
         return [what for what, cut in cuts.items() if cut]
 
