@@ -73,6 +73,20 @@ check("the account in use is marked, and offers neither a switch to itself nor i
     && !/data-acct="(use|remove)"/.test(card({ ...full, active: true })), true);
 check("unused limit resets are counted, with the day the first ends",
   has(card(view({ usage: { updated_at: t, limits: [], reset_credits: 2, credits_expire_at: at(2026, 12, 27) } })), "2 unused limit resets, the first expires 27 Dec"), true);
+
+// One that pays by API usage has no limits, which is no failed check.
+const pays = { email: "sk-proj-***wxyz1", plan: "API key", subscribed_at: null };
+check("one that pays by API usage says so in the list", text(row({ ...view(pays), api: true })), "sk-proj-***wxyz1 Pays by API usage, so it has no limits");
+const bar = (plan, ...limits) => {
+  STATE = { ...STATE, panels: { accounts: { present: true, ok: true, data: { checking: false, providers: [
+    { id: "codex", label: "Codex", api_plan: "API key", in_use: "codex-1", accounts: [account({ ...pays, id: "codex-1", plan }, ...limits)] }] } } } };
+  renderAccounts();
+  return text(el("accounts").innerHTML);
+};
+check("the status bar says it too, and names a key by its end", bar("API key"), "…wxyz1 pays by use");
+check("with the reason under the pointer", text(accountHoverHTML("codex")).includes("sk-proj-***wxyz1 API key Pays by API usage, so it has no limits"), true);
+check("a plan with no limits read still says that", bar("Pro") + "|" + text(accountHoverHTML("codex")).includes("Its limits could not be read"), "…wxyz1 no numbers yet|true");
+
 check("a name never reaches the page as markup", (row(view({ email: "<b>@x.y" })) + card(view({ email: "<u>@x.y" }))).includes("<u>"), false);
 
 // The whole screen, with a sign-in at each step.
