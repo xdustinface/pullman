@@ -7041,6 +7041,37 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   console.log("heard over an edit", TODO_EDITING, await hear());
   await todoAction("close");
   STATE.todos = [{ id: "a", plain: false, prompt: "a saved card" }, { id: "b", plain: false, prompt: "another card" }];
+  await openCompose();
+  box.files = failed;
+  type("beside a lost file");
+  await todoAction("close");
+  asked = 0;
+  yes = false;
+  await todoAction("edit", "a");
+  const declined = `${asked} ${TODO_EDITING} ${box.value}`;
+  yes = true;
+  await todoAction("edit", "a");
+  const accepted = `${asked} ${TODO_EDITING} ${box.value}`;
+  delete box.files;
+  await todoAction("close");
+  await todoAction("edit", "b");
+  console.log("edit over a file", declined, "/", accepted, "/", asked, TODO_EDITING);
+  await todoAction("close");
+  await openCompose();
+  type("");
+  box.files = failed;
+  type(" ");
+  await todoAction("close");
+  storeElsewhere("over a lone file");
+  delete box.files;
+  type("/tmp/f.png ");
+  asked = 0;
+  returnPrompt({ id: "a", repo: null, text: "a card, rewritten", cmd: "", model: null, effort: null }, "no");
+  const editShut = el("compose").hidden;
+  el("toast-undo").click();
+  await new Promise(done => setTimeout(done));
+  console.log("edit given back over a file", editShut, asked, TODO_EDITING, box.value);
+  await todoAction("close");
   pending();
   const starting = todoAction("start", "b");
   await todoAction("edit", "a");
@@ -7114,6 +7145,8 @@ expect_bar "picked in an empty sheet kept elsewhere" "a pick in an empty sheet l
 expect_bar "open for another repo shop kept elsewhere" "a draft for another repo is shown once that repo is read"
 expect_bar "both changed newest here" "text not stored yet is not replaced by another tab's draft"
 expect_bar "heard over an edit a a saved card" "nor is a card being edited"
+expect_bar "edit over a file 1 null beside a lost file / 2 a a saved card / 2 b" "editing a card asks before it drops a file the shut sheet still holds, and only then"
+expect_bar "edit given back over a file true 1 a a card, rewritten" "an edit given back over such a file asks once"
 expect_bar "started meanwhile a an edit in progress / Open it" "a session that finishes starting is offered, not opened over a card being edited"
 expect_bar "no repo - / for one / for two" "boards without a GitHub repo each keep their own draft"
 OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1' 2>&1)

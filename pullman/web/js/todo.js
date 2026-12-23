@@ -837,6 +837,9 @@ const editsCard = kept => !!kept.id && ((STATE && STATE.todos) || []).some(t => 
 function reopenPrompt(kept) {
   if (editsCard(kept)) {
     composeReset();
+    // Dropping the box's file was already confirmed, so the edit must not ask again.
+    el("todo-prompt").value = "";
+    COMPOSE_FILE_DRAFT = null;
     todoAction("edit", kept.id);
     fillCompose(kept);
     return;
@@ -870,7 +873,7 @@ function fillCompose(kept) {
 /* Whether opening `kept` would lose text or a file: changes to the card being edited, or a new
    prompt not sent yet. */
 function losesText(kept) {
-  if (unfinishedFiles(el("todo-prompt"))) return true;
+  if (composeHoldsFile()) return true;
   if (TODO_EDITING) {
     const text = el("todo-prompt").value, item = ((STATE && STATE.todos) || []).find(t => t.id === TODO_EDITING);
     if (text !== kept.text && text !== (item ? composeSplit(item)[1] : "")) return true;
@@ -901,7 +904,7 @@ function offerPrompt(kept, why) {
    opening it to a press on the toast. */
 function returnPrompt(kept, why, offer) {
   // A prompt begun since then is not written over unasked. An edit leaves the draft alone.
-  const ask = offer || !el("compose").hidden || unfinishedFiles(el("todo-prompt"))
+  const ask = offer || !el("compose").hidden || composeHoldsFile()
     || (!editsCard(kept) && !!unsentPrompt());
   if (ask) { offerPrompt(kept, why); return; }
   toast(why, null, true);
@@ -1057,9 +1060,12 @@ async function todoAction(kind, id, confirmed = null, opening = BOARD_OPEN) {
     return;
   }
   if (kind === "edit") {
+    if (composeHoldsFile() && !await askConfirm("Your unsent task prompt still holds a file. Editing this card drops it.",
+      { ok: "Edit the card", danger: true })) return;
     const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
     if (!item) { toast("that card is not on the board any more", null, true); return; }
     TODO_EDITING = id;
+    COMPOSE_FILE_DRAFT = null;
     el("compose-head").textContent = "Edit task";
     el("todo-save").textContent = "Save";
     renderModels(item.model || "");
