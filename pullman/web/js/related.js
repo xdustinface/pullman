@@ -73,15 +73,15 @@ const PEEK_LINES = 12;
 const PEEK_LINE_MAX = 300;
 
 /* What the popup shows of the file at `path`: the start of a text, the end of a log, a video's
-   first frame or a small page. Any other file has only its path. */
+   first frame or a small page. Any other file has only its path, which every file shows. */
 async function artifactPeek(path, source) {
   const kind = source.list.includes(path) ? viewerKind(path) : "", src = esc(source.url(path));
   const body = kind === "image" ? `<p>${PICTURE_UNSHOWN}</p>`
     : kind === "video" ? `<video src="${src}#t=0.1" muted playsinline preload="metadata" data-chipact="open"></video>`
     : kind === "html" ? `<div class="peekpage" data-chipact="open"><iframe sandbox="" src="${src}" tabindex="-1" title="${esc(fileLabel(path))}"></iframe></div>`
-    : `<p class="mono">${esc(path)}</p>`;
-  if (!kind) return { body };
-  const look = await source.look(path);
+    : "";
+  if (!kind) return { path, body };
+  const look = { path, ...await source.look(path) };
   if (look.gone || (kind !== "text" && kind !== "markdown")) return { ...look, body };
   const end = /\.log$/i.test(path);
   // One byte more of an end, so a line that starts right where the preview does stays whole.

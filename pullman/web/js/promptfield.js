@@ -778,21 +778,22 @@ const lookLine = line =>
   `<span class="${/\b(?:E\/|error|fatal|panic)/i.test(line) ? "t-bad" : /\b(?:W\/|warn)/i.test(line) ? "t-warn" : ""}">${esc(line)}</span>`;
 
 /* The popup's contents. `look` is null for a chip's file that the board did not store. A row of the
-   panel always has one, and its `body`, when set, is shown as it is. `pic` is the size of a picture
-   the browser can show, and `url` its address. */
+   panel always has one, with the `path` to show under the name. Its `body`, when set, is shown as it
+   is. `pic` is the size of a picture the browser can show, and `url` its address. */
 function peekHTML(path, look, inField, pic = null, url = dropUrl(path)) {
   const name = `<b>${esc(fileLabel(path))}</b><span>${fileFacts(look, pic)}</span>${
     inField ? `<button type="button" data-chipact="remove">Remove</button>` : ""}`;
+  const where = look && look.path ? `<p class="peekpath mono">${esc(look.path)}</p>` : "";
   if (pic) {
     return `<img src="${esc(url)}" alt="" data-chipact="open"><div class="top">${name}<button type="button" data-chipact="open"
-      title="Open the picture" aria-label="Open the picture">${PEEK_EXPAND_SVG}</button></div>`;
+      title="Open the picture" aria-label="Open the picture">${PEEK_EXPAND_SVG}</button></div>${where}`;
   }
   const body = look && look.gone ? `<p>${look.gone === true ? FILE_GONE : look.gone}</p>`
-    : look && look.body ? look.body
+    : look && look.body != null ? look.body
     : look && showsImage(path) ? `<p>${PICTURE_UNSHOWN}</p>`
     : look && look.tail ? `<pre>${look.tail.map(lookLine).join("\n")}</pre>`
     : look ? "" : `<p class="mono">${esc(path)}</p>`;
-  return `<div class="top">${name}</div>${body}`;
+  return `<div class="top">${name}</div>${where}${body}`;
 }
 
 const PEEK_EDGE = 10;
@@ -817,7 +818,9 @@ async function showPeek(node) {
   // Left of the panel when the popup fits there, so it does not cover the rows around this one.
   const left = at.left - PEEK_GAP - PEEK_EDGE, beside = source && left >= box.offsetWidth;
   if (pic) {
-    // What the popup holds around the picture: its padding and the line with the name.
+    // What the popup holds around the picture: its padding, the line with the name and the path.
+    // Measured at the least width, where a long path takes the most lines.
+    box.style.width = `${PEEK_MIN_W}px`;
     const img = box.querySelector("img"), rest = box.offsetHeight - img.offsetHeight, pad = box.offsetWidth - img.offsetWidth;
     const width = Math.min(PEEK_PICTURE_W, beside ? left : innerWidth - 2 * PEEK_EDGE) - pad;
     const [up, down] = [room.above, room.below].map(h => fitPicture(pic, width, Math.max(0, h - rest)));

@@ -460,7 +460,11 @@ assert(menu.hidden);
   const broken = { tagName: "VIDEO", outerHTML: "" };
   el("filepeek").dispatchEvent({ type: "error", target: broken });
   assert.equal(broken.outerHTML, `<p>${VIDEO_UNSHOWN}</p>`);
-  for (const path of ["/s/a.pdf", "/s/unlisted.md"]) assert((await peek(path)).includes(`<p class="mono">${path}</p>`));
+  // The path is under every name. A file without a preview has nothing else.
+  const pathLine = path => `<p class="peekpath mono">${path}</p>`;
+  for (const path of [...look.list, "/s/unlisted.md"]) assert.equal((await peek(path)).split(pathLine(path)).length, 2);
+  for (const path of ["/s/a.pdf", "/s/unlisted.md"]) assert((await peek(path)).endsWith(`</div>${pathLine(path)}`));
+  assert(peekHTML("/s/a.png", { path: "/s/a.png", size: 5 }, false, { w: 60, h: 30 }).endsWith(pathLine("/s/a.png")));
   // The first line is dropped unless the read began at a line break or held the whole file.
   for (const [size, text] of [[9000, "cut\r\none\rtwo\r\n"], [9000, "\none\ntwo\n"], [4001, "one\ntwo\n"]]) {
     answer(206, text);
