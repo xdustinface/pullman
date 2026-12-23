@@ -85,8 +85,8 @@ function fileRow(key) {
   const shared = view.project[key] ?? field.default;
   const initial = scope === "personal" ? view.personal[key] ?? shared : shared;
   const draft = drafts[scope][key];
-  const removing = draft === null;
-  const value = removing ? shared : draft ?? initial;
+  const removing = draft === null && scope === "personal";
+  const value = removing ? shared : draft === null ? field.default : draft ?? initial;
   const bool = typeof field.default === "boolean";
   const list = Array.isArray(field.default);
   const number = typeof field.default === "number";

@@ -112,7 +112,8 @@ if page_js - <<'JS'
 (async () => {
   STATE = makeFixture(false);
   STATE.settings.configuration = Object.keys(FIXTURE_FIELDS);
-  const view = { ...FIXTURE_CONFIG, revision: "original" };
+  const view = { ...FIXTURE_CONFIG, revision: "original",
+    project: { ...FIXTURE_CONFIG.project, "actions.preset": "pullman" } };
   const requests = [];
   fetch = async (url, opts) => {
     const body = JSON.parse(opts.body);
@@ -145,6 +146,12 @@ if page_js - <<'JS'
   el("settings-pane").innerHTML = "";
   press("discard", "project");
   check(pane().includes('value="main"') && !pane().includes("1 pending"), "discard redraws the saved value");
+  type("actions.preset", "project", "");
+  const preset = fileRow("actions.preset");
+  check(fileFooter().includes("1 pending") && preset.includes("No preset")
+    && !preset.includes(" selected") && !preset.includes(" disabled"), "no preset stays chosen and editable");
+  type("actions.preset", "project", "pullman");
+  check(!fileFooter().includes("pending"), "the old preset can be picked again");
   el("settings-search").value = "github.trunk";
   renderSettings();
   check(el("settings-nav").innerHTML.includes('data-section="general"'), "search by TOML key");
