@@ -306,6 +306,15 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     THEME_MODE === "system" && document.documentElement.getAttribute("data-theme") === "day", THEME_MODE);
   await new Promise(r => setTimeout(r, 0));
   check("and stores it with the board", JSON.stringify(posted.pop()) === JSON.stringify({ personal: { mode: "system" }, scope: "repo" }), posted);
+  await savePersonal({ mode: "day" });
+  THEME_PINNED = "night";
+  setTheme();
+  act("pick", { key: "mode", value: "day" });
+  await new Promise(r => setTimeout(r, 0));
+  check("picking the mode the board already has ends the `?pin=` look",
+    document.documentElement.getAttribute("data-theme") === "day", document.documentElement.getAttribute("data-theme"));
+  await savePersonal({ mode: "system" });
+  posted.length = 0;
   STATE.project = { accent: { day: null, night: null } };
   applyThemeTokens(STATE.project);
   check("with no accent configured the palette's own shows",

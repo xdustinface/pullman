@@ -44,7 +44,11 @@ function savePersonal(patch, scope = PERSONAL_SCOPE) {
   const layers = personalLayers();
   const before = Object.fromEntries(Object.keys(patch).map(k => [k, layers[scope][k] ?? null]));
   const updated = personalChange(layers, scope, patch);
-  if ("mode" in patch) unpinTheme();
+  if ("mode" in patch) {
+    unpinTheme();
+    // `previewSettings` paints only a mode that changed.
+    setTheme();
+  }
   const post = async (_, earlier) => {
     const result = FIXTURE ? { ok: true, message: "Preference saved" }
       : await postSetting({ personal: patch, scope }, earlier);
