@@ -6,6 +6,10 @@
 
 // The open pull request's files, as `/api/pr-files` answered.
 let PR_FILES = null;
+// The last good answer for each of the pull requests viewed last, by number, so going back to
+// one shows its files at once.
+const FILES_HELD = new Map();
+const FILES_HELD_MAX = 5;
 // Counts up as files reads start and Viewed ticks settle, to tell which came first.
 let FILES_CLOCK = 0;
 // The last Viewed tick on each file, by `tickKey`. `settled` is the `FILES_CLOCK` at which
@@ -34,7 +38,7 @@ const FILE_ICONS = {
   search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/>',
 };
 
-/* Resets the tab's choices for pull request `number`. */
+/* Resets the tab's choices for pull request `number`, and brings back the files held for it. */
 function resetFilesUI(number) {
   if (FILES_UI.number === number) return;
   Object.assign(FILES_UI, { number, filter: "", active: null });
@@ -43,7 +47,16 @@ function resetFilesUI(number) {
   FILES_UI.closed = new Set();
   FILES_UI.side = new Map();
   FILES_UI.code = new Set();
-  PR_FILES = null;
+  // Without the board's head nothing tells whether held files are current.
+  PR_FILES = (prByNumber(number)?.head_sha && FILES_HELD.get(number)) || null;
+  for (const f of PR_FILES?.files || []) if (f.viewed) FILES_UI.fold.add(f.path);
+}
+
+/* Holds the files `read` found, in place of the pull request read longest ago. */
+function holdFiles(read) {
+  FILES_HELD.delete(read.number);
+  FILES_HELD.set(read.number, read);
+  if (FILES_HELD.size > FILES_HELD_MAX) FILES_HELD.delete(FILES_HELD.keys().next().value);
 }
 
 /* Reads the files of `pr`, again when its head or base moves. `fresh` reads them for the
@@ -130,6 +143,7 @@ async function refreshPRFiles(pr, fresh = false) {
   PR_FILES = { number, base, askedBase: baseSha, baseSha: body.base || baseSha, head: body.head || asked, asked, at: now(), files,
     // GitHub can still answer the old head just after a push.
     old: request.old && !!asked && !!body.head && body.head === request.head && body.head !== asked };
+  holdFiles(PR_FILES);
   if (String(PRVIEW) !== number) return;
   renderPRFiles(true);
   renderPRTabs(viewPull(PRVIEW));
@@ -690,6 +704,7 @@ async function setFileViewed(path, viewed) {
       if (VIEWED_TICKS.get(key) === tick) {
         tick.on = held;
         if (PR_FILES && PR_FILES.number === number) apply(held);
+        else for (const f of FILES_HELD.get(number)?.files || []) if (f.path === path) f.viewed = held;
       }
       toast(String(err.message || err), null, true);
       return held;

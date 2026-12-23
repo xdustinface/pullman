@@ -877,6 +877,34 @@ fetch = async (url, opts) => {
   pr.head_sha = "h3";
   await refreshPRFiles(pr);
   console.log("ahead", waited, retried, urls.length === asks + 2);
+  // Going back to a pull request shows its files at once, folded as when they were first read.
+  const visit = async number => {
+    PRVIEW = number;
+    renderPRView();
+    showPRTab("files");
+    // A large diff has no `+` buttons to check until it is shown.
+    FILES_UI.shown.add("src/x.rs");
+    renderPRFiles(true);
+    const now = [shows("src/x.rs"), shows('class="ghwait"'), outdated(), el("pv-count-files").textContent];
+    await new Promise(done => setTimeout(done, 10));
+    return now;
+  };
+  pr.head_sha = "h1";
+  await visit("412");
+  held = new Promise(done => { release = done; });
+  viewedReply = down;
+  const leaving = setFileViewed("src/x.rs", true);
+  console.log("first visit", (await visit("409")).slice(0, 2).join());
+  // GitHub refuses a tick after the reader left.
+  release();
+  await leaving;
+  console.log("back again", (await visit("412")).join(), FILES_UI.fold.has("docs/a.md"), FILES_UI.fold.has("src/x.rs"));
+  await visit("409");
+  pr.head_sha = "h5";
+  console.log("back after a push", (await visit("412")).join());
+  pr.head_sha = "h1";
+  for (let n = 0; n < 9; n++) holdFiles({ number: `x${n}`, files: [] });
+  console.log("holds", FILES_HELD.size, FILES_HELD.has("412"), FILES_HELD.has("x8"));
   // A pull request the board has not read never shows the files of the one viewed before.
   PRVIEW = "999999";
   renderPRFiles(true);
@@ -969,6 +997,10 @@ JS
 	expect "retried true,false,true,false,true" "and while they are read once more"
 	expect "behind true,false,false,false,true" "and when GitHub still answers the old head"
 expect "one read 1" "details that arrive during the first read do not start another"
+expect "first visit false,true" "a pull request opened for the first time waits for its files"
+expect "back again true,false,false,3 true false" "going back to one shows its files at once, folded as at first, without a tick GitHub refused"
+expect "back after a push true,false,true,3" "and marks them out of date after a push"
+expect "holds 5 false true" "only the files of the last few are held"
 expect "again true false" "the controls are back once the new files are read"
 expect "back false false" "the next good read drops the error and keeps a viewed file the reader unfolded open"
 	expect "twice 1,2,false 1,2,false 1,2,true" "two quick ticks of a file are posted one by one, and a refusal goes back to what GitHub last accepted"
