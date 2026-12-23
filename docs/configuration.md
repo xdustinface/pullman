@@ -237,9 +237,9 @@ What the Run gate button runs, and how gate records are read. A gate run records
 | `run` | none | The command Run gate starts in the pull request's worktree, in a login shell. Without it there is no Run gate button, and the board still reads records a gate run elsewhere left |
 | `dir` | `".gate-runs"` | Where a gate run records itself, relative to each worktree |
 | `labels` | `[]` | The labels a worktree needs a passing record for before it counts as gated. Empty means the board never claims anything is verified |
-| `tier_script` | none | A script that answers whether a fast pass is enough for a worktree |
-| `tiered_labels` | `[]` | The labels `tier_script` judges. Every other pass is a plain pass |
-| `push_subset_label` | none | The label a push hook also records. Such a pass ran only part of the gate, so it vouches for nothing until the gate itself runs |
+| `tier_script` | none | A script that answers whether a fast pass is enough for a worktree. A relative path starts at the main checkout. [The tier script](contract.md#the-tier-script) says how it is called and what it prints |
+| `tiered_labels` | `[]` | The labels `tier_script` judges. A fast pass of one counts only when the script says `fast` is enough. Every other pass is a plain pass |
+| `push_subset_label` | none | The label a push hook also records. Such a pass ran only part of the gate, so it vouches for nothing until the gate itself runs. A [gate record](contract.md#gate-artifacts) of any label can say the same with `partial` |
 | `blocked_exit` | none | The exit code (1 to 255) a gate uses to say it was refused before it ran |
 | `superseded_exit` | none | The exit code (1 to 255) a gate uses to say a newer run replaced it |
 

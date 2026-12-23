@@ -462,10 +462,24 @@ EOF
 sed 's/^labels = \["ios"\]/labels = ["hooks"]/' "$WORK/repo.toml" >"$WORK/hooks.toml"
 dump "$WORK/hooks.toml" "$WORK/hooks.json"
 case "$(value "$WORK/hooks.json" "d['worktrees'][0]['verdict'], d['worktrees'][0]['verdict_detail']")" in
-    *unverified*"recorded by a push"*) pass "a push-recorded hooks artifact is never verified, and says why" ;;
+    *unverified*"only part of the gate"*) pass "a push-recorded hooks artifact is never verified, and says why" ;;
     *) fail "a push-recorded hooks artifact should be unverified (got: $(value "$WORK/hooks.json" "d['worktrees'][0]['verdict_detail']"))" ;;
 esac
 rm -f "$RUNS/$REAL_HASH-hooks.json"
+
+# blocked and replaced runs: neither is a red, and each repeats the artifact's own reason
+for case in \
+    '"could_not_run": true,|blocked|the `ios` gate could not run. This' \
+    '"could_not_run": true, "reason": "no lane came free.",|blocked|could not run: no lane came free. This' \
+    '"outcome": "superseded", "reason": "a newer\ncommit arrived",|superseded|replaced by a newer run: a newer commit arrived. This'; do
+    IFS='|' read -r field want words <<<"$case"
+    artifact "$REAL_HASH" ios 70 false '[]' "$REAL_HASH" "$field"
+    got="$(verdict_of): $(value "$WORK/gates.json" "d['worktrees'][0]['verdict_detail']")"
+    case "$got" in
+        "$want: "*"$words"*) pass "a $want gate reads: $words" ;;
+        *) fail "a $want gate should say '$words' (got: $got)" ;;
+    esac
+done
 
 # mutated: the run changed the tree it was attesting
 artifact "$REAL_HASH" ios 0 false '[]' "0000000000000000000000000000000000000000000000000000000000000000"

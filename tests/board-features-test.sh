@@ -815,19 +815,22 @@ expect "moved gates is now [gate] labels, gate_dir is now [gate] dir" \
 OUT=$(py '
 from pullman.providers.worktrees import WorktreeProvider
 art = {"tree_hash": "h", "exit_code": 0, "command": "pre-commit run --hook-stage pre-push", "gate_tier": "fast"}
-def judge(gate, label):
+def judge(gate, label, **more):
     provider = WorktreeProvider(work / "repo", config.WorktreeConfig(), "main", gate)
-    run = provider._judge_label(str(work / "repo"), label, [art], "h", "head")
+    run = provider._judge_label(str(work / "repo"), label, [{**art, **more}], "h", "head")
     return run.verdict, run.tier
 plain = config.GateConfig(labels=("hooks",))
 print("plain", judge(plain, "hooks"))
 pushy = config.GateConfig(labels=("hooks",), push_subset_label="hooks", run="make gate")
 print("push", judge(pushy, "hooks"), WorktreeProvider(work, config.WorktreeConfig(), "main", pushy)._judge_label(str(work), "hooks", [art], "h", "head").detail.endswith("run `make gate`"))
+print("says whole", judge(pushy, "hooks", partial=False), "says partial", judge(plain, "hooks", command="make lint", partial=True), "says neither", judge(pushy, "hooks", partial=None))
 tiered = config.GateConfig(labels=("ios",), tiered_labels=("ios",))
 print("tiered", judge(tiered, "ios"))
 ')
 expect "plain ('verified', None)" "without tier or push keys, a passing artifact is a plain pass"
 expect "push ('unverified', None) True" "a push_subset_label artifact from a push vouches for nothing, and the detail names the run command"
+expect "says whole ('verified', None) says partial ('unverified', None) says neither ('unverified', None)" \
+	"an artifact's own partial field decides for any label, and only without one does its command"
 expect "tiered ('unverified', 'fast')" "a fast pass on a tiered label with no tier script is not taken as enough"
 
 section "[claude]: how sessions launch, and the prompts switch"

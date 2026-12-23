@@ -568,12 +568,28 @@ A gate run records itself as one JSON file in `[gate] dir` (default `.gate-runs/
 | `exit_code` | Its exit code. `0` or absent passes |
 | `could_not_run` | True when it never got to test anything |
 | `outcome` | `"superseded"` when a newer run replaced it |
+| `reason` | Why it could not run or was replaced, as one short sentence. The board shows it with those two verdicts |
+| `partial` | True when it covers only part of the gate, false when it covers all of it. Absent, the board takes a passing `push_subset_label` record as partial when its `command` contains `--hook-stage pre-push` |
 | `skipped` | True when it had nothing in scope |
 | `skipped_hooks` | Hooks that matched no file |
 | `gate_tier` | `fast` or `full`, for a tiered label. Absent means `full` |
 | `command` | The command it ran |
 
-For each label in `[gate] labels`, the board looks for a record whose `tree_hash` is the clean worktree's hash. With no record for the label at all, the label is unverified. With records, but none for this tree, it is stale. A matching record is judged in this order: `mutated`, `blocked` (`could_not_run`), `superseded`, `failed` (a non-zero `exit_code`), unverified (a push-stage run of `push_subset_label`), `skipped`, unverified (a fast pass the tier script says is not enough), then `verified`. A worktree with any uncommitted or untracked file is unverified.
+For each label in `[gate] labels`, the board looks for a record whose `tree_hash` is the clean worktree's hash. With no record for the label at all, the label is unverified. With records, but none for this tree, it is stale. A matching record is judged in this order: `mutated`, `blocked` (`could_not_run`), `superseded`, `failed` (a non-zero `exit_code`), unverified (`partial`), `skipped`, unverified (a fast pass the tier script says is not enough), then `verified`. A worktree with any uncommitted or untracked file is unverified.
+
+#### The tier script
+
+A gate can have a quick run and a complete one, and record which it was in `gate_tier`. For a label in `[gate] tiered_labels`, a passing `fast` record counts only when `[gate] tier_script` says that is enough for the worktree's changes. The board does not take the record's word for it. A `full` pass always counts, and the script is not asked.
+
+The board runs `bash <tier_script> --dir <worktree>` and gives it 30 seconds. It prints one line per tiered label, with a tab between the fields:
+
+```
+<label>	<fast|full>	<reason>
+```
+
+`fast` means a fast pass is enough. `full` means the label needs the full tier, and the board shows the reason with it. Lines with any other tier are ignored. A label the script leaves out, a non-zero exit or a timeout means the tier is unknown, and then a fast pass is unverified.
+
+The board keeps the answer until the worktree's `HEAD` moves, so it must depend only on what is committed.
 
 ### App runs
 

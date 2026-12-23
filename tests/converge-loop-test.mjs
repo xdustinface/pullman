@@ -482,14 +482,14 @@ for (const [args, why] of [
   [{ ...IOS_BRANCH, territories: undefined }, /unarmed.*names no \[converge\] territories/],
 ]) {
   const { result, logs } = await run({
-    args: BASE_ARGS,
+    args,
     answer: oneFixThenReady(
       fixed({ addressed: ['x'], commits: ['abc'], touchedFiles: ['apps/android/app/src/main/java/X.kt'] })
     ),
   })
   check('did not stop', result.stop === 'ready', 'stop=' + result.stop)
   check('reported no baseline', result.branchTerritories === null, String(result.branchTerritories))
-  check('logged that it was unarmed', logs.some((l) => /guard: unarmed|unarmed/i.test(l)), logs.join(' | '))
+  check('logged that it was unarmed, and why', logs.some((l) => why.test(l)), logs.join(' | '))
   check('the summary says so', /guard unarmed/.test(result.summaryBlock), result.summaryBlock)
 }
 

@@ -210,11 +210,13 @@ check_noise_seconds = 5.0
 # labels = ["test"]
 # A gate that runs a fast or a full tier: the script answers whether a fast pass
 # is enough for a worktree, and only `tiered_labels` are judged by it. Leave
-# both out and every pass is a plain pass.
+# both out and every pass is a plain pass. "The tier script" in
+# docs/contract.md says what it prints.
 # tier_script   = "scripts/gate-tier.sh"
 # tiered_labels = ["test"]
 # The label a push hook also records. A pass recorded by a push ran only part of
-# the gate, so it vouches for nothing until the gate itself runs.
+# the gate, so it vouches for nothing until the gate itself runs. A record can
+# also say this itself with `"partial": true`, for any label.
 # push_subset_label = "hooks"
 # The exit codes a gate uses to say it was refused before it ran, and that a
 # newer run replaced it. Leave them out and every non-zero exit is a failure.
@@ -282,7 +284,7 @@ check_noise_seconds = 5.0
 # prefix = "/pullman:pr "
 
 # ---------------------------------------------------------------------------
-# Converge: when it pushes its fix commits.
+# Converge: when it pushes its fix commits, and what a fix may reach.
 # ---------------------------------------------------------------------------
 # "each-fix" pushes after every fix. "ready" keeps the commits in the worktree
 # and pushes once, after a READY verdict and a passing gate, for a repo whose
@@ -294,11 +296,11 @@ check_noise_seconds = 5.0
 # Override the board default for Converge only. The built-in command runs in
 # Agent view with Node.js for "codex", "codex:<model>" and "antigravity:neon".
 # model = "codex"
-
-# ---------------------------------------------------------------------------
 # Top-level directories with one deliverable per subdirectory, such as apps/ios
 # and apps/web. Converge asks before a fix on a branch of one reaches another.
 # territories = ["apps"]
+
+# ---------------------------------------------------------------------------
 # How the board launches Claude.
 # ---------------------------------------------------------------------------
 # With no `permission_mode`, sessions start with Claude's normal prompting and

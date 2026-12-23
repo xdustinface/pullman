@@ -228,8 +228,8 @@ class GateConfig:
 
     The rest are off when unset. A label in `tiered_labels` may pass on a fast tier, which
     counts only when `tier_script` says the diff asks no more. A push-recorded artifact under
-    `push_subset_label` vouches only for the push hooks. A run exiting `blocked_exit` tested
-    nothing and one exiting `superseded_exit` stood down for a newer revision: neither is a red.
+    `push_subset_label` covers only part of the gate. A run exiting `blocked_exit` tested
+    nothing and one exiting `superseded_exit` was replaced by a newer run: neither is a red.
     """
 
     run: str | None = None
