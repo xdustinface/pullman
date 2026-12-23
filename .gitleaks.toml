@@ -18,3 +18,8 @@ regexes = [
 description = "Keyboard shortcut bindings, such as `mod+shift+enter`"
 targetRules = ["generic-api-key"]
 regexes = ['''^(?:(?:mod|meta|ctrl|alt|shift)\+)+[a-z0-9,.]+$''']
+
+[[allowlists]]
+description = "The example WebSocket key of RFC 6455, which is public"
+targetRules = ["generic-api-key"]
+regexes = ['''^dGhlIHNhbXBsZSBub25jZQ==$''']
