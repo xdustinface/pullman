@@ -387,15 +387,20 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     for (const fn of document.listeners.change) fn({ target: { type: "select-one", value, dataset: { appearance: id } } });
     await new Promise(r => setTimeout(r, 0));
   };
-  for (const [id, token] of [["font", "ui"], ["mono", "mono"], ["heading", "disp"]]) {
+  for (const [id, token, system] of [["font", "ui", "var(--system)"], ["mono", "mono", "var(--system-mono)"],
+    ["heading", "disp", "var(--system)"]]) {
     check(`with no ${id} picked its select shows Default`, chosenFont(id) === ",Default", chosenFont(id));
     await pickFont(id, "system");
-    check(`picking System as the ${id} clears the project's`,
-      !(`--${token}` in root.style) && chosenFont(id) === "system,System", [root.style[`--${token}`], chosenFont(id)]);
+    check(`picking System as the ${id} wins over the project's`,
+      root.style[`--${token}`] === system && chosenFont(id) === "system,System", [root.style[`--${token}`], chosenFont(id)]);
     await pickFont(id, "");
     check(`and picking Default brings the project's ${id} back`,
       root.style[`--${token}`] === fonts[token] && !(id in personalLayers().repo), [root.style[`--${token}`], personalLayers()]);
   }
+  await savePersonal({ font: "serif", heading: "system" });
+  check("System headings stay the system font beside a Serif interface",
+    root.style["--ui"] === "Georgia, serif" && root.style["--disp"] === "var(--system)", { ...root.style });
+  await savePersonal({ font: null, heading: null });
   await savePersonal({ font: "serif" }, "all");
   check("a repo that inherits a font shows it and offers no Default",
     chosenFont("font") === "serif,Serif" && !/data-appearance="font"><option value=""/.test(pane()), chosenFont("font"));

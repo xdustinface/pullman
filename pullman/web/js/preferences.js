@@ -238,11 +238,11 @@ function applyAppearance(p) {
   root.setAttribute("data-labels", p.labels || "github");
   root.setAttribute("data-density", p.density || "roomy");
   for (const key of Object.keys(TEXT_SIZES)) applyTextSize(key, p[key]);
-  const stack = (font, fallback) => (font && font !== "system" ? `${font}, ${fallback}` : font);
+  const stack = (font, system, fallback) => (font === "system" ? system : font && `${font}, ${fallback}`);
   THEME_FONTS = {
-    ui: { system: "system", humanist: "Optima, Candara, sans-serif", serif: "Georgia, serif", mono: "var(--mono)" }[p.font],
-    mono: stack(p.mono, "monospace"),
-    disp: stack(p.heading, "var(--ui)"),
+    ui: { system: "var(--system)", humanist: "Optima, Candara, sans-serif", serif: "Georgia, serif", mono: "var(--mono)" }[p.font],
+    mono: stack(p.mono, "var(--system-mono)", "monospace"),
+    disp: stack(p.heading, "var(--system)", "var(--ui)"),
   };
   THEME_ACCENTS = { day: p.accent_day, night: p.accent_night };
   applyThemeTokens();

@@ -150,11 +150,7 @@ function applyThemeTokens(project) {
   const tokens = projectTokens(THEME_PROJECT);
   const custom = THEME_ACCENTS[shownTheme()];
   if (custom) tokens.accent = custom;
-  for (const [name, font] of Object.entries(THEME_FONTS)) {
-    // Without a token the stylesheet's own system font shows.
-    if (font === "system") delete tokens[name];
-    else if (font) tokens[name] = font;
-  }
+  for (const [name, font] of Object.entries(THEME_FONTS)) if (font) tokens[name] = font;
   const style = document.documentElement.style;
   for (const name of THEME_TOKENS) if (!(name in tokens)) style.removeProperty(`--${name}`);
   for (const [name, value] of Object.entries(tokens)) style.setProperty(`--${name}`, value);
