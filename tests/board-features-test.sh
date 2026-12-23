@@ -2317,6 +2317,11 @@ console.log("narrowed", cols());
 el("wq").value = ""; renderWork();
 const bar = () => [...el("work-cats").innerHTML.matchAll(/data-cat="(\w+)"/g)].map(m => m[1]).join(" ") + " " + (el("work-cats").innerHTML.match(/File \d+/) || ["-"])[0];
 console.log("buttons", bar());
+const filers = () => [...el("work-cats").innerHTML.matchAll(/title=.Claude (.+?) puts/g)].map(m => m[1]).join();
+const filedBy = filers(), personal = STATE.settings.personal;
+STATE.settings.personal = { all: { job_filing: "opus" }, repo: {} }; renderWork();
+console.log("filers", filedBy === [modelName("haiku"), modelName("haiku")].join(), filers());
+STATE.settings.personal = personal; renderWork();
 placeWork("5e6f708192a3", "d4e5f6");
 console.log("moved", cols());
 press("menu", { workMenu: "card", id: "5e6f708192a3" });
@@ -2411,6 +2416,7 @@ JS
 	expect "categories Billing:3|Public API:12|Docs:6|Desktop:|Unsorted:45 true" "the user's categories keep their order, an empty one included, with the rest under Unsorted"
 	expect "narrowed Billing:3|Unsorted:5" "a search leaves out the columns with nothing in them"
 	expect "buttons add file filing File 2" "the bar adds a column, files the unsorted cards and turns filing on and off"
+	expect "filers true Opus 5.5,Opus 5.5" "their tooltips name the model picked for filing, else Haiku"
 	expect "moved Billing:3|Public API:12|Docs:6|Desktop:5|Unsorted:4" "a card moves at once"
 	expect "places a1b2c3 b2c3d4 c3d4e5 d4e5f6*" "and its menu moves it too, the place it has ticked"
 	expect "dialog Billing Invoices and payments true false category" "a column's name opens what it is called and what belongs there"
