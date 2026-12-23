@@ -89,7 +89,7 @@ Resting on a mention, or reaching it with the keyboard, asks for its title, its 
 
 ## The config is code
 
-The config names commands the board runs as you: `[gate] run`, `[review] command`, `[[providers]] command`, `[trunk_red] script`, the `[appruns]` runner and a pool's `control` script. The `[actions]` commands are typed into sessions.
+The config names commands the board runs as you: `[gate] run`, `plan` and `preflight`, `[review] command`, `[[providers]] command`, `[trunk_red] script`, the `[appruns]` runner and a pool's `control` script. The `[actions]` commands are typed into sessions.
 
 Read the main checkout's `.pullman.toml` and the commands it calls before starting the board. Pullman can run review and provider commands when it refreshes, without a button press. A personal file in `~/.config/pullman/` [overrides individual settings](configuration.md#where-the-file-lives). Commands you leave in the project file still apply unless you override them.
 

@@ -22,7 +22,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import agents, stamp, workflow
+from . import agents, stamp, todos, workflow
 from .agent_driver import (
     BUSY_STATES,
     AgentError,
@@ -53,8 +53,8 @@ RESTARTED = "Board restarted during Converge. Check the worktree and start a fre
 MISSED = "The board restarted before the run began. Check the worktree and start Converge again."
 MOVED = "The worktree changed before the result was reported. Start a fresh Converge."
 MARK = "PULLMAN_CONVERGE "
-# How long the check for conflicts with the base may take, which fetches the base.
-CONFLICT_WAIT = 60
+# How long a command before the run may take. The check for conflicts fetches the base.
+HELPER_WAIT = 60
 REPORTED = "Pullman's Converge workflow returned."
 COMMANDS = ("/converge", "/pullman:converge", "$converge", "$pullman:converge")
 
@@ -369,7 +369,7 @@ class Host:
         example = json.dumps({"base": self.saved.get("base", "origin/main")})
         self.parent.send(f"""Run Pullman Converge for PR #{self.pr} in this worktree.
 Read {SKILL}. This is the board's dedicated converge session. Follow the prologue through
-step 6. Respect the repository instructions. Never merge. Stop and ask if blocked.
+step 8. Respect the repository instructions. Never merge. Stop and ask if blocked.
 The model names in the skill describe Claude tiers. Each role here runs on {self.label}.
 Do not follow the Claude-specific launch, resume or reporting protocol.
 Pullman hosts the actual loop, including all roles, gates, stamps and the closing result.
@@ -470,6 +470,12 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             "push": self.cfg.converge.push,
             "gate": (self.cfg.gate and self.cfg.gate.run) or "none",
         }
+        if self.cfg.trunk_red:
+            args["trunkRed"] = {
+                "script": self.cfg.trunk_red.script,
+                "root": str(todos.main_checkout(self.root)),
+                "exit": self.cfg.gate and self.cfg.gate.trunk_red_exit,
+            }
         if bot:
             args.update(
                 gate="ci",
@@ -483,28 +489,51 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                     "request": bot.request,
                 },
             )
+            return args
+        if self.cfg.gate and self.cfg.gate.run and self.cfg.gate.plan:
+            # In a login shell, as Run gate starts the gate. The loop reports a plan it cannot read.
+            plan = self.helper("/bin/bash", "-lc", self.cfg.gate.plan)
+            args["gateSteps"] = plan.stdout.strip() if plan and not plan.returncode else "failed"
+        prior = self.script("python3", "converge-ready", base, "read")
+        if prior and prior.returncode == 0:
+            args["priorVerdict"] = json.loads(prior.stdout)
+            text = "Converge: an earlier run found this same change READY, so its review is reused."
+            if args["priorVerdict"]["baseMoved"]:
+                text += " The base moved, so only the verdict is taken again."
+            self.parent._emit("notice", level="info", text=text)
         return args
+
+    def helper(self, *argv):
+        """Runs `argv` in the worktree. Returns None when it cannot start or takes too long."""
+        try:
+            return subprocess.run(  # noqa: S603 - bundled scripts and the config's own commands
+                argv,
+                cwd=self.root,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=HELPER_WAIT,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+
+    def script(self, runner, name, base, *args):
+        """Runs the plugin's script `name` on the worktree and its `base`."""
+        path = str(PLUGIN / "scripts" / name)
+        return self.helper(runner, path, *args, "--root", str(self.root), "--base", base)
 
     def refuse_conflict(self, base):
         """Raises `AgentError` when the branch conflicts with `base`.
 
         A check that fails or times out refuses nothing.
         """
-        script = str(PLUGIN / "scripts/converge-base-check")
-        try:
-            proc = subprocess.run(  # noqa: S603 - bundled script, an argv list
-                ["bash", script, "--root", str(self.root), "--base", base],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                timeout=CONFLICT_WAIT,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            return
-        if proc.returncode != 1:
+        proc = self.script("bash", "converge-base-check", base)
+        if proc is None or proc.returncode != 1:
             return
         mark = "conflict: "
-        lines = proc.stdout.decode("utf-8", "replace").splitlines()
+        lines = proc.stdout.splitlines()
         files = ", ".join(line.removeprefix(mark) for line in lines if line.startswith(mark))
         raise AgentError(
             f"The branch conflicts with {base} in {files or 'some files'}. "

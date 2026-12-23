@@ -225,6 +225,12 @@ check_noise_seconds = 5.0
 # newer run replaced it. Leave them out and every non-zero exit is a failure.
 # blocked_exit    = 70
 # superseded_exit = 71
+# For Converge: the exit code a gate uses to say the trunk itself is broken, a
+# command that prints the gate's steps as JSON (docs/contract.md, "Gate plans"),
+# and one that says before a review whether the gate can run in the worktree.
+# trunk_red_exit  = 73
+# plan            = "scripts/gate.sh plan"
+# preflight       = "scripts/gate.sh preflight"
 
 # ---------------------------------------------------------------------------
 # What the PR view's buttons type into the PR's agent session.

@@ -512,18 +512,18 @@ def controls():
     refused(host, {"decisions": {"Keep this?": "yes"}}, "tree changed")
     # A stopped run got no report, so the board itself checks for a conflict with the base.
     host.saved = {"args": args, "stop": "stopped", "tree": "same"}
-    found = b"base-check: CONFLICT\nconflict: a.py\nconflict: b.py\n"
-    late = subprocess.TimeoutExpired("bash", converge.CONFLICT_WAIT)
+    found = "base-check: CONFLICT\nconflict: a.py\nconflict: b.py\n"
+    late = subprocess.TimeoutExpired("bash", converge.HELPER_WAIT)
     with (
         patch("pullman.converge.tree_hash", return_value="same"),
         patch("pullman.converge.subprocess.run") as check,
     ):
         check.return_value = SimpleNamespace(returncode=1, stdout=found)
         refused(host, {}, "conflicts with origin/dev in a.py, b.py. Rebase it")
-        assert check.call_args.args[0][2:] == ["--root", str(root), "--base", "origin/dev"]
+        assert list(check.call_args.args[0][2:]) == ["--root", str(root), "--base", "origin/dev"]
         assert Path(check.call_args.args[0][1]).is_file()
         for code in (0, 2):
-            check.return_value = SimpleNamespace(returncode=code, stdout=b"")
+            check.return_value = SimpleNamespace(returncode=code, stdout="")
             assert host.arguments({}) == args
         check.side_effect = late
         assert host.arguments({}) == args
@@ -533,7 +533,8 @@ def controls():
             raise CommandFailed("git -C root: fatal: bad revision")
         return b"a\r.py\0b\xff.py\0"
 
-    cfg = SimpleNamespace(github=None, gate=None, converge=SimpleNamespace(push="ready"))
+    pushed = SimpleNamespace(push="ready")
+    cfg = SimpleNamespace(github=None, gate=None, trunk_red=None, converge=pushed)
     host = converge.Host(parent, root, "41", make, cfg)
     with patch("pullman.converge.run_bytes", side_effect=fake_git):
         host.launch()
@@ -549,8 +550,78 @@ def controls():
         refused(host, {"base": "origin/main"}, "origin/main, but this PR targets origin/release/2")
         assert host.arguments({"base": "origin/release/2"})["base"] == "origin/release/2"
 
+    # The board runs the gate's plan and the check for an earlier verdict itself.
+    cfg.gate = SimpleNamespace(run="make gate", plan="echo '{\"halves\": []}'", trunk_red_exit=73)
+    cfg.trunk_red = SimpleNamespace(script="tools/red.py")
+    verdict = {"verdict": "READY", "summary": "fine", "baseMoved": True}
+    earlier = SimpleNamespace(returncode=0, stdout=json.dumps(verdict))
+    host.launch("main")
+    with (
+        patch("pullman.converge.run_bytes", side_effect=fake_git),
+        patch.object(host, "script", return_value=earlier) as script,
+    ):
+        got = host.arguments({"base": "origin/main"})
+        script.assert_called_once_with("python3", "converge-ready", "origin/main", "read")
+        assert got["gateSteps"] == '{"halves": []}' and got["priorVerdict"] == verdict, got
+        assert got["trunkRed"] == {"script": "tools/red.py", "root": str(root), "exit": 73}, got
+        notice = parent.log.read()[-1]
+        assert notice["type"] == "notice" and "its review is reused" in notice["text"], notice
+        assert notice["text"].endswith("only the verdict is taken again."), notice
+        cfg.gate.plan = "exit 3"
+        script.return_value = SimpleNamespace(returncode=1, stdout="")
+        got = host.arguments({"base": "origin/main"})
+        assert got["gateSteps"] == "failed" and "priorVerdict" not in got, got
+
 
 controls()
+
+
+def stepped(provider):
+    """A reused verdict starts at a gate in steps, and a broken trunk stops the run."""
+    parent = Parent(provider)
+    half = {"label": "unit", "state": "FAIL", "finished": True}
+    red = {"passed": False, "trunkRed": True, "devRedClaims": ["unit-a"], "summary": "unit"}
+    answers = [
+        {"passed": True, "summary": "started"},
+        {"ending": "done", "halves": [half]},
+        red,
+    ]
+    workers = []
+
+    def worker(listener):
+        workers.append(Worker(listener, answers.pop(0)))
+        return workers[-1]
+
+    host = converge.Host(parent, root, "41", worker, None)
+    host.stamp = lambda *_args, **_kwargs: None
+    host.model = agents.NEON if provider == agents.ANTIGRAVITY else "codex:gpt-5"
+    host.saved = {"conversation": "test", "run": provider}
+    ready = {"head": "a" * 40, "verdict": "READY", "summary": "fine"}
+    ready |= {"whatThisDoes": "x", "whatToTest": "y"}
+    steps = {"start": "gate start", "wait": "gate wait", "verdict": "gate verdict"}
+    host.run(
+        {
+            "cwd": str(root),
+            "base": "origin/main",
+            "gate": "make test",
+            "gateSteps": json.dumps({**steps, "halves": ["unit"]}),
+            "trunkRed": {"script": "red.py", "root": str(root), "exit": 73},
+            "priorVerdict": {**ready, "baseMoved": False},
+            "cycleCap": 5,
+        },
+        "stepped",
+    )
+    assert host.saved["stop"] == "base-broken" and not answers, host.saved
+    for step, role in zip(steps.values(), workers, strict=True):
+        lines = [line.strip() for line in role.asked[0].splitlines()]
+        assert any(line.startswith(step) for line in lines), role.asked
+    last = [e for e in parent.log.read() if e["type"] == "workflow"][-1]
+    assert [s["phase"] for s in last["steps"]] == ["Gate"], last
+    assert last["steps"][0]["result"] == "The trunk is broken", last
+
+
+for provider in (agents.CODEX, agents.ANTIGRAVITY):
+    stepped(provider)
 
 
 def rejoined(parent):

@@ -271,6 +271,54 @@ printf 'building\n' >"$H/running.output"
 [ "$(CONVERGE_WAIT_SECS=1 CONVERGE_WAIT_POLL=1 bash "$SCRIPTS/converge-wait" "$H/running.output")" = "__CONVERGE_STILL_RUNNING" ] &&
     pass "and returns still running once its window passes" || fail "wait on a running command"
 
+section "a READY verdict is kept for the next run on the same change"
+
+# A clone where `.pr-runs/` is ignored and `feat` merges cleanly.
+git clone -q "$H/origin.git" "$H/kept" 2>/dev/null
+git -C "$H/kept" checkout -q -b feat origin/main
+printf 'new\n' >"$H/kept/b.txt"
+git -C "$H/kept" add b.txt
+git -C "$H/kept" commit -qm feature
+KEPT='{"head": "'$(git -C "$H/kept" rev-parse HEAD)'", "verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"}'
+SAVED="$H/kept/.pr-runs/feat.ready.json"
+keep() {
+    printf '%s' "$1" | python3 "$SCRIPTS/converge-ready" record --root "$H/kept" --base origin/main 2>/dev/null
+}
+# `kept <moved>` passes when the verdict is read back with that `baseMoved`, or refused for `no`.
+kept() {
+    OUT=$(python3 "$SCRIPTS/converge-ready" read --root "$H/kept" --base origin/main 2>&1) && RC=0 || RC=$?
+    if [ "$1" = no ]; then [ "$RC" = 1 ]; else
+        [ "$RC" = 0 ] && printf '%s' "$OUT" | contains -F "\"baseMoved\": $1"
+    fi && pass "$2" || fail "$2: exit $RC, $OUT"
+}
+keep "$KEPT" && [ ! -e "$SAVED" ] && pass "nothing is written where git would see it" || fail "wrote unignored"
+printf '.pr-runs/\n' >"$H/kept/.git/info/exclude"
+keep "${KEPT/READY/ADDRESS_FIRST}" && [ ! -e "$SAVED" ] && pass "nor for a verdict that is not READY" ||
+    fail "kept an ADDRESS_FIRST"
+keep "${KEPT/\"head\": \"/\"head\": \"0}" && [ ! -e "$SAVED" ] && pass "nor for one that covered another commit" ||
+    fail "kept another commit's verdict"
+kept no "with nothing saved there is nothing to reuse"
+keep "$KEPT"
+kept false "the same commit gets its verdict back"
+printf 'dirty\n' >"$H/kept/b.txt"
+kept no "a dirty tree does not"
+git -C "$H/kept" checkout -q b.txt
+printf '{"stop": "ready"}' >"$H/kept/.pr-runs/feat.json"
+kept no "nor does a change whose run finished its gate"
+printf '{"stop": "gate-failed"}' >"$H/kept/.pr-runs/feat.json"
+printf 'later\n' >"$H/other/c.txt"
+git -C "$H/other" add c.txt
+git -C "$H/other" commit -qm later
+git -C "$H/other" push -q origin HEAD:main
+git -C "$H/kept" pull -q --rebase origin main
+kept true "a clean rebase keeps it and says the base moved"
+git -C "$H/kept" commit -q --amend -m "another message"
+kept no "a changed commit message does not"
+git -C "$H/kept" commit -q --amend -m feature
+printf 'more\n' >>"$H/kept/b.txt"
+git -C "$H/kept" commit -qam more
+kept no "nor does a new commit"
+
 section "a converge result is stamped and published only for its own run"
 
 # `$H/wt` is on `feat` here. The fake `pullman` keeps what it was given to stamp, and the fake `gh`

@@ -646,12 +646,12 @@ class Converge:
             if gate["passed"]:
                 self.said[cycle, "Gate"] = ("Passed", False)
             else:
-                self.said[cycle, "Gate"] = (
-                    "Could not run"
-                    if gate.get("environment") or gate.get("baseConflict")
-                    else "Failed",
-                    True,
-                )
+                said = "Failed"
+                if gate.get("trunkRed"):
+                    said = "The trunk is broken"
+                elif gate.get("environment") or gate.get("baseConflict"):
+                    said = "Could not run"
+                self.said[cycle, "Gate"] = (said, True)
                 failures = [f for f in _strings(gate.get("failures")) if f.strip()]
                 reasons = failures or [str(gate.get("summary") or "")]
                 self.why[cycle, "Gate"] = [_cut(r, TEXT_MAX) for r in reasons if r.strip()]

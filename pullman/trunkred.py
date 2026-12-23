@@ -33,6 +33,9 @@ RESPAWN_WINDOW_SECONDS = 3600.0
 # can stop `base-broken` after its claims were fixed, and only a sweep finds it.
 SWEEP_EVERY_SECONDS = 300.0
 
+# Marks a stop in `woken` that an open claim holds.
+HELD = "held "
+
 # Renaming this file drops the lead's spawn history and the converges already restarted.
 RECORD = "trunk-red.json"
 
@@ -165,8 +168,10 @@ def last_model(pr: str) -> str | None:
 def sweep_converges(board: object, open_ids: list[str], woken: dict) -> dict:
     """Restart each `base-broken` converge whose claims are all fixed, once per stop.
 
-    `woken` maps a pull request to the stamp of the stop it was restarted for,
-    and is updated in place. Returns what each card is doing, for the panel.
+    `woken` maps a pull request to the stamp of the stop it was restarted for, or to that stamp
+    after `HELD` while an open claim holds it, and is updated in place. A stop that names no claim
+    restarts only after one held it. Nothing else says the trunk was fixed, so the restart would
+    meet the same red gate. Returns what each card is doing, for the panel.
     """
     every = board.snapshot().get("pulls") or []
     pulls = [p for p in every if str(p.get("state") or "OPEN") == "OPEN" and waiting_on_trunk(p)]
@@ -177,12 +182,17 @@ def sweep_converges(board: object, open_ids: list[str], woken: dict) -> dict:
         pr = str(pull.get("number") or "")
         if not pr:
             continue
+        run = pull.get("pr_run") or {}
+        stamp = str(run.get("at") or "")
         held = held_by(pull, open_ids)
         if held:
             waiting[pr] = held
+            woken[pr] = HELD + stamp
             continue
-        stamp = str((pull.get("pr_run") or {}).get("at") or "")
         if woken.get(pr) == stamp:
+            continue
+        if not run.get("trunk_red_claims") and woken.get(pr) != HELD + stamp:
+            refused[pr] = "no claim says when the trunk is fixed, so start its converge yourself"
             continue
         tree = pull.get("worktree")
         payload = {"pr": pr, "action": "converge"}

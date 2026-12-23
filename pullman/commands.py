@@ -634,7 +634,13 @@ def context(args: argparse.Namespace) -> int:
         "trunk_patterns": list(cfg.github.trunk_patterns) if cfg.github else [],
         "required_checks": list(cfg.github.required_checks) if cfg.github else [],
         "required_approvers": list(cfg.github.required_approvers) if cfg.github else [],
-        "gate": {"run": gate.run, "labels": list(gate.labels)},
+        "gate": {
+            "run": gate.run,
+            "labels": list(gate.labels),
+            "plan": gate.plan,
+            "preflight": gate.preflight,
+            "trunk_red_exit": gate.trunk_red_exit,
+        },
         "trunk_red": {"script": cfg.trunk_red.script if cfg.trunk_red else None},
         "review_bot": {
             "repo": cfg.github.repo,
@@ -723,7 +729,8 @@ def _problems(cfg: config.BoardConfig) -> dict[str, str]:
     if cfg.coordinator is not None:
         note("coordinator", _command_problem(cfg.claude.command))
     if cfg.gate is not None and cfg.gate.run is not None:
-        note("gate", _command_problem(cfg.gate.run, root))
+        for command in (cfg.gate.run, cfg.gate.plan, cfg.gate.preflight):
+            note("gate", _command_problem(command, root) if command else None)
     if cfg.gate is not None and cfg.gate.tier_script is not None:
         note("gate_verdicts", _program_problem(str(cfg.gate.tier_script)))
     if cfg.review is not None:

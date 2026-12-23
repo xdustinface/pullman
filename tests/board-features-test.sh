@@ -562,13 +562,18 @@ tiered_labels = ["unit"]
 push_subset_label = "lint"
 blocked_exit = 75
 superseded_exit = 76
+plan = "make plan"
+preflight = "make preflight"
+trunk_red_exit = 73
 """)
 g = full.gate
 print("full", g.run, g.dir, g.labels, g.tier_script == (work / "repo").resolve() / "tools/tier.sh", g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit)
+print("converge", g.plan, g.preflight, g.trunk_red_exit)
 print("full on", features.of(full)["gate"])
 plain = load("name = \"rocket\"\n[gate]\nlabels = [\"test\"]\n")
 g = plain.gate
 print("plain", g.run, g.dir, g.labels, g.tier_script, g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit)
+print("plain converge", g.plan, g.preflight, g.trunk_red_exit)
 print("plain on", features.of(plain)["gate"], features.of(plain)["gate_verdicts"])
 print("no labels", features.of(load("name = \"rocket\"\n[gate]\nrun = \"x\"\n"))["gate_verdicts"])
 print("off", load("name = \"rocket\"\n[gate]\nenabled = false\nrun = \"x\"\n").gate)
@@ -579,7 +584,7 @@ try:
     print("moved accepted")
 except config.ConfigError as exc:
     print("moved", str(exc).split(": ", 1)[1])
-for bad in ("blocked_exit = 0", "blocked_exit = \"70\"", "labels = \"unit\"", "run = 3"):
+for bad in ("blocked_exit = 0", "blocked_exit = \"70\"", "trunk_red_exit = 0", "plan = 3", "labels = \"unit\"", "run = 3"):
     try:
         load("name = \"rocket\"\n[gate]\n" + bad + "\n")
         print("accepted", bad)
@@ -587,6 +592,8 @@ for bad in ("blocked_exit = 0", "blocked_exit = \"70\"", "labels = \"unit\"", "r
         print("refused")
 ')
 expect "full make check .checks ('unit', 'lint') True ('unit',) lint 75 76" "every [gate] key is read"
+expect "converge make plan make preflight 73" "and the ones Converge reads"
+expect "plain converge None None None" "which are off unless set"
 expect "full on True" "and a run command turns on the Run gate button"
 expect "plain None .gate-runs ('test',) None () None None None" "unset tier and exit keys mean plain pass and fail"
 expect "plain on False True" "a gate with no run command draws no Run gate button, but its labels still give verdicts"
@@ -596,7 +603,7 @@ expect "absent None" "a board with worktrees but no gate requires no labels"
 expect "dropped keys ('t',)" "a config still setting the dropped copy_command and verify_command loads and ignores them"
 expect "moved gate_dir is now [gate] dir, gates is now [gate] labels" \
 	"a gate key still under [worktrees] is refused with where it moved, rather than the gate silently going"
-[ "$(printf '%s\n' "$OUT" | grep -c '^refused$')" = 4 ] && pass "a [gate] value of the wrong kind is refused" || fail "gate refusals: $OUT"
+[ "$(printf '%s\n' "$OUT" | grep -c '^refused$')" = 6 ] && pass "a [gate] value of the wrong kind is refused" || fail "gate refusals: $OUT"
 
 OUT=$(py '
 from pullman.providers.worktrees import WorktreeProvider

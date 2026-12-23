@@ -406,6 +406,8 @@ request = "/manki review"
 
 [gate]
 run = "just gate"
+plan = "just gate plan"
+trunk_red_exit = 73
 labels = ["fast", "full"]
 
 [trunk_red]
@@ -430,6 +432,9 @@ required_checks: lint
 required_approvers: reviewer[bot]
 gate.run: just gate --all
 gate.labels: fast, full
+gate.plan: just gate plan
+gate.preflight:
+gate.trunk_red_exit: 73
 trunk_red.script: scripts/trunk-red.py
 review_bot.repo: acme/rocket
 review_bot.login: manki-review
@@ -456,7 +461,7 @@ assert got == {
     "trunk_patterns": ["v*-dev", "release/*"],
     "required_checks": ["lint"],
     "required_approvers": ["reviewer[bot]"],
-    "gate": {"run": "just gate --all", "labels": ["fast", "full"]},
+    "gate": {"run": "just gate --all", "labels": ["fast", "full"], "plan": "just gate plan", "preflight": None, "trunk_red_exit": 73},
     "trunk_red": {"script": "scripts/trunk-red.py"},
     "review_bot": {"repo": "acme/rocket", "login": "manki-review", "check": "Manki", "also": [], "ci_skip": ["PR Hygiene"], "request": "/manki review"},
     "converge": {"model": "codex:gpt-5", "push": "ready"},
@@ -478,7 +483,7 @@ printf '%s' "$out" | python3 -c '
 import json, sys
 got = json.load(sys.stdin)
 assert got["trunk"] is None and got["trunk_patterns"] == [], got
-assert got["gate"] == {"run": None, "labels": []} and got["trunk_red"] == {"script": None}, got
+assert got["gate"] == {"run": None, "labels": [], "plan": None, "preflight": None, "trunk_red_exit": None} and got["trunk_red"] == {"script": None}, got
 assert got["review_bot"] is None, got
 assert got["required_checks"] == got["required_approvers"] == [], got
 assert got["converge"] == {"model": None, "push": "each-fix"}, got

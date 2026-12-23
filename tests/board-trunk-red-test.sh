@@ -458,6 +458,11 @@ def restart(at, meta, cid="codex:run"):
 run = {"conversation": "codex:run", "model": "codex:gpt-5"}
 print("models", restart(2000.0, run), restart(2400.0, run, "claude-run"),
       restart(2800.0, {**run, "model": "unknown"}), restart(3200.0, "{"), len(models))
+
+# A stop that names no claim, while none is open.
+pulls[1] = pull(2, "base-broken", [], 3600.0)
+s = trunkred.supervise(board, engine=Engine(), now=t + 3600)
+print("unnamed", len(models), s["cards"]["refused"])
 PY
 )
 expect "held [] ['1', '2']" "nothing restarts while a card's claims are open, and an unnamed stop waits on every claim"
@@ -467,6 +472,7 @@ expect "refused [('1', 'converge', '$WORK')] ['2']" "a restart the action refuse
 expect "retried [('1', 'converge', '$WORK'), ('2', 'converge', '$WORK')]" "so it is tried again on the next sweep"
 expect "once [('1', 'converge', '$WORK'), ('2', 'converge', '$WORK')]" "and each stop is restarted exactly once, never in a loop"
 expect "again [('1', 'converge', '$WORK'), ('2', 'converge', '$WORK'), ('1', 'converge', '$WORK')]" "a later base-broken stop on the same card is a new transition"
+expect "unnamed 7 {'2': 'no claim says when the trunk is fixed, so start its converge yourself'}" "a stop with no claim, met while none is open, is left to a person"
 expect "models codex:gpt-5 none none none 7" "a restart keeps the model of the last run, and an older, unknown or unreadable one is left out"
 
 echo "== the lead is no pull request's and no card's =="

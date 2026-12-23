@@ -223,8 +223,19 @@ What the Run gate button runs, and how gate records are read. A gate run records
 | `push_subset_label` | none | The label a push hook also records. Such a pass ran only part of the gate, so it vouches for nothing until the gate itself runs |
 | `blocked_exit` | none | The exit code (1 to 255) a gate uses to say it was refused before it ran |
 | `superseded_exit` | none | The exit code (1 to 255) a gate uses to say a newer run replaced it |
+| `trunk_red_exit` | none | The exit code (1 to 255) a gate uses to say the trunk itself is broken, so it gives no verdict on the branch. Converge then stops as `base-broken`. It needs [`[trunk_red]`](#trunk_red) |
+| `plan` | none | A command that prints the gate's steps as JSON, in the [format of a gate plan](contract.md#gate-plans). Converge then runs the gate in those steps and reports each part as it finishes |
+| `preflight` | none | A command that exits `0` when the gate can run in this worktree, and otherwise says what is missing. Converge runs it before it pays for a review |
 
-Without `blocked_exit` and `superseded_exit`, every non-zero exit is a failure.
+Without `blocked_exit` and `superseded_exit`, every non-zero exit is a failure. **Run gate** uses `run` alone, so it shows `trunk_red_exit` as a failure. `plan` and `preflight` also run in the pull request's worktree, and `plan` needs `run`:
+
+```toml
+[gate]
+run            = "scripts/gate.sh"
+plan           = "scripts/gate.sh plan"
+preflight      = "scripts/gate.sh preflight"
+trunk_red_exit = 73
+```
 
 ## `[actions]`
 
@@ -301,6 +312,8 @@ How Converge runs on this repo. The board selects the model, and `pullman contex
 | `push` | `"each-fix"` | When converge pushes its fix commits. `"each-fix"` pushes after every fix, so the pull request always shows them. `"ready"` keeps them in the worktree and pushes once, after a `READY` verdict and a passing gate |
 
 The board hosts `/converge` and `/pullman:converge` (also spelled with `$`) for Codex and Antigravity. This requires Node.js. The selected model handles each role in a separate conversation. A paired review runs two independent reads on that model. Claude keeps its native workflow and model tiers. A custom command keeps its own behavior and cannot use Antigravity.
+
+A run whose review ended `READY` but whose gate did not finish leaves its verdict in the worktree. The next run on the same change starts at the gate and says so. After a clean rebase it takes the verdict again first.
 
 Use `"ready"` when a push runs a slow hook, such as the whole test suite: the next fix usually replaces what was pushed, so each push before the last is spent for nothing. Until that one push, the fix commits exist only in the worktree, and the pull request view marks them as not pushed. A repo with `[github.review_bot]` still pushes after every fix, because the bot reviews only what is pushed.
 
@@ -442,7 +455,7 @@ A broken trunk: the repo's record of claims against it, and optionally a session
 | `ttl` | `60` with the built-in script, `15` with your own | Seconds between reads |
 | `session_env` | `{}` | Environment variables set on the lead's launch line, such as `{ ROCKET_TRUNK_RED = "1" }` |
 
-With the section, the header shows a band while the trunk is red.
+With the section, the header shows a band while the trunk is red. Converge also checks a failed gate against the open claims. A failure that is the trunk's own never reaches its fixer: the run stops as `base-broken` and names the claims. It reads each claim's `id`, its `status`, and what the claim says about the failing checks, such as `targets` or a `url`. It also uses what the script's `--help` offers, such as a command that records a new claim.
 
 The built-in script reads GitHub CI through `gh`, so a repo needs no claim record of its own. Each workflow whose latest finished push run on the default branch failed is one claim, `ci-<workflow>`, listing its failed jobs. One failed run is `suspected`. Two in a row, or a failed re-run, make it `confirmed`. The claim closes once the workflow passes again. `release <id>` re-runs the failed jobs, for a failure that does not reproduce. Each read makes two GitHub calls, plus one per workflow and one per red workflow, which is why its `ttl` defaults to a minute.
 

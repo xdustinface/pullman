@@ -223,6 +223,9 @@ class GateConfig:
     counts only when `tier_script` says the diff asks no more. A push-recorded artifact under
     `push_subset_label` vouches only for the push hooks. A run exiting `blocked_exit` tested
     nothing and one exiting `superseded_exit` stood down for a newer revision: neither is a red.
+
+    The last three are for Converge. `plan` prints the gate's steps, `preflight` says whether the
+    gate can run in this worktree, and `trunk_red_exit` is the code of a gate the trunk held back.
     """
 
     run: str | None = None
@@ -233,6 +236,9 @@ class GateConfig:
     push_subset_label: str | None = None
     blocked_exit: int | None = None
     superseded_exit: int | None = None
+    plan: str | None = None
+    preflight: str | None = None
+    trunk_red_exit: int | None = None
 
 
 @dataclass(frozen=True)
@@ -1418,6 +1424,9 @@ def _gate(table: object, repo_root: Path, source: Path | None) -> GateConfig | N
         push_subset_label=text("push_subset_label"),
         blocked_exit=code("blocked_exit"),
         superseded_exit=code("superseded_exit"),
+        plan=text("plan"),
+        preflight=text("preflight"),
+        trunk_red_exit=code("trunk_red_exit"),
     )
 
 

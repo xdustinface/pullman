@@ -112,7 +112,7 @@ A fresh `READY` or `ADDRESS_FIRST` verdict in a finished record stands in for th
 | `gate-blocked` | The coordinator reports a `READY` run whose gate could not run |
 | `base-broken` | The run stopped because the trunk itself is broken. The header band counts it. With a trunk lead, the board restarts the converge once every claim it waits on is fixed |
 
-A `base-broken` record names the claims it waits on in `gate.devRedClaims`, or in `pending` lines that start `claimed as <id>, <id>:`. A record that names none waits on every open claim.
+A `base-broken` record names the claims it waits on in `gate.devRedClaims`, or in `pending` lines that start `claimed as <id>, <id>:`. A record that names none waits on every open claim. When none was open since it stopped, the board does not restart it, since nothing would say that the trunk is fixed.
 
 The converge run in the plugin also stops with `base-conflict`, `decision-unapplied`, `fix-failed`, `gate-failed` and `verdict-failed`. The board shows them as written. A stamp from the `planning`, `awaiting-approval`, `implementing` or `pushing` phase, or with `stop = pr-opened`, is not written over a record a converge has filled, so a late stamp from before review cannot erase a verdict.
 
@@ -148,6 +148,30 @@ ADDRESS FIRST
 `READY TO MERGE` reads as `ready`, and `ADDRESS FIRST` as `address`. The board records the verdict with the head commit it was given for, and marks it stale once the head moves.
 
 A converge run reports its verdict in its run record instead, as `READY` or `ADDRESS_FIRST` in `verdict`. See [Run records](#run-records).
+
+## Gate plans
+
+`[gate] plan` prints one JSON object, which names the commands that run the gate in steps. Converge runs each command in the pull request's worktree.
+
+```json
+{
+  "halves": ["unit", "lint"],
+  "start": "scripts/gate.sh start",
+  "wait": "scripts/gate.sh wait",
+  "verdict": "scripts/gate.sh verdict",
+  "full_opt_in": "GATE_FULL"
+}
+```
+
+| Key | Meaning |
+|-----|---------|
+| `halves` | The names of the parts that run side by side, one or more. A name holds letters, digits and `.`, `_` or `-` |
+| `start` | Makes the up-front checks, starts every part in the background and exits `0`. The parts must outlive the command. Any other exit means nothing was started |
+| `wait` | Called with `--known "<names>"`, the parts already known to have finished. It returns when another part finishes, when the run is over, or after at most about four and a half minutes. It prints one line per part, `<name>: <state>`, where the state of an unfinished part starts with `running`. Its last line is `gate-wait: running`, `gate-wait: done`, or `gate-wait: died` when the run ended before every part reported |
+| `verdict` | Prints the result of each part, with the path of its log when it failed, and exits with the gate's exit code |
+| `full_opt_in` | Optional, for a gate with a fast and a full tier. The environment variable that makes `start` run the full one. Its value is the reason, which the final review gives when only the full tier would catch what the change risks |
+
+Other keys are ignored. When the command fails or prints anything else, Converge runs `[gate] run` as one command.
 
 ## `board.lock`
 
@@ -310,7 +334,7 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
   "trunk_patterns": [],
   "required_checks": [],
   "required_approvers": [],
-  "gate": {"run": null, "labels": []},
+  "gate": {"run": null, "labels": [], "plan": null, "preflight": null, "trunk_red_exit": null},
   "trunk_red": {"script": null},
   "review_bot": {
     "repo": "you/rocket",
@@ -325,7 +349,7 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
 }
 ```
 
-`root` is the main checkout. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. `converge.model` is the Converge model picked in Settings, else the one from `[converge] model`, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`, and null when none is set. Inside a session, `state_dir` and the Settings picks come from the board `PULLMAN_STATE_DIR` names, when it is running for this repo and neither `--config` nor `--state-dir` is given. `converge.push` is `each-fix` or `ready`, from `[converge] push`, and `each-fix` without the table. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
+`root` is the main checkout, and a relative `trunk_red.script` is a path in it. `gate.plan` and `gate.preflight` are commands to run in the worktree. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. `converge.model` is the Converge model picked in Settings, else the one from `[converge] model`, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`, and null when none is set. Inside a session, `state_dir` and the Settings picks come from the board `PULLMAN_STATE_DIR` names, when it is running for this repo and neither `--config` nor `--state-dir` is given. `converge.push` is `each-fix` or `ready`, from `[converge] push`, and `each-fix` without the table. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
 
 | Exit | Meaning |
 |------|---------|
