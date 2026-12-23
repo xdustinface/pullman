@@ -33,8 +33,9 @@ const KEEP_RULING = "Keep this as a standing ruling.";
 const isCoordSession = session => !!session && session === sessionNames().coordinator;
 const coordState = () => (STATE && STATE.coordinator) || null;
 const capFirst = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
-// A question's key. The same wording can be asked about two pull requests.
-const coordKey = need => `${need.pr}|${need.question}`;
+// A question's key. The same wording can be asked about two pull requests. The key is read back
+// from an attribute, where the HTML parser turns each carriage return into a line feed.
+const coordKey = need => `${need.pr}|${need.question}`.replace(/\r\n?/g, "\n");
 
 /* Whether a question passes on what its pull request's own session asks, while that session still
    asks it or works on the answer. A quiet converge can still run, which `converge.running`

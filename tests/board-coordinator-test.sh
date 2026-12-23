@@ -438,6 +438,8 @@ const dropped = did.length;
 reported([...needs.slice(1), needs[0]]);
 sendOwn();
 console.log("moved", dropped, did.join().split("\n")[0]);
+reported([needs[0], { pr: 11, question: "One\r\nor\rtwo?", options: [] }]);
+console.log("line-break", coordAskIndex("11|One\nor\ntwo?"));
 reported(needs);
 answerCoordinator = (i, text) => did.push(`answer ${i} ${text}`);
 const sendMessage = sendCoordMessage;
@@ -490,6 +492,7 @@ expect "failed-file 0" "an answer whose file did not arrive is not sent"
 expect "saved true mine false" "a file that lands saves the text under the question it was written for, wherever that stands now"
 expect "tab true" "a tab picked while a file is on its way opens the question it showed"
 expect 'moved 0 told Answer to your question on #9: "New?"' "and the answer goes to its own question after the list shifted, or nowhere once that is gone"
+expect "line-break 1" "a question with a carriage return is still found by the key its field reads back"
 expect "keys pick 1 | none | own | answer 0 Later | message | none | tab 2 | tab 0" "number keys pick an answer, o goes to own words, Enter sends them or the message, Shift-Enter starts a new line, and the arrows move between questions"
 expect "typing none | none | none" "keys typed into a field or with a modifier are left alone"
 expect "composing none none" "and an Enter that ends an IME composition sends nothing"
