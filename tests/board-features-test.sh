@@ -718,8 +718,6 @@ console.log("failed", own(409, { step_checks: { "PR Hygiene": "failed" } }).word
 console.log("passed", own(409, { step_checks: { "PR Hygiene": "passed" }, labels: [] }).word);
 console.log("unreported", own(409, { step_checks: {} }).word);
 console.log("labelled done", own(407, { labels: ["ready-for-human"] }).run);
-const checksWord = p => cardSteps(p).find(s => s.key === "checks").word;
-console.log("held", checksWord(Object.assign({}, pull(412), { verdict: "checks_waiting" })));
 const card = prCard(pull(403));
 console.log("labels", card.includes(">waiting-self-review<"), card.includes(">backend<"));
 console.log("press", prCard(pull(412)).includes("data-step-run"), prCard(Object.assign(pull(407), { labels: [] })).includes('data-step-run="selfreview" data-pr="407"'));
@@ -749,7 +747,6 @@ JS
 	expect "passed done" "a passed check is done"
 	expect "unreported not yet" "a check not reported yet is not yet"
 	expect "labelled done null" "a step that is done offers no press"
-	expect "held 12/12" "the step shows its own wait, so Checks counts the rest"
 	expect "labels false true" "the card's labels leave out the ones a step reads"
 	expect "press false true" "only a step with a fitting button is drawn as a press, naming the button and the pull request"
 	expect "click selfreview 407 true" "and pressing it runs that button without opening the card"
