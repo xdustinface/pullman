@@ -92,6 +92,21 @@ impl Provider {
         }
     }
 
+    /// The plan of an account that pays by API usage and so has no limits. Empty when the vendor
+    /// offers none.
+    pub(super) fn api_plan(self) -> &'static str {
+        match self {
+            Self::Claude => "API billing",
+            Self::Codex => "API key",
+            Self::Antigravity => "",
+        }
+    }
+
+    /// Whether such an account signs in with an API key, which the operator pastes.
+    pub(super) fn takes_key(self) -> bool {
+        self == Self::Codex
+    }
+
     pub(super) fn of(id: &str) -> Option<Self> {
         PROVIDERS.into_iter().find(|p| p.id() == id)
     }
@@ -134,6 +149,7 @@ impl Provider {
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct Login {
     pub(super) signed_in: bool,
+    /// Or what the vendor shows of the API key the folder is signed in with.
     pub(super) email: String,
     /// Tells two accounts apart. One email can belong to several organizations.
     pub(super) identity: String,

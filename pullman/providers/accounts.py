@@ -36,6 +36,7 @@ class AccountsProvider:
                 {
                     "id": provider,
                     "label": accounts.PROVIDERS[provider].label,
+                    "api_plan": accounts.PROVIDERS[provider].api_plan,
                     "in_use": in_use and in_use.account.id,
                     "switched_at": in_use and in_use.switched_at,
                     "accounts": [

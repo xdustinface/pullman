@@ -127,7 +127,10 @@ def check(account: Account, now: float | None = None, limits: bool = True) -> Re
         return Report(account, NO_PLAN, login.expires_at, error=error)
     usage = None
     try:
-        usage = provider.usage(account.home) if limits else None
+        if limits and login.plan == provider.api_plan:
+            usage = Usage((), time.time())
+        elif limits:
+            usage = provider.usage(account.home)
     except ProviderError as exc:
         error = str(exc)
     state = EXPIRING if left is not None and left < EXPIRING_SECONDS else OK
@@ -177,6 +180,12 @@ def name(account: Account) -> str:
     return account.email or account.id
 
 
+def on_api(account: Account) -> bool:
+    """Whether `account` pays by API usage, so it has no limits."""
+    plan = PROVIDERS[account.provider].api_plan
+    return bool(plan) and account.plan == plan
+
+
 def use(account: Account) -> Account:
     """Starts every later session on `account`, and returns it as it is signed in now.
 
@@ -199,8 +208,10 @@ def use(account: Account) -> Account:
     return account
 
 
-def add(provider: str, sign_in: Callable[[Provider, Account], None]) -> Account:
+def add(provider: str, sign_in: Callable[[Provider, Account], None], api: bool = False) -> Account:
     """Adds an account to `provider` and returns it once `sign_in` signed in to its new folder.
+
+    With `api`, `sign_in` gets an account that pays by API usage, as `on_api` tells.
 
     Raises `ProviderError` when nobody signed in, or somebody already added did. The folder is
     then deleted again, unless its sign-out failed. A login in the system's keychain is filed
@@ -211,7 +222,11 @@ def add(provider: str, sign_in: Callable[[Provider, Account], None]) -> Account:
         raise ProviderError(f"{vendor.label} is not installed")
     if provider == agents.ANTIGRAVITY and listed(provider):
         raise AlreadyAdded("This machine already has a linked Google account")
+    if api and not vendor.api_plan:
+        raise ProviderError(f"{vendor.label} has no accounts that pay by API usage")
     account = store.new_home(provider)
+    if api:
+        account = replace(account, plan=vendor.api_plan)
     try:
         # Before the sign-in, or the CLI would create its own copy of what is shared.
         prepare(account)

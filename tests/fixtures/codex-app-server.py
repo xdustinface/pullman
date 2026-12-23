@@ -67,6 +67,8 @@ class Conn:
         if not self.ws:
             return
         head = self.line(b"\r\n\r\n").decode("latin-1").split("\r\n")
+        if self.buf:
+            die("a message came before the handshake was answered")
         headers = {k.strip().lower(): v.strip() for k, _, v in (h.partition(":") for h in head[1:])}
         key = headers.get("sec-websocket-key", "")
         digest = hashlib.sha1((key + GUID).encode()).digest()  # noqa: S324 - RFC 6455

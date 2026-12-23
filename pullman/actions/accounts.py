@@ -33,6 +33,8 @@ from .pr_sessions import live_sessions
 # Longer than any code a provider shows, and it only guards against a paste gone wrong.
 CODE_MAX = 4096
 
+STORING_KEY = "the key is already being stored"
+
 
 def account_action(provider, payload: dict, drivers=None) -> ActionResult:
     """Does what the page asks of the accounts: use, add, sign in, remove or refresh."""
@@ -46,11 +48,12 @@ def account_action(provider, payload: dict, drivers=None) -> ActionResult:
             [],
         )
     if op == "add":
-        return _add(provider, payload.get("provider"))
+        return _add(provider, payload.get("provider"), payload.get("api") is True)
     if op == "code":
         return _paste(provider, payload.get("code"))
     if op == "cancel":
-        provider.sign_ins.cancel()
+        if not provider.sign_ins.withdraw():
+            raise ActionError(STORING_KEY, 409)
         return ActionResult(True, 0, "closed the sign-in", [])
     act = {"use": _use, "sign_in": _sign_in, "remove": _remove}.get(op)
     if act is None:
@@ -62,27 +65,39 @@ def account_action(provider, payload: dict, drivers=None) -> ActionResult:
     return act(provider, account, drivers)
 
 
-def _add(provider, kind: object) -> ActionResult:
+def _add(provider, kind: object, api: bool) -> ActionResult:
     if kind not in accounts.installed():
         raise ActionError("that agent is not installed", 409)
-    provider.sign_ins.start(kind, None)
-    return ActionResult(True, 0, _finish_in_browser(kind), [])
+    return _start(provider, kind, None, api)
 
 
 def _sign_in(provider, account: store.Account, _drivers) -> ActionResult:
-    provider.sign_ins.start(account.provider, account)
-    return ActionResult(True, 0, _finish_in_browser(account.provider), [])
+    return _start(provider, account.provider, account, accounts.on_api(account))
 
 
-def _finish_in_browser(kind: str) -> str:
-    return f"finish signing in to {accounts.PROVIDERS[kind].label} in your browser"
+def _start(provider, kind: str, account: store.Account | None, api: bool) -> ActionResult:
+    if not provider.sign_ins.start(kind, account, api):
+        raise ActionError(STORING_KEY, 409)
+    return ActionResult(True, 0, _to_finish(kind, api), [])
+
+
+def _to_finish(kind: str, api: bool) -> str:
+    """Returns what the operator does to finish a sign-in."""
+    vendor = accounts.PROVIDERS[kind]
+    if api and vendor.takes_key:
+        return f"paste an API key to sign in to {vendor.label}"
+    return f"finish signing in to {vendor.label} in your browser"
 
 
 def _paste(provider, code: object) -> ActionResult:
     code = code.strip() if isinstance(code, str) else ""
     if not code or len(code) > CODE_MAX or not code.isprintable():
         raise ActionError("that is not a sign-in code")
-    if not provider.sign_ins.paste(code):
+    try:
+        taken = provider.sign_ins.paste(code)
+    except accounts.ProviderError as exc:
+        raise ActionError(str(exc)) from exc
+    if not taken:
         raise ActionError("no sign-in is waiting for a code", 409)
     return ActionResult(True, 0, "passed the code on", [])
 

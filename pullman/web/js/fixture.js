@@ -547,7 +547,7 @@ function makeFixture(calm) {
     panels: {
       accounts: panelOf("accounts", "Accounts", {
         checking: false, providers: [
-          { id: "claude", label: "Claude", in_use: "claude-z9", switched_at: null, accounts: [
+          { id: "claude", label: "Claude", api_plan: "API billing", in_use: "claude-z9", switched_at: null, accounts: [
             account("claude-z9", "one@example.com", "Max 20x", {
               usage: usage(2, [["Weekly", 44, d(4) + h(3)], ["Weekly, Fable", 93, d(4) + h(3), "Fable"]]) }),
             account("claude-a1", "two@example.com", "Max 5x", {
@@ -556,9 +556,10 @@ function makeFixture(calm) {
               usage: usage(48, [["5 hours", 3, h(4)], ["Weekly", 71, d(1) + h(2)]]) }),
             account("claude-c3", "four@example.com", "Max 20x", { state: "signed_out" }),
           ] },
-          { id: "codex", label: "Codex", in_use: "codex-y8", switched_at: null, accounts: [
+          { id: "codex", label: "Codex", api_plan: "API key", in_use: "codex-y8", switched_at: null, accounts: [
             account("codex-y8", "one@example.com", "Plus", { subscribed_at: null,
               usage: usage(9, [["5 hours", 18, h(3)], ["Weekly", 63, d(2) + h(5)]], 1) }),
+            account("codex-x7", "sk-proj-***qk7f2", "API key", { usage: usage(9, []) }),
           ] },
         ],
       }),

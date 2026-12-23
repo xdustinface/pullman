@@ -165,7 +165,12 @@ class Welcome:
             "base": shown(checkouts.usual_folder(found or [])),
             "accounts": reports,
             "providers": [
-                {"id": p.id, "label": p.label, "installed": _installed(p)}
+                {
+                    "id": p.id,
+                    "label": p.label,
+                    "api_plan": p.api_plan,
+                    "installed": _installed(p),
+                }
                 for p in accounts.PROVIDERS.values()
             ],
             "sign_in": self.sign_ins.shown(),

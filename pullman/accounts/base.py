@@ -2,7 +2,8 @@
 
 A provider is one agent vendor, such as Claude. Each of its accounts has a folder of its own,
 holding that account's state. Claude and Codex sign in separately. Antigravity uses an explicit
-link to the shared login. Pullman never reads, copies or passes on a stored login.
+link to the shared login. Pullman never reads, copies or passes on a stored login. An API key the
+operator pastes goes straight to the vendor's CLI, which stores it.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import os
 import queue
+import re
 import signal
 import subprocess
 import threading
@@ -44,6 +46,8 @@ MASKED = "[sign-in code]"
 # The shortest half of a `code#state` pair masked by itself. A shorter one is no secret, and
 # masking it would garble ordinary words.
 HALF_MIN = 8
+# What stands for the part a page leaves out of a key it no longer shows whole.
+KEY_GAPS = ("...", "…", "*")
 
 
 class ProviderError(RuntimeError):
@@ -54,16 +58,29 @@ class AlreadyAdded(ProviderError):
     """The sign-in named an account that is in the list already."""
 
 
+def check_key(key: str) -> None:
+    """Raises `ProviderError` when `key` cannot be a whole API key."""
+    if any(gap in key for gap in KEY_GAPS):
+        raise ProviderError(
+            "that key is shortened. The whole key is shown only once, when you make it"
+        )
+    if not re.fullmatch("[!-~]+", key):
+        raise ProviderError("that is not an API key")
+
+
 class BrowserSignIn:
     """A vendor's own sign-in that the operator finishes in the browser.
 
     `url` is the vendor's page once it is known. With `takes_code`, that page can end in a code to
-    hand back through `paste`.
+    hand back through `paste`. With `takes_key` as well, it makes an API key to hand back instead.
+    `key_taken` says that one was accepted, after which nothing takes it back.
     """
 
     def __init__(self) -> None:
         self.url = ""
         self.takes_code = False
+        self.takes_key = False
+        self.key_taken = False
         self._codes: queue.SimpleQueue[str] = queue.SimpleQueue()
         # Every code pasted, kept as long as the sign-in so that none reaches the page again.
         self._pasted: list[str] = []
@@ -79,6 +96,12 @@ class BrowserSignIn:
             self.url, self.takes_code = url, takes_code
 
     def paste(self, code: str) -> None:
+        """Hands over what the operator pasted. Raises `ProviderError` when it cannot be a key."""
+        if self.takes_key:
+            check_key(code)
+            # Before the sign-in picks it up, so the page offers no Cancel in between.
+            self.takes_code = self.takes_key = False
+            self.key_taken = True
         self._pasted.append(code)
         self._codes.put(code)
 
@@ -103,14 +126,31 @@ class BrowserSignIn:
 
         Raises `ProviderError` once the sign-in is cancelled or out of time.
         """
-        while not self.cancelled():
-            if time.monotonic() > self._deadline:
-                raise ProviderError("nobody finished the sign-in in time")
+        while True:
+            self._raise_if_over()
             with contextlib.suppress(queue.Empty):
                 lines.send(self._codes.get_nowait())
             with contextlib.suppress(TimeoutError):
                 return lines.recv(time.monotonic() + SIGN_IN_POLL_SECONDS)
-        raise ProviderError("the sign-in was cancelled")
+
+    def ask_key(self, url: str) -> str:
+        """Returns the API key the operator pastes. The page at `url` makes one.
+
+        Raises `ProviderError` as `next_line` does.
+        """
+        # Before `takes_code`, which lets a paste in, so no key is taken unchecked.
+        self.takes_key = True
+        self.show(url, takes_code=True)
+        while True:
+            self._raise_if_over()
+            with contextlib.suppress(queue.Empty):
+                return self._codes.get(timeout=SIGN_IN_POLL_SECONDS)
+
+    def _raise_if_over(self) -> None:
+        if self.cancelled():
+            raise ProviderError("the sign-in was cancelled")
+        if time.monotonic() > self._deadline:
+            raise ProviderError("nobody finished the sign-in in time")
 
 
 @dataclass(frozen=True)
@@ -118,6 +158,7 @@ class Login:
     """Who an account folder is signed in as. Everything else is empty when it is not."""
 
     signed_in: bool
+    # Or what the vendor shows of the API key the folder is signed in with.
     email: str = ""
     # Tells two accounts apart. One email can belong to several organizations.
     identity: str = ""
@@ -162,6 +203,11 @@ class Provider(ABC):
     # Variables that sign the CLI in by themselves, or point it at another folder's login,
     # whatever the folder in `home_env` holds.
     login_env: tuple[str, ...] = ()
+    # The plan of an account that pays by API usage and so has no limits. Empty when the vendor
+    # offers none.
+    api_plan: str = ""
+    # Whether such an account signs in with an API key, which the operator pastes.
+    takes_key: bool = False
 
     @abstractmethod
     def command(self) -> list[str]:
@@ -179,15 +225,27 @@ class Provider(ABC):
         """
 
     @abstractmethod
-    def sign_in_argv(self, email: str = "") -> list[str]:
-        """Returns the command that runs the vendor's own sign-in, filled in with `email`."""
+    def sign_in_argv(self, email: str = "", api: bool = False) -> list[str]:
+        """Returns the command that runs the vendor's own sign-in, filled in with `email`.
+
+        With `api` it signs in to an account that pays by API usage. A vendor that `takes_key`
+        gets one through `store_key` instead.
+        """
 
     @abstractmethod
-    def sign_in(self, home: Path, email: str, browser: BrowserSignIn) -> None:
+    def sign_in(self, home: Path, email: str, browser: BrowserSignIn, api: bool = False) -> None:
         """Runs the vendor's own sign-in until the operator finished it in the browser.
 
-        Opens the vendor's page. Raises `ProviderError` when it did not finish.
+        Opens the vendor's page, or with `api` asks for an API key when the vendor `takes_key`.
+        Raises `ProviderError` when it did not finish.
         """
+
+    def store_key(self, home: Path, key: str) -> None:  # noqa: ARG002 - only for a vendor that `takes_key`
+        """Signs `home` in with an API key. Raises `ProviderError`, without the key in it.
+
+        Raises `AlreadyAdded`, and stores nothing, when another account has that key.
+        """
+        raise ProviderError(f"{self.label} takes no API key")
 
     @abstractmethod
     def sign_out_argv(self) -> list[str]:

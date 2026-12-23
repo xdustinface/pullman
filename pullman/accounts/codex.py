@@ -5,15 +5,19 @@ from __future__ import annotations
 import contextlib
 import json
 import shlex
+import subprocess
 import time
 import webbrowser
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 from .. import agents
-from ..agent_driver import LIMIT_WINDOWS, JsonLines, is_number
-from ..codex_driver import client_info
+from ..agent_driver import LIMIT_WINDOWS, AgentError, JsonLines, Pipe, is_number
+from ..codex_driver import WebSocket, client_info
+from . import store
 from .base import (
+    AlreadyAdded,
     BrowserSignIn,
     Limit,
     Login,
@@ -22,10 +26,19 @@ from .base import (
     Usage,
     conversation,
     link_shared,
+    neutral_dir,
+    running,
 )
 
 # How long a question may take before its `codex app-server` is killed.
 ASK_SECONDS = 20.0
+# Where OpenAI makes an API key.
+KEYS_URL = "https://platform.openai.com/api-keys"
+API_KEY = "API key"
+# What Codex writes in place of the middle of a key.
+KEY_MASK = "***"
+# What a message shows in place of a key that Codex repeats.
+HIDDEN_KEY = "[API key]"
 
 PLANS = {
     "free": "Free",
@@ -63,18 +76,24 @@ PRIVATE_STARTS = (".", "app-server", "auth", "models_cache")
 PRIVATE_ENDS = ("-shm", "-wal")
 
 
+class NoDaemon(ProviderError):
+    """No daemon runs the account's sessions, or this Codex has none to join."""
+
+
 def _private(name: str) -> bool:
     return name in PRIVATE or name.startswith(PRIVATE_STARTS) or name.endswith(PRIVATE_ENDS)
 
 
 class AppServer:
-    """The questions Pullman asks a running `codex app-server`."""
+    """The questions Pullman asks a running `codex app-server`, once it introduced itself."""
 
-    def __init__(self, lines: JsonLines, timeout: float) -> None:
+    def __init__(self, lines: JsonLines | WebSocket, timeout: float) -> None:
         self._lines = lines
         self._timeout = timeout
         self._deadline = time.monotonic() + timeout
         self._last_id = 0
+        self.request("initialize", {"clientInfo": client_info()})
+        self.notify("initialized")
 
     def notify(self, method: str) -> None:
         self._lines.send(json.dumps({"method": method}))
@@ -93,7 +112,7 @@ class AppServer:
             if "error" in reply:
                 error = reply["error"]
                 text = error.get("message") if isinstance(error, dict) else error
-                raise ProviderError(f"Codex refused the check: {text}")
+                raise ProviderError(f"Codex refused: {text}")
             result = reply.get("result")
             return result if isinstance(result, dict) else {}
 
@@ -139,18 +158,38 @@ def app_server(
     """Runs a `codex app-server` ready for requests. It runs no turn, so it spends no usage."""
     try:
         with conversation([*command, "app-server"], env) as lines:
-            server = AppServer(lines, timeout)
-            server.request("initialize", {"clientInfo": client_info()})
-            server.notify("initialized")
-            yield server
+            yield AppServer(lines, timeout)
     except OSError as exc:
         raise ProviderError(f"Codex could not be asked: {exc}") from exc
+
+
+@contextlib.contextmanager
+def daemon(
+    command: list[str], env: dict[str, str], timeout: float = ASK_SECONDS
+) -> Iterator[AppServer]:
+    """Joins the daemon that runs the account's sessions.
+
+    Raises `NoDaemon` when none does, and another `ProviderError` when it does not answer as one.
+    """
+    try:
+        with running([*command, "app-server", "proxy"], env) as proc:
+            channel = WebSocket(Pipe(proc))
+            try:
+                channel.handshake(time.monotonic() + timeout)
+            except (EOFError, BrokenPipeError) as exc:
+                # The proxy exits at once when it has no daemon to connect to.
+                raise NoDaemon("no Codex daemon is running") from exc
+            yield AppServer(channel, timeout)
+    except (AgentError, EOFError, OSError, ValueError) as exc:
+        raise ProviderError(f"Codex's daemon could not be asked: {exc}") from exc
 
 
 class CodexAccounts(Provider):
     id = agents.CODEX
     label = "Codex"
     home_env = "CODEX_HOME"
+    api_plan = API_KEY
+    takes_key = True
     login_env = (
         "CODEX_ACCESS_TOKEN",
         "OPENAI_FEDERATION_RULE_ID",
@@ -164,12 +203,33 @@ class CodexAccounts(Provider):
     def command(self) -> list[str]:
         return shlex.split(agents.command(agents.CODEX))
 
-    def sign_in_argv(self, email: str = "") -> list[str]:  # noqa: ARG002 - Codex takes none
+    def sign_in_argv(self, email: str = "", api: bool = False) -> list[str]:  # noqa: ARG002 - Codex takes no email
         return [*self.command(), "login"]
 
-    def sign_in(self, home: Path, email: str, browser: BrowserSignIn) -> None:  # noqa: ARG002 - Codex takes no email
+    def sign_in(self, home: Path, email: str, browser: BrowserSignIn, api: bool = False) -> None:  # noqa: ARG002 - Codex takes no email
+        if api:
+            self.store_key(home, browser.ask_key(KEYS_URL))
+            return
         with app_server(self.command(), self.env(home)) as server:
             server.sign_in(browser)
+
+    def store_key(self, home: Path, key: str) -> None:
+        # Before the key is stored, since storing it takes the place of the one `home` has.
+        for other in store.added():
+            if other.provider == self.id and other.home != home and _shown_as(key, other.identity):
+                raise AlreadyAdded(f"{other.email} is already added")
+        command, env = self.command(), self.env(home)
+        with contextlib.ExitStack() as servers:
+            try:
+                # It sends the key it holds in memory, so one stored past it would reach no session.
+                server = servers.enter_context(daemon(command, env))
+            except NoDaemon:
+                server = servers.enter_context(app_server(command, env))
+            try:
+                # Codex stores it unchecked. A session's first request finds out whether it works.
+                server.request("account/login/start", {"type": "apiKey", "apiKey": key})
+            except ProviderError as exc:
+                raise ProviderError(str(exc).replace(key, HIDDEN_KEY)) from None
 
     def sign_out_argv(self) -> list[str]:
         return [*self.command(), "logout"]
@@ -181,15 +241,48 @@ class CodexAccounts(Provider):
 
     def login(self, home: Path) -> Login:
         with app_server(self.command(), self.env(home)) as server:
-            return login_of(server.request("account/read", {}))
+            login = login_of(server.request("account/read", {}))
+        if login.plan != self.api_plan:
+            return login
+        shown = self._shown_key(home)
+        return replace(login, email=shown, identity=shown)
+
+    def _shown_key(self, home: Path) -> str:
+        """Returns the API key of `home` as Codex shows it, such as `sk-proj-***wxyz1`.
+
+        Empty when Codex does not say. Of a short key it shows only the mask, which names nothing.
+        """
+        try:
+            said = subprocess.run(  # noqa: S603 - the program is the configured Codex
+                [*self.command(), "login", "status"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                errors="replace",
+                timeout=ASK_SECONDS,
+                check=False,
+                stdin=subprocess.DEVNULL,
+                cwd=neutral_dir(),
+                env=self.env(home),
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        shown = (word for word in said.split() if KEY_MASK in word)
+        return next((word for word in shown if not word.startswith(KEY_MASK)), "")
 
     def usage(self, home: Path) -> Usage:
         with app_server(self.command(), self.env(home)) as server:
             return usage_of(server.request("account/rateLimits/read"), time.time())
 
 
+def _shown_as(key: str, shown: str) -> bool:
+    """Whether Codex shows `key` as `shown`, such as `sk-proj-***wxyz1`."""
+    start, _, end = shown.partition(KEY_MASK)
+    return bool(start and end) and key.startswith(start) and key.endswith(end)
+
+
 def login_of(result: dict) -> Login:
-    """Returns who an `account/read` result names. An API key counts as signed in, unnamed."""
+    """Returns who an `account/read` result names. It has no name for an API key."""
     account = result.get("account")
     if not isinstance(account, dict):
         return Login(signed_in=False)
@@ -201,7 +294,7 @@ def login_of(result: dict) -> Login:
         signed_in=True,
         email=email,
         identity=f"{workspace or ''}:{email}" if email else "",
-        plan=PLANS.get(plan, plan) if account.get("type") == "chatgpt" else "API key",
+        plan=PLANS.get(plan, plan) if account.get("type") == "chatgpt" else API_KEY,
     )
 
 

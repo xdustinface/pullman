@@ -308,7 +308,8 @@ function accountView(a, inUse, t) {
   // Old numbers say nothing about an account no session can run on.
   if (a.state === "signed_out" || a.state === "no_plan" || !a.usage) return v;
   v.updated = a.usage.updated_at;
-  v.stale = t - v.updated > ACCOUNT_STALE;
+  // An account that pays by API usage has no numbers to grow old.
+  v.stale = a.usage.limits.length > 0 && t - v.updated > ACCOUNT_STALE;
   v.credits = a.usage.reset_credits || 0;
   v.creditsEnd = a.usage.credits_expire_at || null;
   v.limits = a.usage.limits.map(l => ({
@@ -365,7 +366,7 @@ function accountTitle(v, t, failed) {
 // What the status bar's list says under an account's name, as `[tone, words]`.
 function accountNote(v, t) {
   if (v.state !== "ok") return accountSignedIn(v, t);
-  return ["", v.limits.length ? "" : "Its limits could not be read"];
+  return ["", v.limits.length ? "" : v.api ? "Pays by API usage, so it has no limits" : "Its limits could not be read"];
 }
 
 /* One account in the status bar's list, which only switches. `keys` are the limits with a column. */
@@ -502,6 +503,9 @@ function unitAccount(p) {
   return { v: pending || p.views.find(x => x.active) || p.views[0], pending: !!pending };
 }
 
+// An API key is told from another by its end, which a narrow unit would cut off.
+const accountShort = v => v.name.split("@")[0].replace(/^.*\*{3}/, "…");
+
 /* What a provider with no account says, since no session of it can start. */
 const noAccountText = p => `No ${p.label} account is added yet, so no ${p.label} session can start`;
 
@@ -514,7 +518,7 @@ function accountUnit(p, t, alert, checking) {
   const lead = v && tightest(v, true);
   const dead = !v || v.state === "signed_out" || v.state === "no_plan";
   const say = pending ? "switching…" : !v ? "no account" : v.state === "signed_out" ? "signed out"
-    : v.state === "no_plan" ? "no paid plan" : lead ? "" : "no numbers yet";
+    : v.state === "no_plan" ? "no paid plan" : lead ? "" : v.api ? "pays by use" : "no numbers yet";
   const tone = dead ? "bad" : lead ? accountTone(lead.pct) : "";
   const out = !pending && (dead || v.blocked || alert);
   const cls = ["pu", tone, out ? "out" : "", pending ? "busy" : "", !pending && v && v.stale ? "stale" : "",
@@ -525,7 +529,7 @@ function accountUnit(p, t, alert, checking) {
     : `${noAccountText(p)}. Click for Add and manage accounts`;
   return `<button class="${cls}" data-unit="${esc(p.id)}" data-k="unit:${esc(p.id)}" aria-expanded="${ACCOUNT_OPEN && ACCOUNT_FOR === p.id}"`
     + ` aria-label="${esc(label)}">${providerLogo(p.id, p.label)}<span class="pu-b"><span class="pu-t">`
-    + (v ? `<span class="who">${esc(v.name.split("@")[0])}</span>` : "")
+    + (v ? `<span class="who">${esc(accountShort(v))}</span>` : "")
     + (checking ? `<span class="spin" aria-hidden="true">${REFRESH_SVG}</span>` : "")
     + (say ? `<span class="say">${say}</span>`
       : `<span class="lead"><span class="k">${esc(limitShort(lead.key))}</span><b>${lead.pct}%</b></span>`)
@@ -574,8 +578,10 @@ function accountPanel(providers, t) {
 /* Every provider with its accounts, as both the status bar and Settings draw them. */
 function accountProviders(data, t) {
   return data.providers.map(q => ({
-    id: q.id, label: q.label,
-    views: q.accounts.map(a => ({ ...accountView(a, q.in_use, t), provider: q.id, vendor: q.label })),
+    id: q.id, label: q.label, ways: payWays(q),
+    views: q.accounts.map(a => ({ ...accountView(a, q.in_use, t), provider: q.id, vendor: q.label,
+      // Whether it pays by API usage, so it has no limits.
+      api: !!q.api_plan && a.plan === q.api_plan })),
   }));
 }
 
@@ -707,8 +713,7 @@ async function switchAccount(to) {
 /* Reads what an account action changed: the board's snapshot, and under a host its accounts. */
 function rereadAccounts() {
   ETAG = null;
-  if (HOSTED) readAccounts();
-  return poll();
+  return Promise.all([HOSTED && readAccounts(), poll()]);
 }
 
 /* Checks every account's limits now. `quiet` shows no toast, for a check nobody asked for. */

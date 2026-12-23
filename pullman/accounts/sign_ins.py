@@ -22,11 +22,12 @@ CLOSE_SECONDS = 5.0
 
 
 class _SignIn:
-    """One sign-in. Without an `account` it adds one to `provider`."""
+    """One sign-in. Without an `account` it adds one to `provider`, of the kind `api` picks."""
 
-    def __init__(self, provider: str, account: Account | None) -> None:
+    def __init__(self, provider: str, account: Account | None, api: bool) -> None:
         self.provider = provider
         self.account = account
+        self.api = accounts.on_api(account) if account else api
         self.browser = BrowserSignIn()
         self.step = WAITING
         self.error = ""
@@ -36,7 +37,7 @@ class _SignIn:
     def run(self, changed: Callable[[], None]) -> None:
         try:
             if self.account is None:
-                signed = accounts.add(self.provider, self._in_browser)
+                signed = accounts.add(self.provider, self._in_browser, self.api)
             else:
                 signed = accounts.sign_in_again(self.account, self._in_browser)
         except (ProviderError, UnreadableState, OSError) as exc:
@@ -54,16 +55,22 @@ class _SignIn:
         changed()
 
     def _in_browser(self, provider: Provider, account: Account) -> None:
-        provider.sign_in(account.home, account.email, self.browser)
+        provider.sign_in(account.home, account.email, self.browser, self.api)
+
+    def stores_key(self) -> bool:
+        """Whether the key it was given is still being stored."""
+        return self.step == WAITING and self.browser.key_taken
 
     def shown(self) -> dict:
         return {
             "provider": self.provider,
             # The account signed in to again, None while one is added.
             "account": self.account and self.account.id,
+            "api": self.api,
             "step": self.step,
             "url": self.browser.url,
             "takes_code": self.browser.takes_code,
+            "takes_key": self.browser.takes_key,
             "error": self.error,
             "email": self.signed.email if self.signed else "",
             "signed": self.signed and self.signed.id,
@@ -76,27 +83,48 @@ class SignIns:
     def __init__(self) -> None:
         self.changed: Callable[[], None] = lambda: None
         self._current: _SignIn | None = None
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
-    def start(self, provider: str, account: Account | None) -> None:
-        """Starts a sign-in, in place of one still waiting."""
-        begun = _SignIn(provider, account)
+    def start(self, provider: str, account: Account | None, api: bool = False) -> bool:
+        """Starts a sign-in, in place of one still waiting, unless that one's key is being stored.
+
+        With `api`, an account it adds pays by API usage. Returns whether it started.
+        """
+        begun = _SignIn(provider, account, api)
         begun.thread = threading.Thread(
             target=begun.run, args=(self.changed,), name="board-sign-in", daemon=True
         )
         # One lock for the swap, so of two starts at once neither keeps running unseen.
         with self._lock:
-            dropped, self._current = self._current, begun
+            dropped = self._current
+            if dropped is not None and dropped.stores_key():
+                return False
+            self._current = begun
             begun.thread.start()
         if dropped is not None:
             dropped.browser.cancel()
+        return True
 
     def paste(self, code: str) -> bool:
-        """Hands the provider's CLI a code its page showed. Returns whether one is awaited."""
-        current = self._current
-        if current is None or current.step != WAITING or not current.browser.takes_code:
-            return False
-        current.browser.paste(code)
+        """Hands the provider's CLI what the operator pasted. Returns whether it was awaited.
+
+        Raises `ProviderError` when it cannot be the API key that is awaited.
+        """
+        # Under the lock, so a `withdraw` at the same time comes before the key or after it.
+        with self._lock:
+            current = self._current
+            if current is None or current.step != WAITING or not current.browser.takes_code:
+                return False
+            current.browser.paste(code)
+        return True
+
+    def withdraw(self) -> bool:
+        """Drops the current sign-in for the operator, unless its key is being stored."""
+        with self._lock:
+            current = self._current
+            if current is not None and current.stores_key():
+                return False
+            self.cancel()
         return True
 
     def cancel(self) -> threading.Thread | None:
@@ -115,7 +143,7 @@ class SignIns:
             thread.join(CLOSE_SECONDS)
 
     def waiting(self) -> bool:
-        """Whether a sign-in still waits for its browser page. One that ended stays `shown`."""
+        """Whether a sign-in is still under way. One that ended stays `shown`."""
         current = self._current
         return current is not None and current.step == WAITING
 

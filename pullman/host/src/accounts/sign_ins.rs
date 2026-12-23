@@ -2,10 +2,10 @@
 //! sign-in the page started, one at a time for the host, as `accounts/sign_ins.py` runs one for
 //! a board.
 //!
-//! A code pasted on the page stays in memory until the sign-in hands it to the CLI on its stdin.
-//! It is never logged, written to a file or sent back to the page, also when the CLI repeats it.
-//! The login the CLI makes stays where the CLI keeps it, in the account's folder or the system's
-//! keychain.
+//! A code or an API key pasted on the page goes to the CLI on its stdin, and stays in memory until
+//! the sign-in is closed or replaced, or the host stops. It is never logged, written to a file or
+//! sent back to the page, also when the CLI repeats it. The login the CLI makes stays where the CLI
+//! keeps it, in the account's folder or the system's keychain.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use crate::accounts::cli::{self, Call, Running, TimedOut};
 use crate::accounts::provider::Provider;
 use crate::accounts::store::Account;
-use crate::accounts::{Accounts, antigravity, claude, codex, files, google_switched, name};
+use crate::accounts::{Accounts, antigravity, claude, codex, files, google_switched, name, on_api};
 use crate::machine::{Refusal, epoch};
 
 // Where a sign-in stands.
@@ -47,11 +47,23 @@ const MASKED: &str = "[sign-in code]";
 /// The shortest half of a `code#state` pair masked by itself. A shorter one is no secret, and
 /// masking it would garble ordinary words.
 const HALF_MIN: usize = 8;
+/// What stands for the part a page leaves out of a key it no longer shows whole.
+const KEY_GAPS: [&str; 3] = ["...", "…", "*"];
 
-/// A vendor's own sign-in that the operator finishes in the browser. The page shows `url` once
-/// it is known. With `takes_code`, that page can end in a code to hand back through `paste`.
+/// The vendor's page a sign-in waits on, empty until it is known. With `takes_code`, that page
+/// can end in a code to hand back. With `takes_key` as well, it makes an API key to hand back
+/// instead. `key_taken` says that one was accepted, after which nothing takes it back.
+#[derive(Clone, Default)]
+struct Page {
+    url: String,
+    takes_code: bool,
+    takes_key: bool,
+    key_taken: bool,
+}
+
+/// A vendor's own sign-in that the operator finishes in the browser.
 pub(super) struct Browser {
-    page: Mutex<(String, bool)>,
+    page: Mutex<Page>,
     /// The codes the CLI has not taken yet.
     codes: Mutex<VecDeque<String>>,
     /// Every code pasted, kept as long as the sign-in so that none reaches the page again.
@@ -63,7 +75,7 @@ pub(super) struct Browser {
 impl Browser {
     fn new(within: Duration) -> Self {
         Self {
-            page: Mutex::new((String::new(), false)),
+            page: Mutex::default(),
             codes: Mutex::new(VecDeque::new()),
             pasted: Mutex::new(Vec::new()),
             cancelled: AtomicBool::new(false),
@@ -82,10 +94,18 @@ impl Browser {
         if self.pasted().iter().any(|code| url.contains(code)) {
             return;
         }
-        *self.page.lock().unwrap_or_else(PoisonError::into_inner) = (url.to_string(), takes_code);
+        self.turn_to(Page {
+            url: url.to_string(),
+            takes_code,
+            ..Page::default()
+        });
     }
 
-    fn page(&self) -> (String, bool) {
+    fn turn_to(&self, page: Page) {
+        *self.page.lock().unwrap_or_else(PoisonError::into_inner) = page;
+    }
+
+    fn page(&self) -> Page {
         self.page
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -111,12 +131,31 @@ impl Browser {
         })
     }
 
-    fn paste(&self, code: String) {
+    /// Hands over what the operator pasted. Fails when it cannot be the key that is awaited.
+    fn paste(&self, code: String) -> Result<(), String> {
+        let page = self.page();
+        if page.takes_key {
+            check_key(&code)?;
+            // Before the sign-in picks it up, so the page offers no Cancel in between.
+            self.turn_to(Page {
+                url: page.url,
+                key_taken: true,
+                ..Page::default()
+            });
+        }
         self.pasted().push(code.clone());
         self.codes
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push_back(code);
+        Ok(())
+    }
+
+    fn next_code(&self) -> Option<String> {
+        self.codes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
     }
 
     fn cancel(&self) {
@@ -126,16 +165,9 @@ impl Browser {
     /// Returns the CLI's next line, or None once it closed its output, and hands it any pasted
     /// code. Fails once the sign-in is cancelled or out of time.
     pub(super) fn next_line(&self, running: &mut Running) -> Result<Option<String>, String> {
-        while !self.cancelled.load(Ordering::SeqCst) {
-            if Instant::now() > self.deadline {
-                return Err("nobody finished the sign-in in time".to_string());
-            }
-            let code = self
-                .codes
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .pop_front();
-            if let Some(code) = code {
+        loop {
+            self.fail_if_over()?;
+            if let Some(code) = self.next_code() {
                 running
                     .send(&code)
                     .map_err(|e| format!("the sign-in did not take the code: {e}"))?;
@@ -144,7 +176,34 @@ impl Browser {
                 return Ok(line);
             }
         }
-        Err("the sign-in was cancelled".to_string())
+    }
+
+    /// Returns the API key the operator pastes. The page at `url` makes one. Fails as `next_line`
+    /// does.
+    pub(super) fn ask_key(&self, url: &str) -> Result<String, String> {
+        self.turn_to(Page {
+            url: url.to_string(),
+            takes_code: true,
+            takes_key: true,
+            ..Page::default()
+        });
+        loop {
+            self.fail_if_over()?;
+            if let Some(key) = self.next_code() {
+                return Ok(key);
+            }
+            thread::sleep(SIGN_IN_POLL);
+        }
+    }
+
+    fn fail_if_over(&self) -> Result<(), String> {
+        if self.cancelled.load(Ordering::SeqCst) {
+            return Err("the sign-in was cancelled".to_string());
+        }
+        if Instant::now() > self.deadline {
+            return Err("nobody finished the sign-in in time".to_string());
+        }
+        Ok(())
     }
 }
 
@@ -189,6 +248,16 @@ pub(super) struct Failure {
     already_added: bool,
 }
 
+impl Failure {
+    /// Another account in the list, called `email`, has the login.
+    fn already_added(email: &str) -> Self {
+        Self {
+            message: format!("{email} is already added"),
+            already_added: true,
+        }
+    }
+}
+
 impl From<String> for Failure {
     fn from(message: String) -> Self {
         Self {
@@ -204,10 +273,12 @@ struct Outcome {
     signed: Option<Account>,
 }
 
-/// One sign-in. Without an `account` it adds one to `provider`.
+/// One sign-in. Without an `account` it adds one to `provider`, of the kind `api` picks.
 pub(super) struct SignIn {
     provider: String,
     account: Option<Account>,
+    /// Whether the account pays by API usage.
+    api: bool,
     browser: Browser,
     outcome: Mutex<Outcome>,
 }
@@ -223,22 +294,48 @@ pub(super) struct SignIns {
     closed: bool,
 }
 
+impl SignIns {
+    /// Drops the current sign-in, ended or not.
+    fn cancel(&mut self) {
+        if let Some(dropped) = self.current.take() {
+            dropped.browser.cancel();
+        }
+    }
+
+    /// Fails while the current sign-in stores its key, so nothing drops it before it ends.
+    fn check_not_storing(&self) -> Result<(), Refusal> {
+        if self.current.as_ref().is_some_and(|s| s.stores_key()) {
+            return Err(Refusal::Failed(
+                "the key is already being stored".to_string(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl SignIn {
     fn outcome(&self) -> MutexGuard<'_, Outcome> {
         self.outcome.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Whether the key it was given is still being stored.
+    fn stores_key(&self) -> bool {
+        self.outcome().step == WAITING && self.browser.page().key_taken
+    }
+
     /// The sign-in as the page gets it. Neither a code nor a login is in it.
     fn shown(&self) -> Value {
-        let (url, takes_code) = self.browser.page();
+        let page = self.browser.page();
         let outcome = self.outcome();
         json!({
             "provider": self.provider,
             // The account signed in to again, None while one is added.
             "account": self.account.as_ref().map(|a| a.id.clone()),
+            "api": self.api,
             "step": outcome.step,
-            "url": url,
-            "takes_code": takes_code,
+            "url": page.url,
+            "takes_code": page.takes_code,
+            "takes_key": page.takes_key,
             "error": outcome.error,
             "email": outcome.signed.as_ref().map_or("", |a| a.email.as_str()),
             "signed": outcome.signed.as_ref().map(|a| a.id.clone()),
@@ -248,27 +345,29 @@ impl SignIn {
 
 impl Accounts {
     /// Does what the page asks of the accounts besides a check and a switch: `add`, `sign_in`,
-    /// `code`, `cancel` and `remove`. Returns what to say.
+    /// `code`, `cancel` and `remove`. With `api`, an account it adds pays by API usage. Returns
+    /// what to say.
     pub(crate) fn act(
         self: &Arc<Self>,
         op: &str,
         provider: &str,
         id: &str,
         code: &str,
+        api: bool,
     ) -> Result<String, Refusal> {
         match op {
             "add" => {
                 if !self.installed().iter().any(|p| p.id() == provider) {
                     return Err(Refusal::Failed("that agent is not installed".to_string()));
                 }
-                self.start_sign_in(provider, None)
+                self.start_sign_in(provider, None, api)
             }
             "code" => {
                 let code = code.trim();
                 if code.is_empty() || code.chars().count() > CODE_MAX || !printable(code) {
                     return Err(Refusal::Invalid("that is not a sign-in code".to_string()));
                 }
-                if !self.paste(code) {
+                if !self.paste(code).map_err(Refusal::Invalid)? {
                     return Err(Refusal::Failed(
                         "no sign-in is waiting for a code".to_string(),
                     ));
@@ -276,7 +375,9 @@ impl Accounts {
                 Ok("passed the code on".to_string())
             }
             "cancel" => {
-                self.cancel();
+                let mut sign_ins = self.sign_ins();
+                sign_ins.check_not_storing()?;
+                sign_ins.cancel();
                 Ok("closed the sign-in".to_string())
             }
             "sign_in" | "remove" => {
@@ -289,7 +390,8 @@ impl Accounts {
                         Refusal::Failed("that account is not in the list any more".to_string())
                     })?;
                 if op == "sign_in" {
-                    return self.start_sign_in(provider, Some(account));
+                    let api = on_api(&account);
+                    return self.start_sign_in(provider, Some(account), api);
                 }
                 let called = name(&account);
                 self.remove(&account).map_err(Refusal::Failed)?;
@@ -313,9 +415,9 @@ impl Accounts {
         let running = {
             let mut sign_ins = self.sign_ins();
             sign_ins.closed = true;
+            sign_ins.cancel();
             mem::take(&mut sign_ins.running)
         };
-        self.cancel();
         let gave_up = Instant::now() + CLOSE_TIMEOUT;
         while running.iter().any(|r| !r.is_finished()) && Instant::now() < gave_up {
             thread::sleep(Duration::from_millis(20));
@@ -326,15 +428,18 @@ impl Accounts {
         self.sign_ins.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Starts a sign-in, in place of one still waiting. Returns what to say.
+    /// Starts a sign-in, in place of one still waiting, unless that one's key is being stored.
+    /// Returns what to say.
     fn start_sign_in(
         self: &Arc<Self>,
         provider: &str,
         account: Option<Account>,
+        api: bool,
     ) -> Result<String, Refusal> {
         let begun = Arc::new(SignIn {
             provider: provider.to_string(),
             account,
+            api,
             browser: Browser::new(SIGN_IN_TIMEOUT),
             outcome: Mutex::new(Outcome {
                 step: WAITING,
@@ -350,6 +455,7 @@ impl Accounts {
             if sign_ins.closed {
                 return Err(Refusal::Failed("the host is stopping".to_string()));
             }
+            sign_ins.check_not_storing()?;
             sign_ins.running.retain(|r| !r.is_finished());
             sign_ins
                 .running
@@ -359,13 +465,18 @@ impl Accounts {
         if let Some(dropped) = dropped {
             dropped.browser.cancel();
         }
-        let label = Provider::of(provider).map_or(provider, |p| p.label());
-        Ok(format!("finish signing in to {label} in your browser"))
+        let vendor = Provider::of(provider);
+        let label = vendor.map_or(provider, |p| p.label());
+        Ok(if api && vendor.is_some_and(Provider::takes_key) {
+            format!("paste an API key to sign in to {label}")
+        } else {
+            format!("finish signing in to {label} in your browser")
+        })
     }
 
     fn run_sign_in(&self, sign_in: &SignIn) {
         let result = match &sign_in.account {
-            None => self.add(&sign_in.provider, &sign_in.browser),
+            None => self.add(&sign_in.provider, sign_in.api, &sign_in.browser),
             Some(account) => self.sign_in_again(account, &sign_in.browser),
         };
         let touched = match result {
@@ -396,31 +507,26 @@ impl Accounts {
         }
     }
 
-    /// Hands the CLI a code its page showed. Returns whether one is awaited.
-    fn paste(&self, code: &str) -> bool {
-        let current = self.sign_ins().current.clone();
-        let Some(current) = current else {
-            return false;
+    /// Hands the CLI what the operator pasted. Returns whether it was awaited. Fails when it
+    /// cannot be the API key that is awaited.
+    fn paste(&self, code: &str) -> Result<bool, String> {
+        // Locked to the end, so a cancel at the same time comes before the key or after it.
+        let sign_ins = self.sign_ins();
+        let Some(current) = &sign_ins.current else {
+            return Ok(false);
         };
-        if current.outcome().step != WAITING || !current.browser.page().1 {
-            return false;
+        if current.outcome().step != WAITING || !current.browser.page().takes_code {
+            return Ok(false);
         }
-        current.browser.paste(code.to_string());
-        true
+        current.browser.paste(code.to_string())?;
+        Ok(true)
     }
 
-    /// Drops the current sign-in, ended or not.
-    fn cancel(&self) {
-        let dropped = self.sign_ins().current.take();
-        if let Some(dropped) = dropped {
-            dropped.browser.cancel();
-        }
-    }
-
-    /// Adds an account to `provider` once the operator signed in to its new folder. A failed
-    /// sign-in deletes the folder again, unless its sign-out failed: a login in the system's
-    /// keychain is filed under the folder's path, so the error names the path.
-    fn add(&self, provider: &str, browser: &Browser) -> Result<Account, Failure> {
+    /// Adds an account to `provider` once the operator signed in to its new folder. With `api` it
+    /// is one that pays by API usage. A failed sign-in deletes the folder again, unless its
+    /// sign-out failed: a login in the system's keychain is filed under the folder's path, so the
+    /// error names the path.
+    fn add(&self, provider: &str, api: bool, browser: &Browser) -> Result<Account, Failure> {
         let vendor = Provider::of(provider).ok_or_else(|| "no such provider".to_string())?;
         if !cli::on_path(vendor.command(), &self.machine.env) {
             return Err(format!("{} is not installed", vendor.label()).into());
@@ -430,7 +536,14 @@ impl Accounts {
                 .to_string()
                 .into());
         }
-        let account = self.store.new_home(provider, epoch())?;
+        if api && vendor.api_plan().is_empty() {
+            let label = vendor.label();
+            return Err(format!("{label} has no accounts that pay by API usage").into());
+        }
+        let mut account = self.store.new_home(provider, epoch())?;
+        if api {
+            account.plan = vendor.api_plan().to_string();
+        }
         let added = (|| -> Result<Account, Failure> {
             // Before the sign-in, or the CLI would create its own copy of what is shared.
             self.prepare_folder(&account)?;
@@ -484,15 +597,33 @@ impl Accounts {
         vendor: Provider,
         account: &Account,
         browser: &Browser,
-    ) -> Result<(), String> {
+    ) -> Result<(), Failure> {
         let call = self.call(vendor, account)?;
-        match vendor {
-            Provider::Claude => claude::sign_in(&call, &account.email, browser),
+        let api = on_api(account);
+        let done = match vendor {
+            Provider::Claude => claude::sign_in(&call, &account.email, api, browser),
             Provider::Antigravity => {
                 antigravity::sign_in(&call, browser, Instant::now() + self.timeouts.status)
             }
+            Provider::Codex if api => {
+                let key = browser.ask_key(codex::KEYS_URL)?;
+                // Before the key is stored, since storing it takes the place of the account's own.
+                let others = self.others(account)?;
+                if let Some(other) = others.iter().find(|o| codex::shown_as(&key, &o.identity)) {
+                    return Err(Failure::already_added(&other.email));
+                }
+                codex::store_key(&call, self.timeouts.codex, &key)
+            }
             Provider::Codex => codex::sign_in(&call, self.timeouts.codex, browser),
-        }
+        };
+        done.map_err(Failure::from)
+    }
+
+    /// The other accounts of `account`'s provider.
+    fn others(&self, account: &Account) -> Result<Vec<Account>, String> {
+        let mut others = self.listed()?;
+        others.retain(|a| a.provider == account.provider && a.id != account.id);
+        Ok(others)
     }
 
     /// Returns `account` as its folder is signed in now. Two folders on one login would be one
@@ -504,20 +635,10 @@ impl Accounts {
         if !login.signed_in {
             return Err(format!("nobody signed in to {}", vendor.label()).into());
         }
-        for other in self.listed()? {
-            if other.provider != account.provider
-                || other.id == account.id
-                || login.identity.is_empty()
-            {
-                continue;
-            }
-            if other.identity == login.identity {
-                let _ = self.sign_out(account);
-                return Err(Failure {
-                    message: format!("{} is already added", login.email),
-                    already_added: true,
-                });
-            }
+        let others = self.others(account)?;
+        if !login.identity.is_empty() && others.iter().any(|o| o.identity == login.identity) {
+            let _ = self.sign_out(account);
+            return Err(Failure::already_added(&login.email));
         }
         Ok(Account {
             email: login.email,
@@ -538,11 +659,7 @@ impl Accounts {
             .store
             .in_use(&account.provider)?
             .is_some_and(|i| i.account.id == account.id);
-        let others = self
-            .listed()?
-            .iter()
-            .any(|a| a.provider == account.provider && a.id != account.id);
-        if in_use && others {
+        if in_use && !self.others(account)?.is_empty() {
             return Err(format!(
                 "{} is in use. Switch to another account first",
                 name(account)
@@ -631,6 +748,19 @@ impl Accounts {
     }
 }
 
+/// Fails when `key` cannot be a whole API key.
+fn check_key(key: &str) -> Result<(), String> {
+    if KEY_GAPS.iter().any(|gap| key.contains(gap)) {
+        return Err(
+            "that key is shortened. The whole key is shown only once, when you make it".to_string(),
+        );
+    }
+    if key.is_empty() || !key.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err("that is not an API key".to_string());
+    }
+    Ok(())
+}
+
 /// Whether `text` holds only printable characters, as Python's `str.isprintable`: no control
 /// character and no whitespace but the plain space.
 fn printable(text: &str) -> bool {
@@ -650,11 +780,12 @@ mod tests {
     use crate::accounts::cli::tests::{gone, until};
 
     /// Claude's sign-in as the CLI runs it: its page, then a prompt for the code on the same
-    /// line as what it says next, and the reason on stderr when the code is refused.
+    /// line as what it says next, and the reason on stderr when the code is refused. The page
+    /// ends in the word after `auth login`, which are the shell's first two.
     const CLAUDE: &str = r#"echo $$ > "$PIDFILE"
 echo "Opening browser to sign in"
 echo "If the browser did not open, visit:"
-echo "https://claude.example/code"
+echo "https://claude.example/code$2"
 printf "Paste code here if prompted > "
 read -r code
 [ "$code" = right ] && exit 0
@@ -675,23 +806,37 @@ exit 1
         (call, dir)
     }
 
-    fn sign_in(call: Call, browser: &Arc<Browser>) -> JoinHandle<Result<(), String>> {
+    fn sign_in(call: Call, api: bool, browser: &Arc<Browser>) -> JoinHandle<Result<(), String>> {
         let browser = Arc::clone(browser);
-        thread::spawn(move || claude::sign_in(&call, "", &browser))
+        thread::spawn(move || claude::sign_in(&call, "", api, &browser))
     }
 
     #[test]
     fn claude_shows_its_page_takes_the_pasted_code_and_says_why_it_refused_one() {
-        for (code, ended) in [
-            ("right", Ok(())),
-            ("wrong", Err("That code was not accepted.".to_string())),
+        for (code, api, page, ended) in [
+            ("right", false, "https://claude.example/code", Ok(())),
+            (
+                "right",
+                true,
+                "https://claude.example/code--console",
+                Ok(()),
+            ),
+            (
+                "wrong",
+                false,
+                "https://claude.example/code",
+                Err("That code was not accepted.".to_string()),
+            ),
         ] {
             let (call, dir) = signing_in(code);
             let browser = Arc::new(Browser::new(Duration::from_secs(120)));
-            let running = sign_in(call, &browser);
-            assert!(until(|| browser.page().1), "the page was never shown");
-            assert_eq!(browser.page().0, "https://claude.example/code");
-            browser.paste(code.to_string());
+            let running = sign_in(call, api, &browser);
+            assert!(
+                until(|| browser.page().takes_code),
+                "the page was never shown"
+            );
+            assert_eq!(browser.page().url, page);
+            browser.paste(code.to_string()).unwrap();
             assert_eq!(running.join().unwrap(), ended);
             fs::remove_dir_all(&dir).unwrap();
         }
@@ -701,8 +846,11 @@ exit 1
     fn a_cancelled_sign_in_ends_and_its_cli_is_killed() {
         let (call, dir) = signing_in("cancel");
         let browser = Arc::new(Browser::new(Duration::from_secs(120)));
-        let running = sign_in(call, &browser);
-        assert!(until(|| browser.page().1), "the page was never shown");
+        let running = sign_in(call, false, &browser);
+        assert!(
+            until(|| browser.page().takes_code),
+            "the page was never shown"
+        );
         let pid: i32 = fs::read_to_string(dir.join("pid"))
             .unwrap()
             .trim()
@@ -739,19 +887,19 @@ exit 1
         let accounts = Arc::new(Accounts::new(&home, env));
         let folders =
             || fs::read_dir(accounts.store.root.join("accounts/claude")).map_or(0, Iterator::count);
-        assert!(accounts.act("add", "claude", "", "").is_ok());
+        assert!(accounts.act("add", "claude", "", "", false).is_ok());
         assert!(until(
             || accounts.sign_in_shown()["takes_code"] == json!(true)
         ));
         assert_eq!(folders(), 1);
-        assert!(accounts.act("cancel", "", "", "").is_ok());
+        assert!(accounts.act("cancel", "", "", "", false).is_ok());
         let asked = Instant::now();
         accounts.close();
         // Gone by the time it returns, unless a loaded machine used up the time it waits.
         assert!(folders() == 0 || asked.elapsed() >= CLOSE_TIMEOUT);
         assert!(until(|| folders() == 0), "its folder was left");
         assert!(matches!(
-            accounts.act("add", "claude", "", ""),
+            accounts.act("add", "claude", "", "", false),
             Err(Refusal::Failed(why)) if why == "the host is stopping"
         ));
         assert_eq!(folders(), 0);
@@ -762,8 +910,9 @@ exit 1
     fn a_pasted_code_is_masked_whole_or_by_halves_and_never_shown_as_the_page() {
         let browser = Browser::new(Duration::from_secs(120));
         browser.show("https://claude.example/code?state=fake-state", true);
-        browser.paste("fake-code-one#fake-state".to_string());
-        browser.paste("ab#c".to_string());
+        for code in ["fake-code-one#fake-state", "ab#c"] {
+            browser.paste(code.to_string()).unwrap();
+        }
         for (said, shown) in [
             (
                 "fake-code-one#fake-state was refused",
@@ -778,7 +927,7 @@ exit 1
         }
         browser.show("https://claude.example/?c=fake-code-one#fake-state", true);
         assert_eq!(
-            browser.page().0,
+            browser.page().url,
             "https://claude.example/code?state=fake-state"
         );
     }
@@ -789,5 +938,53 @@ exit 1
         for bad in ["two\nlines", "tab\there", "nul\0", "nb\u{a0}sp"] {
             assert!(!printable(bad), "{bad:?} was taken");
         }
+    }
+
+    #[test]
+    fn only_a_whole_api_key_is_taken() {
+        assert_eq!(check_key("sk-proj-Fake_0-9.x"), Ok(()));
+        for (key, why) in [
+            ("sk-proj-...wxyz1", "that key is shortened"),
+            ("sk-proj-…wxyz1", "that key is shortened"),
+            ("sk-proj-***wxyz1", "that key is shortened"),
+            ("two words", "that is not an API key"),
+            ("sk-ключ", "that is not an API key"),
+            ("", "that is not an API key"),
+        ] {
+            assert!(check_key(key).unwrap_err().starts_with(why), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn a_key_is_asked_for_until_one_is_pasted_or_the_sign_in_is_over() {
+        let ask = |browser: &Arc<Browser>| {
+            let browser = Arc::clone(browser);
+            thread::spawn(move || browser.ask_key("https://keys.example"))
+        };
+        let browser = Arc::new(Browser::new(Duration::from_secs(120)));
+        let asked = ask(&browser);
+        assert!(until(|| browser.page().takes_key), "no key was asked for");
+        assert!(browser.paste("sk-***".to_string()).is_err());
+        browser.paste("sk-fake-key".to_string()).unwrap();
+        // The page stops asking at once, also while the sign-in has yet to pick the key up.
+        let page = browser.page();
+        assert_eq!(
+            (page.url.as_str(), page.takes_code, page.takes_key),
+            ("https://keys.example", false, false)
+        );
+        assert_eq!(asked.join().unwrap(), Ok("sk-fake-key".to_string()));
+
+        let browser = Arc::new(Browser::new(Duration::from_secs(120)));
+        let asked = ask(&browser);
+        browser.cancel();
+        assert_eq!(
+            asked.join().unwrap(),
+            Err("the sign-in was cancelled".to_string())
+        );
+        let late = Arc::new(Browser::new(Duration::ZERO));
+        assert_eq!(
+            ask(&late).join().unwrap(),
+            Err("nobody finished the sign-in in time".to_string())
+        );
     }
 }

@@ -40,6 +40,10 @@ const placed = new Map();
 let base = "";
 let find = "";
 let menu = null;
+// The provider the question how to pay is open for.
+let paying = null;
+// Why the key just sent was refused, shown under its field until another one is typed.
+let refused = "";
 let opening = false;
 let drawn = "";
 
@@ -159,26 +163,46 @@ const READY_STATES = ["ok", "expiring"];
 const readyAccounts = () => (data.accounts || []).filter(a => READY_STATES.includes(a.state));
 
 function accountRow(p, a) {
-  const flow = data.sign_in;
+  const flow = data.sign_in, ways = payWays(p);
   const mine = flow && flow.provider === p.id && (a ? flow.account === a.id : !flow.account);
   const waits = mine && flow.step === "waiting";
+  const asks = !a && !waits && paying === p.id;
   const ready = a && READY_STATES.includes(a.state);
+  const byUse = a && p.api_plan && a.plan === p.api_plan;
   const said = !p.installed ? "Not installed on this machine" : !a && p.id === "antigravity" ? "Links this machine’s shared Antigravity login. Choose your personal Google subscription."
     : !a ? "No account added yet" : a.state === "signed_out" ? "Not signed in"
     : a.state === "no_plan" ? `${a.email || "Signed in"}, but with no paid plan` : a.state === "unknown" ? a.error
-      : [a.email, a.plan && p.id !== "antigravity" && `${a.plan} plan`].filter(Boolean).join(", ") || "Signed in";
+      : byUse ? (a.email ? `${a.email}, pays by API usage` : "Pays by API usage")
+        : [a.email, a.plan && p.id !== "antigravity" && `${a.plan} plan`].filter(Boolean).join(", ") || "Signed in";
   const act = !p.installed ? `<a class="btn" href="${INSTALL[p.id]}" target="_blank" rel="noreferrer">How to install</a>`
-    : ready ? DONE : waits ? BUSY : a ? `<button class="btn" data-act="account" data-op="sign_in" data-provider="${esc(p.id)}" data-account="${esc(a.id)}">Sign in</button>`
+    : ready ? DONE : waits ? (keyStep(flow) === "paste" ? "" : BUSY)
+      : a ? `<button class="btn" data-act="account" data-op="sign_in" data-provider="${esc(p.id)}" data-account="${esc(a.id)}">${byUse && apiWay(p.id).act || "Sign in"}</button>`
+      : ways.length ? `<button class="btn" data-act="ways" data-provider="${esc(p.id)}" aria-expanded="${asks}">${asks ? "Close" : "Add account"}</button>`
       : `<button class="btn" data-act="account" data-op="add" data-provider="${esc(p.id)}" title="Opens ${esc(p.label)}'s own sign-in in your browser">Add account</button>`;
   const row = `<div class="row">${providerLogo(p.id)}<div class="two"><b>${esc(p.label)}</b><small><span>${esc(said)}</span></small></div><span class="sp"></span>${act}</div>`;
-  return row + (waits ? signingRow(flow, p) : mine && flow.error ? `<div class="signing"><p class="note bad">${esc(flow.error)}</p></div>` : "");
+  return row + (waits ? signingRow(flow, p) : asks ? waysRow(p, ways)
+    : mine && flow.error ? `<div class="signing"><p class="note bad">${esc(sentence(flow.error))}</p></div>` : "");
 }
 
+const waysRow = (p, ways) => `<div class="signing ways"><p>How do you pay for ${esc(p.label)}?</p>`
+  + wayRows(ways, w => `<button class="btn" data-act="account" data-op="add" data-provider="${esc(p.id)}" data-api="${w.api ? 1 : ""}">${w.act}</button>`) + `</div>`;
+
 function signingRow(flow, p) {
-  return `<div class="signing"><span>Finish signing in to ${esc(p.label)} in your browser.</span>`
+  const way = flow.api ? apiWay(p.id) : {}, step = keyStep(flow);
+  const cancel = `<button class="quiet" data-act="account" data-op="cancel">Cancel</button>`;
+  if (step === "paste") {
+    return `<div class="signing keyed"><b>Paste an ${way.key}</b>`
+      + `<form data-form="code"><input class="text" type="password" name="value" data-for="${esc(signInName(flow))}" placeholder="Paste the whole key" aria-label="${way.key}" autocomplete="off" spellcheck="false"`
+      + `${refused ? ` aria-invalid="true" aria-describedby="w-refused"` : ""}><button class="btn primary">${flow.account ? way.again : "Add account"}</button></form>`
+      + (refused ? `<p class="note bad" id="w-refused" role="alert">${esc(sentence(refused))}</p>` : "")
+      + `<p class="note">${keyNote(esc(p.label))}</p><div class="make">`
+      + (flow.url ? `<a href="${esc(flow.url)}" target="_blank" rel="noreferrer">${way.make}</a>` : "") + `<span class="sp"></span>${cancel}</div></div>`;
+  }
+  if (step === "store") return `<div class="signing"><span>${esc(p.label)} is storing the key.</span></div>`;
+  return `<div class="signing"><span>Finish signing in to ${way.place || esc(p.label)} in your browser.</span>`
     + (flow.url ? `<a class="quiet" href="${esc(flow.url)}" target="_blank" rel="noreferrer">Open the page again</a>` : "")
-    + (flow.takes_code ? `<form data-form="code"><input class="text" name="value" placeholder="Paste the code it shows" aria-label="Sign-in code" autocomplete="off"> <button class="btn">Send</button></form>` : "")
-    + `<button class="quiet" data-act="account" data-op="cancel">Cancel</button></div>`;
+    + (flow.takes_code ? `<form data-form="code"><input class="text" name="value" data-for="${esc(signInName(flow))}" placeholder="Paste the code it shows" aria-label="Sign-in code" autocomplete="off"> <button class="btn">Send</button></form>` : "")
+    + `${cancel}</div>`;
 }
 
 function accountsScreen() {
@@ -255,7 +279,7 @@ function draw(entered = false) {
   const held = document.activeElement && document.activeElement.dataset ? document.activeElement : null;
   const field = held && held.dataset.field ? [held.dataset.field, held.selectionStart, held.value] : null;
   const code = document.querySelector(`[data-form="code"] input`);
-  const typed = code ? [code.value, code === held] : null;
+  const typed = code ? [code.value, code === held, code.selectionStart] : null;
   const key = held && held.dataset.act && !entered ? JSON.stringify({ ...held.dataset }) : null;
   const list = document.querySelector("[data-scroll]");
   const top = list ? list.scrollTop : 0;
@@ -268,10 +292,12 @@ function draw(entered = false) {
 
   const again = document.querySelector("[data-scroll]");
   if (again && !entered) again.scrollTop = top;
-  if (typed && document.querySelector(`[data-form="code"] input`)) {
-    const input = document.querySelector(`[data-form="code"] input`);
-    input.value = typed[0];
-    if (typed[1]) input.focus();
+  const next = typed && document.querySelector(`[data-form="code"] input`);
+  // Only within one sign-in, or a key could reach another account. Never into another kind of
+  // field either, which could show a key that was hidden.
+  if (next && next.type === code.type && next.dataset.for === code.dataset.for) {
+    next.value = typed[0];
+    if (typed[1]) { next.focus(); next.setSelectionRange(typed[2], typed[2]); }
   }
   if (field && !entered) {
     const input = document.querySelector(`[data-field="${field[0]}"]`);
@@ -305,17 +331,19 @@ async function post(route, body) {
   return reply;
 }
 
-async function ask(route, body) {
+async function ask(route, body, fail = say) {
   say("");
   try {
     const reply = await post(route, body);
     await load();
     return reply;
   } catch (err) {
-    say(err.message);
+    fail(err.message);
     return null;
   }
 }
+
+const refuse = why => { refused = why; draw(); };
 
 async function load() {
   const res = await fetch(`${API}welcome`);
@@ -398,9 +426,17 @@ const ACTS = {
     menu = null;
     draw();
   },
-  account(act) {
-    const { op, provider, account } = act.dataset;
-    ask(`${API}welcome/account`, { op, provider, account });
+  ways(act) {
+    paying = paying === act.dataset.provider ? null : act.dataset.provider;
+    draw();
+  },
+  async account(act) {
+    const { op, provider, account, api } = act.dataset;
+    paying = null;
+    refused = "";
+    await ask(`${API}welcome/account`, { op, provider, account, api: api === "1" });
+    const key = document.querySelector(`[data-form="code"] input[type="password"]`);
+    if (key) key.focus();
   },
   again() { setUp(); },
   async beside(act) {
@@ -441,13 +477,14 @@ document.addEventListener("submit", ev => {
   const value = ev.target.elements.value.value.trim();
   if (!value) return;
   if (ev.target.dataset.form === "folder") useFolder(value);
-  else ask(`${API}welcome/account`, { op: "code", code: value });
+  else ask(`${API}welcome/account`, { op: "code", code: value }, data.sign_in && data.sign_in.takes_key ? refuse : say);
 });
 document.addEventListener("input", ev => {
   if (ev.target.dataset.field === "find") { find = ev.target.value; draw(); }
+  else if (refused && ev.target.type === "password") refuse("");
 });
 document.addEventListener("keydown", ev => {
-  if (ev.key === "Escape" && menu) { menu = null; draw(); }
+  if (ev.key === "Escape" && (menu || paying)) { menu = paying = null; draw(); }
   // Return takes the screen as it is, unless something on it has the focus.
   const on = document.activeElement;
   if (ev.key === "Enter" && !menu && (!on || on === document.body || on.tagName === "H1" || on.dataset.field === "find")) {

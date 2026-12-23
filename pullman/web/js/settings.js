@@ -526,6 +526,7 @@ function renderSettings() {
   SETTINGS_DRAWN = nav + pane;
   // A limit read meanwhile redraws the accounts, which must not lose a half-pasted code.
   const typed = el("acct-code"), code = typed && typed.value, focused = typed && typed === document.activeElement;
+  const caret = typed && typed.selectionStart;
   el("settings-body").classList.toggle("wide", current.id === "accounts");
   if (nav !== SETTINGS_NAV_DRAWN) el("settings-nav").innerHTML = SETTINGS_NAV_DRAWN = nav;
   const box = el("settings-pane"), active = document.activeElement;
@@ -539,7 +540,12 @@ function renderSettings() {
   }
   if (code || focused) {
     const again = el("acct-code");
-    if (again) { again.value = code; if (focused) again.focus(); }
+    // Only within one sign-in, or a key could reach another account. Never into another kind of
+    // field either, which could show a key that was hidden.
+    if (again && again.type === typed.type && again.dataset.for === typed.dataset.for) {
+      again.value = code;
+      if (focused) { again.focus(); again.setSelectionRange(caret, caret); }
+    }
   }
   tickAges();
 }
