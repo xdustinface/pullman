@@ -1165,7 +1165,7 @@ video.picfile { max-width: 100%; max-height: 100%; min-height: 0; border-radius:
 iframe.picfile.sheet { background: Canvas; color-scheme: light; }
 :is(article, pre).picfile.sheet { padding: 24px 28px; overflow: auto; overflow-wrap: anywhere; }
 :is(article, pre).picfile.sheet:focus { outline: none; }
-pre.picfile.sheet { font: 12.5px/1.6 var(--mono); white-space: pre-wrap; }
+pre.picfile.sheet { font: calc(12.5px * var(--code-size-scale, 1))/1.6 var(--mono); white-space: pre-wrap; }
 .picfile.md table { margin: 0 0 10px; border-collapse: collapse; }
 .picfile.md :is(th, td) { padding: 6px 12px; border: 1px solid var(--line); }
 .pictools, .picdock, .picbtn.side { border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); background: color-mix(in srgb, var(--surf) 78%, transparent);
@@ -3236,7 +3236,7 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 :is(.pvconv, .pvfiles, .ghopen, .picstage) .md code { font-family: var(--mono); font-size: 12.5px; background: var(--surf3); padding: 1px 5px; border-radius: 5px; }
 :is(.pvconv, .pvfiles, .ghopen, .picstage) .md a:where([href]) { color: var(--accent); }
 :is(.pvconv, .pvfiles, .ghopen, .picstage) .md pre { background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
-  padding: 10px 12px; overflow: auto; font-family: var(--mono); font-size: 12px; }
+  padding: 10px 12px; overflow: auto; font-family: var(--mono); font-size: calc(12px * var(--code-size-scale, 1)); }
 /* Text as GitHub rendered it. `ghbody.py` gives GitHub's own classes the `gh-` prefix. */
 .gh h1, .gh h2, .gh h3, .gh h4, .gh h5, .gh h6 { font-weight: 650; line-height: 1.35; margin: 16px 0 8px; }
 .gh h1 { font-size: 19px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
@@ -3278,7 +3278,7 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .gh :is(.gh-Box-header, .gh-js-suggested-changes-blob > :first-child) { padding: 7px 12px; background: var(--surf2); border-bottom: 1px solid var(--line); font-size: 12px; }
 .gh .gh-Box-header p { margin: 0; }
 .gh .gh-blob-wrapper table { width: auto; margin: 0; padding: 5px 0; }
-.gh td.gh-blob-num, .gh td.gh-blob-code-inner { border: 0; padding: 0 12px; font: 12px/20px var(--mono); }
+.gh td.gh-blob-num, .gh td.gh-blob-code-inner { border: 0; padding: 0 12px; font: calc(12px * var(--code-size-scale, 1))/calc(20px * var(--code-size-scale, 1)) var(--mono); }
 .gh td.gh-blob-num { text-align: right; color: var(--faint); -webkit-user-select: none; user-select: none; }
 .gh td.gh-blob-code-inner { white-space: pre; }
 .gh .gh-js-suggested-changes-blob .gh-blob-wrapper { overflow-x: auto; }
@@ -3470,7 +3470,7 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .cmprose { margin-top: 14px; max-width: 92ch; font-size: 14.5px; line-height: 1.6; color: var(--ink2); overflow-wrap: anywhere; }
 .cmprose p, .cmprose ul, .cmprose pre { margin: 0 0 9px; }
 .cmprose ul { padding-left: 20px; }
-.cmprose pre { overflow: auto; font: 12.5px/1.5 var(--mono); }
+.cmprose pre { overflow: auto; font: calc(12.5px * var(--code-size-scale, 1))/1.5 var(--mono); }
 .cmprose > :last-child { margin-bottom: 0; }
 .cmprose .none { color: var(--faint); }
 .cmidx { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
