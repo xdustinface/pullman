@@ -14,6 +14,9 @@ pub(super) const OPENING: &str = "GET / HTTP/1.1\r\n\
 /// What a WebSocket server answers the key of `OPENING` with.
 const ACCEPT: &str = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=";
 
+/// The longest message taken, as `MESSAGE_LIMIT` in `agent_driver.py`.
+const MESSAGE_LIMIT: u64 = 64 * 1024 * 1024;
+
 /// Marks the last frame of a message.
 const LAST: u8 = 0x80;
 /// Marks a frame whose payload is masked, as a client's has to be.
@@ -67,6 +70,9 @@ pub(super) fn read(reader: &mut impl Read, message: &mut Vec<u8>) -> io::Result<
             }
             size => size.into(),
         };
+        if size > MESSAGE_LIMIT.saturating_sub(message.len() as u64) {
+            return Err(io::Error::other("the message is too large"));
+        }
         let mut payload = Vec::new();
         reader.take(size).read_to_end(&mut payload)?;
         match head[0] & 0x0F {
@@ -103,6 +109,8 @@ pub(super) fn message(text: &str) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::ErrorKind;
+
     use super::*;
 
     #[test]
@@ -153,7 +161,15 @@ mod tests {
         }
         assert_eq!(next().as_deref(), Some("one"));
         assert_eq!(next(), None);
-        assert!(read(&mut b"\x81".as_slice(), &mut Vec::new()).is_err());
+        let mut too_large = vec![LAST | TEXT, IN_EIGHT];
+        too_large.extend((MESSAGE_LIMIT + 1).to_be_bytes());
+        for (cut, why) in [
+            (b"\x81".as_slice(), ErrorKind::UnexpectedEof),
+            (&too_large, ErrorKind::Other),
+        ] {
+            let failed = read(&mut &*cut, &mut Vec::new()).unwrap_err();
+            assert_eq!(failed.kind(), why);
+        }
     }
 
     #[test]
