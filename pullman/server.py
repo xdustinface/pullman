@@ -484,6 +484,9 @@ class BoardServer(LocalServer):
             "a phone being paired": adbpair.active(),
             "Claude filing cards into categories": categories.busy(),
             "a queued prompt about to be sent": self.autosend.busy(),
+            "a Converge run of Codex or Antigravity, which cannot be resumed": (
+                self.drivers.hosts_converge()
+            ),
             "an agent that is starting or runs inside the board": self.drivers.cut_by_restart(),
         }
         return [what for what, cut in cuts.items() if cut]

@@ -333,6 +333,11 @@ class Drivers:
                 return True
         return False
 
+    def hosts_converge(self) -> bool:
+        """Whether the board itself runs a Converge. A restart ends that run for good."""
+        with self._changed:
+            return any(converge.running(driver) for driver in self._drivers.values())
+
     def launch(
         self,
         session: str,

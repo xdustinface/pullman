@@ -233,6 +233,9 @@ httpd.drivers.add("routes-pr-2", codex)
 codex.transport = "stdio"
 holds("inside the board")
 codex.transport = "proxy"
+codex.converge = types.SimpleNamespace(proc=object())
+holds("Converge run")
+codex.converge = None
 print("names each", all(len(said) == 1 and what in said[0] for what, said in cut.items()), cut)
 print("free again", httpd.update()["cuts"])
 httpd.server_close()
