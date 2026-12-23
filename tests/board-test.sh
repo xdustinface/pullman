@@ -7106,10 +7106,23 @@ const field = (value, { shown = true, drafts = false, chip = null } = {}) => ({ 
     console.log(`hidden ${pane}`, held, unchanged, isWriting());
     el(pane).hidden = false;
   }
+  const files = state => (state === "failed" ? [{}] : []);
+  const lost = {};
+  tabBoxes = [{ pane: "pv-backlog", as: "prompt-field", value: "", defaultValue: "", files }];
+  lost.tab = isWriting();
+  tabBoxes = [];
+  for (const id of ["todo-prompt", "agv-in", "cv-msg"]) {
+    el(id).files = files;
+    lost[id] = isWriting();
+    delete el(id).files;
+  }
+  console.log("hidden failed file", JSON.stringify(lost), isWriting());
   el("start-text").value = "start with the tests";
   // A closed view leaves its markup in the page.
   el("cv-msg").value = "after the release";
-  PRVIEW = PRVIEW_BUILT = null;
+  PRVIEW = PRVIEW_BUILT = AGENT_VIEW = null;
+  el("cv-msg").files = el("agv-in").files = files;
+  tabBoxes = [{ pane: "pv-backlog", as: "prompt-field", value: "", defaultValue: "", files }];
   boxes = [field(""), field("shut", { shown: false }), field("kept", { drafts: true })];
   unchanged = true;
   console.log("done", await ask(), await ask());
@@ -7134,6 +7147,7 @@ expect_bar "hidden message 0" "nor one with a message to the coordinator behind 
 expect_bar "hidden start card 0" "nor one with a first message on a start card behind another tab"
 expect_bar "hidden pv-backlog 0 false true" "nor one with a backlog prompt behind another tab or in a closed drawer, unless it is unchanged"
 expect_bar "hidden agv-upnext 0 false false" "nor one with an edited Up next prompt behind another tab, unless nothing is up next"
+expect_bar 'hidden failed file {"tab":true,"todo-prompt":true,"agv-in":true,"cv-msg":true} false' "nor one with a file that did not arrive in a box out of sight or in the agent composer"
 expect_bar "done 1 1" "it reloads once when the writing is done, even if the board has nothing new to say"
 
 section "the repo tabs stay above every view, in an order of the reader's own"

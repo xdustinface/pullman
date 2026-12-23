@@ -170,6 +170,9 @@ function holdsOwnAnswer() {
   return needs.some(n => coordAnswered(n) == null && typed(COORD_OWN.get(coordKey(n))));
 }
 
+/* Whether `box` has a file that did not arrive, which only this page can send again. */
+const lostFile = box => !!box?.files?.("failed").length;
+
 /* Whether a reload now would interrupt typing, stop an upload, empty an open form or lose a
    prompt that only this page holds. */
 function isWriting() {
@@ -177,12 +180,14 @@ function isWriting() {
   if (document.querySelector("[data-attaching]") || [...CHIPS.values()].some(c => c.state === "sending")) return true;
   if (PROMPTS_HELD || TOAST_STAYS) return true;
   if (holdsOwnAnswer()) return true;
+  // A draft keeps only text, and the New task sheet keeps its file while shut.
+  if (lostFile(el("todo-prompt")) || (AGENT_VIEW && lostFile(el("agv-in")))) return true;
   // Hidden behind the coordinator's terminal or another tab, these boxes keep their text.
   // The markup of a closed view stays in the page, but its text can never come back.
-  if (PRVIEW_BUILT && (startCardUsed() || el("cv-msg")?.value.trim())) return true;
+  if (PRVIEW_BUILT && (startCardUsed() || el("cv-msg")?.value.trim() || lostFile(el("cv-msg")))) return true;
   // One of these opens with the saved prompt in it, which is no unsent text.
   if (PRVIEW_BUILT && [...document.querySelectorAll(TAB_BOXES)].some(box =>
-    box.value.trim() && box.value !== box.defaultValue)) return true;
+    (box.value.trim() && box.value !== box.defaultValue) || lostFile(box))) return true;
   // A file that did not arrive is a chip without text.
   return [...document.querySelectorAll(WRITING_BOXES)].some(box =>
     (box.value.trim() || box.querySelector("[data-chip]")) && box.getClientRects().length && !box.matches(DRAFT_BOXES) && !box.closest(".xterm"));
