@@ -235,7 +235,7 @@ section "the pullman command the plugin brings"
 
 # Each Pullman it can find prints its own name.
 P="$PULLMAN_TEST_HOME/finds"
-mkdir -p "$P/clone/plugin/bin" "$P/clone/bin" "$P/alone/bin" "$P/path" "$P/board/pullman" "$P/cwd"
+mkdir -p "$P/clone/plugin/bin" "$P/clone/bin" "$P/alone/bin" "$P/path" "$P/board/pullman" "$P/cwd" "$P/state" "$P/stale"
 cp "$ROOT/plugin/bin/pullman" "$P/clone/plugin/bin/"
 cp "$ROOT/plugin/bin/pullman" "$P/alone/bin/"
 printf '#!/bin/bash\necho "clone $*"\n' >"$P/clone/bin/pullman"
@@ -245,11 +245,13 @@ touch "$P/board/pullman/__init__.py" "$P/board/pullman/__main__.py"
 printf 'import json, sys\ndef main():\n    print("board", *sys.argv[1:])\n' >"$P/board/pullman/cli.py"
 echo 'raise SystemExit("ran code from the current directory")' >"$P/cwd/json.py"
 PY="$(python3 -c 'import sys; print(sys.executable)')"
+printf '%s\n' "$P/board" "$PY" >"$P/state/launch-code"
+printf '%s\n' "$P/gone" "$PY" >"$P/stale/launch-code"
 found() { (cd "$P/cwd" && env PATH="$1:/usr/bin:/bin" "${@:3}" "$2" context "a b" 2>&1); }
-[ "$(found "$P/clone/plugin/bin:$P/path" "$P/clone/plugin/bin/pullman" PULLMAN_CODE_DIR="$P/board" PULLMAN_PYTHON="$PY")" = "board context a b" ] &&
+[ "$(found "$P/clone/plugin/bin:$P/path" "$P/clone/plugin/bin/pullman" PULLMAN_STATE_DIR="$P/state")" = "board context a b" ] &&
     pass "a board's session runs that board's Pullman, and nothing from the current directory" ||
-    fail "board first: $(found "$P/path" "$P/clone/plugin/bin/pullman" PULLMAN_CODE_DIR="$P/board" PULLMAN_PYTHON="$PY")"
-[ "$(found "$P/clone/plugin/bin:$P/path" "$P/clone/plugin/bin/pullman" PULLMAN_CODE_DIR="$P/gone" PULLMAN_PYTHON="$PY")" = "path context a b" ] &&
+    fail "board first: $(found "$P/path" "$P/clone/plugin/bin/pullman" PULLMAN_STATE_DIR="$P/state")"
+[ "$(found "$P/clone/plugin/bin:$P/path" "$P/clone/plugin/bin/pullman" PULLMAN_STATE_DIR="$P/stale")" = "path context a b" ] &&
     pass "a board whose code is gone falls back to the one on PATH, never to itself" || fail "PATH second"
 [ "$(found "$P/clone/plugin/bin" "$P/clone/plugin/bin/pullman")" = "clone context a b" ] &&
     pass "and then to the clone the plugin sits in" || fail "clone third"

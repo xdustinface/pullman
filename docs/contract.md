@@ -238,11 +238,11 @@ Every session the board starts has these in its environment:
 |----------|---------|
 | `PULLMAN_BOARD` | The board's name |
 | `PULLMAN_STATE_DIR` | The board's state directory, an absolute path. Its `board.lock` finds the board |
-| `PULLMAN_CODE_DIR` | The directory holding the board's own `pullman` package |
-| `PULLMAN_PYTHON` | The Python that runs the board |
 | `PULLMAN_SESSION` | The session's name, in the agent view only. The terminal view has zmx's `ZMX_SESSION` instead |
 
-A tool running inside a session should find its board through `PULLMAN_STATE_DIR` first, and from the config only when that finds no board. `PYTHONPATH="$PULLMAN_CODE_DIR" "$PULLMAN_PYTHON" -P -m pullman` runs the board's own [`pullman` command](#the-pullman-command) without one on `PATH`. A tool learns which session it runs in from `PULLMAN_SESSION`, which the board sets to the session's name in the agent view, and otherwise from `ZMX_SESSION`, which zmx sets to it in the terminal view.
+A tool running inside a session should find its board through `PULLMAN_STATE_DIR` first, and from the config only when that finds no board. A tool learns which session it runs in from `PULLMAN_SESSION`, which the board sets to the session's name in the agent view, and otherwise from `ZMX_SESSION`, which zmx sets to it in the terminal view.
+
+The file `launch-code` in the state directory says how to run the board's own [`pullman` command](#the-pullman-command) without one on `PATH`. Its first line is the folder holding the `pullman` package the board was launched with, as `launch_home` in [`board.lock`](#boardlock). Its second line is the Python that runs the board. `PYTHONPATH="<first line>" "<second line>" -P -m pullman` runs the command. The board writes the file at each start, and it stays when the board stops, so check that both paths still exist. A board running an older Pullman writes none.
 
 ## Session names
 

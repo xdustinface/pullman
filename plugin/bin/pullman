@@ -3,7 +3,7 @@
 # Runs Pullman for the plugin's skills, so they need no `pullman` of the user's own. Claude Code
 # puts a plugin's `bin/` on the PATH of its shell commands. Takes the first of:
 #
-#   1. the Pullman of the board that started the session, which it names in the environment
+#   1. the Pullman of the board that started the session, named in its state directory
 #   2. another `pullman` on PATH, such as one installed with pipx
 #   3. the clone this plugin sits in
 #
@@ -13,11 +13,16 @@ set -uo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 
-if [ -f "${PULLMAN_CODE_DIR:-}/pullman/__main__.py" ] && [ -x "${PULLMAN_PYTHON:-}" ]; then
+code="" python=""
+if [ -n "${PULLMAN_STATE_DIR:-}" ] && [ -r "$PULLMAN_STATE_DIR/launch-code" ]; then
+    { IFS= read -r code && IFS= read -r python; } <"$PULLMAN_STATE_DIR/launch-code"
+fi
+
+if [ -f "$code/pullman/__main__.py" ] && [ -x "$python" ]; then
     # `-P` keeps the current directory, which can be an outside branch's worktree, off the path.
-    exec "$PULLMAN_PYTHON" -P -c \
+    exec "$python" -P -c \
         'import sys; sys.path.insert(0, sys.argv.pop(1)); from pullman.cli import main; sys.exit(main())' \
-        "$PULLMAN_CODE_DIR" "$@"
+        "$code" "$@"
 fi
 
 while IFS= read -r found; do

@@ -850,6 +850,9 @@ out="$(cd "$LOCAL" && pullman restart --from "$T/run-good" 2>&1)"
     pass "the board runs the worktree's code, with the same pid and URL" || fail "restart --from: $out"
 [ "$(lock_field launch_home)" = "$(cd "$BOARD" && pwd -P)" ] &&
     pass "and its lock still names the code it was launched with" || fail "launch_home: $(lock_field launch_home)"
+LAUNCH_CODE="$(cd "$LOCAL" && pullman context --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["state_dir"])')/launch-code"
+[ "$(sed -n 1p "$LAUNCH_CODE")" = "$(cd "$BOARD" && pwd -P)" ] && [ -x "$(sed -n 2p "$LAUNCH_CODE")" ] &&
+    pass "and so does the file its sessions find their pullman command by" || fail "launch-code: $(cat "$LAUNCH_CODE" 2>&1)"
 contains "runs the Pullman in $(cd "$T/run-good" && pwd -P)" <<<"$out" && pass "and says what it runs" ||
     fail "restart did not say what it runs: $out"
 out="$(cd "$LOCAL" && pullman restart 2>&1)"

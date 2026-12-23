@@ -55,6 +55,8 @@ WORKFLOW_SUBDIR = "workflow"
 # Per-subject prompt queues, in their own subdirectory so a listing counts them.
 BACKLOG_SUBDIR = "backlog"
 LOCK_FILE = "board.lock"
+# How a session runs this board's own `pullman`: the code's folder, then the Python, one per line.
+LAUNCH_CODE_FILE = "launch-code"
 # Lives under the default root, not the adopted directory: see `hold_pool`.
 POOL_LOCK_FILE = "pool.lock"
 # Files dropped or pasted into the page. Not the system temp, whose sweeper could
