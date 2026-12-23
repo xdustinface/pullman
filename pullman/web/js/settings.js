@@ -2,9 +2,10 @@
 
 // ---------------------------------------------------------------------------
 // Settings: a full-cover view with its sections down the left. Each change
-// applies at once, with the toast's Undo. Under a host the machine's sections come
-// first, then one page per repo, and `<repo>/<key>` names another repo's setting. A
-// feature that is not set up says why, with the config lines that turn it on.
+// applies at once, with the toast's Undo. The sections are grouped as Personal,
+// Machine and Repository. Under a host, Repo shortcuts follows with one page per
+// repo, and `<repo>/<key>` names another repo's setting. A feature that is not set
+// up says why, with the config lines that turn it on.
 // ---------------------------------------------------------------------------
 let SETTINGS_SECTION = "appearance";
 // A confirm or a choice unfolded under its row: `{kind: "prompts", key}`,
@@ -408,7 +409,7 @@ function shortcutsPane() {
 }
 
 /* Every section, each with its rows or its whole pane drawn, in the order the list shows them.
-   Under a host a repo's own settings are on its page, and a board alone has them among the rest. */
+   This repo's own settings have their sections here, and under a host they also show on its page. */
 function settingsSections() {
   const s = (STATE && STATE.settings) || {};
   const now = settingsNow();
