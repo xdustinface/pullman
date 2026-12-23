@@ -74,6 +74,7 @@ const run = async ({ args, answer }) => {
 
 const BASE_ARGS = {
   cwd: '/tmp/fake-worktree',
+  runId: 'test-run',
   pluginRoot: '/tmp/fake-plugin',
   base: 'origin/dev',
   gate: 'make check',
@@ -146,6 +147,11 @@ console.log('\n1. A gate failure the fixer could not fix in the tree re-gates, i
     },
   })
   const afterFirstGate = labels.slice(labels.indexOf('fix:gate:1') + 1)
+  check(
+    'the result names the run that produced it',
+    JSON.stringify(result.source) === JSON.stringify({ cwd: BASE_ARGS.cwd, ownerPid: BASE_ARGS.ownerPid, runId: BASE_ARGS.runId }),
+    JSON.stringify(result.source)
+  )
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
   check('ran the gate twice', gateCalls === 2, 'gateCalls=' + gateCalls)
   check('no second review round', !afterFirstGate.some((l) => l.startsWith('scan:')), afterFirstGate.join(','))
@@ -1231,6 +1237,9 @@ console.log('\n37. Both build waits keep the sentinel in the file they poll')
     check(who + ': forbids a trailing ampersand', p.includes('trailing `&`'))
     check(who + ': carries the decoupled-stream branch', p.includes('__CONVERGE_STREAM_DECOUPLED'))
     check(who + ': waits through the wait script', p.includes('scripts/converge-wait "<'))
+    // Without its own timeout the agent gives the background command the wait's ten minutes, which
+    // kills a slow gate with no verdict.
+    check(who + ': gives the background command its own timeout', /run_in_background[^{]*timeout:? 7200000/.test(p))
     // A nine-minute sleep outlived the five-minute prompt cache, so every wake-up rewrote the context.
     check(who + ': says the wait returns inside the cache lifetime', p.includes('about four and a half minutes') && !p.includes('nine minutes'))
 
@@ -2018,6 +2027,42 @@ console.log('\n79. After a fix the run waits for the new review, and a thread ba
   check('waited again after the fix', labels.includes('bot:wait:2'), labels.join(','))
   check('only the first wait stamps', !/--phase review/.test(promptAt(calls, 'bot:wait:2')))
   check('stopped not-converging', result.stop === 'not-converging', 'stop=' + result.stop)
+  check('the first judge is told of no earlier fix', !/already pushed a fix/.test(promptAt(calls, 'bot:judge:1')))
+  check('the second is told which thread came back', /already pushed a fix for these, and each came back: thread:T1\./.test(promptAt(calls, 'bot:judge:2')))
+}
+
+console.log('\n79b. A new case raised in a thread already fixed is fixed too, and the same complaint still stops')
+{
+  const item = (key, summary, newCase) => ({ key, verdict: 'fix', summary, rationale: 'r', file: 'src/a.rs', ...(newCase === undefined ? {} : { newCase }) })
+  const thrice = (second, last) => {
+    let n = 0
+    return run({
+      args: BOT_ARGS,
+      answer: botAnswer(
+        [
+          { state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] },
+          { state: 'approved', head: 'a2', draft: false, items: [THREAD_BOT, THREAD_ALSO] },
+          last,
+        ],
+        {
+          'bot:judge:': () => ({ items: n++ ? second : [item('thread:T1', 'tab then pop-out')] }),
+          'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
+          'gate:': GREEN,
+        }
+      ),
+    })
+  }
+  const done = { state: 'approved', head: 'a3', draft: false, items: [] }
+  const fresh = await thrice([item('thread:T1', 'pop-out then tab', true), item('thread:T2', 'wrong comment')], done)
+  check('finished ready', fresh.result.stop === 'ready', 'stop=' + fresh.result.stop)
+  check('the second fixer got the new case', /pop-out then tab/.test(promptAt(fresh.calls, 'fix:review:2')))
+  const same = await thrice([item('thread:T2', 'wrong comment'), item('thread:T1', 'still broken', false)], done)
+  check('the same complaint stops not-converging', same.result.stop === 'not-converging', 'stop=' + same.result.stop)
+  check(
+    'and every open item is outstanding, the repeat first',
+    same.result.pending.length === 2 && /still broken/.test(same.result.pending[0]) && /wrong comment/.test(same.result.pending[1]),
+    JSON.stringify(same.result.pending)
+  )
 }
 
 console.log('\n80. A fix that was not pushed stops, since the bot cannot review it')

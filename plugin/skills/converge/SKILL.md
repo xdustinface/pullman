@@ -39,7 +39,7 @@ The workflow is `${CLAUDE_PLUGIN_ROOT}/skills/converge/loop.js`. Launch it with:
 ```
 Workflow({
   scriptPath: "${CLAUDE_PLUGIN_ROOT}/skills/converge/loop.js",
-  args: { cwd, base, gate, pluginRoot: "${CLAUDE_PLUGIN_ROOT}", depth, cycleCap, ownerPid, blockersOnly, areas, branchFiles, territories, reviewBot }
+  args: { cwd, base, gate, pluginRoot: "${CLAUDE_PLUGIN_ROOT}", depth, cycleCap, ownerPid, runId, blockersOnly, areas, branchFiles, territories, reviewBot }
 })
 ```
 
@@ -106,7 +106,7 @@ What counts as a review item:
 - **An `also` bot's.** Read whenever it has spoken, never waited for. Held to the same standard.
 - **A maintainer's.** A person with write access who is neither the author nor you. The judge reads it more critically than a bot's, and the run never acts on it without your answer: it always becomes a question.
 
-A thread counts while it is unresolved, not outdated, and its last comment is not yours or the author's. The bot's state is read from its check run alone, never from review text.
+A thread counts while it is unresolved, not outdated, and its last comment is not yours or the author's, so a thread already answered drops out. When the bot answers a fixed thread again, a new case is fixed like any other item, and the same complaint stops the run as `not-converging`. The bot's state is read from its check run alone, never from review text.
 
 **An answered maintainer item is handed to the fixer once.** It stays open on GitHub until someone replies there, and the run never comments on the pull request itself, so it would come back on the next read. The run leaves it out of the review and lists it in `pending` as a reply for you to post, with the fixer's draft when it wrote one.
 
@@ -144,6 +144,7 @@ Resuming is cheap: relaunch with `resumeFromRunId` and the unchanged prefix repl
 | `strength` | How strong the readers are: `sonnet` or `opus`. Ignored at `deep`, which is always Opus-tiered. Omit both this and `depth` and triage answers all three. |
 | `areas` | Force an explicit area set and skip the classifier. |
 | `ownerPid` | The pid of this Claude Code session, which `echo $PPID` in a Bash call prints. Written into the run record, so a dead pid tells the board the run died. Pass it, or crash detection cannot work. |
+| `runId` | A fresh id for **every** launch, resumes included: `python3 -c 'import uuid; print(uuid.uuid4())'`. The result carries it back, so a result from another run is never stamped or published. It is not the tool's `resumeFromRunId`. Keep it with the worktree and `ownerPid` you launched with. |
 | `branchFiles` | `git -C <worktree> diff --name-only <base>...HEAD`, taken in the prologue. The scope guard's baseline. Omit it and the guard disarms. **On a resume, pass back the identical array.** |
 | `territories` | Top-level directories holding sibling deliverables the scope guard watches: `converge.territories` from `pullman context --json`. Default `[]`, which disarms the guard. |
 | `reviewBot` | Take the review from a bot on GitHub, per "Review by a bot on GitHub": `review_bot` from `pullman context --json`, plus `pr`. |
@@ -163,7 +164,11 @@ Stamping never fails a run. A missed stamp shows a stale phase, which the record
 
 These steps can end in a question, so they run here, once, before the workflow.
 
-1. **Resolve the target, then ask whether it is stacked.** The pull request is `<n>` from the session name, or the one found in "Where it runs". `gh pr view <n> --json headRefName,baseRefName` gives its branch and its base branch, and the worktree is the one `git worktree list` shows on that branch. The `base` argument is `origin/<base branch>`. Then `gh pr list --head <base branch> --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty'`. A number means the base is another open pull request's branch in this repository. `--head` matches the branch name alone, so a fork's branch of the same name is not a pull request below. Stop, say `#<n> is stacked on #<below>, so it converges once it targets the trunk`, and run nothing else.
+1. **Resolve the target, then ask whether it is outside or stacked.** The pull request is `<n>` from the session name, or the one found in "Where it runs". `gh pr view <n> --json state,author,headRefName,headRefOid,baseRefName,isCrossRepository` gives its branch and its base branch, and the worktree is the one `git worktree list` shows on that branch, or on `pr-<n>` for a fork. The `base` argument is `origin/<base branch>`.
+
+   **An outside pull request needs the user's word before any of its code runs.** It is outside when `isCrossRepository` is true, or when the repository's own instructions count its author as outside. Stop, name its author and `headRefOid`, and ask. Continue only on an answer for that exact head, and ask again if the head changes. The answer covers this run and never a merge. Stop as well when the pull request is not open, or when a field could not be read. When `git merge-base --is-ancestor <headRefOid> HEAD` fails in the worktree and no rebase waiting to be pushed explains it, GitHub has commits this worktree lacks: stop and report that.
+
+   Then `gh pr list --head <base branch> --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty'`. A number means the base is another open pull request's branch in this repository. `--head` matches the branch name alone, so a fork's branch of the same name is not a pull request below. Stop, say `#<n> is stacked on #<below>, so it converges once it targets the trunk`, and run nothing else.
 2. **Read the repository's Pullman config, once.** It names the review bot and the gate, so one read serves both:
 
    ```bash
@@ -248,13 +253,15 @@ The workflow returns its result to you and writes nothing itself. The first two 
 
 ### 1. Close the run record
 
-Write the result object to a temporary file and stamp once:
+Stamp once, from the output file **this launch's** notification named, with the worktree, `ownerPid` and `runId` you launched with:
 
 ```bash
-pullman stamp --root <worktree> --phase done --stop <stop reason> --pid <ownerPid> --result <the result file>
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/converge-result" stamp --root <worktree> --pid <ownerPid> --run-id <runId> --output <the output file>
 ```
 
-`--result` merges the verdict (`READY` or `ADDRESS_FIRST`), its summary, blockers, history, gate, commits and pending into the record, so the card can show the outcome. Do this before you report, so the board never disagrees with the conversation.
+It refuses a result from another run, worktree or session, and otherwise runs `pullman stamp` with it. Never take those values from the output itself, never pick the newest output file, and never rebuild a result by hand. When it refuses or the file is gone, stop and report that.
+
+The stamp merges the verdict (`READY` or `ADDRESS_FIRST`), its summary, blockers, history, gate, commits and pending into the record, so the card can show the outcome. Do this before you report, so the board never disagrees with the conversation.
 
 ### 2. Print the summary
 
@@ -316,9 +323,17 @@ A workflow returns once, so nothing can be printed between cycles. Do not fake i
 
 **On every other finish, read the history for a `not pushed` line**, and name a refused push and its reason in the report. With `push: 'ready'`, say instead how many fix commits are only in the worktree, and that they go out with the push after `READY`.
 
-**Then undraft it: `gh pr ready <n>`, on every `ready` finish** except a review-bot run's. A draft says the work is not ready for review, and what it was waiting on was a verdict and a green gate. It needs no confirmation: undrafting proposes the change for review, it does not merge it.
+**Then check that this result belongs to this pull request**, right before undrafting it and again right before editing its body. A review-bot run edits neither, so it skips the check:
 
-Then update the body:
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/converge-result" check-pr --root <worktree> --pr <n> --pid <ownerPid> --run-id <runId> --output <the output file>
+```
+
+It passes when the run finished `ready` and the pull request is open, not from a fork, on this branch and at this `HEAD`, and then prints the result. Right after a push GitHub can still show the old head, so run it once more after a few seconds. If it still fails, leave the pull request alone and report why. In a run the board hosts (Codex or Antigravity) there is no output file, so leave out `--pid`, `--run-id` and `--output`: the board sent you that run's own result.
+
+**Then undraft it: `cd <worktree> && gh pr ready <n>`, on every `ready` finish** except a review-bot run's. A draft says the work is not ready for review, and what it was waiting on was a verdict and a green gate. It needs no confirmation: undrafting proposes the change for review, it does not merge it.
+
+Then update the body, from the result the check printed and the pull request's current body. Pass it through standard input (`gh pr edit <n> --body-file -`), never through a file another run may have written:
 
 1. Replace the body's summary, versions note and testing guide with the verdict's `whatThisDoes`, `versions` and `whatToTest`, the same fields `readyReport` printed. When `readyReport` carries a `## Follow-ups` section, add it too, verbatim. Keep every other section, such as a changelog entry, and correct it where the fixes made it untrue.
 2. Replace any "not yet reviewed" line with one stating the verdict, the cycles spent and the gate result.
