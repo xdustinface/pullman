@@ -2803,12 +2803,15 @@ if have node "the demo cannot be opened"; then
 		page_js - --search "$1" 2>&1 <<'JS'
 FIXTURE_STATE = FIXTURE ? makeFixture(SCENARIO === "calm") : null;
 console.log(FIXTURE ? "demo" : "board", SCENARIO);
+if (HOSTED) readBoards().then(() => console.log("repos", HOST_BOARDS.length > 1, pauseTargets().includes("rocket")));
 JS
 	}
 	OUT=$(demo 'file:///clone/pullman/web/index.html')
 	expect "demo busy" "a page opened from disk is the demo, also when the browser got the address without its query"
 	OUT=$(demo '')
 	expect "board busy" "a served page asks its board"
+	OUT=$(demo '?fixture=1&hosted=1&scenario=calm')
+	expect "repos true true" "the quiet demo has the same repos on the bar as the busy one"
 fi
 
 finish
