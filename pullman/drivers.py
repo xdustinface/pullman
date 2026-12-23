@@ -67,6 +67,19 @@ def lost_path() -> Path:
     return todos.state_dir() / "lost-sessions.json"
 
 
+def left_running(driver) -> bool:
+    """Whether a Codex driver session at rest left commands running, which end with its process.
+
+    Also when Codex does not say, since a build would be lost without a word.
+    """
+    if driver.state() in BUSY_STATES:
+        return False
+    try:
+        return driver.background_commands() > 0
+    except AgentError:
+        return True
+
+
 class Starting:
     """A session's driver while its agent starts. It reads `starting`, and anything else waits for
     the start to end and goes to the driver."""
@@ -314,8 +327,9 @@ class Drivers:
     def cut_by_restart(self) -> bool:
         """Whether a restart of the board would cut a session off.
 
-        That is one that starts or is joined again, and a turn of an agent that runs as the
-        board's own child. Every other agent outlives the board.
+        That is one that starts or is joined again, and an agent that runs as the board's own
+        child while it has a turn, a Codex subagent or a Codex background command running.
+        Every other agent outlives the board.
         """
         with self._changed:
             if self._rejoining:
@@ -329,7 +343,11 @@ class Drivers:
             child = isinstance(own, AntigravityDriver) or (
                 isinstance(own, CodexDriver) and own.transport == "stdio"
             )
-            if child and state in BUSY_STATES:
+            if not child or state == "exited":
+                continue
+            if state in BUSY_STATES:
+                return True
+            if isinstance(own, CodexDriver) and (own.runs_subagents() or left_running(own)):
                 return True
         return False
 

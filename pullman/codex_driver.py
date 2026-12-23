@@ -1144,14 +1144,24 @@ class CodexDriver(Emitter):
                 return
             time.sleep(UNLOAD_POLL)
 
-    def background_commands(self) -> int:
-        """Returns how many commands the conversation left running, which end with its process."""
-        return len(self._background_terminals())
+    def runs_subagents(self) -> bool:
+        """Whether a subagent still runs, which it can after the main thread's turn ended."""
+        with self._meta_lock:
+            return bool(self._running.keys() - self._idle_children)
 
-    def _background_terminals(self, deadline: float | None = None) -> list[dict]:
+    def background_commands(self, thread: str | None = None) -> int:
+        """Returns how many commands the conversation left running, which end with its process.
+
+        With `thread`, counts those of that thread, such as a subagent's.
+        """
+        return len(self._background_terminals(thread=thread))
+
+    def _background_terminals(
+        self, deadline: float | None = None, thread: str | None = None
+    ) -> list[dict]:
         if deadline is None:
             deadline = time.monotonic() + self.timeout
-        params = {"threadId": self._thread(), "limit": TASK_PAGE}
+        params = {"threadId": thread or self._thread(), "limit": TASK_PAGE}
         commands = []
         items: set[str] = set()
         processes: set[str] = set()

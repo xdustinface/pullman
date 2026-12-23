@@ -221,9 +221,12 @@ state = ["starting"]
 class Agy(AntigravityDriver):
     def state(self):
         return state[0]
+commands = [0]
 class Codex(CodexDriver):
     def state(self):
         return state[0]
+    def background_commands(self, thread=None):
+        return commands[0]
 httpd.drivers.add("routes-pr-2", Agy("routes-pr-2"))
 holds("agent that is starting")
 state[0] = "working"
@@ -232,6 +235,16 @@ codex = Codex("routes-pr-2", proxy_argv=["x"], stdio_argv=["x"])
 httpd.drivers.add("routes-pr-2", codex)
 codex.transport = "stdio"
 holds("inside the board")
+state[0] = "idle"
+print("idle inside", httpd.update()["cuts"])
+codex._remember("child", "turn", {"id": "call"})
+holds("or runs inside the board")
+codex._forget("child")
+commands[0] = 1
+holds("starting or runs inside the board")
+state[0] = "exited"
+print("exited inside", httpd.update()["cuts"])
+state[0], commands[0] = "working", 0
 codex.transport = "proxy"
 codex.converge = types.SimpleNamespace(proc=object())
 holds("Converge run")
@@ -247,6 +260,8 @@ expect "page alone None 2" "nor does a change to the page alone, which an open p
 expect "new code {'home': None, 'cuts': []} 2" "updated code is offered, and an open page waits for it"
 expect "on a worktree True" "a board on a worktree picked by hand restarts on that worktree"
 printf '%s' "$out" | contains "names each True" && pass "each thing a restart would cut off is named" || fail "cuts: $out"
+expect "idle inside []" "an idle Codex session inside the board that left nothing running is not named"
+expect "exited inside []" "nor is one whose process is gone"
 expect "free again []" "and none once those are over"
 
 finish
