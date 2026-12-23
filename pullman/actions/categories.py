@@ -367,9 +367,11 @@ def _file(cards: list[dict] | None) -> None:
                 if not wanted or not cards:
                     path.unlink(missing_ok=True)
                     return
-            by_name = {c["name"].casefold(): c["id"] for c in wanted}
+            # Claude answers with the name it was shown.
+            by_name = {_clean(c["name"]).casefold(): c["id"] for c in wanted}
             listed = "\n".join(
-                f"- {c['name']}" + (f": {c['note']}" * bool(c["note"])) for c in wanted
+                f"- {_clean(c['name'])}" + (f": {_clean(c['note'])}" * bool(c["note"]))
+                for c in wanted
             )
             for at in range(0, len(cards), BATCH):
                 batch = cards[at : at + BATCH]
@@ -421,7 +423,8 @@ def _numbered(cards: list[dict], facts=lambda _card: ()) -> str:
                 (
                     card["title"] or card["auto_title"] or "",
                     *facts(card),
-                    card["prompt"][:PROMPT_CHARS],
+                    # A token cut in two would no longer look like one.
+                    digest.without_secrets(card["prompt"])[:PROMPT_CHARS],
                 )
             )
         )

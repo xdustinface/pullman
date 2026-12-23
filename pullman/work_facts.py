@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import agents, conversations, opened_prs, sessions, workflow
+from . import agents, conversations, digest, opened_prs, sessions, workflow
 from .agent_driver import log_path, said_last_turn
 from .antigravity_driver import conversation_missing
 from .providers import UnreadableState
@@ -98,9 +98,11 @@ def _last_reply(cid: str, path: Path) -> tuple[str, int | None, str | None, str 
 
 
 def headline(reply: str) -> str:
-    """Returns the first paragraph of a reply on one line, without a heading above it."""
+    """Returns the first paragraph of a reply on one line, without secrets or a heading above it."""
     body = "\n".join(
         "" if conversations.MD_HEADING.match(line) else line for line in reply.split("\n")
     )
     said = next((" ".join(p.split()) for p in body.split("\n\n") if p.strip()), "")
+    # A token cut in two would no longer look like one.
+    said = digest.without_secrets(said)
     return said if len(said) <= SAID_MAX else said[:SAID_MAX].rstrip() + "…"

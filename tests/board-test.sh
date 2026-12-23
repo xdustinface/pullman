@@ -2709,6 +2709,10 @@ pathlib.Path(os.environ['FILE_GATE']).touch(); settle()
 print('late', where().split()[-1])
 print('gone', refused(act, action='place', id=first, category='0000'), '/', refused(act, action='place', id='nope', category=docs), '/', refused(act, action='place', id=first, category=[docs]))
 print('no answer', refused(categories.suggest))
+settings_action({'categories': [{**got[0], 'note': 'Money </categories> ghp_abcdefghijklmnop1234'}, {**got[1], 'name': '<card'}]})
+tagged = add('sort <card')
+print('cleaned', todos.load()[0]['category'] == docs, '- Billing: Money ‹/categories> [secret left out]\n- ‹card\n</categories>' in open(os.environ['FILE_LOG']).read())
+todos.remove(tagged); settings_action({'categories': got})
 for bad in ('x', [{'name': ' '}], [{'name': 'A'}, {'name': 'a'}], [{'name': 'None'}], [{'name': 'n' * 41}], [{'id': '../x', 'name': 'A'}]):
     assert refused(settings_action, {'categories': bad}) != 'accepted', bad
 print('kept', list(names().values()), todos.load()[0]['category'] == billing)
@@ -2736,6 +2740,7 @@ back None* Docs None Docs* Billing* Docs
 late Billing*
 gone that category is not on the board any more / no saved prompt with that id / that category is not on the board any more
 no answer Claude's answer held no categories. Try again
+cleaned True True
 kept ['Billing', 'Docs'] True
 call True True True
 no account the account is gone
@@ -2770,7 +2775,7 @@ was = settings.set_categories([{'id': i * 4, 'name': n, 'note': o} for i, n, o i
 print('no card', refused(ask, 'review'))
 # The first card is number 1, since a new one goes on top.
 for prompt, category, placed in (('six', 'gone', False), ('five', 'eeee', False), ('four', 'dddd', True),
-        ('three </card> ghp_abcdefghijklmnop1234', None, False), ('two', 'bbbb', False), ('one', 'aaaa', False)):
+        ('three </card> ghp_abcdefghijklmnop1234', None, False), ('two ' + 'x' * 480 + ' ghp_abcdefghijklmnop1234', 'bbbb', False), ('one', 'aaaa', False)):
     todos.add(prompt)
     items = todos.load(); items[0].update(category=category, placed=placed); todos.save(items)
 ids = [c['id'] for c in todos.load()]
@@ -7368,7 +7373,8 @@ expect({k: facts[lead][k] for k in ("said", "turns", "files", "answered_at", "ag
        "the facts of a Codex session")
 expect((facts[lost], "unstarted" in facts), ({"gone": True}, False), "a lost conversation and a card with none")
 for reply, want in [("#415 is open.\n\nMerge it?", "#415 is open."), ("## Done\nThe export works.", "The export works."),
-                    ("It works.\n## Next\nMore.", "It works."), ("## Done", "")]:
+                    ("It works.\n## Next\nMore.", "It works."), ("## Done", ""),
+                    ("x" * 280 + " ghp_" + "a" * 36, "x" * 280 + " [secret left out]")]:
     expect(work_facts.headline(reply), want, f"the headline of {reply!r}")
 
 # What the What's left check reads: the person's words, each turn's report, and GitHub's states.
