@@ -2852,7 +2852,6 @@ div.agworkh:hover { background: none; }
 .ipop hr { margin: 5px 4px; border: 0; border-top: 1px solid var(--line); }
 .ipop .hint { margin-left: auto; padding-left: 14px; font-size: 11px; color: var(--faint); }
 .catfield { display: grid; gap: 4px; font-size: 12px; color: var(--mut); }
-/* The pull requests a card's sessions opened: each open one in a box, the rest counted. */
 /* What Claude suggests to change about the categories: a list per column the cards go to. */
 .catreview { outline: none; max-height: min(86vh, 860px); grid-template-rows: auto minmax(0, 1fr) auto; }
 .crhead b { display: block; margin-bottom: 3px; font-size: 16px; font-weight: 650; }
@@ -2874,6 +2873,7 @@ div.agworkh:hover { background: none; }
 .crrow.off :is(.n, .f, .w) { opacity: .55; }
 .crrow:has(input:disabled) { cursor: default; }
 .catreview .rbtn:disabled { opacity: .45; cursor: default; }
+/* The pull requests a card's sessions opened: each open one in a box, the rest counted. */
 .wprs { display: grid; gap: 5px; margin-top: 2px; }
 .wpr2 { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 3px 8px; align-items: start; padding: 7px 10px;
   border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); border-radius: var(--r-sm);
