@@ -26,11 +26,12 @@ if [ -f "$code/pullman/__main__.py" ] && [ -x "$python" ]; then
         "$code" "$@"
 fi
 
-while IFS= read -r found; do
+# The list is read from another descriptor, so the `pullman` it starts keeps the caller's stdin.
+while IFS= read -r found <&3; do
     # Another copy of this plugin would find this one on PATH and run it again, without end.
     [ -f "${found%/*}/../.claude-plugin/plugin.json" ] && continue
-    [ "$found" -ef "$here/pullman" ] || exec "$found" "$@"
-done < <(type -ap pullman)
+    [ "$found" -ef "$here/pullman" ] || exec "$found" "$@" 3<&-
+done 3< <(type -ap pullman)
 
 [ -f "$here/../../bin/pullman" ] && exec python3 -I "$here/../../bin/pullman" "$@"
 
