@@ -3,6 +3,7 @@
 //
 //   PKG=<package dir> node tests/fixtures/load-page.js <harness.js | -> [--search '?fixture=1'] [--page welcome.html]
 //
+// `--search` also takes a whole address, such as `file:///web/index.html`.
 // The page scripts run in order, then `web/js/fixture.js`, all but `boot.js`.
 // The harness shares their context and stubs a page global by assigning to it,
 // never by redeclaring it. The DOM is a stand-in with one fake element per id.
@@ -167,7 +168,7 @@ const unrefd = make => (...args) => {
 
 function loadPage({ search = "", page = BOARD_PAGE } = {}) {
   const document = makeDocument();
-  const location = new URL(`http://127.0.0.1:8000/${search}`);
+  const location = new URL(search, "http://127.0.0.1:8000/");
   const sandbox = {
     console, process, require, Buffer, URL, URLSearchParams, TextEncoder, TextDecoder,
     AbortController, structuredClone, queueMicrotask, atob, btoa, performance,

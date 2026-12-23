@@ -294,6 +294,9 @@ function makeFixture(calm) {
         verdict_detail: "there is no local worktree on this branch, so its gate state is unknown",
         bucket: "active", checks: "running" },
     ];
+    // The quiet repository answers the page's other reads as the busy one does.
+    const { host_boards, host_repos, issues, issue_options, issue_details, pull_list, pull_counts, pr_detail, pr_conversation, pr_files,
+      pr_commits, pr_commit, people, refs, ref_cards } = makeFixture(false);
     const snap = {
       now: NOW, project,
       capabilities: {
@@ -404,6 +407,12 @@ function makeFixture(calm) {
       summary: { ready: [412, 409] },
       worktrees, pulls,
       branch_prs: Object.fromEntries(pulls.filter(p => p.branch).map(p => [p.branch, { number: p.number, url: p.url, title: p.title }])),
+      todos: [],
+      host_boards, issues, issue_options, issue_details, pull_list, pull_counts, pr_detail, pr_conversation, pr_files, pr_commits, pr_commit,
+      people, refs, ref_cards,
+      // The other repositories' tasks and pull requests ask questions, so the quiet demo leaves them out.
+      host_repos: Object.fromEntries(Object.entries(host_repos).map(([name, { state }]) =>
+        [name, { state: { ...state, todos: [], pulls: [] }, workflow: {} }])),
     };
     return configured(Object.assign(snap, extras(), { panels: Object.assign(snap.panels, extraPanels()) }));
   }
@@ -1609,7 +1618,7 @@ const FIXTURE_FIELDS = {
 };
 const FIXTURE_CONFIG = {
   ok: true, paths: { project: "/Users/dev/repo/.pullman.toml", personal: "~/.config/pullman/rocket.toml" },
-  project: { "github.repo": "acme/rocket", "github.trunk": "main", "github.required_checks": ["test", "lint"] },
+  project: { "github.repo": "mintkite/rocket", "github.trunk": "main", "github.required_checks": ["test", "lint"] },
   personal: { "coordinator.every_minutes": 20 },
   fields: Object.fromEntries(Object.entries(FIXTURE_FIELDS).map(([k, [value, local, choices = []]]) =>
     [k, { default: value, private: local, choices }])),

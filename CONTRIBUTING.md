@@ -31,7 +31,7 @@ python3 ~/src/pullman            # the clone's root __main__.py
 
 `python3 -m pip install -e .` installs the `pullman` command from the clone, and `python3 -m pullman` then works from anywhere. The board reads the project's `.pullman.toml`, or `~/.config/pullman/<repo>.toml` for a project that keeps no file of its own. [`pullman/board.example.toml`](pullman/board.example.toml) lists every key.
 
-`?fixture=1` on the page URL loads made-up demo data, so the page also opens straight from disk without a server. Open it from disk to see the demo's changed pictures. They are `data:` URLs, which the Content-Security-Policy of a served page blocks.
+Opened straight from disk, the page shows made-up demo data and needs no server. `?fixture=1` on a served page's URL does the same. Open it from disk to see the demo's changed pictures. They are `data:` URLs, which the Content-Security-Policy of a served page blocks.
 
 ### Refresh the README tour
 
@@ -113,7 +113,7 @@ pre-commit run --all-files --hook-stage pre-push
 - **Standard library only.** Pullman has no runtime dependencies. Do not add one. Converge on Codex or Antigravity is the one exception: it runs the plugin's `loop.js` under Node.js, so one loop serves every provider. Everything else works without Node.js, and starting that Converge without it is refused with a message saying so.
 - **Relative imports.** The package imports itself with relative imports only, so it runs the same from the clone and from an install.
 - **Package data.** Files the code reads at run time (`web/`, `prompts/`, `shell/`, `attach-session.sh`, `board.example.toml`) sit inside the `pullman` package and are listed as package data in `pyproject.toml`. A new file of that kind needs an entry there too.
-- **No build step for the page.** The page is `pullman/web/index.html` (markup only), `pullman/web/board.css` and classic scripts in `pullman/web/js/`, loaded in order by plain `<script src>` tags. Their top-level names are globals shared across the files. `web/js/fixture.js` loads only with `?fixture=1`.
+- **No build step for the page.** The page is `pullman/web/index.html` (markup only), `pullman/web/board.css` and classic scripts in `pullman/web/js/`, loaded in order by plain `<script src>` tags. Their top-level names are globals shared across the files. `web/js/fixture.js` loads only with `?fixture=1` or from disk.
 - **Content-Security-Policy.** The server sends `script-src 'self'`. So no inline `<script>` and no `on…=` attribute, in the markup or in HTML the scripts build. Escape any text that comes from GitHub or from a session before it reaches the page.
 - **Every feature is optional.** A feature whose config section is absent is not drawn and runs no command.
 - **Tests go through the public surface.** A page test loads `pullman/web/js/*.js` through `tests/fixtures/load-page.js` and stubs a page name by assigning to it, never by redeclaring it.

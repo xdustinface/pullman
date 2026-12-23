@@ -112,7 +112,8 @@ function patchChildren(old, next) {
   while (old.childNodes.length > want.length) old.removeChild(old.lastChild);
 }
 
-const FIXTURE = qs("fixture") === "1";
+// A page opened from disk has no board to ask, so it always shows the demo.
+const FIXTURE = qs("fixture") === "1" || location.protocol === "file:";
 const SCENARIO = qs("scenario") === "calm" ? "calm" : "busy";
 
 // Replaced once the terminal is built. A hook, because the terminal's binding is
@@ -212,7 +213,7 @@ if (window.matchMedia) {
   if (dark.addEventListener) dark.addEventListener("change", follow);
 }
 
-// Cycles busy, calm, then back to live.
+// Cycles busy, calm, then back to live. From disk, where nothing is live, back to busy.
 el("chrome").hidden = !FIXTURE;
 el("chrome-fixture").textContent = `fixture · ${SCENARIO}`;
 el("chrome-fixture").addEventListener("click", () => {

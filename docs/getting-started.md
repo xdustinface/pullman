@@ -186,7 +186,7 @@ claude plugin marketplace add ~/pullman
 claude plugin install pullman@pullman
 ```
 
-`pullman init` sets the preset and that work prefix when the plugin is already installed, and `pullman doctor` says whether it is. You can also name your own commands instead, one per button, such as `review = "/check {pr}"`. `{pr}`, `{base}` and `{branch}` are filled in from the pull request.
+The setup and `pullman init` turn the skills on when the plugin is already installed, and `pullman doctor` says whether it is. For a board you set up before, open **Actions** in Settings, choose `pullman` under **PR commands** and enter `/pullman:pr` and a space as the **Task prefix**. Then save the file and restart the board. You can also write both into its config [as shown above](#turn-on-more), or name your own commands instead, one per button, such as `review = "/check {pr}"`. `{pr}`, `{base}` and `{branch}` are filled in from the pull request.
 
 The skills read the project's trunk and gate with `pullman context --json`, so they need a `pullman` command on your `PATH` (`pipx install ~/pullman` or the [launcher link](#install)).
 

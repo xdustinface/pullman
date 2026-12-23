@@ -56,7 +56,7 @@ The page polls `/api/state` every two seconds. The server sends an `ETag`, so an
 
 The page is static: markup, one stylesheet and plain scripts that share globals, with no framework and no bundler. It renders the snapshot into the header and the main panel's tabs (the merge queue, the issues and the task cards), and opens the pull request view, the runner page and dialogs over them.
 
-`?fixture=1` loads `web/js/fixture.js`, a made-up board, instead of polling. That is how the page is styled and screenshotted without a live board, and it works when the page is opened straight from disk.
+With `?fixture=1`, or opened straight from disk, the page loads `web/js/fixture.js`, a made-up board, instead of polling. That is how it is styled and screenshotted without a live board.
 
 ## Sessions
 
