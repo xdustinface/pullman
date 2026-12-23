@@ -2357,7 +2357,10 @@ print("ok")'
 probe "a full disk delays events but loses none, and never stops a Claude turn or answer halfway" '
 import errno
 from unittest.mock import patch
+from pullman import account_moves, sessions
+from pullman.actions import questions
 from pullman.claude_driver import ClaudeSession
+from pullman.drivers import Drivers
 full = OSError(errno.ENOSPC, "No space left on device")
 # The disk takes part of a line before it is full.
 log = agent_driver.EventLog(home / "full.ndjson")
@@ -2429,6 +2432,44 @@ for _ in range(500):
     time.sleep(0.02)
 if [e["text"] for e in agent_driver.read_events(log.path)][-2:] != ["after", "last"] or tries.call_count < 3:
     raise SystemExit("an idle log never caught up: " + log.path.read_text())
+# What looks only at the latest turn or a whole saved log takes the held events too, each once.
+sessions.adopt("rocket")
+name = "rocket-ask-0123456789ab"
+latest = agent_driver.EventLog(agent_driver.log_path(name))
+def turn(number, status, **end):
+    latest.append(name, "turn.start", {"turn": number}, hold=True)
+    latest.append(name, "message", {"turn": number, "role": "assistant", "text": "said in " + number}, hold=True)
+    latest.append(name, "turn.end", {"turn": number, "status": status, **end}, hold=True)
+def check(when, error, number, count):
+    found = account_moves.last_error(latest.path, log=True)
+    said = agent_driver.said_last_turn(latest.path)
+    copied = [e["seq"] for e in agent_driver.LogCopy(latest.path).read()]
+    replies = [row["replies"] for row in questions.questions(Drivers()) if row["session"] == name]
+    got = (found and found.text, said, copied, replies)
+    if got != (error, "said in " + number, list(range(1, count + 1)), [int(number)]):
+        raise SystemExit(when + " the log reads as " + repr(got))
+turn("1", "failed", error="API Error: 500")
+check("after a failed turn", "API Error: 500", "1", 3)
+before = latest.path.read_bytes()
+with patch.object(latest, "_keep", side_effect=full):
+    turn("2", "completed")
+    check("while a turn is held", None, "2", 6)
+    if latest.path.read_bytes() != before:
+        raise SystemExit("the disk was not full")
+latest.append(name, "state", {"state": "exited"})
+check("once written", None, "2", 7)
+# The board still has copies of events that the Claude host has written.
+copies, shared = agent_driver.read_events(latest.path)[3:], agent_driver.shared_log(latest.path)
+# A retry still due would write the copies to the file.
+for _ in range(500):
+    if shared.retry is None:
+        break
+    time.sleep(0.02)
+shared.copy(copies)
+check("with copies of written events", None, "2", 7)
+latest.path.unlink()
+if agent_driver.last_turn(latest.path) != copies:
+    raise SystemExit("without its file the turn reads as " + repr(agent_driver.last_turn(latest.path)))
 # A turn that starts, asks, is answered and ends while nothing can be written.
 session = ClaudeSession("rocket-cl-disk", **fake("turn"))
 session.open(WORK)
@@ -4699,8 +4740,8 @@ def write(log, seq, text):
         out.write(json.dumps({"seq": seq, "at": seq, "session": log.stem, "type": "message", "role": "user", "text": text}) + "\n")
 for log in logs:
     write(log, 1, "Question " + log.stem)
-read, read_events = [], agent_driver.read_events
-agent_driver.read_events = lambda path, *args: read.append(path) or read_events(path, *args)
+read, summary = [], questions._summary
+questions._summary = lambda path: read.append(path) or summary(path)
 if len(ask("list")["questions"]) != len(logs) or len(read) != len(logs):
     raise SystemExit("the first list read " + str(len(read)) + " logs")
 read.clear()

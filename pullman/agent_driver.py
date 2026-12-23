@@ -575,6 +575,13 @@ def shared_log(path: Path) -> _LogState:
         return _log_states.setdefault(path.resolve(), _LogState())
 
 
+def newest_held(path: Path) -> int:
+    """Returns the `seq` of the newest event held for the log at `path`, or 0 for none."""
+    shared = shared_log(path)
+    with shared.lock:
+        return shared.held[-1]["seq"] if shared.held else 0
+
+
 class EventLog:
     """An append-only NDJSON file of one session's events, each numbered by `seq`.
 
@@ -677,7 +684,7 @@ class LogCopy(EventLog):
         self.path = Path(path)
         # Never the state other logs of the path share, since their events go to the file.
         self._shared = _LogState()
-        self._events = read_events(self.path)
+        self._events = LiveTail(self.path).read()
         self._shared.seq = max((event["seq"] for event in self._events), default=0)
 
     def _keep(self, event: dict) -> None:
@@ -828,14 +835,16 @@ TAIL_READ = 256 * 1024
 
 
 def last_turn(path: Path) -> list[dict]:
-    """Returns the logged events of the session's latest turn, from its `turn.start` on.
+    """Returns the logged and held events of the session's latest turn, from its `turn.start` on.
 
     Read from the end of the log, since a log grows long and its latest turn is near the end.
     """
+    # Taken before the file is read, so an event that leaves memory meanwhile is in the file.
+    held = shared_log(path).after(0) or []
     try:
         size = path.stat().st_size
     except OSError:
-        return []
+        size = 0
     span = TAIL_READ
     while True:
         start = max(0, size - span)
@@ -844,11 +853,13 @@ def last_turn(path: Path) -> list[dict]:
                 log.seek(start)
                 raw = log.read(size - start)
         except OSError:
-            return []
+            start, raw = 0, b""
         if start:
             # The first line read is cut off.
             raw = raw[raw.find(b"\n") + 1 :]
         events = _parse_events(raw[: raw.rfind(b"\n") + 1])
+        logged = events[-1]["seq"] if events else 0
+        events += [event for event in held if event["seq"] > logged]
         starts = [i for i, event in enumerate(events) if event.get("type") == "turn.start"]
         if starts:
             return events[starts[-1] :]
