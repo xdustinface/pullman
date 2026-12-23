@@ -521,6 +521,8 @@ done
     pass "and names the repo of a folder" || fail "$(repos '{"op":"place","path":"~/GIT/handbook"}')"
 repos '{"op":"place","path":"~/empty"}' | contains "is not a checkout of a GitHub repo" &&
     pass "but not of one that holds none" || fail "$(repos '{"op":"place","path":"~/empty"}')"
+repos '{"op":"place","path":"~/GIT/handbook/typo"}' | contains "~/GIT/handbook/typo is not a folder" &&
+    pass "nor of one that is not there, inside a checkout" || fail "$(repos '{"op":"place","path":"~/GIT/handbook/typo"}')"
 repos '{"op":"add","repo":"acme/handbook","path":"~/GIT/handbook"}' | contains "adding acme/handbook" || fail "acme/handbook was not taken"
 repos '{"op":"add","repo":"acme/handbook","path":"~/GIT/handbook"}' | contains "already being added" &&
     pass "a repo on its way in is not added twice" || fail "added acme/handbook twice"
