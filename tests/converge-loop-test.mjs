@@ -1803,6 +1803,7 @@ const BOT_ARGS = {
 }
 const THREAD_BOT = { key: 'thread:T1', source: 'bot', author: 'manki-review', kind: 'thread' }
 const THREAD_ALSO = { key: 'thread:T2', source: 'also', author: 'coderabbitai', kind: 'thread' }
+const THREAD_THIRD = { key: 'thread:T3', source: 'bot', author: 'manki-review', kind: 'thread' }
 const REVIEW_MAINT = { key: 'review:99', source: 'maintainer', author: 'zoco', kind: 'review' }
 
 // Each label answered by `table`, the bot wait by the next entry of `waits`.
@@ -2031,14 +2032,14 @@ console.log('\n79. After a fix the run waits for the new review, and a thread ba
 console.log('\n79b. A new case raised in a thread already fixed is fixed too, and the same complaint still stops')
 {
   const item = (key, summary, newCase) => ({ key, verdict: 'fix', summary, rationale: 'r', file: 'src/a.rs', ...(newCase === undefined ? {} : { newCase }) })
-  const thrice = (second, last) => {
+  const thrice = (second, last, others = []) => {
     let n = 0
     return run({
       args: BOT_ARGS,
       answer: botAnswer(
         [
           { state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] },
-          { state: 'approved', head: 'a2', draft: false, items: [THREAD_BOT, THREAD_ALSO] },
+          { state: 'approved', head: 'a2', draft: false, items: [THREAD_BOT, THREAD_ALSO, ...others] },
           last,
         ],
         {
@@ -2053,13 +2054,24 @@ console.log('\n79b. A new case raised in a thread already fixed is fixed too, an
   const fresh = await thrice([item('thread:T1', 'pop-out then tab', true), item('thread:T2', 'wrong comment')], done)
   check('finished ready', fresh.result.stop === 'ready', 'stop=' + fresh.result.stop)
   check('the second fixer got the new case', /pop-out then tab/.test(promptAt(fresh.calls, 'fix:review:2')))
-  const same = await thrice([item('thread:T2', 'wrong comment'), item('thread:T1', 'still broken', false)], done)
+  const same = await thrice(
+    [
+      { key: 'review:99', verdict: 'ask', summary: 'simplify the design', rationale: 'r' },
+      { key: 'thread:T3', verdict: 'reject', summary: 'add a lock', rationale: 'r', reply: 'Already locked.' },
+      item('thread:T2', 'wrong comment'),
+      item('thread:T1', 'still broken', false),
+    ],
+    done,
+    [REVIEW_MAINT, THREAD_THIRD]
+  )
   check('the same complaint stops not-converging', same.result.stop === 'not-converging', 'stop=' + same.result.stop)
   check(
     'and every open item is outstanding, the repeat first',
-    same.result.pending.length === 2 && /still broken/.test(same.result.pending[0]) && /wrong comment/.test(same.result.pending[1]),
+    [/still broken/, /wrong comment/, /^zoco review 99 — simplify the design/, /^manki-review thread T3 — .*not posted: Already locked/].every((want, i) => want.test(same.result.pending[i])) &&
+      same.result.pending.length === 4,
     JSON.stringify(same.result.pending)
   )
+  check('with no question to resume with', same.result.needsInput.length === 0, JSON.stringify(same.result.needsInput))
 }
 
 console.log('\n80. A fix that was not pushed stops, since the bot cannot review it')
