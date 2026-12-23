@@ -17,11 +17,34 @@ With no project file, the personal file is the whole config. Its filename comes 
 
 The board reads its config once, when it starts. Restart it after an edit.
 
+### How the two files combine
+
+- Tables merge key by key, and your personal file wins.
+- These lists of tables combine entry by entry: `[[actions.buttons]]` and a lane's `devices` by `id`, and `[[github.steps]]`, `[[pools]]`, `[[providers]]` and `[[processes.interactive_apps]]` by `name`. An entry the project also has merges key by key, so name it and set only what differs. A button's `run` replaces the project's `command`, and the other way round. A new one goes after the project's.
+- Any other value replaces the project's, including plain lists such as `required_checks`.
+
+To drop an entry the project has, switch it off. An empty list, such as `buttons = []` under `[actions]`, drops them all.
+
+```toml
+# ~/.config/pullman/rocket.toml
+[[actions.buttons]]
+id      = "audit"
+enabled = false
+
+[[pools]]
+name  = "build lanes"
+total = 2
+```
+
+A step that still names a button you dropped stops the board at start, so set that step's `buttons` too.
+
+`pullman doctor` lists the keys and sections nothing reads, with their file and the closest known name, so a typo such as `verdit` does not go unnoticed. It also lists an entry of your personal file that only says `enabled = false` and matches none of the project's. The board starts with them all the same. Keys in a section that is switched off are not checked.
+
 ## How sections turn features on
 
 A section's presence turns its feature on. A feature whose section is absent is not drawn: no panel, no button, and the server refuses its actions. Only `[accounts]` is on without its section. A broken value stops the board at start with a message naming the file, the section and the key.
 
-These sections also take `enabled = false`, which turns the feature off without deleting the section: `[github]`, `[worktrees]`, `[gate]`, `[processes]`, `[appruns]`, `[accounts]`, `[trunk_red]`, `[coordinator]`, `[review]`, and each `[[pools]]` and `[[providers]]` entry.
+These sections also take `enabled = false`, which turns the feature off without deleting the section: `[github]`, `[worktrees]`, `[gate]`, `[processes]`, `[appruns]`, `[accounts]`, `[trunk_red]`, `[coordinator]`, `[review]`, and each entry of the lists of tables that [combine](#how-the-two-files-combine).
 
 Paths expand `$VAR` and `~`. A relative path resolves against `repo_root`, except `[state] dir`.
 
@@ -556,7 +579,7 @@ From then on every board reads and writes the shared file, also when no host run
 
 ## The machine's file: `machine.toml`
 
-`pullman host` reads the machine once for every repo, from `~/.config/pullman/machine.toml`. It holds the machine's `[[pools]]` and `[processes]`, with the keys of the board sections above. Under the host, the machine on the status bar and the machine drawer show this reading instead of the repo's own board's. Without the file the host reads nothing, and each repo keeps showing its board's reading. `pullman doctor` says whether the host finds the file, which pools it lists and what is wrong with one it cannot read.
+`pullman host` reads the machine once for every repo, from `~/.config/pullman/machine.toml`. It holds the machine's `[[pools]]` and `[processes]`, with the keys of the board sections above. Under the host, the machine on the status bar and the machine drawer show this reading instead of the repo's own board's. Without the file the host reads nothing, and each repo keeps showing its board's reading. `pullman doctor` says whether the host finds the file, which pools it lists and what is wrong with one it cannot read. It also names each `total` and `reserve` that differs from the board's own pool in the same `dir`, and each `gradle_markers` and `extra_patterns` entry the board has and this file lacks.
 
 ```toml
 [[pools]]
@@ -576,6 +599,7 @@ extra_patterns = ["java detekt.jar"]
 - `kind` defaults to `"slots"`, so a lane pool can leave it out. A device pool still says `kind = "leases"`.
 - A lane pool without a `dir` keeps its files in `.lanes/<name>` under the state root. A relative `dir` is read from `~/.config/pullman/`.
 - A pool's `dir` must name the directory its build script already writes. That is how the host and the boards read the same lanes. A pool copied from a board's config keeps that board's `dir`.
+- `enabled = false` does nothing on a pool here. Remove the pool instead.
 - `control` and `control_pool` are not read here. The host reorders the queue of every lane pool this file declares, from any repo's page, through the same code as `pullman lane reprioritize`.
 - No board may be called `machine`, since its personal file would be this one.
 - The host reads the file on every request, so an edit shows without a restart.

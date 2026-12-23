@@ -134,6 +134,160 @@ print("needs-both", error("[appruns]\nttl = 3\n[appruns.lanes.web]\n", "[appruns
 print("name", error("", "name = \"other\"\n") == f"{personal}: name can only be set in {project}")
 print("repo_root", error("", "repo_root = \"/elsewhere\"\n") == f"{personal}: repo_root can only be set in {project}")
 print("syntax", error("", "[claude\n").startswith(f"{personal}: "))
+
+shared = """name = "rocket"
+[github]
+repo = "a/b"
+[[github.steps]]
+name = "Lint"
+check = "lint"
+waiting_label = "wait"
+[[github.steps]]
+name = "Docs"
+check = "docs"
+[[actions.buttons]]
+id = "audit"
+label = "Audit"
+command = "/audit {pr}"
+[[actions.buttons]]
+id = "ship"
+label = "Ship"
+run = "ship {pr}"
+[[pools]]
+kind = "slots"
+name = "build"
+dir = "s"
+total = 4
+reserve = 1
+[[pools]]
+kind = "slots"
+name = "lint"
+dir = "l"
+total = 2
+[[providers]]
+name = "disk"
+command = ["df"]
+[[providers]]
+name = "net"
+command = ["ping"]
+[[processes.interactive_apps]]
+name = "Xcode"
+match = ["Xcode.app"]
+[[processes.interactive_apps]]
+name = "Studio"
+match = ["studio"]
+[appruns.lanes.phone]
+devices = [{ id = "a", name = "A" }, { id = "b", name = "B" }]
+"""
+def combined(over):
+    project.write_text(shared)
+    personal.write_text(over)
+    cfg = config.load(cwd=repo)
+    return {
+        "steps": [(s.name, s.check, s.waiting_label) for s in cfg.github.steps],
+        "buttons": [(b.id, b.label, cfg.actions.command(b.id) or b.run) for b in cfg.actions.buttons],
+        "pools": [(p.name, p.total, p.reserve) for p in cfg.pools],
+        "providers": [(p.name, p.command, p.ttl) for p in cfg.providers],
+        "apps": [(a.name, a.match, a.label) for a in cfg.processes.interactive_apps],
+        "devices": [(d.id, d.name, d.virtual) for d in cfg.appruns.lanes[0].devices],
+    }
+for kind, found in combined("""
+[[github.steps]]
+name = "Lint"
+check = "lint-all"
+[[github.steps]]
+name = "Mine"
+check = "mine"
+[[actions.buttons]]
+id = "mine"
+label = "Mine"
+command = "/mine"
+[[actions.buttons]]
+id = "ship"
+label = "Ship it"
+[[pools]]
+name = "build"
+total = 6
+[[pools]]
+kind = "slots"
+name = "mine"
+dir = "m"
+total = 1
+[[providers]]
+name = "disk"
+ttl = 9
+[[providers]]
+name = "mine"
+command = ["mine"]
+[[processes.interactive_apps]]
+name = "Xcode"
+label = "Mine"
+[[processes.interactive_apps]]
+name = "Zed"
+match = ["zed"]
+[appruns.lanes.phone]
+devices = [{ id = "b", virtual = true }, { id = "c" }]
+""").items():
+    print("combined", kind, found)
+print("swapped", combined("""
+[[actions.buttons]]
+id = "audit"
+run = "audit {pr}"
+[[actions.buttons]]
+id = "ship"
+command = "/ship {pr}"
+""")["buttons"])
+print("dropped", [[entry[0] for entry in found] for found in combined("""
+[[github.steps]]
+name = "Lint"
+enabled = false
+[[actions.buttons]]
+id = "ship"
+enabled = false
+[[pools]]
+name = "build"
+enabled = false
+[[providers]]
+name = "disk"
+enabled = false
+[[processes.interactive_apps]]
+name = "Xcode"
+enabled = false
+[appruns.lanes.phone]
+devices = [{ id = "a", enabled = false }, { id = "gone", enabled = false }]
+""").values()])
+def loaded(own, over):
+    said = error(own, over)
+    return config.load(cwd=repo) if said == "loaded" else said
+off = "enabled = false\n"
+app = "[[processes.interactive_apps]]\nname = \"Xcode\"\n" + off
+print("stray app", loaded("", app).processes)
+print("bare section", loaded("", "[processes]\n").processes is not None)
+lane = "[appruns.lanes.phone]\n"
+gone = "[appruns.lanes.tablet]\ndevices = [{ id = \"a\", enabled = false }]\n"
+print("stray device", [lane.id for lane in loaded(lane, gone).appruns.lanes], loaded("", gone).appruns)
+print("stray step", loaded("", "[[github.steps]]\nname = \"Lint\"\n" + off).github)
+print("emptied", {kind: len(found) for kind, found in combined("pools = []\n[actions]\nbuttons = []\n").items()})
+own = shared.removeprefix("name = \"rocket\"\n")
+def told(over):
+    said = error(own, over)
+    return said.removeprefix(str(personal)).lstrip(": ") if said.startswith(str(personal)) else said
+print("named twice", told("[[actions.buttons]]\nid = \"ship\"\n[[actions.buttons]]\nid = \"ship\"\nlabel = \"x\"\nrun = \"x\"\n"))
+print("device twice", told("[appruns.lanes.phone]\ndevices = [{ id = \"b\" }, { id = \"b\", virtual = true }]\n"))
+print("provider twice", told("[[providers]]\nname = \"disk\"\n[[providers]]\nname = \"disk\"\ncommand = [\"du\"]\n"))
+build = "[[pools]]\nname = \"build\"\n"
+print("dropped twice", told(build + "total = 6\n" + build + off), "|", told(build + off + build + "total = 6\n"))
+print("new twice", told("[[github.steps]]\nname = \"Mine\"\ncheck = \"m\"\n[[github.steps]]\nname = \"Mine\"\n" + off))
+pool = build + "kind = \"slots\"\ndir = \"s\"\ntotal = 4\n"
+for change in ("total = 6\n", off):
+    print("live namesake", [(p.name, p.total) for p in loaded(pool + off + pool, build + change).pools])
+disk = "[[providers]]\nname = \"disk\"\ncommand = [\"df\"]\n"
+print("project twice", error(disk + disk, "") == f"{project}: [[providers]] names two providers the same")
+print("both kinds", told("[[actions.buttons]]\nid = \"ship\"\ncommand = \"/ship\"\nrun = \"ship\"\n"))
+print("broken entry", told("[[pools]]\nname = \"mine\"\nkind = \"slots\"\ndir = \"m\"\n"))
+for total in ("6.5", "6.0", "\"6\"", "true"):
+    print("total", total, told(f"[[pools]]\nname = \"build\"\ntotal = {total}\n"))
+print("bad flag", told("[[github.steps]]\nname = \"Lint\"\nenabled = 0\n"))
 personal.unlink()
 solo.unlink()
 ')
@@ -153,6 +307,37 @@ expect "needs-both loaded" "a project section the personal file completes is no 
 expect "name True" "the personal file cannot rename the board it is found by"
 expect "repo_root True" "nor point it at another repo"
 expect "syntax True" "a personal file that is not TOML is named"
+expect "combined steps [('Lint', 'lint-all', 'wait'), ('Docs', 'docs', ''), ('Mine', 'mine', '')]" \
+	"a personal step merges into the project's of its name, and a new one follows them"
+expect "combined buttons [('audit', 'Audit', '/audit {pr}'), ('ship', 'Ship it', 'ship {pr}'), ('mine', 'Mine', '/mine')]" \
+	"one personal button leaves the project's in place"
+expect "swapped [('audit', 'Audit', 'audit {pr}'), ('ship', 'Ship', '/ship {pr}')]" \
+	"a personal run replaces the project's command, and a command its run"
+expect "combined pools [('build', 6, 1), ('lint', 2, 0), ('mine', 1, 0)]" "pools combine by name"
+expect "combined providers [('disk', ('df',), 9.0), ('net', ('ping',), 300.0), ('mine', ('mine',), 300.0)]" "so do providers"
+expect "combined apps [('Xcode', ('Xcode.app',), 'Mine'), ('Studio', ('studio',), 'Studio build'), ('Zed', ('zed',), 'Zed build')]" \
+	"and interactive apps"
+expect "combined devices [('a', 'A', False), ('b', 'B', True), ('c', 'c', False)]" "a lane's devices combine by id"
+expect "dropped [['Docs'], ['audit'], ['lint'], ['net'], ['Studio'], ['b']]" "enabled = false drops one of the project's entries"
+expect "emptied {'steps': 2, 'buttons': 0, 'pools': 0, 'providers': 2, 'apps': 2, 'devices': 2}" "and an empty list drops them all"
+expect "stray app None" "switching off an app the project lacks does not turn [processes] on"
+expect "bare section True" "while an empty personal section still does"
+expect "stray device ['phone'] None" "switching off a device adds no lane"
+expect "stray step None" "and switching off a step needs no [github]"
+expect "named twice [[actions.buttons]] names 'ship' twice" "one file cannot name an entry twice"
+expect "device twice [[appruns.lanes.phone.devices]] names 'b' twice" "nor a device of a lane"
+expect "provider twice [[providers]] names 'disk' twice" "nor a provider"
+expect "dropped twice [[pools]] names 'build' twice | [[pools]] names 'build' twice" "in either order, also when one is switched off"
+expect "new twice [[github.steps]] names 'Mine' twice" "nor an entry the project lacks"
+expect "live namesake [('build', 6)]" "a personal entry reaches the project's live entry, not a switched-off one of its name"
+expect "live namesake []" "and drops it"
+expect "project twice True" "and the project file cannot name a provider twice"
+expect "both kinds [actions]: button ship needs either a command or a run, not both" "nor give a button both a command and a run"
+expect "broken entry [[pools]] #3 (mine): a slots pool needs total >= 1" "an error in an added entry names it and the personal file"
+for total in 6.5 6.0 '"6"' true; do
+	expect "total $total [[pools]] #1 (build): total must be a whole number" "a pool's total = $total is refused, as the host refuses it"
+done
+expect "bad flag [github] steps: enabled must be true or false" "an entry's enabled flag is a boolean"
 
 section "the snapshot carries it"
 
@@ -594,7 +779,7 @@ expect "no labels False" "a gate with no labels gives no verdict to show"
 expect "off None" "[gate] enabled = false turns the gate off"
 expect "absent None" "a board with worktrees but no gate requires no labels"
 expect "dropped keys ('t',)" "a config still setting the dropped copy_command and verify_command loads and ignores them"
-expect "moved gate_dir is now [gate] dir, gates is now [gate] labels" \
+expect "moved gates is now [gate] labels, gate_dir is now [gate] dir" \
 	"a gate key still under [worktrees] is refused with where it moved, rather than the gate silently going"
 [ "$(printf '%s\n' "$OUT" | grep -c '^refused$')" = 4 ] && pass "a [gate] value of the wrong kind is refused" || fail "gate refusals: $OUT"
 

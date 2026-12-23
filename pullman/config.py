@@ -6,7 +6,10 @@ the file does not mention is absent, never empty.
 
 from __future__ import annotations
 
+import difflib
 import fnmatch
+import functools
+import json
 import os
 import re
 import subprocess
@@ -67,6 +70,18 @@ LANES_DIR = ".lanes"
 # Keys a personal file over a project file cannot set: `name` is how that personal file is
 # found, and `repo_root` is the checkout the project file belongs to.
 PROJECT_ONLY_KEYS = ("name", "repo_root")
+# The lists of tables a personal file adds to instead of replacing, and the key that tells
+# one entry from another.
+LIST_KEYS = {
+    "actions.buttons": "id",
+    "github.steps": "name",
+    "pools": "name",
+    "providers": "name",
+    "processes.interactive_apps": "name",
+    "appruns.lanes.*.devices": "id",
+}
+# Keys of a button that exclude each other, so setting one replaces the project's other.
+EXCLUSIVE_KEYS = {"command": "run", "run": "command"}
 CONFIG_ENV = "PULLMAN_CONFIG"
 
 
@@ -279,6 +294,8 @@ class ProcessConfig:
     young_seconds: float = 180.0
     # How long a quiet process with a living parent may idle before it is called a leftover.
     remnant_idle_seconds: float = 600.0
+    # The part of `patterns` the config adds to the base set.
+    extra_patterns: tuple[str, ...] = ()
     daemon_patterns: tuple[str, ...] = DEFAULT_DAEMON_PATTERNS
     # What a lane holder's process tree must mention for a busy build daemon to count as
     # working for it. Matched lowercase against the lowercased command.
@@ -754,15 +771,204 @@ def _overlaid(table: dict, source: Path, cwd: Path) -> BoardConfig:
     raise ConfigError(f"{personal}{owned}" if owned != merged else f"{personal}: {merged}")
 
 
-def _merge(base: dict, over: dict) -> dict:
-    """Returns `base` with `over` on top. Tables merge key by key, other values are replaced."""
+def _merge(base: dict, over: dict, path: tuple[str, ...] = ()) -> dict:
+    """Returns `base` with `over` on top.
+
+    Tables merge key by key, and so do the entries of a list in `LIST_KEYS` that share an
+    identity. Any other value is replaced, and an empty list replaces every list. What only
+    switches off entries `base` lacks is left out, since a section's presence turns it on.
+    """
     merged = dict(base)
     for key, value in over.items():
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = _merge(merged[key], value)
+        at = (*path, key)
+        below = merged.get(key)
+        identity = _list_key(at) if value and isinstance(value, list) else ""
+        if identity:
+            _refuse_repeats(value, identity, at)
+        if isinstance(value, dict) and isinstance(below, dict):
+            merged[key] = _merge(below, value, at)
+        elif value and isinstance(value, dict) and key not in base:
+            if table := _merge({}, value, at):
+                merged[key] = table
+        elif identity and isinstance(below, list):
+            exclusive = EXCLUSIVE_KEYS if at == ("actions", "buttons") else {}
+            merged[key] = _combine(below, value, identity, exclusive)
+        elif identity and key not in base:
+            if entries := [entry for entry in value if not _only_drops(entry, identity)]:
+                merged[key] = entries
         else:
             merged[key] = value
     return merged
+
+
+def _named(entry: object, identity: str) -> object:
+    return entry.get(identity) if isinstance(entry, dict) else None
+
+
+def _refuse_repeats(entries: list, identity: str, path: tuple[str, ...]) -> None:
+    """Raises when two entries share an identity, since only one could merge into the project's."""
+    seen: list[object] = []  # Not a set, since a wrong value may be unhashable.
+    for entry in entries:
+        name = _named(entry, identity)
+        if name is not None and name in seen:
+            raise ConfigError(f"[[{'.'.join(path)}]] names {name!r} twice")
+        seen.append(name)
+
+
+def _only_drops(entry: object, identity: str) -> bool:
+    """Whether a list's entry says nothing but `enabled = false`."""
+    return (
+        isinstance(entry, dict)
+        and entry.keys() == {identity, "enabled"}
+        and entry["enabled"] is False
+    )
+
+
+def _list_key(path: tuple[str, ...]) -> str:
+    """The key that tells apart the entries of the list at `path`, or "" when it is replaced."""
+    dotted = ".".join(path)
+    return next((k for p, k in LIST_KEYS.items() if fnmatch.fnmatchcase(dotted, p)), "")
+
+
+def _combine(base: list, over: list, identity: str, exclusive: dict[str, str]) -> list:
+    """Returns `base` with each entry of `over` merged into its namesake, or appended.
+
+    A key set in `over` drops the one `exclusive` maps it to from the namesake. When `base` has
+    both a live and a switched-off entry of a name, the live one is the namesake.
+    """
+    merged = list(base)
+    names = [_named(entry, identity) for entry in base]
+    live = [
+        None if isinstance(entry, dict) and entry.get("enabled") is False else name
+        for entry, name in zip(base, names, strict=True)
+    ]
+    for entry in over:
+        name = _named(entry, identity)
+        if name is None or name not in names:
+            merged.append(entry)
+            continue
+        at = (live if name in live else names).index(name)
+        replaced = {other for key, other in exclusive.items() if entry.get(key)}
+        merged[at] = _merge({k: v for k, v in base[at].items() if k not in replaced}, entry)
+    return merged
+
+
+class _Noted(dict):
+    """A table that notes every key looked up in it, so the parser itself says which it knows.
+
+    `known` maps a table's path to those keys. The entries of a list share one path. Iterating
+    a table notes nothing, so the parser finds keys it only refuses that way.
+    """
+
+    def __init__(self, table: dict, known: dict, path: tuple[str, ...] = ()):
+        self._keys = known.setdefault(path, set())
+        super().__init__((k, self._wrap(v, known, (*path, k))) for k, v in table.items())
+
+    @classmethod
+    def _wrap(cls, value: object, known: dict, path: tuple[str, ...]) -> object:
+        if isinstance(value, dict):
+            return cls(value, known, path)
+        if isinstance(value, list):
+            return [cls._wrap(entry, known, path) for entry in value]
+        return value
+
+    def get(self, key, default=None):
+        self._keys.add(key)
+        return super().get(key, default)
+
+    def __getitem__(self, key):
+        self._keys.add(key)
+        return super().__getitem__(key)
+
+    def __contains__(self, key):
+        self._keys.add(key)
+        return super().__contains__(key)
+
+    def items(self):
+        self._keys.update(self)
+        return super().items()
+
+
+def known_keys(table: dict, source: Path | None, repo: Path) -> dict[tuple[str, ...], set[str]]:
+    """The keys the parser looks up while it reads `table`, by the path of the table they are in."""
+    known: dict[tuple[str, ...], set[str]] = {}
+    _build(_Noted(table, known), source, repo, repo)
+    return known
+
+
+def unused_keys(cfg: BoardConfig) -> list[tuple[Path, list[str]]]:
+    """The keys nothing reads, for each file of `cfg` and the machine's file that has some.
+
+    A personal file's entries that switch off nothing are listed with its keys.
+    """
+    tables = [(path, _decode(path.read_bytes(), path)) for path in cfg.sources]
+    merged = functools.reduce(_merge, (table for _, table in tables))
+    known = known_keys(merged, cfg.source, cfg.repo_root)
+    found = [(path, _unread(table, known)) for path, table in tables]
+    if len(tables) > 1:
+        (_, project), (_, personal) = tables
+        found[-1][1].extend(_unmatched(project, personal))
+    path = machine_path()
+    if path.is_file():
+        try:
+            table = _decode(path.read_bytes(), path)
+            known = {}
+            noted = _Noted(table, known)
+            _machine(noted, path)
+            _desktop_only(noted)
+            found.append((path, _unread(table, known)))
+        except ConfigError:
+            pass  # `load_machine` reports it.
+    return [(path, list(dict.fromkeys(keys))) for path, keys in found if keys]
+
+
+def _unread(table: dict, known: dict, path: tuple[str, ...] = (), where: str = "") -> list[str]:
+    """Each key of `table` that is not in `known`, with its section and the closest known key."""
+    names = known.get(path, set())
+    # Only `enabled` and the key that names an entry were looked up, so it is switched off.
+    if path and names <= {"enabled", *LIST_KEYS.values()}:
+        return []
+    found = []
+    for key, value in table.items():
+        at = (*path, key)
+        listed = isinstance(value, list) and any(isinstance(entry, dict) for entry in value)
+        header = ".".join(at)
+        header = f"[[{header}]]" if listed else f"[{header}]" if isinstance(value, dict) else ""
+        if key not in names:
+            found.append((header or f"{where} {key}".strip()) + _hint(key, names))
+            continue
+        for entry in value if listed else [value]:
+            if isinstance(entry, dict):
+                found += _unread(entry, known, at, header)
+    return found
+
+
+def _unmatched(base: dict, over: dict, path: tuple[str, ...] = ()) -> list[str]:
+    """Each entry of `over` that only switches one of `base` off, but matches none there.
+
+    An entry with other keys is the user's own, switched off on purpose.
+    """
+    if over.get("enabled", base.get("enabled")) is False:
+        return []
+    found = []
+    for key, value in over.items():
+        at = (*path, key)
+        below = base.get(key)
+        if isinstance(value, dict):
+            found += _unmatched(below if isinstance(below, dict) else {}, value, at)
+        elif isinstance(value, list) and (identity := _list_key(at)):
+            entries = below if isinstance(below, list) else []
+            names = {str(e[identity]) for e in entries if isinstance(e, dict) and identity in e}
+            for entry in value:
+                if _only_drops(entry, identity) and (name := str(entry[identity])) not in names:
+                    found.append(f"[[{'.'.join(at)}]] {name}{_hint(name, names)}")
+    return found
+
+
+def _hint(name: str, known: set[str]) -> str:
+    """Names the closest of `known` to a mistyped `name`, when one is close."""
+    close = difflib.get_close_matches(name, sorted(known), 1, 0.75)
+    return f" (did you mean {close[0]}?)" if close else ""
 
 
 def parse(raw: bytes, source: Path | None, cwd: Path, repo: Path | None = None) -> BoardConfig:
@@ -792,19 +998,48 @@ def load_machine(path: Path | None = None) -> MachineConfig | None:
     path = path or machine_path()
     if not path.is_file():
         return None
-    table = _decode(path.read_bytes(), path)
+    return _machine(_decode(path.read_bytes(), path), path)
+
+
+def _machine(table: dict, path: Path) -> MachineConfig:
     entries = table.get("pools", [])
     if not isinstance(entries, list):
         raise ConfigError(f"{path} [[pools]] must be a list of tables")
     pools = []
     for index, entry in enumerate(entries):
         if isinstance(entry, dict):
-            entry = {"kind": "slots", **entry}
-            if entry["kind"] == "slots" and "dir" not in entry and "name" in entry:
-                entry["dir"] = str(state.state_root() / LANES_DIR / str(entry["name"]))
+            entry.setdefault("kind", "slots")
+            if entry["kind"] == "slots" and "name" in entry:
+                entry.setdefault("dir", str(state.state_root() / LANES_DIR / str(entry["name"])))
         pools.append(_pool(entry, path.parent, index, path))
     processes = _processes(_switched(table.get("processes"), "processes", path))
     return MachineConfig(source=path, pools=tuple(pools), processes=processes)
+
+
+def machine_gaps(cfg: BoardConfig, machine: MachineConfig) -> list[str]:
+    """What the board's own config says about the machine that `machine.toml` does not.
+
+    Lanes are compared for the pools both read from one directory. The machine's file serves
+    every repo, so a pattern only it has is no gap.
+    """
+    gaps = []
+    declared = {p.dir.resolve(): p for p in machine.pools if p.kind == "slots"}
+    for pool in cfg.pools:
+        other = declared.get(pool.dir.resolve()) if pool.kind == "slots" else None
+        for key in ("total", "reserve") if other else ():
+            mine, theirs = getattr(pool, key), getattr(other, key)
+            if mine != theirs:
+                gaps.append(f"[[pools]] {pool.name}: {key} is {mine} here and {theirs} there")
+    if cfg.processes and machine.processes:
+        for key, read in (("gradle_markers", "gradle_markers"), ("extra_patterns", "patterns")):
+            mine, theirs = getattr(cfg.processes, key), getattr(machine.processes, key)
+            missing = [name for name in mine if name not in getattr(machine.processes, read)]
+            if missing:
+                gaps.append(
+                    f"[processes] {key} is {json.dumps(mine)} here and {json.dumps(theirs)} there, "
+                    f"which lacks {', '.join(missing)}"
+                )
+    return gaps
 
 
 def desktop_only(path: Path | None = None) -> bool:
@@ -817,6 +1052,10 @@ def desktop_only(path: Path | None = None) -> bool:
         table = tomllib.loads((path or machine_path()).read_text("utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return False
+    return _desktop_only(table)
+
+
+def _desktop_only(table: dict) -> bool:
     desktop = table.get("desktop")
     return isinstance(desktop, dict) and desktop.get("only") is True
 
@@ -870,7 +1109,7 @@ def _build(
     pools = tuple(
         _pool(entry, repo_root, i, source)
         for i, entry in enumerate(table.get("pools", []))
-        if _switched(entry, f"[[pools]] #{i + 1}", source) is not None
+        if _switched(entry, _nth("[[pools]]", i, entry), source) is not None
     )
     worktrees = _worktrees(on["worktrees"], source)
     processes = _processes(on["processes"])
@@ -882,7 +1121,7 @@ def _build(
     providers = tuple(
         _exec_provider(entry, i, source)
         for i, entry in enumerate(table.get("providers", []))
-        if _switched(entry, f"[[providers]] #{i + 1}", source) is not None
+        if _switched(entry, _nth("[[providers]]", i, entry), source) is not None
     )
 
     actions = _actions(table.get("actions"), source)
@@ -900,6 +1139,8 @@ def _build(
         if pool.name in seen:
             raise ConfigError(f"{source or '<config>'}: two pools are both named '{pool.name}'")
         seen.add(pool.name)
+    if len({provider.name for provider in providers}) != len(providers):
+        raise ConfigError(f"{source or '<config>'}: [[providers]] names two providers the same")
 
     return BoardConfig(
         name=name,
@@ -1011,12 +1252,30 @@ SECTIONS = (
 
 def _switched(value: object, key: str, source: Path | None) -> object:
     """`value`, or None when it is a table that says `enabled = false`."""
-    if not isinstance(value, dict) or "enabled" not in value:
+    if not isinstance(value, dict):
         return value
-    if not isinstance(value["enabled"], bool):
-        name = key if key.startswith("[") else f"[{key}]"
-        raise ConfigError(f"{source or '<config>'} {name}: enabled must be true or false")
-    return value if value["enabled"] else None
+    name = key if key.startswith("[") else f"[{key}]"
+    return value if _enabled(value, f"{source or '<config>'} {name}") else None
+
+
+def _nth(header: str, index: int, entry: object, identity: str = "name") -> str:
+    """Names an entry of a list in an error. Its place alone counts the entries of both files."""
+    name = entry.get(identity) if isinstance(entry, dict) else None
+    return f"{header} #{index + 1}" + (f" ({name})" if name else "")
+
+
+def _enabled(table: dict, where: str) -> bool:
+    enabled = table.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise ConfigError(f"{where}: enabled must be true or false")
+    return enabled
+
+
+def _whole(table: dict, key: str, default: int, where: str) -> int:
+    value = table.get(key, default)
+    if type(value) is not int:
+        raise ConfigError(f"{where}: {key} must be a whole number")
+    return value
 
 
 def _actions(table: object, source: Path | None) -> ActionsConfig:
@@ -1075,6 +1334,8 @@ def _buttons(entries: object, where: str) -> list[tuple[ActionButton, str | None
     for entry in entries:
         if not isinstance(entry, dict):
             raise ConfigError(f"{where}: each button must be a [[actions.buttons]] table")
+        if not _enabled(entry, f"{where} buttons"):
+            continue
         values = {}
         for key in ("id", "label", "command", "run", "hint", "when", "confirm"):
             optional = key not in ("id", "label")
@@ -1241,6 +1502,7 @@ def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitH
 def _steps(entries: object, where: str) -> tuple[StepConfig, ...]:
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         raise ConfigError(f"{where}: steps must be a list of [[github.steps]] tables")
+    entries = [entry for entry in entries if _enabled(entry, f"{where} steps")]
     if len(entries) > MAX_STEPS:
         raise ConfigError(f"{where}: a card has room for {MAX_STEPS} steps, not {len(entries)}")
     steps: list[StepConfig] = []
@@ -1315,7 +1577,7 @@ def _review_bot(table: object, where: str) -> ReviewBotConfig | None:
 
 
 def _pool(table: object, repo_root: Path, index: int, source: Path | None) -> PoolConfig:
-    where = f"{source or '<config>'} [[pools]] #{index + 1}"
+    where = _nth(f"{source or '<config>'} [[pools]]", index, table)
     if not isinstance(table, dict):
         raise ConfigError(f"{where}: must be a table")
     kind = str(_require(table, "kind", where))
@@ -1325,8 +1587,8 @@ def _pool(table: object, repo_root: Path, index: int, source: Path | None) -> Po
     queue_dir = table.get("queue_dir")
     if queue_dir and kind != "leases":
         raise ConfigError(f"{where}: queue_dir belongs to a leases pool")
-    total = int(table.get("total", 0))
-    reserve = int(table.get("reserve", 0))
+    total = _whole(table, "total", 0, where)
+    reserve = _whole(table, "reserve", 0, where)
     if kind == "slots" and total < 1:
         raise ConfigError(f"{where}: a slots pool needs total >= 1")
     if reserve < 0 or reserve >= max(total, 1):
@@ -1346,8 +1608,8 @@ def _pool(table: object, repo_root: Path, index: int, source: Path | None) -> Po
         queue_kind=str(table["queue_kind"]) if table.get("queue_kind") else None,
         # `release_command` is ignored if set. This note can go before publication.
         long_hold_seconds=float(table.get("long_hold_seconds", 1800)),
-        typical_samples=int(table.get("typical_samples", 8)),
-        history_lines=int(table.get("history_lines", 5000)),
+        typical_samples=_whole(table, "typical_samples", 8, where),
+        history_lines=_whole(table, "history_lines", 5000, where),
     )
 
 
@@ -1357,7 +1619,9 @@ def _worktrees(table: object, source: Path | None) -> WorktreeConfig | None:
     if not isinstance(table, dict):
         raise ConfigError("[worktrees] must be a table")
     moved = [
-        f"{key} is now [gate] {new}" for key, new in _WORKTREE_GATE_KEYS.items() if key in table
+        f"{key} is now [gate] {_WORKTREE_GATE_KEYS[key]}"
+        for key in table
+        if key in _WORKTREE_GATE_KEYS
     ]
     if moved:
         raise ConfigError(f"{source or '<config>'} [worktrees]: " + ", ".join(moved))
@@ -1426,7 +1690,7 @@ def _appruns(table: object, repo_root: Path, name: str) -> AppRunConfig | None:
         return None
     if not isinstance(table, dict):
         raise ConfigError("[appruns] must be a table")
-    moved = [key for key in ("platforms", "labels", "preferred") if key in table]
+    moved = [key for key in table if key in ("platforms", "labels", "preferred")]
     if moved:
         raise ConfigError(
             f"[appruns] {', '.join(moved)} moved into [appruns.lanes.<id>], one table per "
@@ -1477,9 +1741,13 @@ def _apprun_lane(lane_id: str, table: object, runner: Path | None) -> AppRunLane
     devices = table.get("devices", [])
     if not isinstance(devices, list):
         raise ConfigError(f"{where} devices must be a list of tables")
-    listed = tuple(
-        _apprun_device(entry, f"{where} devices #{i + 1}") for i, entry in enumerate(devices)
-    )
+    parsed = [
+        _apprun_device(entry, _nth(f"{where} devices", i, entry, "id"))
+        for i, entry in enumerate(devices)
+    ]
+    listed = tuple(device for device in parsed if device is not None)
+    if len({device.id for device in listed}) != len(listed):
+        raise ConfigError(f"{where} devices names two devices the same")
     source = text("source", "runner" if runner is not None and not listed else None)
     if source is not None and source not in DEVICE_SOURCES:
         raise ConfigError(f"{where} source must be one of {', '.join(DEVICE_SOURCES)}")
@@ -1505,9 +1773,11 @@ def _apprun_lane(lane_id: str, table: object, runner: Path | None) -> AppRunLane
     return lane
 
 
-def _apprun_device(table: object, where: str) -> AppRunDevice:
+def _apprun_device(table: object, where: str) -> AppRunDevice | None:
     if not isinstance(table, dict):
         raise ConfigError(f"{where} must be a table")
+    if not _enabled(table, where):
+        return None
     device_id = table.get("id")
     if not isinstance(device_id, str) or not DEVICE_ID_RE.fullmatch(device_id):
         raise ConfigError(f"{where} id must be 1 to 64 letters, digits or . _ : -")
@@ -1624,7 +1894,7 @@ def _processes(table: object) -> ProcessConfig | None:
         daemons = tuple(daemon_patterns)
     else:
         raise ConfigError("[processes] daemon_patterns must be a list of strings")
-    moved = [key for key in ("studio_app_marker", "xcode_app_marker") if key in table]
+    moved = [key for key in table if key in ("studio_app_marker", "xcode_app_marker")]
     if moved:
         raise ConfigError(
             f"[processes] {' and '.join(moved)} moved to [[processes.interactive_apps]], "
@@ -1636,13 +1906,14 @@ def _processes(table: object) -> ProcessConfig | None:
     return ProcessConfig(
         ttl=float(table.get("cache_seconds", 10)),
         patterns=base + tuple(extra),
-        alert_unslotted=int(table.get("alert_unslotted", 3)),
-        top=int(table.get("top", 8)),
+        extra_patterns=tuple(extra),
+        alert_unslotted=_whole(table, "alert_unslotted", 3, "[processes]"),
+        top=_whole(table, "top", 8, "[processes]"),
         wedge_cpu_percent=float(table.get("wedge_cpu_percent", 1.0)),
         alarm_load_per_core=float(table.get("alarm_load_per_core", 4.0)),
         alarm_cpu_percent=float(table.get("alarm_cpu_percent", 400.0)),
         alarm_rss_gb=float(table.get("alarm_rss_gb", 8.0)),
-        alarm_pressure_level=int(table.get("alarm_pressure_level", 4)),
+        alarm_pressure_level=_whole(table, "alarm_pressure_level", 4, "[processes]"),
         active_cpu_percent=float(table.get("active_cpu_percent", 5.0)),
         young_seconds=float(table.get("young_seconds", 180)),
         remnant_idle_seconds=float(table.get("remnant_idle_seconds", 600)),
@@ -1670,9 +1941,11 @@ def _interactive_apps(entries: object) -> tuple[InteractiveApp, ...]:
         raise ConfigError("[[processes.interactive_apps]] must be a list of tables")
     apps = []
     for i, entry in enumerate(entries):
-        where = f"[[processes.interactive_apps]] #{i + 1}"
+        where = _nth("[[processes.interactive_apps]]", i, entry)
         if not isinstance(entry, dict):
             raise ConfigError(f"{where} must be a table")
+        if not _enabled(entry, where):
+            continue
         name = entry.get("name")
         # "terminal" is the kind a build from a terminal is reported under.
         if not isinstance(name, str) or not name or name == "terminal":
@@ -1713,7 +1986,7 @@ def _review(table: object, github: GitHubConfig | None, source: Path | None) -> 
 
 
 def _exec_provider(table: object, index: int, source: Path | None) -> ExecProviderConfig:
-    where = f"{source or '<config>'} [[providers]] #{index + 1}"
+    where = _nth(f"{source or '<config>'} [[providers]]", index, table)
     if not isinstance(table, dict):
         raise ConfigError(f"{where}: must be a table")
     return ExecProviderConfig(

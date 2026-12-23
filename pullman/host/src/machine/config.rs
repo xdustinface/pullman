@@ -278,6 +278,11 @@ fn interactive_apps(entries: Option<&Value>, at: &str) -> Result<Vec<Interactive
         let Value::Table(t) = entry else {
             return Err(format!("{at} must be a table"));
         };
+        match t.get("enabled") {
+            None | Some(Value::Boolean(true)) => {}
+            Some(Value::Boolean(false)) => continue,
+            Some(_) => return Err(format!("{at}: enabled must be true or false")),
+        }
         // "terminal" is the kind a build from a terminal is reported under.
         let name = text(t, "name", &at)?
             .filter(|n| !n.is_empty() && n != "terminal")
@@ -455,6 +460,12 @@ mod tests {
         let refused = |raw: &str| read(raw).err().unwrap();
         assert!(refused("[[pools]]\ntotal = 1\n").ends_with("#1: missing required key 'name'"));
         assert!(refused("[[pools]]\nname = \"a\"\n").ends_with("a slots pool needs total >= 1"));
+        for total in ["6.5", "6.0", "\"6\"", "true"] {
+            assert!(
+                refused(&format!("[[pools]]\nname = \"a\"\ntotal = {total}\n"))
+                    .ends_with("total must be a whole number")
+            );
+        }
         assert!(
             refused("[[pools]]\nname = \"a\"\ntotal = 2\nreserve = 2\n")
                 .contains("reserve must be")
@@ -511,7 +522,17 @@ mod tests {
             (app.name.as_str(), app.label.as_str()),
             ("Xcode", "Xcode build")
         );
+        let off = "[[processes.interactive_apps]]\nname = \"Xcode\"\nenabled = false\n";
+        assert!(
+            read(off)
+                .unwrap()
+                .processes
+                .unwrap()
+                .interactive_apps
+                .is_empty()
+        );
         let refused = |raw: &str| read(raw).err().unwrap();
+        assert!(refused(&off.replace("false", "1")).contains("enabled must be true or false"));
         assert!(
             refused("[[processes.interactive_apps]]\nname = \"terminal\"\nmatch = [\"x\"]\n")
                 .contains("needs a name")

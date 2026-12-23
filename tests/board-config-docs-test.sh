@@ -8,31 +8,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 DOC="$ROOT/docs/configuration.md"
 [[ -f $DOC ]] || { fail "$DOC is missing"; finish; }
 
-# The keys the parser reads from the top-level table, plus every feature section.
-# Recorded while a config is parsed, so it holds however the parser is split up.
+# The keys the parser reads from the top-level table, as `pullman doctor` knows them.
 keys=$(cd "$PULLMAN_TEST_HOME" && PYTHONPATH="$BOARD" python3 - <<'PY'
 import pathlib
-import tomllib
 
 from pullman import config
 
-read = set()
-
-
-class Recording(dict):
-    def get(self, key, default=None):
-        read.add(key)
-        return super().get(key, default)
-
-    def __getitem__(self, key):
-        read.add(key)
-        return super().__getitem__(key)
-
-
-loads = tomllib.loads
-tomllib.loads = lambda text: Recording(loads(text))
-config.parse(b'name = "rocket"\n', None, pathlib.Path.cwd())
-print("\n".join(sorted(read | set(config.SECTIONS))))
+print("\n".join(sorted(config.known_keys({"name": "rocket"}, None, pathlib.Path.cwd())[()])))
 PY
 )
 
