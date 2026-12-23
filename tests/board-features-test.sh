@@ -1642,6 +1642,8 @@ json.dump([
     pull(36, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], isDraft=True, labels=[{"name": "waiting-self-review"}]),
     pull(37, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")], author={"login": "other"}, labels=[{"name": "waiting-self-review"}]),
     pull(38, [run("unit"), run("PR Hygiene", None, "IN_PROGRESS")]),
+    pull(39, [run("unit")], labels=[{"name": "waiting-self-review"}]),
+    pull(40, [], labels=[{"name": "waiting-self-review"}]),
 ], open(sys.argv[1], "w"))
 PY
 
@@ -1689,7 +1691,7 @@ if grep -q -- "--author" "$WORK/gh-args"; then fail "gh got --author with no aut
 SIGN_OFF=$'[[github.steps]]\nname = "Sign-off"\ncheck = "PR Hygiene"\nwaiting_label = "waiting-self-review"\n'
 OUT=$(board_of "$SIGN_OFF")
 expect "31 checks_running active - False" "a step whose check counts leaves the pull request with a check still running"
-expect "steps waiting [31, 33, 34, 37] dev" "its label alone says the step waits, except on a draft, and the page is given the login gh posts as"
+expect "steps waiting [31, 33, 34, 37, 39, 40] dev" "its label alone says the step waits, except on a draft, and the page is given the login gh posts as"
 
 OUT=$(board_of "$SIGN_OFF"$'in_verdict = false\n')
 expect "31 checks_waiting green - False" "in_verdict = false: with every other check passed, the step's pending check waits on the author, in the review column but never ready"
@@ -1700,6 +1702,8 @@ expect "34 checks_passed active - False" "changes requested mean work is left, s
 expect "35 checks_failed active PR Hygiene False" "a held-out check that failed still shows as a failure"
 expect "36 checks_passed green - False" "a draft does not wait on the step"
 expect "37 checks_waiting green - False" "another author's pull request waits on its step too"
+expect "39 checks_waiting green - False" "a held-out check not reported on this commit yet is still owed"
+expect "40 checks_none active - False" "but with no check reported at all, nothing passed"
 expect "step why every check passed on the head commit, and it waits on its author for Sign-off | it waits on its author for Sign-off" \
 	"its card says what passed and names the step it waits on, and so does the queue's hold"
 

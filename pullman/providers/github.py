@@ -2635,12 +2635,15 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     states = step_checks(latest, cfg.steps)
     # A draft is still being worked on, so none of its steps waits yet.
     waiting = () if draft else waiting_steps(cfg.steps, states, names)
+    owed = {s.check for s in cfg.steps if not s.in_verdict and s.name in waiting}
+    # A held-out check that has not reported on this commit is as open as a pending one. With no
+    # other report either, nothing passed, so the verdict stays "none".
+    unreported = owed - set(states or {}) if checks == "passed" else set()
     # Only a pull request with nothing else left to do waits on its author for a held-out step.
-    # An empty rest leaves nothing to pass, and the held-out check is never reported as absent.
     if (
         checks in ("passed", "none")
         and review != "CHANGES_REQUESTED"
-        and any(s.name in waiting and s.check in held_open for s in cfg.steps if not s.in_verdict)
+        and (owed & held_open or unreported)
     ):
         checks = "waiting"
     elif held_open and checks == "none":
