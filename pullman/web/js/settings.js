@@ -477,8 +477,9 @@ function renderSettings() {
   el("settings-pane").innerHTML = pane;
   if (code || focused) {
     const again = el("acct-code");
-    // Never from one kind of field to the other, which could show a key that was hidden.
-    if (again && again.type === typed.type) {
+    // Only within one sign-in, or a key could reach another account. Never into another kind of
+    // field either, which could show a key that was hidden.
+    if (again && again.type === typed.type && again.dataset.for === typed.dataset.for) {
       again.value = code;
       if (focused) { again.focus(); again.setSelectionRange(caret, caret); }
     }

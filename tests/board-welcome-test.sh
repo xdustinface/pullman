@@ -322,6 +322,32 @@ data.accounts = [{ provider: "claude", id: "claude-1", email: "", plan: "API bil
 assert(screen().includes("<span>Pays by API usage</span>") && screen().includes("<span>sk-proj-***wxyz1, pays by API usage</span>"), "does not say which accounts pay by use");
 data.accounts = data.accounts.map(a => ({ ...a, state: "signed_out" }));
 assert(screen().includes(`data-account="codex-1">Paste a key<`) && screen().includes(`data-account="claude-1">Sign in<`), "a signed out account does not ask for what it needs");
+
+// A key being typed stays with its own sign-in. Each drawing makes a new field, as in a browser.
+data.accounts.push({ ...data.accounts[1], id: "codex-2" });
+let from = null, field = null;
+document.querySelector = asked => {
+  if (!asked.startsWith(`[data-form="code"] input`)) return null;
+  const html = el("w-main").innerHTML;
+  if (html !== from) {
+    from = html;
+    const made = html.match(/<form data-form="code"><input ([^>]*)>/);
+    field = made && Object.assign(document.createElement("input"), {
+      type: (made[1].match(/type="(\w+)"/) || [])[1] || "text", dataset: { for: made[1].match(/data-for="([^"]*)"/)[1] },
+    });
+  }
+  return field;
+};
+const typedKey = () => document.querySelector(`[data-form="code"] input`);
+data.sign_in = { ...flow, account: "codex-1" };
+draw();
+typedKey().value = "sk-proj-fake";
+refuse("that key is shortened");
+assert.equal(typedKey().value, "sk-proj-fake", "a redraw of the same sign-in lost the key being typed");
+refuse("");
+data.sign_in = { ...flow, account: "codex-2" };
+draw();
+assert.equal(typedKey().type + typedKey().value, "password", "a key moved into the sign-in of another account");
 // The page asks for news for as long as it is open.
 process.exit(0);
 JS

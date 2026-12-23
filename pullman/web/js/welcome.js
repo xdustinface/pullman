@@ -192,7 +192,7 @@ function signingRow(flow, p) {
   const cancel = `<button class="quiet" data-act="account" data-op="cancel">Cancel</button>`;
   if (step === "paste") {
     return `<div class="signing keyed"><b>Paste an ${way.key}</b>`
-      + `<form data-form="code"><input class="text" type="password" name="value" placeholder="Paste the whole key" aria-label="${way.key}" autocomplete="off" spellcheck="false"`
+      + `<form data-form="code"><input class="text" type="password" name="value" data-for="${esc(signInName(flow))}" placeholder="Paste the whole key" aria-label="${way.key}" autocomplete="off" spellcheck="false"`
       + `${refused ? ` aria-invalid="true" aria-describedby="w-refused"` : ""}><button class="btn primary">${flow.account ? way.again : "Add account"}</button></form>`
       + (refused ? `<p class="note bad" id="w-refused" role="alert">${esc(sentence(refused))}</p>` : "")
       + `<p class="note">${keyNote(esc(p.label))}</p><div class="make">`
@@ -201,7 +201,7 @@ function signingRow(flow, p) {
   if (step === "store") return `<div class="signing"><span>${esc(p.label)} is storing the key.</span></div>`;
   return `<div class="signing"><span>Finish signing in to ${way.place || esc(p.label)} in your browser.</span>`
     + (flow.url ? `<a class="quiet" href="${esc(flow.url)}" target="_blank" rel="noreferrer">Open the page again</a>` : "")
-    + (flow.takes_code ? `<form data-form="code"><input class="text" name="value" placeholder="Paste the code it shows" aria-label="Sign-in code" autocomplete="off"> <button class="btn">Send</button></form>` : "")
+    + (flow.takes_code ? `<form data-form="code"><input class="text" name="value" data-for="${esc(signInName(flow))}" placeholder="Paste the code it shows" aria-label="Sign-in code" autocomplete="off"> <button class="btn">Send</button></form>` : "")
     + `${cancel}</div>`;
 }
 
@@ -293,8 +293,9 @@ function draw(entered = false) {
   const again = document.querySelector("[data-scroll]");
   if (again && !entered) again.scrollTop = top;
   const next = typed && document.querySelector(`[data-form="code"] input`);
-  // Never from one kind of field to the other, which could show a key that was hidden.
-  if (next && next.type === code.type) {
+  // Only within one sign-in, or a key could reach another account. Never into another kind of
+  // field either, which could show a key that was hidden.
+  if (next && next.type === code.type && next.dataset.for === code.dataset.for) {
     next.value = typed[0];
     if (typed[1]) { next.focus(); next.setSelectionRange(typed[2], typed[2]); }
   }

@@ -35,6 +35,9 @@ function keyStep(flow) {
   return flow.takes_key || !flow.url ? "paste" : "store";
 }
 
+/* Names the sign-in `flow`, so what is typed for it never moves into another one's field. */
+const signInName = flow => `${flow.provider}:${flow.account || ""}:${flow.api ? 1 : ""}`;
+
 const keyNote = label => `${label} keeps the key on this machine. It only finds out whether the key works when a session first uses it.`;
 
 /* `text` with a capital and a full stop, for a reason the server gives in lower case. */

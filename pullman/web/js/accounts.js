@@ -131,7 +131,7 @@ function signInFold(flow, vendor, again, first = false) {
   if (step === "paste") {
     return fold(again ? `Replace the key of ${esc(again)}` : `Paste an ${way.key}`,
       `${keyNote(name)} ${extLink(flow.url, `class="linkbtn"`, way.make, "")}`,
-      `<input type="password" id="acct-code" autocomplete="off" spellcheck="false" placeholder="Paste the whole key" aria-label="${way.key}"`
+      `<input type="password" id="acct-code" data-for="${esc(signInName(flow))}" autocomplete="off" spellcheck="false" placeholder="Paste the whole key" aria-label="${way.key}"`
         + `${KEY_REFUSED ? ` aria-invalid="true" aria-describedby="acct-refused"` : ""}>${button("code", again ? way.again : "Add account", "go")}${cancel}`,
       KEY_REFUSED && `<p class="refused" id="acct-refused" role="alert">${esc(sentence(KEY_REFUSED))}</p>`);
   }
@@ -140,7 +140,7 @@ function signInFold(flow, vendor, again, first = false) {
   if (flow.step === "waiting") {
     const links = flow.url ? ` ${extLink(flow.url, `class="linkbtn"`, "Open the page again", "")}`
       + ` · <button class="linkbtn" data-copy="${esc(flow.url)}">Copy its link</button>` : "";
-    const code = flow.takes_code ? `<input type="text" id="acct-code" autocomplete="off" spellcheck="false"
+    const code = flow.takes_code ? `<input type="text" id="acct-code" data-for="${esc(signInName(flow))}" autocomplete="off" spellcheck="false"
         placeholder="Got a code instead? Paste it here" aria-label="Sign-in code">${button("code", "Continue")}` : "";
     // An account without an email goes by its id, which means nothing to the provider.
     return fold(`<span class="acct-spin">${REFRESH_SVG}</span>Finish signing in to ${way.place || name} in your browser`,

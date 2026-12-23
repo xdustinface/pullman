@@ -203,7 +203,8 @@ check("one signed out asks for what it needs", has(atClaude, 'data-acct="sign_in
   Object.defineProperty(el("settings-pane"), "innerHTML", { get: () => drawn, set(html) {
     drawn = html;
     document.byId.delete("acct-code");
-    el("acct-code").type = (html.match(/type="(\w+)" id="acct-code"/) || [])[1];
+    const [, type, of] = html.match(/type="(\w+)" id="acct-code" data-for="([^"]*)"/) || [];
+    Object.assign(el("acct-code"), { type, dataset: { for: of } });
   } });
   const posted = [], toasts = [];
   let reply = { ok: true, message: "done" };
@@ -238,6 +239,10 @@ check("one signed out asks for what it needs", has(atClaude, 'data-acct="sign_in
   const typing = document.listeners.input.find(fn => String(fn).includes("KEY_REFUSED"));
   typing({ target: el("acct-code") });
   check("until something else is typed", drawn.includes("That key is shortened."), false);
+  check("which keeps what is typed for the same sign-in", el("acct-code").value, " sk-proj-...wxyz1 ");
+  flow(onKey({ account: "codex-0" }));
+  check("a key never moves into the sign-in of another account", el("acct-code").type + el("acct-code").value, "password");
+  el("acct-code").value = "sk-proj-fake";
   flow(onConsole());
   check("a key never moves into a field that shows it", el("acct-code").type + el("acct-code").value, "text");
   el("acct-code").value = "wrong";
