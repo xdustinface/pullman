@@ -1845,15 +1845,32 @@ class CodexDriver(Emitter):
         self._deliver()
 
     def _adopt(self, turn: str | None, item: dict) -> list[str]:
-        """Follows the subagent threads `item` starts, under its call. Returns the new ones."""
-        fresh = [child for child in _spawned(item) if child not in self._children]
+        """Follows the subagent threads `item` starts, under its call. Returns the new ones.
+
+        One that ended before this connection counts as new once `item` messages it again. The
+        call that started it has ended by then, so `item` stands for it.
+        """
+        known = {self.thread, *self._children}
+        fresh = [c for c in (*_spawned(item), *_messaged(item)) if c not in known]
         for child in fresh:
             self._children[child] = (item.get("id"), turn)
             self._remember(child, turn, item)
         return fresh
 
+    def _adopt_live(self, turn: str | None, item: dict, parent: str | None) -> None:
+        """Follows the subagents of an item this connection hears of as it happens."""
+        for child in self._adopt(turn, item):
+            if child not in _messaged(item):
+                continue
+            if item.get("type") == "subAgentActivity":
+                extra = {"parent": parent} if parent else {}
+                call = item.get("id")
+                self._emit("tool.start", turn=turn, item=call, **_agent_call(item), **extra)
+            # Codex reports the thread of an earlier subagent here only after a resume.
+            self._ask("thread/resume", lambda _: None, {"threadId": child, "excludeTurns": True})
+
     def _item_started(self, turn: str | None, item: dict, parent: str | None = None) -> None:
-        self._adopt(turn, item)
+        self._adopt_live(turn, item, parent)
         tool = _tool(item)
         if tool:
             extra = {"parent": parent} if parent else {}
@@ -1893,7 +1910,10 @@ class CodexDriver(Emitter):
             extra["parent"] = parent
         if at is not None:
             extra["at"] = at
-        self._adopt(turn, item)
+        if backfill:
+            self._adopt(turn, item)
+        else:
+            self._adopt_live(turn, item, parent)
         if kind == "subAgentActivity":
             self._agent_done(item, extra)
         elif kind == "agentMessage" and parent:
@@ -1933,20 +1953,6 @@ class CodexDriver(Emitter):
             if child in self._children:
                 call, spawned_in = self._children[child]
                 self._remember(child, spawned_in, {**item, "id": call})
-            elif child != self.thread:
-                self._follow_messaged(child, turn, item)
-
-    def _follow_messaged(self, child: str, turn: str | None, item: dict) -> None:
-        """Follows a subagent that ended before this connection, once `item` gives it more work.
-
-        Codex reports its thread here only after a resume. The call that started it has ended and
-        does not end again, so its steps go under the message.
-        """
-        call = item.get("id")
-        self._children[child] = (call, turn)
-        self._agents_ended.add(call)
-        self._remember(child, turn, {"id": call})
-        self._ask("thread/resume", lambda _: None, {"threadId": child, "excludeTurns": True})
 
     def _known_turns(self) -> tuple[set[str | None], set[str | None]]:
         """Returns the ids of the turns whose start must not be logged again, and of the ended ones.

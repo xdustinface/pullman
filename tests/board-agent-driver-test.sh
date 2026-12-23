@@ -3134,6 +3134,7 @@ steps.append(json.dumps({"dir": "in", "msg": {"id": 7, "method": "item/commandEx
 steps += listed(98, 0, 0) + asks(100, "thread/turns/list", turn("inProgress"))
 steps += arrives(101, tells("serverRequest/resolved", CH1, requestId=7))
 steps += asks(102, "thread/turns/list", turn("inProgress")) + asks(103, "turn/interrupt", {"result": {}})
+steps += arrives(104, tells("item/completed", "0b9e6a52-9001-7001-8a00-000000000001", item=dict(nudge, id="done-1", kind="completed"), turnId="t"))
 script.write_text("\n".join(steps) + "\n")
 driver = CodexDriver.reattach("rocket-bg-1", **argvs(script))
 settled(driver, "idle")
@@ -3142,12 +3143,19 @@ if [pr_sessions.left_running(driver) for _ in range(3)] != [True, False, False]:
 driver.background_commands()
 if list(agent_driver.load_meta("rocket-bg-1")["subagents"]) != [CH1]:
     raise SystemExit("a finished subagent that was given more work is not recorded: " + repr(agent_driver.load_meta("rocket-bg-1")))
-wait_for(driver, "the approval the subagent asks for", lambda e: e["type"] == "approval.request" and e["title"] == "make")
+asks_for = wait_for(driver, "the approval the subagent asks for", lambda e: e["type"] == "approval.request" and e["title"] == "make")
+opened = [(e["title"], e.get("parent")) for e in of(driver, "tool.start") if e["item"] == "nudge-1"]
+if asks_for["parent"] != "nudge-1" or opened != [("echo_task", None)]:
+    raise SystemExit("its new work shows under " + repr((asks_for, opened)))
 if pr_sessions.left_running(driver) is not True:
     raise SystemExit("a finished subagent that was given more work reads as ended")
 driver.background_commands()
 if not driver.interrupt_children(set()) or asked("turn/interrupt")[-1]["threadId"] != CH1:
     raise SystemExit("a pause left a finished subagent that was given more work running")
+driver.background_commands()
+wait_for(driver, "the end of its new work", lambda e: e["type"] == "tool.end" and e["item"] == "nudge-1")
+if agent_driver.load_meta("rocket-bg-1")["subagents"] != {}:
+    raise SystemExit("it is still recorded after its new work: " + repr(agent_driver.load_meta("rocket-bg-1")))
 driver.stop()
 print("ok")'
 
@@ -3221,6 +3229,22 @@ for session, script in (("rocket-pr-12", "reattach-ended-turn"), ("rocket-pr-14"
     if agent_driver.load_meta(session)["subagents"] != {}:
         raise SystemExit("a subagent that ended is still recorded: " + repr(agent_driver.load_meta(session)))
     driver.stop()
+# The next run finds a message to a subagent whose call had ended, so nothing records it.
+session = "rocket-pr-26"
+spawn_and_leave(session)
+agent_driver.save_meta(session, {**agent_driver.load_meta(session), "subagents": {}})
+seen = agent_driver.EventLog(agent_driver.log_path(session)).append(session, "tool.end", {"turn": "t", "item": CALL, "kind": "agent", "title": "echo_task", "status": "completed"})["seq"]
+driver = CodexDriver.reattach(session, **argvs(messaged))
+wait_for(driver, "the end of its new work", lambda e: e["type"] == "tool.end" and e["item"] == nudge["id"])
+calls = [(e["type"], e["item"], e.get("parent"), e.get("output"), bool(e.get("backfill"))) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
+want = [
+    ("tool.start", nudge["id"], None, None, True),
+    ("tool.end", "exec-0b9e6a52-9006-7006-8a00-000000000006", nudge["id"], "hi\n", True),
+    ("tool.end", nudge["id"], None, "finished", False),
+]
+if calls != want or [p["threadId"] for p in asked("thread/resume")] != ["0b9e6a52-9001-7001-8a00-000000000001", CH1]:
+    raise SystemExit(session + " logged " + repr(calls) + " and resumed " + repr(asked("thread/resume")))
+driver.stop()
 # The last run finds that the subagent finished twice in a turn still going, and is on a step of its third run.
 session, STEP = "rocket-pr-22", "exec-0b9e6a52-9006-7006-8a00-000000000006"
 kinds = ((CALL, "started"), ("subagent-completed-1", "completed"), ("subagent-interacted-1", "interacted"), ("subagent-completed-2", "completed"), ("subagent-interacted-2", "interacted"))
