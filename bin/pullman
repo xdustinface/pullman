@@ -10,7 +10,9 @@ LAUNCHER = os.path.realpath(__file__)
 # `python3` can be older than Pullman needs, such as the 3.9 in macOS's `/usr/bin`. Only syntax
 # that Python reads may stand in this file.
 if sys.version_info < (3, 11):  # noqa: UP036
-    folders = [os.environ.get("PATH", ""), "/opt/homebrew/bin", "/usr/local/bin"]
+    folders = [*os.environ.get("PATH", "").split(os.pathsep), "/opt/homebrew/bin", "/usr/local/bin"]
+    # A relative or empty entry could run a file from the checkout Pullman is started in.
+    folders = [folder for folder in folders if os.path.isabs(folder)]
     names = ["python3.%d" % minor for minor in range(30, 10, -1)]  # noqa: UP031
     found = [shutil.which(name, path=os.pathsep.join(folders)) for name in names]
     newer = next(filter(None, found), None)
