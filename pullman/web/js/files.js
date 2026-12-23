@@ -417,17 +417,18 @@ document.addEventListener("copy", ev => {
 let PRESSING = false; // the primary button is down, so a selection that starts now is a drag or a click
 
 document.addEventListener("pointerdown", ev => {
-  if (ev.button) return;
-  PRESSING = true;
+  if (!ev.button) PRESSING = true;
   // Shift extends the selection, which stays on the side where it began.
   if (ev.shiftKey) return;
   const quoted = ev.target.closest(".pvexcerpt");
   const code = quoted || (ev.target.closest(".pvdiff") && !ev.target.closest(".pvtrow"));
-  if (code) document.documentElement.dataset.diffSide = quoted ? "quote" : diffSide(ev.target);
-  else delete document.documentElement.dataset.diffSide;
+  const side = code && (quoted ? "quote" : diffSide(ev.target)), page = document.documentElement.dataset;
+  // A right click never narrows the selection, so what Select All took stays whole for Copy.
+  if (code && (!ev.button || side === page.diffSide)) page.diffSide = side;
+  else delete page.diffSide;
 });
 for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, () => { PRESSING = false; });
-// Select All and a right click may select anything, whatever was clicked before.
+// Select All may select anything, whatever was clicked before.
 document.addEventListener("selectstart", () => {
   if (!PRESSING) delete document.documentElement.dataset.diffSide;
 });

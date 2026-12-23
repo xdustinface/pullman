@@ -984,15 +984,19 @@ const apart = [touched[0], touched[2]].map(cell => Object.assign(part(cell, cell
   { commonAncestorContainer: table, intersectsNode: c => c === cell }));
 console.log("lines apart", selectedCode({ rangeCount: 2, getRangeAt: i => apart[i], anchorNode: touched[2], anchorOffset: 0 }).map(c => c.name).join());
 const fire = (type, ev = {}) => document.listeners[type].forEach(f => f(ev));
-const selectsAfter = (...events) => {
+const sideAfter = (...events) => {
   fire("pointerdown", { button: 0, target: quote });
   for (const [type, ev] of events) fire(type, ev);
-  fire("selectstart");
   return document.documentElement.dataset.diffSide || "all";
 };
-const up = ["pointerup"], stop = ["pointercancel"], right = ["pointerdown", { button: 2 }], shift = ["pointerdown", { button: 0, shiftKey: true }];
+const all = ["selectstart"], selectsAfter = (...events) => sideAfter(...events, all);
+const right = target => ["pointerdown", { button: 2, target }];
+const up = ["pointerup"], stop = ["pointercancel"], shift = ["pointerdown", { button: 0, shiftKey: true }];
 console.log("selection started by a press", selectsAfter(), "a shift press", selectsAfter(up, shift),
-  "after a click", selectsAfter(up), "a cancelled press", selectsAfter(stop), "a right click", selectsAfter(up, right));
+  "after a click", selectsAfter(up), "a cancelled press", selectsAfter(stop));
+// Browsers fire no `selectstart` for a right click on text that cannot be selected.
+console.log("right click outside code", sideAfter(up, right(note)), "on the clicked code", sideAfter(up, right(quote)),
+  "on code after Select All", sideAfter(up, all, right(quote)));
 document.createRange = () => ({ setStart() {}, setEnd() {}, cloneContents: () => ({ querySelectorAll: () => [], textContent: "+one\n" }) });
 console.log("crlf", JSON.stringify(selectedLine({ childNodes: [], closest: () => null, contains: () => false }, [{ intersectsNode: () => true }])));
 const rows = parsePatch("@@ -1,2 +1,3 @@\n one\n-two\n+TWO\n+");
@@ -1016,7 +1020,8 @@ starts after a line "\ntwo\nthree"
 split selection a-d from a and a-d from d
 quoted lines into a comment 1 and back 0
 lines apart a,c
-selection started by a press quote a shift press quote after a click all a cancelled press all a right click all
+selection started by a press quote a shift press quote after a click all a cancelled press all
+right click outside code all on the clicked code quote on code after Select All all
 crlf {"text":"+one","changed":false,"from":0,"to":4}
 cells [" one","-two","+TWO","+"]
 excerpt [" one","+TWO","+"] blank line held open true'
