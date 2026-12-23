@@ -891,8 +891,10 @@ class CodexDriver(Emitter):
 
         A Codex version without these requests counts as running none.
         """
+        with self._meta_lock:
+            threads = [self._thread(), *list(self._children), *self._running]
         running, failed = False, None
-        for thread in self.command_threads():
+        for thread in dict.fromkeys(threads):
             if thread in self._commandless:
                 continue
             key = (thread, "commands")
@@ -1142,35 +1144,14 @@ class CodexDriver(Emitter):
                 return
             time.sleep(UNLOAD_POLL)
 
-    def command_threads(self) -> list[str]:
-        """Returns the conversation's thread and those of its subagents, the ended ones too.
+    def background_commands(self) -> int:
+        """Returns how many commands the conversation left running, which end with its process."""
+        return len(self._background_terminals())
 
-        Any of them can have left a command running.
-        """
-        with self._meta_lock:
-            threads = [self._thread(), *list(self._children), *self._running]
-        return list(dict.fromkeys(threads))
-
-    def background_commands(self, thread: str | None = None) -> int:
-        """Returns how many commands a thread left running, which end with its process.
-
-        That is the main thread unless `thread` names another, such as a subagent's. A thread
-        that is gone counts as running none. Raises when the Codex version does not know the
-        request.
-        """
-        try:
-            return len(self._background_terminals(thread=thread))
-        except AgentError as exc:
-            if any(word in str(exc) for word in THREAD_GONE):
-                return 0
-            raise
-
-    def _background_terminals(
-        self, deadline: float | None = None, thread: str | None = None
-    ) -> list[dict]:
+    def _background_terminals(self, deadline: float | None = None) -> list[dict]:
         if deadline is None:
             deadline = time.monotonic() + self.timeout
-        params = {"threadId": thread or self._thread(), "limit": TASK_PAGE}
+        params = {"threadId": self._thread(), "limit": TASK_PAGE}
         commands = []
         items: set[str] = set()
         processes: set[str] = set()

@@ -555,13 +555,12 @@ def _home(server, name: str) -> Path | None:
 def left_running(driver) -> bool:
     """Whether a Codex driver session at rest left commands running, which a move would end.
 
-    Its subagents count too. Also true when Codex does not say, since a build would be lost
-    without a word.
+    Also when Codex does not say, since a build would be lost without a word.
     """
     if driver.state() in BUSY_STATES:
         return False
     try:
-        return any(driver.background_commands(thread) for thread in driver.command_threads())
+        return driver.background_commands() > 0
     except AgentError:
         return True
 

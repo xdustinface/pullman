@@ -9,7 +9,6 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from pullman import pause, state
 from pullman.codex_driver import AgentError, CodexDriver
-from pullman.account_mover import left_running
 from pullman.drivers import Drivers
 import threading
 from pullman.actions.common import ActionError
@@ -139,18 +138,17 @@ assert not child.interrupt_children(set()) and not child._running
 
 # Commands left running are cleaned once per pause, and an empty list is not read again until
 # Codex reports something from the thread.
-child.thread, child.timeout = "main", 1
+child.thread = "main"
 child._children, child._running = {"sub":("call","turn")}, {"gone":{}}
 left = {"main":1, "sub":1}
 refusals = {}
-def terminals(method, params, deadline=None):
+def terminals(method, params):
     calls.append((method.rpartition("/")[2],params["threadId"]))
     if calls[-1][0] in refusals:
         raise AgentError(refusals[calls[-1][0]])
     if params["threadId"] == "gone":
         raise AgentError("thread not found: gone")
-    row = {"itemId":"item", "processId":"1", "command":"make"}
-    return {"data":[row] * left[params["threadId"]]}
+    return {"data":[{}] * left[params["threadId"]]}
 child._request = terminals
 stopping, calls = set(), []
 assert child.stop_commands(stopping) and child.stop_commands(stopping)
@@ -170,9 +168,7 @@ child._remember("sub", "turn", {})
 calls.clear()
 assert child.stop_commands(stopping) and calls == [("list","main"),("list","sub"),("clean","sub")], calls
 # A failed read is reported and tried again. A Codex without a request does not hold the pause.
-child._state = "idle"
 refusals["list"] = "timed out"
-assert left_running(child)
 for _ in range(2):
     try:
         child.stop_commands(stopping)
@@ -184,13 +180,6 @@ for method in ("list","clean"):
     refusals = {method:"Invalid request: unknown variant"}
     child._commandless.discard("main")
     assert not child.stop_commands(set())
-    assert left_running(child)
-refusals = {}
-# A subagent's command counts, and a thread that is gone runs nothing.
-left.update(main=0,sub=1)
-assert child.background_commands("sub") == 1 and left_running(child)
-left.update(main=0,sub=0)
-assert "gone" in child._running and not left_running(child)
 
 a, b = Agent(), Agent()
 b.status = "waiting_approval"

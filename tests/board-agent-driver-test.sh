@@ -3462,7 +3462,7 @@ for below, want in (([], []), ([{"pid": 22, "ppid": 21, "command": "cargo build"
         raise SystemExit("a Codex terminal running " + repr(below) + " reads as " + repr(check(now, "codex")))
 httpd.drivers.root = lambda session: None
 for count, want in ((0, []), (1, ["codex"])):
-    httpd.drivers.add("codex", types.SimpleNamespace(agent="codex", session="codex", listener=None, state=lambda: "idle", command_threads=lambda: ["main"], background_commands=lambda thread: count))
+    httpd.drivers.add("codex", types.SimpleNamespace(agent="codex", session="codex", listener=None, state=lambda: "idle", background_commands=lambda: count))
     httpd.background_checked_at = 0.0
     if check(now, "codex", driven={"codex": ("idle", 3600.0)}) != want:
         raise SystemExit("a Codex session with " + str(count) + " commands left running does not read as " + repr(want))
