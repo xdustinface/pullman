@@ -24,8 +24,8 @@
   <!-- The repos as tabs, shown only when one host serves every repo (`sysbar.js`). -->
   <div class="sysbar" id="sysbar" hidden>
     <nav class="repotabs" id="repo-segs" role="tablist" aria-label="Repos"></nav>
-    <button class="popbtn reposbtn" id="repos-btn" aria-haspopup="menu" aria-expanded="false"
-      aria-controls="repo-menu" aria-label="Repos on the bar"><span class="hid" id="repos-hidden" hidden></span><svg
+    <button class="popbtn reposbtn" id="repos-btn" aria-haspopup="dialog" aria-expanded="false"
+      aria-controls="repo-menu" aria-label="Open or add a repo"><span class="hid" id="repos-hidden" hidden></span><svg
       viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path
       d="M4 6.5l4 4 4-4"/></svg></button>
     <span class="sp"></span>
@@ -151,6 +151,28 @@
     </div>
   </div>
 
+  <!-- A repo to add under a host: which one, where it goes, and whether it keeps a tab. -->
+  <div class="composedim" id="addrepo" hidden>
+    <div class="composecard addrepo" role="dialog" aria-modal="true" aria-labelledby="addrepo-head">
+      <div class="composehead" id="addrepo-head">Add a repo</div>
+      <div class="xbox">
+        <label class="xfind"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path
+          d="M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9ZM10.5 10.5l3 3"/></svg><input id="addrepo-find"
+          placeholder="Find a repo on GitHub or this computer" aria-label="Find a repo on GitHub or this computer" autocomplete="off" spellcheck="false"></label>
+        <div class="xlist" id="addrepo-list"></div>
+        <div class="xproblem" id="addrepo-problem" role="alert" hidden><span id="addrepo-why"></span><button class="rbtn tiny" id="addrepo-again">Try again</button></div>
+      </div>
+      <div class="composeacts composefoot">
+        <span class="composehint" id="addrepo-hint">Paste owner/name, a GitHub link or a folder to add one that is not listed.</span>
+        <label class="xwhere" id="addrepo-where" hidden><span id="addrepo-says"></span><input class="askinput mono" id="addrepo-path" aria-label="Folder" autocomplete="off" spellcheck="false"></label>
+        <span class="sp"></span>
+        <label class="xkeep" id="addrepo-keep" hidden><input type="checkbox" id="addrepo-bar" checked> Keep on the bar</label>
+        <button class="rbtn" id="addrepo-cancel">Cancel</button>
+        <button class="rbtn go" id="addrepo-go" disabled>Add repo</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Recently deleted work. -->
   <div class="composedim" id="trashdim" hidden>
     <div class="composecard wide" role="dialog" aria-modal="true" aria-label="Recently deleted">
@@ -237,7 +259,7 @@
   <div class="ipop" id="issue-menu" role="menu" hidden></div>
   <div class="ipop" id="work-menu" role="menu" hidden></div>
   <!-- Which repos the system bar shows. -->
-  <div class="ipop" id="repo-menu" role="menu" hidden></div>
+  <div class="ipop repomenu" id="repo-menu" role="dialog" aria-label="Repos" hidden></div>
   <!-- The "⋯" menu of a comment, review or description. -->
   <div class="ipop" id="text-menu" role="menu" hidden></div>
   <!-- The "⋯" menu of a file in the Artifacts panel. -->
@@ -524,6 +546,7 @@
 <script src="js/pulls.js"></script>
 <script src="js/render.js"></script>
 <script src="js/sysbar.js"></script>
+<script src="js/addrepo.js"></script>
 <script src="js/pause.js"></script>
 <script src="js/statusbar.js"></script>
 <script src="js/boot.js"></script>

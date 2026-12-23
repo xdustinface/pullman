@@ -39,7 +39,7 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
 (async () => {
   STATE = makeFixture(false);
   // The stand-in DOM starts every element shown, so the views Settings sits among are shut.
-  for (const id of ["panel-machine", "issuedlg", "compose", "catdim", "reviewdim", "trashdim", "palette", "runner", "issueview", "prview", "settings"]) el(id).hidden = true;
+  for (const id of ["panel-machine", "issuedlg", "compose", "catdim", "reviewdim", "addrepo", "trashdim", "palette", "runner", "issueview", "prview", "settings"]) el(id).hidden = true;
 
   // -- the keymap ------------------------------------------------------------
   check("a shortcut is shown in the platform's own marks",
@@ -188,7 +188,7 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   rebind("ask", "ctrl+r");
   check("a terminal key unfolds why", SETTINGS_FOLD && SETTINGS_FOLD.conflict.kind === "terminal"
     && pane().includes("goes to the terminal"), SETTINGS_FOLD);
-  check("Escape leaves the fold to a sheet open over Settings", ["compose", "catdim", "issuedlg"].every(id => {
+  check("Escape leaves the fold to a sheet open over Settings", ["compose", "catdim", "addrepo", "issuedlg"].every(id => {
     el(id).hidden = false;
     const left = !settingsEscape() && SETTINGS_FOLD;
     el(id).hidden = true;

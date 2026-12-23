@@ -888,6 +888,16 @@ button { font: inherit; color: inherit; }
 .repotabs .seg .away { font-size: 11px; color: var(--faint); }
 /* The key that shows the tab, always in sight and quiet, as Ghostty prints it. */
 .repotabs .seg .kcap { font: 400 11px var(--ui); color: var(--faint); letter-spacing: .03em; }
+/* A tab that is there only for now, until it is pinned or closed. */
+.repotabs .seg.fornow { padding-right: 4px; gap: 7px; box-shadow: none; outline: 1px dashed color-mix(in srgb, var(--mut) 65%, transparent); outline-offset: -1px; }
+.repotabs .seg.fornow:focus-visible { outline: 2px solid var(--accent); }
+.repotabs .seg.fornow :is(.org, .nm) { font-style: italic; }
+.repotabs .seg .tb { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: var(--mut); cursor: pointer; }
+.repotabs .seg .tb + .tb { margin-left: -5px; }
+.repotabs .seg .tb:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
+.repotabs .seg .tb svg { width: 13px; height: 13px; }
+.repotabs .seg.adding { cursor: default; color: var(--mut); }
 .repotabs .seg .pop, .popbtn { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0;
   border: 0; border-radius: 7px; background: none; color: var(--mut); cursor: pointer; }
 .repotabs .seg .pop { width: 24px; height: 24px; border-radius: 6px; }
@@ -895,6 +905,27 @@ button { font: inherit; color: inherit; }
 .repotabs .seg .pop svg, .popbtn svg { width: 14px; height: 14px; display: block; }
 .reposbtn { grid-auto-flow: column; gap: 4px; width: auto; min-width: 28px; padding: 0 6px; margin-left: 4px; }
 .reposbtn .hid { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+/* The menu of every repo: a click on a row opens it, and its pin keeps it on the bar. */
+.ipop.repomenu { min-width: 300px; max-height: calc(100vh - 100px); }
+.xrow { display: flex; align-items: center; gap: 2px; min-height: 34px; border-radius: var(--r-sm); color: var(--ink2); font: 13px var(--ui); }
+.xrow:hover { background: var(--surf3); }
+:is(.ipop.repomenu, .addrepo) button.xgo { flex: 1; display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; min-height: 34px; box-sizing: border-box; padding: 4px 9px;
+  border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.xgo:focus-visible, .ptog:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.xgo > svg, .ptog svg { width: 14px; height: 14px; flex: none; color: var(--mut); }
+.xgo .sp { flex: 1; }
+.xpn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xpn .org { font-weight: 400; color: var(--faint); }
+.xpn .nm { font-weight: 550; color: var(--ink); }
+.xrow.here .nm { font-weight: 650; color: var(--accent); }
+.xst { font-size: 11.5px; font-weight: 400; color: var(--faint); }
+.xcnt { box-sizing: border-box; min-width: 18px; padding: 0 6px; border-radius: 999px; text-align: center; font: 600 11px/18px var(--ui); }
+.xcnt.warn { background: var(--warn-wash); color: var(--warn); }
+.xcnt.ok { background: var(--ok-wash); color: var(--ok); }
+.ipop.repomenu button.ptog { flex: none; justify-content: center; width: 26px; height: 26px; margin-right: 6px; padding: 0; border-radius: 6px; }
+.ipop.repomenu button.ptog:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.ptog svg { opacity: .55; }
+.ptog[aria-pressed="true"] svg { color: var(--accent); fill: color-mix(in srgb, var(--accent) 35%, transparent); opacity: 1; }
 /* Pause shares an inactive tab's shortcut slot so revealing it never moves another tab. */
 #pause-controls { display: flex; gap: 6px; margin-inline: 6px; }
 #pause-controls:empty { display: none; }
@@ -1237,6 +1268,26 @@ pre.picfile.sheet { font: calc(12.5px * var(--code-size-scale, 1))/1.6 var(--mon
 .askcard .rbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Wider than the compose dialog, so a prompt row is not truncated. */
 .composecard.wide { width: min(760px, 100%); }
+.composecard.addrepo { width: min(740px, 100%); }
+.xbox { overflow: hidden; border: 1px solid var(--line2); border-radius: var(--r); background: var(--surf); }
+.xfind { display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 11px; border-bottom: 1px solid var(--line); color: var(--mut); }
+.xfind svg { flex: none; width: 14px; height: 14px; }
+.xfind input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 13.5px var(--ui); }
+.xlist { height: 340px; max-height: 44vh; padding: 4px; overflow: auto; scrollbar-width: thin; }
+.xlist small { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+.xlist small.when { min-width: 26px; text-align: right; }
+.xlist .xgo[aria-pressed="true"] { background: var(--accent-wash); }
+.xlist .lock { display: inline-flex; }
+.xlist .lock svg { width: 12px; height: 12px; color: var(--faint); }
+.xlist .empty { padding: 14px 10px; }
+.xproblem { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 11px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--bad); }
+.xwhere { display: flex; align-items: center; flex: 100 1 0; gap: 10px; min-width: 0; font-size: 12.5px; color: var(--mut); white-space: nowrap; }
+.xwhere .bad { color: var(--bad); white-space: normal; }
+.xwhere .askinput { flex: 1 1 200px; min-width: 150px; max-width: 280px; padding: 6px 10px; font-size: 12px; }
+.xkeep { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink2); white-space: nowrap; }
+.xkeep input { accent-color: var(--accent); }
+/* A rule of the row's own sets `display`, which would show it while hidden. */
+:is(.xwhere, .xkeep, .xproblem)[hidden] { display: none; }
 .trashlist { display: grid; gap: 6px; max-height: min(58vh, 520px); overflow-y: auto;
   padding-right: 4px; }
 .trashrow { display: flex; align-items: center; gap: 10px; padding: 9px 11px;
@@ -3123,6 +3174,11 @@ div.agworkh:hover { background: none; }
 .srow .ctl .detail { font-size: 11px; color: var(--mut); }
 .srow .meta { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; font-size: 11px; color: var(--faint); }
 .srow .meta .grow { flex: 1; }
+.prepo .lbl { display: flex; align-items: center; gap: 7px; }
+.prepo .ctl { gap: 16px; }
+.paddbar { margin-bottom: 14px; }
+.paddbar .btn { display: inline-flex; align-items: center; gap: 7px; }
+.paddbar svg { width: 14px; height: 14px; }
 .srow.off .lbl { color: var(--mut); }
 .srow .rbtn:disabled { opacity: .45; cursor: default; }
 

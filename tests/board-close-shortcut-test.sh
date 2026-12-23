@@ -25,7 +25,7 @@ grep -qF 'pvback' "$HTML" "$PKG/web/board.css" &&
 
 if have node "the close chain cannot be driven"; then
   OUT=$(page_js - 2>&1 <<'JS'
-const views = ["panel-machine", "issuedlg", "compose", "catdim", "reviewdim", "trashdim", "palette", "settings", "runner", "issueview", "prview"];
+const views = ["panel-machine", "issuedlg", "compose", "catdim", "reviewdim", "addrepo", "trashdim", "palette", "settings", "runner", "issueview", "prview"];
 const shut = () => views.forEach(id => { el(id).hidden = true; });
 const closed = [];
 closePalette = () => closed.push("palette");

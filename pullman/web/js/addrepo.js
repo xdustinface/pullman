@@ -1,0 +1,267 @@
+"use strict";
+
+// ---------------------------------------------------------------------------
+// Adding a repo under a host: the dialog that picks one, the tab that shows how far it got,
+// and the Repos page of Settings. The board on screen checks the repo out and starts its
+// board, and says how far it got in its snapshot, which every repo's page reads.
+// ---------------------------------------------------------------------------
+
+const OFFER_POLL_MS = 1000;
+const PLACE_DELAY_MS = 300;
+const FOLDER_SVG = BAR_ICON("M2 4.5c0-.6.4-1 1-1h3.2l1.4 1.5H13c.6 0 1 .4 1 1V12c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1z");
+const PRIVATE_MARK = `<span class="lock" title="Private">${BAR_ICON("M4 7.5h8V13H4zM5.7 7.5V5.3a2.3 2.3 0 0 1 4.6 0v2.2")}</span>`;
+
+// What the board offers to add, as `GET /api/repos` has it, or null before its first answer.
+let ADD_OFFER = null;
+let ADD_ERROR = "";
+// The picked repo and its folder, as `{ repo, path, new }`, or null.
+let ADD_PICK = null;
+let ADD_TIMER = 0;
+let PLACE_TIMER = 0;
+// The repos seen on their way in, so the page says so once they are there.
+const ADDING_SEEN = new Set();
+
+/* ---- the repos on their way in ---- */
+
+/* Every repo being added or added lately, by the board of any repo this page reads. */
+function repoAdds() {
+  return [STATE, ...[...REPO_READS.values()].map(read => read.state)].flatMap(state => (state && state.adding) || []);
+}
+
+const underWay = one => one.step === "cloning" || one.step === "starting";
+const addingWord = one => (one.step === "starting" ? "starting…" : one.new ? "checking out…" : "setting up…");
+const beingAdded = name => repoAdds().some(one => one.name === name && underWay(one));
+const boardOfRepo = repo => HOST_BOARDS.find(b => sameName(repoSlug(b), repo));
+
+/* A tab for each repo on its way in, until its board has one of its own. */
+function addingTabs() {
+  return repoAdds().filter(one => underWay(one) && !boardOfRepo(one.repo))
+    .map(one => `<span class="seg adding" role="tab" aria-selected="false" aria-busy="true"><span class="id">${repoIdent({ name: one.repo, repo: one.repo })}</span>`
+      + `<span class="sw">${addingWord(one)}</span></span>`).join("");
+}
+
+/* Says once that a repo is there, or why it is not. */
+function noteAdding() {
+  for (const one of repoAdds()) {
+    if (underWay(one)) { ADDING_SEEN.add(one.repo); continue; }
+    if (!ADDING_SEEN.delete(one.repo)) continue;
+    if (one.step === "failed") toast(`${one.repo} could not be added: ${one.error}`, () => openAddRepo(one.repo), true, "Try again");
+    else readBoards().then(() => toast(`${one.repo} is ready`, () => openRepo(one.name), false, "Open"));
+  }
+}
+
+/* ---- the dialog ---- */
+
+async function askRepos(payload) {
+  const res = await fetch(`${API}repos`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.ok) throw new Error(body.error || `that did not work (${res.status})`);
+  return body;
+}
+
+function openAddRepo(repo = "") {
+  ADD_PICK = null;
+  ADD_ERROR = "";
+  el("addrepo-find").value = repo;
+  el("addrepo-bar").checked = true;
+  el("addrepo").hidden = false;
+  drawAddRepo();
+  el("addrepo-find").focus();
+  readOffer().then(() => { if (repo && !ADD_PICK) pickRepo(repo); });
+}
+
+function closeAddRepo() {
+  clearTimeout(ADD_TIMER);
+  clearTimeout(PLACE_TIMER);
+  el("addrepo").hidden = true;
+}
+
+const offerWaits = () => !ADD_OFFER || !ADD_OFFER.looked || ADD_OFFER.github.state === "loading"
+  || (ADD_OFFER.github.state === "ok" && ADD_OFFER.repos.state === "loading");
+
+/* Reads what can be added, again and again while the board still looks. */
+async function readOffer() {
+  clearTimeout(ADD_TIMER);
+  if (FIXTURE) ADD_OFFER = FIXTURE_STATE.repo_offer;
+  else {
+    try {
+      const res = await fetchWithin(`${API}repos`, { cache: "no-store" }, POLL_TIMEOUT_MS);
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || `the board answered ${res.status}`);
+      ADD_OFFER = body;
+      ADD_ERROR = "";
+    } catch (err) {
+      ADD_ERROR = err.message || String(err);
+    }
+  }
+  if (el("addrepo").hidden) return;
+  drawAddRepo();
+  if (!ADD_ERROR && offerWaits()) ADD_TIMER = setTimeout(readOffer, OFFER_POLL_MS);
+}
+
+/* What the field names: a `repo` as owner/name or a GitHub link, a `folder`, or the `words` to find. */
+function typedRepo() {
+  const text = el("addrepo-find").value.trim();
+  if (/^[~/]/.test(text)) return { folder: text };
+  const repo = text.replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+\/[\w.-]+).*$/i, "$1").replace(/\.git$/, "");
+  return { words: repo.toLowerCase(), repo: /^[\w-]+\/[\w.-]+$/.test(repo) ? repo : "" };
+}
+
+function addRow(r) {
+  const on = ADD_PICK && sameName(ADD_PICK.repo, r.repo), [org, name] = r.repo.split("/");
+  return `<button class="xrow xgo" data-add-pick="${esc(r.repo)}" aria-pressed="${Boolean(on)}">`
+    + `<span class="xpn"><span class="org">${esc(org)}/</span><span class="nm">${esc(name)}</span></span>${r.private ? PRIVATE_MARK : ""}<span class="sp"></span>`
+    + `<small class="mono">${esc(r.at[0] || "")}</small><small class="when">${r.pushed_at ? issueAge(Date.parse(r.pushed_at) / 1000) : ""}</small></button>`;
+}
+
+function addListHTML() {
+  const { folder, repo, words } = typedRepo();
+  if (folder) return `<button class="xrow xgo" data-add-folder="${esc(folder)}">${FOLDER_SVG}<span class="xpn">Use the checkout in <b>${esc(folder)}</b></span></button>`;
+  const known = r => boardOfRepo(r) || repoAdds().some(one => underWay(one) && sameName(one.repo, r));
+  const all = ADD_OFFER ? ADD_OFFER.repos.list : [];
+  const list = all.filter(r => !known(r.repo) && r.repo.toLowerCase().includes(words));
+  const group = (title, rows) => (rows.length ? `<div class="ipop-h">${title}</div>${rows.map(addRow).join("")}` : "");
+  const unlisted = repo && !known(repo) && !all.some(r => sameName(r.repo, repo));
+  const rows = group("On this computer", list.filter(r => r.at.length).sort((a, b) => b.sessions - a.sessions))
+    + group("On GitHub", list.filter(r => !r.at.length))
+    + group("By its name", unlisted ? [{ repo, at: [] }] : []);
+  if (rows) return rows + (offerWaits() ? waitBlock("Reading your repos") : "");
+  if (ADD_ERROR) return "";
+  if (repo && known(repo)) return `<div class="empty">${esc(repo)} is in Pullman already.</div>`;
+  return offerWaits() ? waitBlock("Reading your repos")
+    : `<div class="empty">${words ? "No repo matches. Type a full owner/name to add any repo you can read." : "Every repo GitHub lists is in Pullman already."}</div>`;
+}
+
+/* Why the list may lack repos, or "". */
+function offerProblem() {
+  if (ADD_ERROR || !ADD_OFFER) return ADD_ERROR;
+  const { github, repos } = ADD_OFFER;
+  if (github.state === "missing") return "GitHub's repos are not listed, since its command line tool gh is not installed.";
+  if (github.state === "out") return "GitHub's repos are not listed, since gh is not signed in. Run gh auth login in a terminal.";
+  const why = github.error || repos.error;
+  return why ? `GitHub's repos could not be listed: ${why}` : "";
+}
+
+function drawAddRepo() {
+  if (el("addrepo").hidden) return;
+  patchHTML(el("addrepo-list"), addListHTML());
+  const problem = offerProblem(), pick = ADD_PICK;
+  el("addrepo-problem").hidden = !problem;
+  el("addrepo-why").textContent = problem;
+  el("addrepo-where").hidden = el("addrepo-keep").hidden = !pick;
+  el("addrepo-hint").hidden = Boolean(pick);
+  el("addrepo-go").disabled = !pick;
+  if (pick) sayWhere(pick.new ? "Gets checked out to" : "Already here, and stays as it is");
+}
+
+function sayWhere(words, bad = false) {
+  el("addrepo-says").textContent = words;
+  el("addrepo-says").className = bad ? "bad" : "";
+}
+
+function takePick(pick) {
+  ADD_PICK = pick;
+  el("addrepo-path").value = pick.path;
+  drawAddRepo();
+}
+
+function pickRepo(repo) {
+  const row = ADD_OFFER && ADD_OFFER.repos.list.find(r => sameName(r.repo, repo));
+  const at = row && row.at[0];
+  takePick({ repo, path: at || `${(ADD_OFFER && ADD_OFFER.base) || "~"}/${repo.split("/")[1]}`, new: !at });
+}
+
+/* Reads which repo is checked out in the folder the field names, and picks it. */
+async function pickFolder(path) {
+  try {
+    const { repo, path: at } = await askRepos({ op: "place", path });
+    takePick({ repo, path: at, new: false });
+  } catch (err) {
+    toast(err.message, null, true);
+  }
+}
+
+/* Asks what a changed folder would mean, once the typing pauses. */
+function placeSoon() {
+  clearTimeout(PLACE_TIMER);
+  const pick = ADD_PICK, path = el("addrepo-path").value.trim();
+  if (!pick) return;
+  pick.path = path;
+  if (FIXTURE) return;
+  PLACE_TIMER = setTimeout(async () => {
+    try {
+      const at = await askRepos({ op: "place", repo: pick.repo, path });
+      if (ADD_PICK !== pick || pick.path !== path) return;
+      pick.new = at.new;
+      drawAddRepo();
+    } catch (err) {
+      if (ADD_PICK === pick && pick.path === path) sayWhere(err.message, true);
+    }
+  }, PLACE_DELAY_MS);
+}
+
+async function addPicked() {
+  const pick = ADD_PICK;
+  if (!pick || el("addrepo-go").disabled) return;
+  if (FIXTURE) { closeAddRepo(); toast("Fixture, so nothing ran."); return; }
+  el("addrepo-go").disabled = true;
+  try {
+    await askRepos({ op: "add", repo: pick.repo, path: pick.path, on_bar: el("addrepo-bar").checked });
+    ADDING_SEEN.add(pick.repo);
+    closeAddRepo();
+    poll();
+  } catch (err) {
+    toast(err.message, null, true);
+    drawAddRepo();
+  }
+}
+
+async function refreshOffer() {
+  try {
+    if (!FIXTURE) await askRepos({ op: "refresh" });
+  } catch (err) {
+    ADD_ERROR = err.message;
+  }
+  readOffer();
+}
+
+el("addrepo").addEventListener("click", ev => {
+  const row = ev.target.closest("[data-add-pick]"), folder = ev.target.closest("[data-add-folder]");
+  if (row) pickRepo(row.dataset.addPick);
+  else if (folder) pickFolder(folder.dataset.addFolder);
+  else if (ev.target.closest("#addrepo-go")) addPicked();
+  else if (ev.target.closest("#addrepo-again")) refreshOffer();
+  else if (ev.target === el("addrepo") || ev.target.closest("#addrepo-cancel")) closeAddRepo();
+});
+el("addrepo-find").addEventListener("input", () => { ADD_PICK = null; drawAddRepo(); });
+el("addrepo-path").addEventListener("input", placeSoon);
+for (const field of ["addrepo-find", "addrepo-path"]) {
+  el(field).addEventListener("keydown", ev => {
+    if (ev.key !== "Enter" || ev.isComposing) return;
+    ev.preventDefault();
+    if (ADD_PICK) addPicked();
+    else el("addrepo-list").querySelector("button")?.click();
+  });
+}
+
+/* ---- Settings, Repos ---- */
+
+function reposPane() {
+  const row = board => {
+    const name = esc(board.name), here = board.name === HOSTED.name;
+    const pick = (on, label) => `<button class="rtab" role="radio" data-on-bar="${on}" data-name="${name}" aria-checked="${on === !board.hidden}" aria-selected="${on === !board.hidden}">${label}</button>`;
+    return `<div class="srow prepo"><div><div class="lbl"><span class="xpn">${repoIdent(board)}</span>${repoMarks(board)}</div><div class="help mono">${esc(board.root || "")}</div></div>`
+      + `<div class="ctl">${here ? `<span class="detail">open now</span>` : `<button class="linkbtn" data-repo-open="${name}">Open</button>`}`
+      + `<div class="choices" role="radiogroup" aria-label="${name} on the bar">${pick(true, "On the bar")}${pick(false, "Off")}</div></div></div>`;
+  };
+  return `<div class="paddbar"><button class="btn primary" data-addrepo>${PLUS_SVG}Add a repo</button></div><div class="rows">${knownRepos().map(row).join("")}</div>`;
+}
+
+el("settings-pane").addEventListener("click", ev => {
+  const open = ev.target.closest("[data-repo-open]"), bar = ev.target.closest("[data-on-bar]");
+  if (ev.target.closest("[data-addrepo]")) openAddRepo();
+  else if (open) openFromList(open.dataset.repoOpen);
+  else if (bar && bar.getAttribute("aria-checked") !== "true") showOnBar(bar.dataset.name, bar.dataset.onBar === "true");
+});
