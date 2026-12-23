@@ -2194,6 +2194,12 @@ m.process_table = lambda: None
 blind = advance(handler.server, Engine(), live, facts, waiting)
 print('blind', sorted(m.pending()['sessions']), blind['waiting'].get('rocket-pr-3'))
 m.process_table = lambda: rows
+# A subagent runs inside the agent, so only its transcript shows it.
+m.process_table = lambda: [r for r in rows if 'cargo' not in r['command']]
+account_mover.subagents_wrote = lambda name: name == 'rocket-pr-3'
+delegating = advance(handler.server, Engine(), live, facts, waiting)
+print('delegating', sorted(m.pending()['sessions']), delegating['waiting'].get('rocket-pr-3'))
+m.process_table = lambda: rows
 class Rootless:
     def launched(self, name): return (Path('$WORK'), None)
 rootless = advance(handler.server, Rootless(), live, facts, waiting)
@@ -2207,6 +2213,8 @@ expect "moved [('rocket-pr-1', 'claude --model opus --resume x')] ['rocket-pr-1'
 	"the restart runs off the request thread and is recorded once it lands"
 expect "next ['rocket-pr-1', 'rocket-pr-2'] ['rocket-pr-3']" \
 	"the next poll moves the next one, and the busy session is still owed its move"
+expect "delegating ['rocket-pr-3'] it is still running something in the background" \
+	"a session at its prompt whose subagent still writes is held too"
 expect "blind ['rocket-pr-3'] what is running in it could not be read" \
 	"a process table that could not be read settles nothing and says why"
 expect "rootless ['rocket-pr-3'] what is running in it could not be read" \
@@ -2445,6 +2453,10 @@ workflow._dismissed_path().write_text('{')
 print('no trash', check(), 'rocket-pr-905-converge' in engine.alive)
 workflow._dismissed_path().write_text(kept)
 server.merged_checked_at = 0.0
+merged_cards.subagents_wrote = lambda name: name == 'rocket-pr-905-converge'
+print('merged delegating', check())
+merged_cards.subagents_wrote = lambda name: False
+server.merged_checked_at = 0.0
 print('later', check(), cleaned())
 # 911 rests in one session while the board has yet to rejoin the other.
 drivers.alive.append('rocket-pr-911-converge')
@@ -2473,6 +2485,7 @@ expect "cleaned ['901', '909']" "a card that goes with its sessions has its rebu
 expect "throttled []" "the check does not run again within its interval"
 expect "blind []" "a process table that could not be read ends nothing"
 expect "no trash [] True" "a trash that could not be read ends nothing"
+expect "merged delegating []" "a session at its prompt whose subagent still writes keeps its card"
 expect "later ['rocket-pr-905-converge'] ['901', '909']" "a card at rest long enough is ended on a later check, and a merged card that stays keeps its worktrees"
 expect "rejoining [] True []" "a session the board has yet to rejoin keeps the whole card, and nothing is filed"
 expect "rejoined ['rocket-pr-911-converge', 'rocket-pr-911-review'] [['converge', 'review']]" \

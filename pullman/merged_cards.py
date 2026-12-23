@@ -17,7 +17,7 @@ from .actions import merged_worktrees
 from .actions.accounts import conversation_file, move_conversation
 from .actions.claude import session_agent
 from .actions.common import ActionError
-from .actions.pr_sessions import dismiss_sessions, live_sessions
+from .actions.pr_sessions import dismiss_sessions, live_sessions, subagents_wrote
 from .providers import UnreadableState
 from .providers.worktrees import local_branch
 
@@ -161,7 +161,7 @@ def _at_rest(
         conversation=True,
         tree=True,
         reader=bool(term and term.has_readers),
-        busy_below=busy_below,
+        busy_below=busy_below or subagents_wrote(name),
         turn_open=account_moves.turn_open(transcript, agent) if transcript else None,
         screen=facts[name][2],
         at_rest=since is not None and now - since >= MERGED_REST_SECONDS,

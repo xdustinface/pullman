@@ -33,6 +33,7 @@ from .actions.pr_sessions import (
     reopen,
     resume_launch,
     send_to_driver,
+    subagents_wrote,
 )
 from .agent_driver import BUSY_STATES, AgentError, log_path
 from .conversations import WORK_QUIET_SECONDS
@@ -137,8 +138,9 @@ def advance_account_move(
                 command = running and running["command"]
             # Claude's subagents and workflows run inside its process. A usage limit stops those
             # of a session it cut off.
-            if driver is not None and name not in cut_off:
-                busy_below = busy_below or server.drivers.runs_background(name)
+            if not ended and name not in cut_off:
+                delegated = server.drivers.runs_background if driver else subagents_wrote
+                busy_below = busy_below or delegated(name)
             term = server.terminals.get(name)
             try:
                 found = launched_in and move_conversation(sess, launched_in, repo_root)
