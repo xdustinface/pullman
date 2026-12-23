@@ -875,8 +875,8 @@ def unused_keys(cfg: BoardConfig) -> list[tuple[Path, list[str]]]:
 def _unread(table: dict, known: dict, path: tuple[str, ...] = (), where: str = "") -> list[str]:
     """Each key of `table` that is not in `known`, with its section and the closest known key."""
     names = known.get(path, set())
-    # Nothing past `enabled` was looked up, so the section is switched off.
-    if path and names <= {"enabled"}:
+    # Only `enabled` and the key that names an entry were looked up, so it is switched off.
+    if path and names <= {"enabled", *LIST_KEYS.values()}:
         return []
     found = []
     for key, value in table.items():

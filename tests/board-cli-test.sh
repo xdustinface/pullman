@@ -329,6 +329,33 @@ printf '%s\n' "$out" | contains -E '^on +config +every key is known$' &&
 cp "$CFG" "$CFG.bak"
 cat >>"$CFG" <<'EOF'
 
+[[pools]]
+kind = "slots"
+name = "build"
+dir = "slots"
+total = 2
+enabled = false
+
+[[providers]]
+name = "disk"
+command = ["df"]
+ttl = 9
+enabled = false
+
+[[processes.interactive_apps]]
+name = "Xcode"
+match = ["Xcode.app"]
+enabled = false
+
+[appruns.lanes.phone]
+devices = [{ id = "a", name = "A", virtual = true, enabled = false }]
+EOF
+out="$(cd "$REPO" && pullman doctor 2>&1)"
+printf '%s\n' "$out" | contains -E '^on +config +every key is known$' &&
+    pass "nor has a list whose only entry is switched off" || fail "switched-off entries: $out"
+cp "$CFG.bak" "$CFG"
+cat >>"$CFG" <<'EOF'
+
 [github.reviewbot]
 login = "x"
 
