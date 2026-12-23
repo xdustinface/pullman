@@ -976,10 +976,16 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   check("and keeps it as the draft", composeDraft().text === el("todo-prompt").value, composeDraft());
   await todoAction("close");
   check("canceling keeps Chat open and starts nothing", !log.hidden && posts.length === before, posts);
-  // As after a reload, when only the draft holds the prompt.
-  el("todo-prompt").value = "";
   const asked = [];
   askConfirm = async text => { asked.push(text); return false; };
+  const longer = `${composeDraft().text}\nAdded elsewhere`;
+  localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify({ [repoKey("new")]: { ...composeDraft(), text: longer } }));
+  await ASK_TAB.act("work", { question: "My question", answer: "My answer" });
+  check("the same handoff asks before it replaces the draft another tab made longer", asked.length === 1 && el("compose").hidden
+    && composeDraft().text === longer, [asked, composeDraft()]);
+  asked.length = 0;
+  // As after a reload, when only the draft holds the prompt.
+  el("todo-prompt").value = "";
   await ASK_TAB.act("work", { question: "Another question", answer: "Another answer" });
   check("the handoff asks before it replaces a prompt only the draft holds", asked.length === 1 && el("compose").hidden
     && composeDraft().text.includes("My answer"), [asked, composeDraft()]);

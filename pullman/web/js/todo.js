@@ -560,9 +560,11 @@ function dropSentDraft() {
   COMPOSE_SYNCED = "";
 }
 
-/* The new prompt not sent yet, or "". After a reload only the draft has it. */
+/* The new prompt not sent yet, or "". Box text equal to `COMPOSE_SYNCED` is not newer than the
+   draft, and after a reload the box is empty, so the draft counts in both cases. */
 function unsentPrompt() {
-  return el("todo-prompt").value.trim() || (composeDraft() || { text: "" }).text;
+  const text = el("todo-prompt").value;
+  return (text.trim() && text !== COMPOSE_SYNCED ? text : (composeDraft() || { text: "" }).text).trim();
 }
 
 /* Fills the open sheet with the draft and its picks, unless the box holds a prompt
