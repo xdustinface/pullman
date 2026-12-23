@@ -208,6 +208,13 @@ function closeUpdate() {
   return true;
 }
 
+/* Closes it for the keyboard, whose place in the header is the button. Returns whether it was open. */
+function leaveUpdate() {
+  const open = closeUpdate();
+  if (open) el("updatebtn").focus();
+  return open;
+}
+
 async function restartForUpdate() {
   const { home } = STATE.update;
   UPDATE_ASKED = Date.now();
@@ -226,7 +233,7 @@ async function restartForUpdate() {
 }
 
 el("updatebtn").addEventListener("click", () => { if (!closeUpdate()) openUpdate(); });
-el("update-later").addEventListener("click", () => { closeUpdate(); el("updatebtn").focus(); });
+el("update-later").addEventListener("click", leaveUpdate);
 el("update-restart").addEventListener("click", restartForUpdate);
 document.addEventListener("click", ev => { if (!ev.target.closest("#updatebtn, #update-panel")) closeUpdate(); });
 

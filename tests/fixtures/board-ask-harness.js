@@ -420,11 +420,15 @@ fetch = async (url, opts) => {
   check("an open panel follows its button when the header is drawn again", placed === 1);
   check("what a restart would cut off is named while the panel is open", panel() && !el("update-cuts").hidden
     && el("update-cut-list").innerHTML === "<li>a phone &lt;being&gt; paired</li>");
+  let focused = 0;
+  el("updatebtn").focus = () => { focused++; };
   press("Escape");
-  check("Escape closes it", !panel());
+  check("Escape closes it and gives the focus back to its button", !panel() && focused === 1, focused);
+  press("Escape");
+  check("Escape with no panel open moves no focus", focused === 1, focused);
   el("updatebtn").click();
   el("update-later").click();
-  check("Later closes it, keeps the button and restarts nothing", !panel() && !el("updatebtn").hidden && !sent.length);
+  check("Later closes it, keeps the button and restarts nothing", !panel() && !el("updatebtn").hidden && !sent.length && focused === 2);
   toasts = [];
   el("updatebtn").click();
   el("update-restart").click();
