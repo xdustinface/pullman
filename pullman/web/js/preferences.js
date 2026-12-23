@@ -107,11 +107,16 @@ function appearancePane() {
       <div>${step(-.5, "−")}<output for="size-${key}">${v} px</output>${step(.5, "+")}</div>
       <button class="linkbtn" data-inherit="${key}" title="Reset ${title}" aria-label="Reset ${title}"${key in personalLayers()[PERSONAL_SCOPE] ? "" : " disabled"}>↶</button></div>`;
   }).join("");
-  const fonts = Object.entries(FONT_CHOICES).map(([id, [label, names]]) => settingRow({
-    id, label, meta: [personalReset(id)].filter(Boolean),
-    control: `<select aria-label="${label}" class="rbtn" data-appearance="${id}">${Object.entries(names).map(([k, v]) =>
-      `<option value="${k}"${k === (p[id] || "system") ? " selected" : ""}>${v}</option>`).join("")}</select>`,
-  })).join("");
+  const fonts = Object.entries(FONT_CHOICES).map(([id, [label, names]]) => {
+    // A font picked for all repos is what a repo without its own pick gets, so it has no Default.
+    const inherited = PERSONAL_SCOPE === "repo" && personalLayers().all[id];
+    const options = inherited ? names : { "": "Default", ...names };
+    return settingRow({
+      id, label, meta: [personalReset(id)].filter(Boolean),
+      control: `<select aria-label="${label}" class="rbtn" data-appearance="${id}">${Object.entries(options).map(([k, v]) =>
+        `<option value="${k}"${k === (p[id] || "") ? " selected" : ""}>${v}</option>`).join("")}</select>`,
+    });
+  }).join("");
   const accents = ["day", "night"].map(mode => {
     const id = "accent_" + mode, label = MODE_LABELS[mode] + " accent";
     const colour = p[id] || STATE.project?.accent?.[mode];
@@ -233,10 +238,11 @@ function applyAppearance(p) {
   root.setAttribute("data-labels", p.labels || "github");
   root.setAttribute("data-density", p.density || "roomy");
   for (const key of Object.keys(TEXT_SIZES)) applyTextSize(key, p[key]);
+  const stack = (font, fallback) => (font && font !== "system" ? `${font}, ${fallback}` : font);
   THEME_FONTS = {
-    ui: { humanist: "Optima, Candara, sans-serif", serif: "Georgia, serif", mono: "var(--mono)" }[p.font],
-    mono: p.mono && p.mono !== "system" && p.mono + ", monospace",
-    disp: p.heading && p.heading !== "system" && p.heading + ", var(--ui)",
+    ui: { system: "system", humanist: "Optima, Candara, sans-serif", serif: "Georgia, serif", mono: "var(--mono)" }[p.font],
+    mono: stack(p.mono, "monospace"),
+    disp: stack(p.heading, "var(--ui)"),
   };
   THEME_ACCENTS = { day: p.accent_day, night: p.accent_night };
   applyThemeTokens();
@@ -283,7 +289,7 @@ document.addEventListener("input", ev => {
 document.addEventListener("change", ev => {
   const t = ev.target, key = t.dataset?.appearance, part = t.dataset?.part;
   if (key) {
-    savePersonal({ [key]: t.type === "range" ? Number(t.value) : t.value });
+    savePersonal({ [key]: t.type === "range" ? Number(t.value) : t.value || null });
     if (t.type === "range") el(t.id)?.focus({ preventScroll: true });
   }
   if (part) {

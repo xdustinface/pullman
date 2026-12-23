@@ -376,12 +376,30 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     check(`one step down from the default ${key} makes every surface smaller`, scale > 0 && scale < 1, scale);
     await savePersonal({ [key]: null });
   }
-  const fonts = { ui: "Project Sans" };
+  const fonts = { ui: "Project Sans", mono: "Project Mono", disp: "Project Display" };
   applyThemeTokens({ theme: { day: fonts, night: fonts } });
   await savePersonal({ font: "serif" });
   check("a chosen font wins over the project's", root.style["--ui"] === "Georgia, serif", root.style["--ui"]);
   await savePersonal({ font: null });
   check("and resetting it brings the project's back", root.style["--ui"] === "Project Sans", root.style["--ui"]);
+  const chosenFont = id => new RegExp(`data-appearance="${id}">.*?<option value="([^"]*)" selected>([^<]*)<`).exec(pane())?.slice(1).join();
+  const pickFont = async (id, value) => {
+    for (const fn of document.listeners.change) fn({ target: { type: "select-one", value, dataset: { appearance: id } } });
+    await new Promise(r => setTimeout(r, 0));
+  };
+  for (const [id, token] of [["font", "ui"], ["mono", "mono"], ["heading", "disp"]]) {
+    check(`with no ${id} picked its select shows Default`, chosenFont(id) === ",Default", chosenFont(id));
+    await pickFont(id, "system");
+    check(`picking System as the ${id} clears the project's`,
+      !(`--${token}` in root.style) && chosenFont(id) === "system,System", [root.style[`--${token}`], chosenFont(id)]);
+    await pickFont(id, "");
+    check(`and picking Default brings the project's ${id} back`,
+      root.style[`--${token}`] === fonts[token] && !(id in personalLayers().repo), [root.style[`--${token}`], personalLayers()]);
+  }
+  await savePersonal({ font: "serif" }, "all");
+  check("a repo that inherits a font shows it and offers no Default",
+    chosenFont("font") === "serif,Serif" && !/data-appearance="font"><option value=""/.test(pane()), chosenFont("font"));
+  await savePersonal({ font: null }, "all");
   applyThemeTokens(STATE.project);
   posted.length = 0;
 
