@@ -824,13 +824,20 @@ class CodexDriver(Emitter):
                 turn = params.get("turnId")
                 if params.get("threadId") == self.thread and turn and turn not in self._ended:
                     self._begin(turn)
-                    self.turn = turn
+                    self._take(turn)
                     return
             latest = self._latest_turn(self._thread(), items="notLoaded") or {}
             # The turn can end while the answer is on its way.
             if latest.get("status") == "inProgress" and latest["id"] not in self._ended:
                 self._begin(latest["id"], latest.get("startedAt"))
-                self.turn = latest["id"]
+                self._take(latest["id"])
+
+    def _take(self, turn: str) -> None:
+        """Makes `turn` the running one, unless the reader thread logs its end meanwhile."""
+        self.turn = turn
+        # The reader records an end before it clears `turn`, so one of the two always clears it.
+        if turn in self._ended:
+            self.turn = None
 
     def interrupt(self) -> None:
         self.adopt_turn()
@@ -893,7 +900,9 @@ class CodexDriver(Emitter):
             # Added before the read, so a turn that starts during it takes the thread out again.
             self._commandless.add(thread)
             try:
-                if not self.background_commands(thread):
+                # Counts any row, since one Codex describes badly still has to stop.
+                listed = self._request("thread/backgroundTerminals/list", {"threadId": thread})
+                if not listed.get("data"):
                     pending.discard(key)
                     continue
                 self._commandless.discard(thread)
@@ -903,7 +912,7 @@ class CodexDriver(Emitter):
                 running = True
             except AgentError as exc:
                 missing = isinstance(exc, _MethodMissing)
-                if missing or any(word in str(exc) for word in THREAD_GONE):
+                if missing or any(word in str(exc) for word in (*THREAD_GONE, UNKNOWN_REQUEST)):
                     self._commandless.add(thread)
                 else:
                     self._commandless.discard(thread)
@@ -1134,13 +1143,9 @@ class CodexDriver(Emitter):
                 return
             time.sleep(UNLOAD_POLL)
 
-    def background_commands(self, thread: str | None = None) -> int:
-        """Returns how many commands the conversation left running, which end with its process.
-
-        With `thread`, counts those of that thread, such as a subagent's.
-        """
-        params = {"threadId": thread or self._thread()}
-        return len(self._request("thread/backgroundTerminals/list", params).get("data") or ())
+    def background_commands(self) -> int:
+        """Returns how many commands the conversation left running, which end with its process."""
+        return len(self._background_terminals())
 
     def _background_terminals(self, deadline: float | None = None) -> list[dict]:
         if deadline is None:

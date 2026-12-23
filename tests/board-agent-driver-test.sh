@@ -223,7 +223,7 @@ section "the Codex driver against a fake app-server"
 
 probe "a Codex workflow role hands every event to its listener and logs none" '
 heard = []
-role = CodexDriver("role-1")
+role = CodexDriver("role-1", **argvs("turn"))
 role.transient = True
 def slow(event):
     heard.append(event["text"])
@@ -609,6 +609,20 @@ for _ in range(2):
 ends = [(e["turn"], e["status"]) for e in of(driver, "turn.end")[2:]]
 if ends != [("done", "completed")] or [e["text"] for e in of(driver, "message")] != ["All set."]:
     raise SystemExit("corrected to " + repr((ends, of(driver, "message"))))
+print("ok")'
+
+probe "a Codex turn that ends while it is looked up is not taken as running" '
+driver = CodexDriver("rocket-adopt", **argvs("turn"))
+driver.thread, driver._main_state = TH, "working"
+driver._latest_turn = lambda *a, **kw: {"id": "late", "status": "inProgress"}
+begin = driver._begin
+def ends_meanwhile(turn, *rest):
+    begin(turn, *rest)
+    driver._ended.add(turn)
+driver._begin = ends_meanwhile
+driver.adopt_turn()
+if driver.turn is not None:
+    raise SystemExit("took the ended turn " + driver.turn)
 print("ok")'
 
 probe "Codex refuses incomplete listings and invalid stop confirmations" '
@@ -1150,7 +1164,7 @@ for name, asked_for, came, why in (
     script.write_text("\n".join(map(json.dumps, steps)) + "\n")
     driver = CodexDriver("rocket-wrong-thread", **argvs(script))
     try:
-        driver.open(pathlib.Path("/work/rocket"), asked_for, model="codex:gpt-6-luna")
+        driver.open(WORK, asked_for, model="codex:gpt-6-luna")
     except AgentError as exc:
         if why not in str(exc):
             raise SystemExit("refused with " + str(exc))

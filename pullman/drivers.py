@@ -136,7 +136,10 @@ class Followed:
             if kind == "turn.start":
                 self.turn, self.end, self.error = event.get("turn"), "", ""
             elif kind == "turn.end" and event.get("turn") == self.turn:
-                self.end, self.error = event.get("status"), event.get("error") or ""
+                # A turn cut off by a lost connection can continue, like one its process left open.
+                lost = event.get("lost")
+                self.end = "interrupted" if lost else event.get("status")
+                self.error = "" if lost else event.get("error") or ""
             elif kind == "workflow":
                 self.workflow_items[event["run"]] = event.get("item")
                 (self.runs.add if event.get("status") == "running" else self.runs.discard)(
@@ -637,7 +640,10 @@ class Drivers:
         """The last turn and stop targets for running background work."""
         with self._changed:
             f = self._follow(session)
-            items = f.task_items | {f.workflow_items[key] for key in f.runs}
+            items = {f.workflow_items[key] for key in f.runs}
+            # `stop_commands` ends the commands of Codex, once its turn was interrupted.
+            if not isinstance(self._drivers.get(session), CodexDriver):
+                items |= f.task_items
             return f.turn, f.end, items
 
     def stop_task(self, session: str, item: str) -> None:
