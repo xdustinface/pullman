@@ -506,22 +506,35 @@ def codex_rollout(cid: str | None) -> Path | None:
 
 def codex_subagent_rollouts(cid: str | None, since: float) -> list[Path]:
     """Returns the files of the subagents a Codex conversation started, written after `since`."""
-    thread, found = codex_id(cid), []
+    thread = codex_id(cid)
     if thread is None:
-        return found
-    for path in _sessions_dir().glob("*/*/*/rollout-*.jsonl"):
-        try:
-            if path.stat().st_mtime <= since:
-                continue
-            # A subagent's file can repeat its parent's records after its own.
-            with path.open("r", encoding="utf-8", errors="replace") as handle:
-                meta = json.loads(handle.readline()).get("payload") or {}
-        except (OSError, ValueError, AttributeError):
-            continue
-        started_by = (meta.get("session_id"), meta.get("parent_thread_id"))
-        if meta.get("id") != thread and thread in started_by:
-            found.append(path)
-    return found
+        return []
+    try:
+        paths = list(_sessions_dir().glob("*/*/*/rollout-*.jsonl"))
+    except OSError:
+        return []
+    return [p for p in paths if _written_since(p, since) and _started_by(p, thread)]
+
+
+def _written_since(path: Path, since: float) -> bool:
+    try:
+        return path.stat().st_mtime > since
+    except OSError:
+        return False
+
+
+def _started_by(path: Path, thread: str) -> bool:
+    """Whether the Codex conversation in the file `path` is a subagent `thread` started."""
+    try:
+        # Only the first record, since a subagent's file can repeat its parent's after its own.
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            entry = json.loads(handle.readline())
+    except (OSError, ValueError):
+        return False
+    meta = entry.get("payload") if isinstance(entry, dict) else None
+    if not isinstance(meta, dict) or meta.get("id") == thread:
+        return False
+    return thread in (meta.get("session_id"), meta.get("parent_thread_id"))
 
 
 # Records read looking for the first prompt. Codex files its own context messages first.

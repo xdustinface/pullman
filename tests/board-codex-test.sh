@@ -1198,6 +1198,7 @@ def sub(quiet, **meta):
     return path
 sub(1, session_id=str(uuid.uuid4()))
 (agents.codex_rollout(cid).parent / "rollout-broken.jsonl").write_text("[]\n")
+(agents.codex_rollout(cid).parent / "rollout-odd.jsonl").write_text(json.dumps({"payload": "x"}) + "\n")
 sub(conversations.WORK_QUIET_SECONDS + 60, session_id=thread)
 if conversations.subagents_written(cid) is not None or pr_sessions.subagents_wrote(name):
     raise SystemExit("no subagent of it wrote lately, but one is read")
