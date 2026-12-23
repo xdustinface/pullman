@@ -220,7 +220,7 @@ function prStanding(pr) {
       needWords(need) + (need.more ? ` +${need.more} more` : ""), need.since);
   }
   if (shown && shown.rank === 3 && shown.tone === "idle")
-    return says("idle", `Waits for ${trunkRedName()}`, esc(capitalised(unesc(shown.label))));
+    return says("idle", shown.restarts ? "Converge restart pending" : `Waits for ${trunkRedName()}`, esc(capitalised(unesc(shown.label))));
   // A converge session working after its question closed is acting on the answer, as `prNeed` says.
   const answered = cv.stop === "needs-input" && !cv.stale && wf.converge_session === "running";
   if ((shown && shown.rank === 3) || review.tone === "run" || answered) return prWorking(pr);

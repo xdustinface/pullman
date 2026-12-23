@@ -450,7 +450,7 @@ function wfDisplay(number) {
       const refused = (sweep.refused || {})[String(number)];
       return { tone: "idle", label: refused
         ? `${trunk} is fixed, but converge could not restart yet: ${refused.replace(/\.$/, "")}. The board tries again shortly`
-        : `${trunk} is fixed, converge restarts shortly`, ticks, rank: 3 };
+        : `${trunk} is fixed, converge restarts shortly`, ticks, rank: 3, restarts: true };
     }
     const claims = (held || named).join(", ");
     return { tone: "idle", label: `waiting on ${trunk}${claims ? ` (${claims})` : ""}, restarts once it is fixed`,
