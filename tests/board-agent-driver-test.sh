@@ -652,6 +652,19 @@ if driver.turn != "next":
     raise SystemExit("dropped the next turn for " + repr(driver.turn))
 print("ok")'
 
+probe "a Codex turn that ends before the reply to its start is not taken as running" '
+lines = (SCRIPTS / "turn.ndjson").read_text().splitlines()
+methods = [json.loads(line)["msg"].get("method") for line in lines]
+start, began, ended = (methods.index(m) for m in ("turn/start", "turn/started", "turn/completed"))
+script = home / "early-end.ndjson"
+script.write_text("\n".join([*lines[: start + 1], lines[began], lines[ended], lines[start + 1]]) + "\n")
+driver = CodexDriver("rocket-early-end", **argvs(script))
+driver.open(WORK)
+if driver.send("hello") != {"turn": T1} or driver.turn is not None:
+    raise SystemExit("still running " + repr(driver.turn))
+driver.detach()
+print("ok")'
+
 probe "Codex refuses incomplete listings and invalid stop confirmations" '
 driver = CodexDriver("rocket-pr-322", **argvs("turn"))
 driver.thread = TH

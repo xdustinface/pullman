@@ -776,7 +776,7 @@ class CodexDriver(Emitter):
             result = reply.get("result")
             turn = result.get("turn") if isinstance(result, dict) else None
             if isinstance(turn, dict) and agents.receipt_id(turn.get("id")):
-                self.turn = turn["id"]
+                self._take(turn["id"])
 
         turn = self._request("turn/start", params, on_result=adopt).get("turn")
         with self._meta_lock:
