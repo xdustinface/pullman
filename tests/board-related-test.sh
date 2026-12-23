@@ -207,6 +207,18 @@ with contextlib.redirect_stderr(io.StringIO()) as printed, \
     answer, body = get(folder / 'Makefile', conn=conn, work='abcd')
     assert answer.status == 500 and b'the disk is gone' in body, (answer.status, body)
 assert 'the disk is gone' in printed.getvalue(), printed.getvalue()
+# A browser that leaves during a reply is no error, so nothing is printed and the connection closes.
+with contextlib.redirect_stderr(io.StringIO()) as printed, \
+     mock.patch.object(server.BoardHandler, 'flush_headers', side_effect=BrokenPipeError):
+    conn = connect()
+    conn.request('GET', '/api/healthz', headers={'X-Board-Token': 'tok'})
+    try:
+        conn.getresponse()
+    except http.client.RemoteDisconnected:
+        pass
+    else:
+        raise AssertionError('a dropped reply was answered')
+assert not printed.getvalue(), printed.getvalue()
 httpd.shutdown()
 PY
 pass "only shared files from the requested conversation appear, including new complete records and excluding rolled-back turns"

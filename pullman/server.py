@@ -624,9 +624,13 @@ class BoardHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _send(self, status: int, body: bytes, content_type: str, extra: dict | None = None) -> None:
-        self._send_head(status, len(body), content_type, extra)
-        if self.command != "HEAD":
-            self.wfile.write(body)
+        try:
+            self._send_head(status, len(body), content_type, extra)
+            if self.command != "HEAD":
+                self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # The browser went away, as on a reload, so nobody is left to answer.
+            self.close_connection = True
 
     def _send_file(
         self, source: BinaryIO, size: int, content_type: str, extra: dict | None = None
