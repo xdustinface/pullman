@@ -2444,8 +2444,11 @@ console.log("elsewhere", el("reviewdim").hidden, toasts.at(-1).text, toasts.at(-
 el("prview").hidden = true;
 ["nnnn", "aaaa", "cccc", "dddd", "1", "2", "4"].forEach(id => tick(id, false));
 console.log("nothing", el("review-ok").textContent, el("review-ok").disabled);
-cat("dropreview");
-console.log("dropped", REVIEW, button());
+hold = new Promise(done => { answered = done; });
+answer = { error: "too late" };
+cat("applyreview"); cat("dropreview");
+answered(); hold = null; await settle();
+console.log("dropped", REVIEW, button(), el("reviewdim").hidden, toasts.at(-1).text);
 answer = { ok: true, was, columns: [], moves: [] };
 cat("review"); await settle();
 console.log("fits", el("reviewdim").hidden, toasts.at(-1).text);
@@ -2468,7 +2471,7 @@ JS
 	expect "undo {\"action\":\"apply\",\"was\":[],\"categories\":[{\"id\":\"aaaa\",\"name\":\"Billing\",\"note\":\"\"},{\"id\":\"bbbb\",\"name\":\"Docs\",\"note\":\"\"},{\"id\":\"cccc\",\"name\":\"Guides\",\"note\":\"\"},{\"id\":\"dddd\",\"name\":\"Old\",\"note\":\"\"}],\"moves\":[]} Put back, except 1 card moved since" "and its Undo sends back what the board returned, and says which cards it left"
 	expect "elsewhere true Claude reviewed the task columns Show Show suggestions" "over another view the sheet waits behind a toast"
 	expect "nothing Apply true" "with nothing ticked there is nothing to apply"
-	expect "dropped null Review columns" "Cancel drops the suggestions"
+	expect "dropped null Review columns true too late" "Cancel drops the suggestions, also while a save is under way that is then refused"
 	expect "fits true Everything fits. Claude suggests no change" "and a board that fits says so"
 	OUT=$(page_js - 2>&1 <<'JS'
 (async () => {

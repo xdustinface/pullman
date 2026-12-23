@@ -652,7 +652,7 @@ async function applyReview() {
   renderReview();
   const body = await saveReview({ was: REVIEW.was, ...reviewChanges() });
   REVIEW_SAVING = false;
-  if (!body) { renderReview(); return; }
+  if (!body) { if (REVIEW) renderReview(); return; }
   dropReview();
   toast(`Columns updated${body.skipped ? `. ${reviewCount(body.skipped, "card")} changed since and stayed` : ""}`, async () => {
     const back = await saveReview(body.undo);
