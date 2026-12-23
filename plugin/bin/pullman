@@ -26,6 +26,8 @@ if [ -f "$code/pullman/__main__.py" ] && [ -x "$python" ]; then
 fi
 
 while IFS= read -r found; do
+    # Another copy of this plugin would find this one on PATH and run it again, without end.
+    [ -f "${found%/*}/../.claude-plugin/plugin.json" ] && continue
     [ "$found" -ef "$here/pullman" ] || exec "$found" "$@"
 done < <(type -ap pullman)
 

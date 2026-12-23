@@ -255,6 +255,13 @@ found() { (cd "$P/cwd" && env PATH="$1:/usr/bin:/bin" "${@:3}" "$2" context "a b
     pass "a board whose code is gone falls back to the one on PATH, never to itself" || fail "PATH second"
 [ "$(found "$P/clone/plugin/bin" "$P/clone/plugin/bin/pullman")" = "clone context a b" ] &&
     pass "and then to the clone the plugin sits in" || fail "clone third"
+for copy in one two; do
+    mkdir -p "$P/$copy/bin" "$P/$copy/.claude-plugin"
+    cp "$ROOT/plugin/bin/pullman" "$P/$copy/bin/"
+    cp "$ROOT/plugin/.claude-plugin/plugin.json" "$P/$copy/.claude-plugin/"
+done
+[ "$(perl -e 'alarm shift; exec @ARGV' 30 env PATH="$P/one/bin:$P/two/bin:$P/path:/usr/bin:/bin" "$P/one/bin/pullman" context "a b" 2>&1)" = "path context a b" ] &&
+    pass "two copies of the plugin on PATH do not run each other" || fail "two plugin copies"
 OUT=$(found "$P/alone/bin" "$P/alone/bin/pullman") && RC=0 || RC=$?
 [ "$RC" = 127 ] && printf '%s' "$OUT" | contains -F "pipx install" &&
     pass "with no Pullman at all it exits 127 and says how to install one" || fail "none: exit $RC, $OUT"
