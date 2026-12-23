@@ -631,6 +631,9 @@ for session, logged, then in (
     ("rocket-pr-106", False, (asks, *latest, *stop)),
     ("rocket-pr-107", False, (*latest, *steer, *stop)),
     ("rocket-pr-108", False, (asks, request, answered, *latest, *steer, *stop)),
+    # A request still waiting names the turn, so nothing asks Codex to list the turns.
+    ("rocket-pr-109", False, (asks, request, *stop)),
+    ("rocket-pr-110", False, (asks, request, *steer, *stop)),
 ):
     script.write_text("\n".join(lines[: listed + 1] + [json.dumps(refused)] + lines[limits : limits + 2] + [json.dumps(m) for m in then]) + "\n")
     left_by_a_board(session)
@@ -641,8 +644,9 @@ for session, logged, then in (
     if asks in then:
         wait_for(driver, "the approval", lambda e: e["type"] == "state" and e["state"] == "waiting_approval" and e["seq"] > seen)
     if request in then:
-        # Answering does not look up the turn first, which would fail while Codex cannot list it.
         wait_for(driver, "the request", lambda e: e["type"] == "approval.request" and e["seq"] > seen)
+    if answered in then:
+        # Answering does not look up the turn first, which would fail while Codex cannot list it.
         board.command(session, {"command": "approve", "request": of(driver, "approval.request", seen)[0]["request"], "decision": "accept"})
     if live in then:
         wait_for(driver, "the live item", lambda e: e["type"] == "message" and e["turn"] == turn and e["seq"] > seen)
@@ -656,8 +660,9 @@ for session, logged, then in (
     driver.interrupt()
     if asked("turn/interrupt") != [{"threadId": TH, "turnId": turn}]:
         raise SystemExit(session + " interrupted " + repr(asked("turn/interrupt")))
-    begun = [(e["turn"], e["at"]) for e in of(driver, "turn.start", seen)]
-    if begun != ([] if logged else [(turn, 5)]):
+    begun = [(e["turn"], e["at"] == 5) for e in of(driver, "turn.start", seen)]
+    # Only the list of turns tells when the turn started.
+    if begun != ([] if logged else [(turn, latest[0] in then)]):
         raise SystemExit(session + " logged the starts " + repr(begun))
     driver.stop()
 print("ok")'

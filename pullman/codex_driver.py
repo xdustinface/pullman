@@ -695,6 +695,13 @@ class CodexDriver(Emitter):
         Until then nothing names a turn that is quiet or waits for the user's answer.
         """
         if self.turn is None and self._main_state in BUSY_STATES:
+            # A waiting request names its turn, also while Codex cannot list the turns.
+            for _, _, params in list(self._pending.values()):
+                turn = params.get("turnId")
+                if params.get("threadId") == self.thread and turn and turn not in self._ended:
+                    self._begin(turn)
+                    self.turn = turn
+                    return
             latest = self._latest_turn(self._thread(), items="notLoaded") or {}
             # The turn can end while the answer is on its way.
             if latest.get("status") == "inProgress" and latest["id"] not in self._ended:
