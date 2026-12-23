@@ -47,13 +47,14 @@ function openMoveSheet(id) {
 /* What moving a card that already started leaves behind, or "" for one that never did. */
 function moveWords(t) {
   if (!t.session) return "";
-  const { branch } = WORK_CARDS[t.id] || {}, here = repoLabel(HOSTED.name), there = repoLabel(COMPOSE_REPO);
+  const { branch } = WORK_CARDS[t.id] || {}, facts = workFacts(t), here = repoLabel(HOSTED.name), there = repoLabel(COMPOSE_REPO);
   const own = branch && branch !== ((STATE.project || {}).trunk || "main")
     && (STATE.worktrees || []).some(w => w.branch === branch);
   return [
     t.running ? "This ends the running session." : "",
-    workFacts(t).agent === "antigravity"
+    facts.agent === "antigravity"
       ? "The new session starts without the earlier conversation, since a Gemini one can't be read."
+      : facts.gone ? "The new session starts without the earlier conversation, since its file was not found."
       : "The new session is told to read the earlier conversation and carry on from there.",
     own ? `The code on ${branch} stays in ${here}, so ${there} would need it built again.`
       : "Its branch and files stay where they are.",

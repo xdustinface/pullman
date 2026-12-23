@@ -54,6 +54,14 @@ said = note(card)
 print("claude", str(project / f"{claude}.jsonl") in said, "`feat/add-repos`" in said,
       str((root / "artifacts").resolve()) in said, said.startswith("This task was moved here from the patchly board"))
 
+lost = str(uuid.uuid4())
+(project / f"{lost}.jsonl").write_text("{}\n")
+old = started("lost task", lost, "feat/lost")
+before = "conversation" in note(old)
+(project / f"{lost}.jsonl").unlink()
+said = note(old)
+print("deleted", before, "conversation" in said, "`feat/lost`" in said)
+
 thread = str(uuid.uuid4())
 day = agents._sessions_dir() / "2026" / "12" / "24"
 day.mkdir(parents=True)
@@ -132,6 +140,7 @@ PY
 )
 expect "unstarted {'note': '', 'queue': [], 'held': False}" "a card never started hands over nothing but itself"
 expect "claude True True True True" "a Claude card names its conversation, its branch and its saved files"
+expect "deleted True False True" "a transcript deleted since it was last looked up is not named"
 expect "codex True False False" "a Codex card names its rollout, and leaves out what it has not got"
 expect "google bare ''" "a Gemini card has no conversation to read, so it says nothing"
 expect "google branch False True" "but still names its branch"
@@ -163,6 +172,7 @@ STATE.todos = [
   { id: "own", prompt: "/review the cart", plain: true, session: "rocket-work-own" },
   { id: "cmd", prompt: "/review the cart", plain: false },
   { id: "bare", prompt: "just look", plain: true, session: "rocket-work-bare" },
+  { id: "lost", prompt: "look again", plain: true, session: "rocket-work-lost" },
   { id: "prd", prompt: "has a pr", plain: false, session: "rocket-work-prd" },
 ];
 STATE.skills = { claude: [{ name: "review" }] };
@@ -170,6 +180,7 @@ WORK_CARDS = {
   run: { branch: "feat/there", prs: [], facts: {} },
   own: { branch: "feat/here", prs: [], facts: {} },
   bare: { branch: "", prs: [], facts: { agent: "antigravity" } },
+  lost: { branch: "", prs: [], facts: { gone: true } },
   prd: { branch: "x", prs: [{ number: 1, state: "open" }], facts: {} },
 };
 const sent = [];
@@ -236,6 +247,8 @@ const go = async (id, kind, failing = {}) => {
   STATE.project.work_prefix = prefix;
   await todoAction("move", "bare");
   console.log("bare", el("todo-cmd").hidden, note());
+  await todoAction("move", "lost");
+  console.log("lost", note());
   await todoAction("close");
 
   await go("new", "add");
@@ -308,6 +321,8 @@ expect "unprefixed /review the cart" "a card of a repo without a work prefix kee
 expect "unprefixed /create do it" "and one without a command takes the other repo's"
 expect "bare true The new session starts without the earlier conversation, since a Gemini one can't be read. Its branch and files stay where they are." \
     "a Gemini card says its conversation does not come along, and one without a command gets none"
+expect "lost The new session starts without the earlier conversation, since its file was not found. Its branch and files stay where they are." \
+    "so does a card whose conversation was deleted"
 expect "saved handover@/ add@/b/shop/ remove@/ Moved to shop true" "Save makes the card there, then removes the one here"
 expect "started handover@/ add@/b/shop/ remove@/ start@/b/shop/ Moved to shop and started" "Start waits until the old session has ended"
 expect "sheet started open:Moving… open:Moving… open:Moving… open:Moving… shut" "the sheet stays up and says so until the new session was started"

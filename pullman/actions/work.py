@@ -228,7 +228,8 @@ def _handover_note(card: dict, board: str, trunk: str, patterns: tuple[str, ...]
         return ""
     lines = []
     path = conversations.transcript(workflow.claude_id(card["id"], sessions.WORK_KIND))
-    if path is not None:
+    # The path is cached, and Claude deletes old transcripts.
+    if path is not None and path.is_file():
         lines.append(
             f"- The earlier conversation is saved in {path}. It is JSON lines and can be long, so "
             "search it rather than reading it whole. Look for the plan, my answers and the "
