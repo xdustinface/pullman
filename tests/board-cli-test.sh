@@ -687,10 +687,10 @@ printf '%s\n' "$out" | contains -x "converge.model: haiku" &&
 RULES="$HOME/.config/pullman/rules"
 [ "$(cd "$CTX" && pullman context --rules check)" = "No extra rules for check." ] &&
     pass "--rules says when there are none" || fail "context --rules with none"
-mkdir -p "$RULES/rocket" "$CTX/.pullman/rules" "$T/context-wt/.pullman/rules"
+mkdir -p "$RULES/bare" "$CTX/.pullman/rules" "$T/context-wt/.pullman/rules"
 echo "mine everywhere" >"$RULES/check.md"
 echo "the repo's" >"$CTX/.pullman/rules/check.md"
-echo "mine here" >"$RULES/rocket/check.md"
+echo "mine here" >"$RULES/bare/check.md"
 echo "the branch's own" >"$T/context-wt/.pullman/rules/check.md"
 out="$(cd "$T/context-wt" && pullman context --rules check | grep -E "^(mine|the)")"
 [ "$out" = "$(printf 'mine everywhere\nthe repo'"'"'s\nmine here')" ] &&
@@ -699,7 +699,7 @@ out="$(cd "$T/context-wt" && pullman context --rules check | grep -E "^(mine|the
 out="$(cd "$CTX" && pullman context --rules chekc 2>&1)"
 [ $? = 2 ] && pass "an unknown name is refused" || fail "context --rules chekc: $out"
 out="$(cd "$CTX" && pullman doctor 2>&1 | grep extra_rules)"
-printf '%s' "$out" | contains -E "^on +extra_rules .*rocket/check.md" && pass "doctor lists the files" || fail "doctor rules: $out"
+printf '%s' "$out" | contains -E "^on +extra_rules .*bare/check.md" && pass "doctor lists the files" || fail "doctor rules: $out"
 echo x >"$CTX/.pullman/rules/chekc.md"
 out="$(cd "$CTX" && pullman doctor 2>&1 | grep extra_rules)"
 printf '%s' "$out" | contains -E "^broken +extra_rules .*chekc.md names no skill" && pass "and one that nothing reads" || fail "doctor typo: $out"
