@@ -625,7 +625,7 @@ class CodexDriver(Emitter):
                 meta.get("mode"),
                 meta.get("effort"),
             )
-        except AgentError:
+        except Exception:
             # The caller never receives this driver, so its connection would outlive the board.
             driver._close()
             raise
@@ -742,7 +742,8 @@ class CodexDriver(Emitter):
         # Applied before `_backfill`, so a live change arriving during its round trip stays.
         self._settle(_state_of(thread.get("status")))
         with self._meta_lock:
-            self._save()
+            # Only a new conversation's id would be lost with the settings.
+            self._save(keep=conversation is not None)
         if conversation:
             self._backfill()
         if not self.transient:

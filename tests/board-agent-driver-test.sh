@@ -2468,6 +2468,43 @@ codex.detach()
 session.stop()
 print("ok")'
 
+probe "a board restarted on a full disk rejoins its Codex session, and one it cannot rejoin leaves no Codex running" '
+import errno
+from unittest.mock import patch
+agent_driver.HELD_RETRY = 0.05
+full = OSError(errno.ENOSPC, "No space left on device")
+name = "rocket-codex-rejoin"
+left_by_a_board(name)
+path = agent_driver.log_path(name)
+before = path.read_text()
+with patch.object(agent_driver.EventLog, "_keep", side_effect=full), patch.object(agent_driver, "write_json", side_effect=full):
+    driver = CodexDriver.reattach(name, **argvs("resume"))
+    if driver.state() != "idle" or driver.thread != TH or path.read_text() != before:
+        raise SystemExit("rejoined as " + repr((driver.state(), driver.thread)))
+for _ in range(500):
+    kept = agent_driver.read_events(path)
+    if kept == driver.history() and "opened_at" in agent_driver.meta_path(name).read_text():
+        break
+    time.sleep(0.02)
+else:
+    raise SystemExit("the files never caught up: " + path.read_text())
+if [e["seq"] for e in kept] != list(range(1, len(kept) + 1)):
+    raise SystemExit("the log has gaps: " + path.read_text())
+driver.detach()
+children, start = [], codex_driver.start_child
+def starting(*args):
+    children.append(start(*args))
+    return children[-1]
+with patch.object(codex_driver, "start_child", starting), patch.object(CodexDriver, "_backfill", side_effect=full):
+    try:
+        CodexDriver.reattach(name, **argvs("resume"))
+        raise SystemExit("rejoined without its history")
+    except OSError:
+        pass
+if not children or any(child.poll() is None for child in children):
+    raise SystemExit("left Codex running")
+print("ok")'
+
 probe "a Codex turn that started counts as sent when its settings cannot be saved" '
 from unittest.mock import patch
 driver = CodexDriver("rocket-unsaved", **argvs("turn"))

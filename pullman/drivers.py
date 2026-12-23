@@ -259,7 +259,7 @@ class Drivers:
                 f"The board could not reconnect to this session: {str(exc).rstrip('.')}."
                 " Open it again to resume its conversation."
             )
-            settle_exited(session, reason)
+            settle_exited(session, reason, hold=agent != agents.CLAUDE)
             with self._changed:
                 write_json(lost_path(), {**read_state(lost_path(), dict), session: reason})
             raise

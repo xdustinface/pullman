@@ -455,6 +455,8 @@ class _LogState:
         self.seq = 0
         self.held: collections.deque[dict] = collections.deque(maxlen=HELD_EVENTS)
         self.retry: threading.Timer | None = None
+        # Whether the file ends in a line cut short, which the next event must not extend.
+        self.torn = False
 
 
 # The state of each open log by its resolved path. A pending retry keeps it while events are held.
@@ -484,9 +486,7 @@ class EventLog:
             # A Claude host in another process may have written the file since the last open.
             for event in _parse_events(raw):
                 self._shared.seq = max(self._shared.seq, event["seq"])
-            if raw and not raw.endswith(b"\n"):
-                with self.path.open("ab") as out:
-                    out.write(b"\n")
+            self._shared.torn = bool(raw) and not raw.endswith(b"\n")
 
     @property
     def seq(self) -> int:
@@ -537,7 +537,8 @@ class EventLog:
                 self._retry_later()
 
     def _keep(self, event: dict) -> None:
-        line = memoryview(json.dumps(event, separators=(",", ":")).encode() + b"\n")
+        start = b"\n" if self._shared.torn else b""
+        line = memoryview(start + json.dumps(event, separators=(",", ":")).encode() + b"\n")
         with self.path.open("ab", buffering=0) as out:
             end = out.seek(0, os.SEEK_END)
             try:
@@ -547,6 +548,7 @@ class EventLog:
                 # The next event would otherwise continue the part that a full disk still took.
                 out.truncate(end)
                 raise
+        self._shared.torn = False
 
     def read(self, after: int = 0) -> list[dict]:
         with self._shared.lock:
@@ -589,8 +591,7 @@ def _parse_events(raw: bytes) -> list[dict]:
 def read_events(path: Path, after: int = 0) -> list[dict]:
     """Returns the logged events whose `seq` is above `after`, without opening the log to write.
 
-    Another process may own the log, and opening an `EventLog` would mend a torn last line that
-    is only half written.
+    Another process may own the log, so its last line can be only half written.
     """
     return LogTail(path).read(after)
 
@@ -732,12 +733,17 @@ def last_state(events: list[dict]) -> str | None:
     return next((e.get("state") for e in reversed(events) if e.get("type") == "state"), None)
 
 
-def settle_exited(session: str, reason: str | None = None, wait: float = 0.0) -> None:
+def settle_exited(
+    session: str, reason: str | None = None, wait: float = 0.0, *, hold: bool = False
+) -> None:
     """Logs `exited` for a session whose process is gone, unless its log already ends so.
 
     `reason` is logged first as an error notice, even after an `exited` a stopped host logged
     itself. Does nothing while a Claude host holds the session's lock, since that host owns the
     log, after waiting up to `wait` seconds for it to exit.
+
+    `hold` is passed to `EventLog.append`. Never set it for Claude, since the next host numbers its
+    events from the file and would reuse the numbers of held ones.
     """
     held = _wait_for_lock(session, wait)
     if held is None:
@@ -749,22 +755,23 @@ def settle_exited(session: str, reason: str | None = None, wait: float = 0.0) ->
         if last is None or (last == "exited" and not reason):
             return
         if reason:
-            log.append(session, "notice", {"level": "error", "text": reason})
+            log.append(session, "notice", {"level": "error", "text": reason}, hold=hold)
         if last != "exited":
-            log.append(session, "state", {"state": "exited"})
+            log.append(session, "state", {"state": "exited"}, hold=hold)
 
 
-def log_starting(session: str, prompt: str | None = None) -> None:
+def log_starting(session: str, prompt: str | None = None, *, hold: bool = False) -> None:
     """Logs `starting` for a session whose agent is about to start, and `prompt` as waiting for
-    it, unless a Claude host owns its log."""
+    it, unless a Claude host owns its log. `hold` is as for `settle_exited`."""
     held = hold_lock(lock_path(session))
     if held is None:
         return
     with held:
         log = EventLog(log_path(session))
-        log.append(session, "state", {"state": "starting"})
+        log.append(session, "state", {"state": "starting"}, hold=hold)
         if prompt:
-            log.append(session, "queued", {"messages": [{"item": None, "text": prompt}]})
+            waiting = {"messages": [{"item": None, "text": prompt}]}
+            log.append(session, "queued", waiting, hold=hold)
 
 
 def _wait_for_lock(session: str, wait: float):

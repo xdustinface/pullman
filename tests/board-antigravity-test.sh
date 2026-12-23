@@ -267,6 +267,20 @@ for name, folders in (
     assert again == ["session/resume", folders], again
 del os.environ["AGY_ROOTS"]
 
+# A board restarted on a full disk rejoins, even when its log ends in a line cut short.
+save_meta("full-disk", {"agent": "antigravity", "conversation": "antigravity:conv-17", "cwd": str(home)})
+log = EventLog(log_path("full-disk"))
+log.append("full-disk", "state", {"state": "idle"})
+with log.path.open("a") as out:
+    out.write('{"seq": 2, "type": "no')
+with patch.object(EventLog, "_keep", side_effect=OSError()), patch.object(agent_driver, "write_json", side_effect=OSError()):
+    d = AntigravityDriver.reattach("full-disk", **options("resume"))
+    assert d.state() == "idle", d.history()
+d.stop()
+events = agent_driver.read_events(log.path)
+assert [(e["seq"], e["state"]) for e in events] == [(1, "idle"), (2, "exited"), (3, "starting"), (4, "idle"), (5, "exited")], events
+assert agent_driver.load_meta("full-disk")["model"] == "antigravity:neon"
+
 # Simulate a crash with a permission still open. Rejoin without a new prompt.
 log = EventLog(log_path("allow"))
 log.append("allow", "approval.request", {"request": "old"})
