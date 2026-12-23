@@ -2811,6 +2811,17 @@ if (FIXTURE) (async () => {
   await loadClosedIssues(true);
   console.log("pulls", PULLS.state, PULLS.rows.length > 0, PULL_SIDE.state);
   console.log("issues", ISSUES.error, ISSUES.rows.length > 0, ISSUES_CLOSED.state, ISSUES_CLOSED.error, ISSUES_CLOSED.rows.length > 0);
+  const pr = FIXTURE_STATE.pulls.find(p => p.number === 412);
+  await refreshPRFiles(pr);
+  await refreshCommits(pr);
+  await refreshConversation("412", pr);
+  console.log("pull 412", PR_FILES.files.length > 0, (PR_COMMITS.commits || []).length > 0, PR_CONV.get("412").data.timeline.length > 0);
+  if (!HOSTED) return;
+  await readBoards();
+  STATE = FIXTURE_STATE;
+  takeRepoNeeds();
+  const others = HOST_BOARDS.filter(b => b.running && b.name !== "rocket").map(b => b.name);
+  console.log("others", others.length > 0, others.every(name => REPO_READS.has(name)), others.every(name => (REPO_NEEDS.get(name) || [0]).length === 0));
 })();
 JS
 	}
@@ -2822,6 +2833,8 @@ JS
 	expect "repos true true" "the quiet demo has the same repos on the bar as the busy one"
 	expect "pulls done true done" "and lists pull requests with their counts"
 	expect "issues null true done null true" "and lists open and closed issues"
+	expect "pull 412 true true true" "and opens a pull request with its files, commits and conversation"
+	expect "others true true true" "and reads every other running repo, where nothing needs you"
 fi
 
 finish

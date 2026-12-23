@@ -295,7 +295,8 @@ function makeFixture(calm) {
         bucket: "active", checks: "running" },
     ];
     // The quiet repository answers the page's other reads as the busy one does.
-    const { host_boards, issues, issue_options, issue_details, pull_list, pull_counts, pr_detail, people, refs, ref_cards } = makeFixture(false);
+    const { host_boards, host_repos, issues, issue_options, issue_details, pull_list, pull_counts, pr_detail, pr_conversation, pr_files,
+      pr_commits, pr_commit, people, refs, ref_cards } = makeFixture(false);
     const snap = {
       now: NOW, project,
       capabilities: {
@@ -407,7 +408,11 @@ function makeFixture(calm) {
       worktrees, pulls,
       branch_prs: Object.fromEntries(pulls.filter(p => p.branch).map(p => [p.branch, { number: p.number, url: p.url, title: p.title }])),
       todos: [],
-      host_boards, issues, issue_options, issue_details, pull_list, pull_counts, pr_detail, people, refs, ref_cards,
+      host_boards, issues, issue_options, issue_details, pull_list, pull_counts, pr_detail, pr_conversation, pr_files, pr_commits, pr_commit,
+      people, refs, ref_cards,
+      // The other repositories' tasks and pull requests ask questions, so the quiet demo leaves them out.
+      host_repos: Object.fromEntries(Object.entries(host_repos).map(([name, { state }]) =>
+        [name, { state: { ...state, todos: [], pulls: [] }, workflow: {} }])),
     };
     return configured(Object.assign(snap, extras(), { panels: Object.assign(snap.panels, extraPanels()) }));
   }
