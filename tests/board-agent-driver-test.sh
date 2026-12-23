@@ -480,21 +480,26 @@ driver.detach()
 print("ok")'
 
 probe "an unwritable log ends neither the Codex reader nor the report of its exit" '
-from unittest.mock import Mock, patch
-driver = CodexDriver("rocket-full", **argvs("turn"))
+from unittest.mock import patch
+steps = (SCRIPTS / "turn.ndjson").read_text().splitlines()
+began = next(i for i, line in enumerate(steps) if json.loads(line)["msg"].get("method") == "turn/started")
+# A message the driver cannot handle, ahead of the rest of the turn.
+steps.insert(began, json.dumps({"dir": "in", "msg": {"method": "turn/started", "params": ["odd"]}}))
+script = home / "odd-message.ndjson"
+script.write_text("\n".join(steps) + "\n")
+driver = CodexDriver("rocket-full", **argvs(script, refuse=True))
 driver.open(WORK)
-odd = Mock()
-odd.recv.side_effect = ["{\"method\": \"turn/started\"}", "{\"method\": \"turn/started\"}", None]
 with patch.object(driver.log, "_keep", side_effect=OSError()):
-    with patch.object(driver, "_on_message", side_effect=OSError()):
-        driver._read(None, odd)
-    driver._pending["held"] = object()
-    if odd.recv.call_count != 3:
-        raise SystemExit("stopped after " + str(odd.recv.call_count) + " reads")
-    driver.turn = "t"
-    driver._lost(driver._channel, "gone")
-if driver.state() != "exited":
-    raise SystemExit("left in " + driver.state())
+    driver.send("7", skill="check")
+    ask = wait_for(driver, "the approval", lambda e: e["type"] == "approval.request")
+    if not any("could not read Codex" in e["text"] for e in of(driver, "notice")) or settled(driver, "waiting_approval") != "waiting_approval":
+        raise SystemExit("asked as " + driver.state() + " after " + repr(of(driver, "notice")))
+    driver._proc.kill()
+    wait_for(driver, "the exit", lambda e: e.get("state") == "exited")
+    ends = [(e["type"], e.get("request") or e.get("turn") or e.get("state")) for e in driver.log.read(ask["seq"])
+            if e["type"] in ("approval.resolved", "turn.end") or e.get("state") == "exited"]
+if ends != [("approval.resolved", ask["request"]), ("turn.end", T1), ("state", "exited")] or driver.state() != "exited" or driver.turn:
+    raise SystemExit("the lost connection left " + repr((ends, driver.state(), driver.turn)))
 print("ok")'
 
 probe "a private Codex that never confirms an interrupt still leaves its turn ended in the log" '
