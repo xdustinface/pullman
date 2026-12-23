@@ -80,7 +80,7 @@ post() {
     (cd "$REPO" && PYTHONPATH="$BOARD" python3 -c '
 import json, sys
 from pullman import commands
-print(commands._post(sys.argv[1], sys.argv[2], json.loads(sys.argv[3]))[0])
+print(commands.post(sys.argv[1], sys.argv[2], json.loads(sys.argv[3]))[0])
 ' "$(pullman locate)" "$1" "$2")
 }
 

@@ -325,6 +325,7 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
             return 2
         raise
 
+    httpd.repos = repo_setup.RepoAdder(checkout, board.cfg.name)
     url = httpd.url
     preferred = server.default_ports(board.cfg.name)[0]
     if port is None and httpd.server_address[1] != preferred:

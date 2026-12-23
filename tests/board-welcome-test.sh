@@ -458,6 +458,85 @@ done
     fail "healthz says $up, the log: $(cat "$BOARD_LOG")"
 kill -0 "$BOARD_PID" 2>/dev/null && pass "in the same process" || fail "the process went away"
 
+section "adding a repo to a Pullman that runs"
+# Stands in for the host: it holds the host's lock and writes down what it is asked.
+cat >"$T/host.py" <<'PY'
+import fcntl, http.server, json, sys
+from pullman import state
+
+folder = state.state_root() / state.HOST_DIR
+folder.mkdir(parents=True, exist_ok=True)
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        with open(sys.argv[1], "a") as out:
+            print(self.path, body, self.headers["X-Board-Token"], file=out)
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{"ok": true}')
+
+    def log_message(self, *_):
+        pass
+
+
+httpd = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+lock = open(folder / "host.lock", "w")
+fcntl.flock(lock, fcntl.LOCK_EX)
+lock.write(json.dumps({"url": f"http://127.0.0.1:{httpd.server_address[1]}/?t=host-tok"}))
+lock.flush()
+open(sys.argv[1], "w").close()
+httpd.serve_forever()
+PY
+python3 "$T/host.py" "$T/told" &
+fake_host=$!
+on_exit 'kill $fake_host 2>/dev/null'
+for _ in $(seq 100); do [ -e "$T/told" ] && break; sleep 0.1; done
+make_checkout "$GH_STATE/remotes/acme/probe" "unused"
+make_checkout "$HOME/GIT/handbook" "https://github.com/acme/handbook.git"
+repos() { ask /api/repos "$1"; }
+offered() { ask /api/repos | python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
+# added <repo>: waits until it is added or failed, and says how far it got.
+added() {
+    local got=""
+    for _ in $(seq 300); do
+        got="$(ask /api/state | python3 -c '
+import json, sys
+for a in json.load(sys.stdin)["adding"]:
+    if a["repo"] == sys.argv[1]:
+        print(a["step"], a["name"], a["new"], a["error"])' "$1")"
+        case "$got" in ready* | failed*) break ;; esac
+        sleep 0.2
+    done
+    printf '%s' "${got% }"
+}
+for _ in $(seq 100); do
+    [ "$(offered 'd["looked"] and d["repos"]["state"]')" = ready ] && break
+    sleep 0.1
+done
+[ "$(offered '{r["repo"]: r["at"] for r in d["repos"]["list"] if "/rocket" in r["repo"]}')" = "{'acme/rocket': ['~/GIT/rocket'], 'rival/rocket': []}" ] &&
+    pass "a board offers what GitHub lists, with where each repo is here" || fail "$(ask /api/repos)"
+[ "$(repos '{"op":"place","path":"~/GIT/handbook"}')" = '{"ok":true,"repo":"acme/handbook","path":"~/GIT/handbook","new":false}' ] &&
+    pass "and names the repo of a folder" || fail "$(repos '{"op":"place","path":"~/GIT/handbook"}')"
+repos '{"op":"place","path":"~/empty"}' | contains "is not a checkout of a GitHub repo" &&
+    pass "but not of one that holds none" || fail "$(repos '{"op":"place","path":"~/empty"}')"
+repos '{"op":"add","repo":"acme/handbook","path":"~/GIT/handbook"}' | contains "adding acme/handbook" || fail "acme/handbook was not taken"
+repos '{"op":"add","repo":"acme/handbook","path":"~/GIT/handbook"}' | contains "already being added" &&
+    pass "a repo on its way in is not added twice" || fail "added acme/handbook twice"
+[ "$(added acme/handbook)" = "ready handbook False" ] && [ "$(cat "$T/told")" = '/host/api/hidden {"name": "handbook", "hidden": false} host-tok' ] &&
+    pass "one that is here already gets its board started and a tab that stays" || fail "$(added acme/handbook), the host: $(cat "$T/told")"
+: >"$T/told"
+repos '{"op":"add","repo":"acme/probe","path":"~/GIT/probe","on_bar":false}' >/dev/null
+[ "$(added acme/probe)" = "ready probe True" ] && [ -d "$HOME/GIT/probe/.git" ] && [ "$(cat "$T/told")" = '/host/api/hidden {"name": "probe", "hidden": true} host-tok
+/host/api/peek {"peek": {"name": "probe", "from": "rocket"}} host-tok' ] &&
+    pass "one that is missing is checked out first, and can get a tab only for now" || fail "$(added acme/probe), the host: $(cat "$T/told")"
+repos '{"op":"add","repo":"acme/gone","path":"~/GIT/gone"}' >/dev/null
+added acme/gone | contains "^failed" && [ ! -e "$HOME/GIT/gone" ] && pass "a checkout that fails says why and leaves nothing" || fail "$(added acme/gone)"
+for name in handbook probe; do (cd "$HOME/GIT/$name" && python3 "$BOARD" stop >/dev/null) || fail "no board of $name ran"; done
+kill "$fake_host"
+wait "$fake_host" 2>/dev/null
+
 running="$BOARD_PID"
 on_exit 'kill $running 2>/dev/null'
 start "$HOME/empty" setup

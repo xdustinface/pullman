@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import json
 import os
 import subprocess
 import sys
@@ -85,6 +86,17 @@ def host_running() -> bool:
         return False
     finally:
         os.close(fd)
+
+
+def host_url() -> str | None:
+    """Returns the running host's URL with its token, or None while no host runs."""
+    if not host_running():
+        return None
+    try:
+        held = json.loads((state.state_root() / state.HOST_DIR / HOST_LOCK).read_text("utf-8"))
+        return held["url"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def keeps_lanes(pool_dir: Path) -> bool:

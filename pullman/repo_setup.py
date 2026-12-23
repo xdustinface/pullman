@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from . import checkouts, commands, config, github_login, restart, state
+from . import checkouts, commands, config, github_login, hosting, restart, state
 from .actions.common import ActionError, ActionResult
 from .providers import CommandFailed, run
 
@@ -32,6 +32,8 @@ REPO_PAGE_SIZE = 100
 MAX_PICKED = 20
 CLONE_SECONDS = 1800.0
 START_SECONDS = 60.0
+# How old the list of repos may be when the page asks for it.
+OFFER_SECONDS = 60.0
 REPO_QUERY = (
     "user/repos?affiliation=owner,collaborator,organization_member&sort=pushed"
     f"&per_page={REPO_PAGE_SIZE}&page="
@@ -44,15 +46,21 @@ LOADING = "loading"
 READY = "ready"
 FAILED = "failed"
 CLONING = "cloning"
+STARTING = "starting"
 
 
 @dataclass
 class Setup:
-    """One repo being set up. `step` is `CLONING`, `READY` or `FAILED`, with the `error`."""
+    """One repo being set up. `step` is `CLONING`, `STARTING`, `READY` or `FAILED`.
+
+    A repo with a checkout at `path` already is `CLONING` too while its config is written, and
+    is not `new`. `name` is its board's name, once it has one.
+    """
 
     repo: str
     path: str
     step: str
+    new: bool = False
     error: str = ""
     name: str = ""
 
@@ -236,23 +244,26 @@ class RepoSetup:
                         continue
                     if held.step == CLONING:
                         raise ActionError(f"{repo} is still being checked out", 409)
-                setups[repo] = Setup(repo, str(path), CLONING)
-                started.append((setups[repo], path, new))
+                setups[repo] = Setup(repo, str(path), CLONING, new)
+                started.append((setups[repo], path))
             self._setups = setups
         if started:
             background(lambda: [self._set_up_one(*job) for job in started])
         return done("setting up")
 
-    def _set_up_one(self, one: Setup, path: Path, new: bool) -> None:
+    def _set_up_one(self, one: Setup, path: Path) -> None:
         try:
-            if new:
-                _clone(one.repo, path)
-            one.name = self._configure(one.repo, path)
+            self._prepare(one, path)
         except (RuntimeError, OSError, config.ConfigError) as exc:
             one.error = str(exc)
             one.step = FAILED
         else:
             one.step = READY
+
+    def _prepare(self, one: Setup, path: Path) -> None:
+        if one.new:
+            _clone(one.repo, path)
+        one.name = self._configure(one.repo, path)
 
     def _configure(self, repo: str, path: Path) -> str:
         """Writes the personal config of the checkout at `path`, unless it has one.
@@ -317,6 +328,88 @@ class RepoSetup:
         if held is None:
             raise ActionError(f"the board of {one.repo} did not start. Run `pullman` there", 409)
         return held
+
+
+class RepoAdder(RepoSetup):
+    """Adds repos to a Pullman that runs already, and starts the board of each."""
+
+    def __init__(self, here: Path, board: str) -> None:
+        super().__init__(here)
+        self._board = board
+        self._read_at: float | None = None
+
+    def offer(self) -> dict:
+        """Returns what the page can add, and reads it again where the last reading is old."""
+        now = time.monotonic()
+        with self._lock:
+            stale = self._read_at is None or now - self._read_at > OFFER_SECONDS
+            if stale:
+                self._read_at = now
+        if stale:
+            background(self.read_github)
+            background(self.read_checkouts)
+        return self.snapshot()
+
+    def adding(self) -> list[dict]:
+        """Returns each repo added since the board started, with how far it got."""
+        with self._lock:
+            return [{**asdict(one), "path": shown(one.path)} for one in self._setups.values()]
+
+    def busy(self) -> bool:
+        return any(one["step"] in (CLONING, STARTING) for one in self.adding())
+
+    def place(self, payload: dict) -> dict:
+        """Returns the folder a repo would use, or the repo checked out in a folder alone."""
+        if payload.get("repo"):
+            return super().place(payload)
+        folder = _folder(payload.get("path"))
+        main = checkouts.main_of(folder)
+        repos = checkouts.repos_of(main) if main else ()
+        if main is None or not repos:
+            raise ActionError(f"{shown(folder)} is not a checkout of a GitHub repo", 409)
+        return {"ok": True, "repo": repos[0], "path": shown(main.resolve()), "new": False}
+
+    def add(self, payload: dict) -> ActionResult:
+        """Starts adding a repo, which `on_bar` says gets a tab that stays."""
+        if os.environ.get(config.CONFIG_ENV):
+            why = f"${config.CONFIG_ENV} names one config for every repo. Start Pullman without it"
+            raise ActionError(why, 409)
+        repo = _repo(payload.get("repo"))
+        path, new = _placed(repo, _folder(payload.get("path")))
+        on_bar = payload.get("on_bar") is not False
+        with self._lock:
+            for held in self._setups.values():
+                same = held.repo.lower() == repo.lower() or held.path == str(path)
+                if same and held.step in (CLONING, STARTING):
+                    raise ActionError(f"{held.repo} is already being added", 409)
+            one = self._setups[repo] = Setup(repo, str(path), CLONING, new)
+        background(lambda: self._add_one(one, path, on_bar))
+        return done(f"adding {repo}")
+
+    def _add_one(self, one: Setup, path: Path, on_bar: bool) -> None:
+        try:
+            self._prepare(one, path)
+            one.step = STARTING
+            self.start_board(one)
+            self._show(one.name, on_bar)
+        except (ActionError, RuntimeError, OSError, config.ConfigError) as exc:
+            one.error = str(exc)
+            one.step = FAILED
+        else:
+            one.step = READY
+
+    def _show(self, name: str, on_bar: bool) -> None:
+        """Puts the new board on the host's bar, or gives it a tab for now."""
+        url = hosting.host_url()
+        if url is None:
+            return
+        asks = [("/host/api/hidden", {"name": name, "hidden": not on_bar})]
+        if not on_bar:
+            asks.append(("/host/api/peek", {"peek": {"name": name, "from": self._board}}))
+        for route, body in asks:
+            ok, said, _ = commands.post(url, route, body)
+            if not ok:
+                raise RuntimeError(f"{name} runs, but its tab could not be set: {said}")
 
 
 def done(message: str) -> ActionResult:
@@ -425,7 +518,7 @@ def launcher() -> list[str]:
     Not the words it was launched with, which can be relative to the folder it started in.
     It runs in the repo's folder, and `-P` keeps the modules there from being imported.
     """
-    home = restart.home()
+    home = restart.launch_home()
     if (home / "__main__.py").is_file():
         return restart.launcher(home)
     return [sys.executable, "-P", "-m", "pullman"]
