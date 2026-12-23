@@ -61,7 +61,11 @@ function savePersonal(patch, scope = PERSONAL_SCOPE) {
     }
     return result;
   };
-  return setBoardSetting("personal", updated, renderSettings, { post, undo: () => savePersonal(before, scope) });
+  const render = () => {
+    renderSettings();
+    followChatDefault();
+  };
+  return setBoardSetting("personal", updated, render, { post, undo: () => savePersonal(before, scope) });
 }
 
 function personalBar() {

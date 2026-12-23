@@ -731,7 +731,7 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   quick.field.holdFor = (button, go) => { landed = go; return true; };
   quick.field.value = "My question";
   quick.select.value = "sonnet";
-  quick.field.oninput();
+  quick.select.onchange();
   answer = { ok: true, status: 200, body: { ...listed, session: ask } };
   await quick.send();
   check("a pending attachment holds the send", !!landed && posts.length === beforeUpload);
@@ -804,6 +804,41 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   check("a fresh question has a separate draft", !ASK_TAB.field.value, ASK_TAB.field.value);
   ASK_TAB.show(ask, [question]);
   check("switching back restores the reply", ASK_TAB.field.value === "Draft reply", ASK_TAB.field.value);
+
+  // A new question follows the Chat default until the reader picks a model for it.
+  const recordSetting = setBoardSetting;
+  setBoardSetting = (key, value, render) => { STATE.settings[key] = value; render(); };
+  const chatDefault = model => savePersonal({ "job_chat-question": model }, "all");
+  const picked = ASK_TAB.select;
+  ASK_TAB.show(askNew(), [question]);
+  chatDefault("opus");
+  check("an open new question takes a changed Chat default", picked.value === "opus", picked.value);
+  ASK_TAB.field.value = "Half a question";
+  ASK_TAB.field.oninput();
+  chatDefault("haiku");
+  check("with text typed too, which stays", picked.value === "haiku" && ASK_TAB.field.value === "Half a question",
+    [picked.value, ASK_TAB.field.value]);
+  STATE.settings.personal = { all: { "job_chat-question": "sonnet" }, repo: {} };
+  renderModels();
+  check("a poll brings a default changed in another window", picked.value === "sonnet", picked.value);
+  picked.innerHTML = "an open list";
+  renderModels();
+  check("a poll without a change leaves the list alone", picked.innerHTML === "an open list", picked.innerHTML);
+  for (const model of ["opus", ""]) {
+    picked.value = model;
+    picked.onchange();
+    ASK_TAB.field.oninput();
+    chatDefault("haiku");
+    ASK_TAB.show(askNew(), [question]);
+    check(`a picked ${model || "Claude default"} stays when the Chat default changes`, picked.value === model, picked.value);
+    chatDefault("sonnet");
+  }
+  ASK_DRAFTS.delete(askNew());
+  ASK_TAB.show(ask, [question]);
+  chatDefault("opus");
+  check("an existing conversation keeps its model", picked.value === "sonnet", picked.value);
+  setBoardSetting = recordSetting;
+
   ASK_TAB.show(sessionNames().ask, []);
   check("the old shared conversation opens read only", ASK_TAB.archive && log.querySelector(".askbox").hidden);
   ASK_TAB.show(ask, [question]);

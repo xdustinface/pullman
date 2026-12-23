@@ -192,6 +192,7 @@ function renderModels(editModel = null) {
   refreshModelLabels(el("agv-model"));
   refreshModelLabels(el("start-model"));
   refreshStarterAgents();
+  followChatDefault();
   for (const pane of [ASK_TAB, QUICK_ASK]) {
     if (pane && refreshModelLabels(pane.select)) pane.drawList(pane.visibleQuestions);
   }

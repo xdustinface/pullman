@@ -141,7 +141,11 @@ class AskPane {
     this.search = find("input");
     this.sendButton = find('[data-ask="send"]');
     this.stopButton = find('[data-ask="stop"]');
-    this.field.oninput = this.select.onchange = () => {
+    // A draft holds a model only once the reader picks one, so typing never pins the default.
+    this.field.oninput = () => {
+      ASK_DRAFTS.set(this.key, { ...ASK_DRAFTS.get(this.key), text: this.field.value });
+    };
+    this.select.onchange = () => {
       ASK_DRAFTS.set(this.key, { text: this.field.value, model: this.select.value });
     };
     this.search.oninput = () => {
@@ -194,11 +198,7 @@ class AskPane {
     this.questions = questions;
     this.drawList(questions);
     const saved = ASK_DRAFTS.get(key);
-    const current = questions.find(q => q.session === key);
-    const selected = saved?.model ?? current?.model ?? (this.session ? "" : personalValues()["job_chat-question"] || "");
-    const choices = boardModels().filter(m => m.agent === "claude");
-    if (selected && !choices.some(m => m.id === selected)) choices.push({ id: selected, label: modelName(selected), agent: "claude" });
-    this.select.innerHTML = modelOptions(selected, "Claude default", choices);
+    this.drawModel();
     this.field.release();
     this.field.value = saved?.text || "";
     this.field.setAttribute("placeholder", this.session ? "Ask a follow-up…" : "Ask a question, paste a log or drop a file…");
@@ -210,6 +210,26 @@ class AskPane {
     this.resume();
     if (!this.archive) this.field.focus();
     else this.history.focus();
+  }
+
+  /* The model picked for this question, else the conversation's own or the Chat default. */
+  wantedModel() {
+    const picked = ASK_DRAFTS.get(this.key)?.model ?? this.questions.find(q => q.session === this.key)?.model;
+    return picked ?? (this.session ? "" : personalValues()["job_chat-question"] || "");
+  }
+
+  drawModel() {
+    const selected = this.wantedModel();
+    const choices = boardModels().filter(m => m.agent === "claude");
+    if (selected && !choices.some(m => m.id === selected)) choices.push({ id: selected, label: modelName(selected), agent: "claude" });
+    this.select.innerHTML = modelOptions(selected, "Claude default", choices);
+    this.select.value = selected;
+  }
+
+  /* Puts a changed Chat default into a question not sent yet. An unchanged list stays as it is,
+     since redrawing would close it while open. */
+  followDefault() {
+    if (!this.session && !this.sending && this.select.value !== this.wantedModel()) this.drawModel();
   }
 
   drawList(items) {
@@ -370,6 +390,10 @@ class AskPane {
     this.host.onclick = this.host.onkeydown = null;
     this.host.innerHTML = "";
   }
+}
+
+function followChatDefault() {
+  for (const pane of [ASK_TAB, QUICK_ASK]) pane?.followDefault();
 }
 
 function mountAskTab(session, questions) {
