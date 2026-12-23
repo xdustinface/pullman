@@ -25,7 +25,9 @@ print("login", q(author="dependabot[bot]"), "|", q(author="app/renovate"))
 print("review", q(review="asks_you"), "|", q(review="changes"))
 print("checks", q(checks="failed"), "|", q(draft="hide"), "|", q(draft="only"))
 print("label", q(label="priority: high"))
-print("text", q(q="  invoice   export  "))
+print("text", q(q="  invoice   export  "), "|", q(q="fix(api): in"), "|", q(q="fix 24"))
+print("number", q(q="1723"), "|", q(q="#1723 1722"))
+print("where", q(q="ci in:body"), "|", q(q="IN:comments ci"), "|", q(q="login:in"))
 print("bad state", q(state="all"))
 print("bad author", q(author="a b"))
 print("bad label", q(label='x" is:merged'))
@@ -42,11 +44,14 @@ expect "login repo:o/r is:pr is:open sort:updated-desc author:dependabot[bot] | 
 expect "review repo:o/r is:pr is:open review-requested:@me sort:updated-desc | repo:o/r is:pr is:open review:changes_requested sort:updated-desc" "the review filter asks GitHub for the review state"
 expect "checks repo:o/r is:pr is:open status:failure sort:updated-desc | repo:o/r is:pr is:open draft:false sort:updated-desc | repo:o/r is:pr is:open draft:true sort:updated-desc" "checks and drafts become their qualifiers"
 expect 'label repo:o/r is:pr is:open sort:updated-desc label:"priority: high"' "a label is quoted, so one with a space matches whole"
-expect "text repo:o/r is:pr is:open sort:updated-desc invoice export" "free text is searched, its spaces squeezed"
+open="repo:o/r is:pr is:open sort:updated-desc"
+expect "text $open invoice export in:title | $open fix(api): in in:title | $open fix 24 in:title" "words are looked for in titles, their spaces squeezed"
+expect "number $open 1723 | $open #1723 1722" "numbers alone are not limited to titles, where GitHub would not find them"
+expect "where $open ci in:body | $open IN:comments ci | $open login:in in:title" "text that says where to look keeps its own place"
 expect "bad state refused: no such state: all" "an unknown value is refused"
 expect "bad author refused: not a GitHub login: a b" "an author that is not a login is refused"
 expect 'bad label refused: not a label: x" is:merged' "a label cannot close its quotes and add a qualifier"
-expect "other repo refused: the search stays in o/r: fix repo:x/y | refused: the search stays in o/r: Org:x | repo:o/r is:pr is:open sort:updated-desc fix -repo:x/y" "search text cannot add another repository, only leave one out"
+expect "other repo refused: the search stays in o/r: fix repo:x/y | refused: the search stays in o/r: Org:x | repo:o/r is:pr is:open sort:updated-desc fix -repo:x/y in:title" "search text cannot add another repository, only leave one out"
 
 echo
 echo "== a page read from GitHub =="
