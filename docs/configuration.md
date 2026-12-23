@@ -20,7 +20,7 @@ The board reads its config once, when it starts. Restart it after an edit.
 ### How the two files combine
 
 - Tables merge key by key, and your personal file wins.
-- These lists of tables combine entry by entry: `[[actions.buttons]]` and a lane's `devices` by `id`, and `[[github.steps]]`, `[[pools]]`, `[[providers]]` and `[[processes.interactive_apps]]` by `name`. An entry the project also has merges key by key, so name it and set only what differs. A new one goes after the project's.
+- These lists of tables combine entry by entry: `[[actions.buttons]]` and a lane's `devices` by `id`, and `[[github.steps]]`, `[[pools]]`, `[[providers]]` and `[[processes.interactive_apps]]` by `name`. An entry the project also has merges key by key, so name it and set only what differs. A button's `run` replaces the project's `command`, and the other way round. A new one goes after the project's.
 - Any other value replaces the project's, including plain lists such as `required_checks`.
 
 To drop an entry the project has, switch it off. An empty list, such as `buttons = []` under `[actions]`, drops them all.

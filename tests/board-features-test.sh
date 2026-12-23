@@ -229,6 +229,14 @@ match = ["zed"]
 devices = [{ id = "b", virtual = true }, { id = "c" }]
 """).items():
     print("combined", kind, found)
+print("swapped", combined("""
+[[actions.buttons]]
+id = "audit"
+run = "audit {pr}"
+[[actions.buttons]]
+id = "ship"
+command = "/ship {pr}"
+""")["buttons"])
 print("dropped", [[entry[0] for entry in found] for found in combined("""
 [[github.steps]]
 name = "Lint"
@@ -253,6 +261,7 @@ def told(over):
     said = error(shared.removeprefix("name = \"rocket\"\n"), over)
     return said.removeprefix(str(personal)).lstrip(": ") if said.startswith(str(personal)) else said
 print("named twice", told("[[actions.buttons]]\nid = \"ship\"\n[[actions.buttons]]\nid = \"ship\"\nlabel = \"x\"\nrun = \"x\"\n"))
+print("both kinds", told("[[actions.buttons]]\nid = \"ship\"\ncommand = \"/ship\"\nrun = \"ship\"\n"))
 print("broken entry", told("[[pools]]\nname = \"mine\"\nkind = \"slots\"\ndir = \"m\"\n"))
 for total in ("6.5", "6.0", "\"6\"", "true"):
     print("total", total, told(f"[[pools]]\nname = \"build\"\ntotal = {total}\n"))
@@ -280,6 +289,8 @@ expect "combined steps [('Lint', 'lint-all', 'wait'), ('Docs', 'docs', ''), ('Mi
 	"a personal step merges into the project's of its name, and a new one follows them"
 expect "combined buttons [('audit', 'Audit', '/audit {pr}'), ('ship', 'Ship it', 'ship {pr}'), ('mine', 'Mine', '/mine')]" \
 	"one personal button leaves the project's in place"
+expect "swapped [('audit', 'Audit', 'audit {pr}'), ('ship', 'Ship', '/ship {pr}')]" \
+	"a personal run replaces the project's command, and a command its run"
 expect "combined pools [('build', 6, 1), ('lint', 2, 0), ('mine', 1, 0)]" "pools combine by name"
 expect "combined providers [('disk', ('df',), 9.0), ('net', ('ping',), 300.0), ('mine', ('mine',), 300.0)]" "so do providers"
 expect "combined apps [('Xcode', ('Xcode.app',), 'Mine'), ('Studio', ('studio',), 'Studio build'), ('Zed', ('zed',), 'Zed build')]" \
@@ -288,6 +299,7 @@ expect "combined devices [('a', 'A', False), ('b', 'B', True), ('c', 'c', False)
 expect "dropped [['Docs'], ['audit'], ['lint'], ['net'], ['Studio'], ['b']]" "enabled = false drops one of the project's entries"
 expect "emptied {'steps': 2, 'buttons': 0, 'pools': 0, 'providers': 2, 'apps': 2, 'devices': 2}" "and an empty list drops them all"
 expect "named twice [actions]: button id 'ship' names another button already" "one file cannot name an entry twice"
+expect "both kinds [actions]: button ship needs either a command or a run, not both" "nor give a button both a command and a run"
 expect "broken entry [[pools]] #3 (mine): a slots pool needs total >= 1" "an error in an added entry names it and the personal file"
 for total in 6.5 6.0 '"6"' true; do
 	expect "total $total [[pools]] #1 (build): total must be a whole number" "a pool's total = $total is refused, as the host refuses it"

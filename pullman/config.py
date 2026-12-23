@@ -80,6 +80,8 @@ LIST_KEYS = {
     "processes.interactive_apps": "name",
     "appruns.lanes.*.devices": "id",
 }
+# Keys of a button that exclude each other, so setting one replaces the project's other.
+EXCLUSIVE_KEYS = {"command": "run", "run": "command"}
 CONFIG_ENV = "PULLMAN_CONFIG"
 
 
@@ -784,14 +786,18 @@ def _merge(base: dict, over: dict, path: tuple[str, ...] = ()) -> dict:
         elif value and isinstance(value, list) and isinstance(below, list):
             dotted = ".".join(at)
             identity = next((k for p, k in LIST_KEYS.items() if fnmatch.fnmatchcase(dotted, p)), "")
-            merged[key] = _combine(below, value, identity) if identity else value
+            exclusive = EXCLUSIVE_KEYS if dotted == "actions.buttons" else {}
+            merged[key] = _combine(below, value, identity, exclusive) if identity else value
         else:
             merged[key] = value
     return merged
 
 
-def _combine(base: list, over: list, identity: str) -> list:
-    """Returns `base` with each entry of `over` merged into its namesake, or appended."""
+def _combine(base: list, over: list, identity: str, exclusive: dict[str, str]) -> list:
+    """Returns `base` with each entry of `over` merged into its namesake, or appended.
+
+    A key set in `over` drops the one `exclusive` maps it to from the namesake.
+    """
 
     def named(entry: object) -> object:
         return entry.get(identity) if isinstance(entry, dict) else None
@@ -804,7 +810,8 @@ def _combine(base: list, over: list, identity: str) -> list:
             merged.append(entry)
             continue
         at = names.index(name)
-        merged[at] = _merge(base[at], entry)
+        replaced = {other for key, other in exclusive.items() if entry.get(key)}
+        merged[at] = _merge({k: v for k, v in base[at].items() if k not in replaced}, entry)
         # A second entry of this name is appended, so the check for duplicates refuses it.
         names[at] = None
     return merged
