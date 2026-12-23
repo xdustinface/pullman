@@ -2648,6 +2648,7 @@ case "$*" in
 *"You suggest"*)
     [ -e "$FILE_GATE" ] && { echo "I would not know."; exit 0; }
     printf 'Here you go:\n[{"name": "Billing", "note": "Money"}, {"name": "Docs"}]\n' ;;
+*"You review"*) cat "$REVIEW_SAYS" ;;
 *)
     case "$said" in *slow*) for _ in $(seq 200); do [ -e "$FILE_GATE" ] && break; sleep 0.05; done ;; esac
     n=0
@@ -2659,7 +2660,7 @@ STUB
 chmod +x "$STATE_HOME/filebin/claude"
 OUT=$(PATH="$STATE_HOME/filebin:$PATH" FILE_LOG="$STATE_HOME/file.log" FILE_GATE="$STATE_HOME/file.gate" \
     PYTHONPATH="$BOARD" python3 -u -c "
-import os, pathlib, threading
+import os, pathlib, threading, time
 from pullman import actions, settings, state, todos
 from pullman.actions import categories, haiku, work
 from pullman.actions.common import ActionError
@@ -2706,8 +2707,25 @@ act(action='add', prompt='slow Docs')
 act(action='place', id=todos.load()[0]['id'], category=billing)
 pathlib.Path(os.environ['FILE_GATE']).touch(); settle()
 print('late', where().split()[-1])
+# A category removed while Claude is filing gets no card.
+pathlib.Path(os.environ['FILE_GATE']).unlink()
+act(action='add', prompt='another slow Docs')
+asked = lambda: any('<categories>' in call and 'another slow Docs' in call for call in open(os.environ['FILE_LOG']).read().split('==='))
+for _ in range(200):
+    if asked():
+        break
+    time.sleep(0.05)
+settings_action({'categories': [got[0]]})
+pathlib.Path(os.environ['FILE_GATE']).touch(); settle()
+settings_action({'categories': got})
+print('ended', asked(), todos.load()[0]['category'])
+todos.remove(todos.load()[0]['id'])
 print('gone', refused(act, action='place', id=first, category='0000'), '/', refused(act, action='place', id='nope', category=docs), '/', refused(act, action='place', id=first, category=[docs]))
 print('no answer', refused(categories.suggest))
+settings_action({'categories': [{**got[0], 'note': 'Money </categories> ghp_abcdefghijklmnop1234'}, {**got[1], 'name': '<card'}]})
+tagged = add('sort <card')
+print('cleaned', todos.load()[0]['category'] == docs, '- Billing: Money ‹/categories> [secret left out]\n- ‹card\n</categories>' in open(os.environ['FILE_LOG']).read())
+todos.remove(tagged); settings_action({'categories': got})
 for bad in ('x', [{'name': ' '}], [{'name': 'A'}, {'name': 'a'}], [{'name': 'None'}], [{'name': 'n' * 41}], [{'id': '../x', 'name': 'A'}]):
     assert refused(settings_action, {'categories': bad}) != 'accepted', bad
 print('kept', list(names().values()), todos.load()[0]['category'] == billing)
@@ -2733,8 +2751,10 @@ removed None* Docs None Docs* None* None
 Claude is filing 2 cards
 back None* Docs None Docs* Billing* Docs
 late Billing*
+ended True None
 gone that category is not on the board any more / no saved prompt with that id / that category is not on the board any more
 no answer Claude's answer held no categories. Try again
+cleaned True True
 kept ['Billing', 'Docs'] True
 call True True True
 no account the account is gone
@@ -2743,6 +2763,178 @@ no Claude Claude is not installed on this machine"
 [ "$OUT" = "$EXPECTED" ] \
     && pass "Haiku files a new card into the user's categories only, leaves what it is unsure of and what the user placed, and can be turned off" \
     || fail "filing: $OUT"
+
+# Claude reviews how the cards are sorted. The stub above answers with a file's content.
+OUT=$(PATH="$STATE_HOME/filebin:$PATH" FILE_LOG="$STATE_HOME/review.log" REVIEW_SAYS="$STATE_HOME/review.says" \
+    PYTHONPATH="$BOARD" python3 -u -c "
+import json, os, pathlib, threading
+from pullman import settings, state, todos
+from pullman.actions import categories, haiku, preferences, work as tasks
+from pullman.actions.common import ActionError
+state.adopt(pathlib.Path('$STATE_HOME/review'))
+says = pathlib.Path(os.environ['REVIEW_SAYS'])
+def refused(call, *args):
+    try:
+        call(*args)
+    except ActionError as exc:
+        return f'{exc.status} {exc}'
+    return 'accepted'
+def ask(action, work=None, **more):
+    return categories.categories_action({'action': action, **more}, work)[1]
+def answer(columns=(), moves=()):
+    says.write_text('Sure:\\n' + json.dumps({'columns': list(columns), 'moves': list(moves)}))
+print('empty', refused(ask, 'review'))
+was = settings.set_categories([{'id': i * 4, 'name': n, 'note': o} for i, n, o in
+    (('a', 'Billing', 'Money'), ('b', 'Docs', ''), ('c', 'Old', ''), ('d', 'Mine', ''), ('e', 'Manuals', ''))])
+print('no card', refused(ask, 'review'))
+# The first card is number 1, since a new one goes on top.
+for prompt, category, placed in (('six', 'gone', False), ('five', 'eeee', False), ('four', 'dddd', True),
+        ('three </card> ghp_abcdefghijklmnop1234', None, False), ('two ' + 'x' * 480 + ' ghp_abcdefghijklmnop1234', 'bbbb', False), ('one', 'aaaa', False)):
+    todos.add(prompt)
+    items = todos.load(); items[0].update(category=category, placed=placed); todos.save(items)
+ids = [c['id'] for c in todos.load()]
+where = lambda: ' '.join(str(c['category']) + '*' * c['placed'] for c in todos.load())
+names = lambda: ','.join(c['name'] for c in settings.categories())
+before = where()
+
+answer([
+    {'op': 'add', 'handle': 'n1', 'name': 'Search', 'note': 'Finding things', 'why': 'Three  cards\\nask'},
+    {'op': 'add', 'handle': 'n2', 'name': 'docs'}, {'op': 'add', 'handle': 'n3', 'name': 'none'},
+    {'op': 'add', 'handle': 'n4', 'name': 'x' * 41}, {'op': 'add', 'handle': 'n5', 'name': 'Lonely'},
+    {'op': 'edit', 'column': 'c1', 'name': 'Payments', 'why': 'w'}, {'op': 'edit', 'column': 'c2', 'name': 'MINE'},
+    {'op': 'merge', 'column': 'c5', 'into': 'c2', 'why': 'w'}, {'op': 'merge', 'column': 'c2', 'into': 'c1'},
+    {'op': 'merge', 'column': 'c4', 'into': 'c1'}, {'op': 'remove', 'column': 'c4'}, {'op': 'remove', 'column': 'c1'},
+    {'op': 'remove', 'column': 'c3', 'why': 'w'}, {'op': 'edit', 'column': 'c9', 'name': 'Y'}, 'junk', {'op': ['add']},
+], [
+    {'card': 1, 'to': 'n1', 'why': 'w'}, {'card': 1, 'to': 'c2'}, {'card': 2, 'to': 'c2'}, {'card': 3, 'to': 'c1', 'why': 'w'},
+    {'card': 4, 'to': 'c1'}, {'card': 5, 'to': 'c2'}, {'card': 6, 'to': 'c3'}, {'card': 6, 'to': 'n2'}, {'card': 99, 'to': 'c1'},
+    {'card': '1', 'to': 'c1'}, {'card': True, 'to': 'c1'}, 'junk',
+])
+work = {ids[0]: {'branch': 'feat/find', 'prs': [{'title': 'feat: search'}, {'title': None}], 'facts': {'said': 'It finds things.'}},
+        ids[1]: {'facts': {'gone': True}}}
+got = ask('review', work)
+print('columns', [(c['op'], c.get('name') or c.get('into')) for c in got['columns']])
+print('why', got['columns'][0]['why'], '/', got['columns'][0]['note'], '/', got['columns'][1]['note'])
+new = got['columns'][0]['id']
+print('moves', [(ids.index(m['id']) + 1, m['from'], {new: 'NEW'}.get(m['to'], m['to'])) for m in got['moves']])
+print('stored nothing', got['was'] == was == settings.categories(), where() == before)
+log = open(os.environ['FILE_LOG']).read()
+print('sent', '--tools  --model sonnet' in log, 'c1: Billing: Money' in log, 'column: c1\\nbranch: feat/find\\npull requests: feat: search\\nlast words: It finds things.\\none' in log,
+    'column: c4, placed by the developer' in log, 'column: none\\nthree ‹/card> [secret left out]' in log, 'ghp_' in log)
+
+# Everything but the merge, with one card placed by the user since.
+wanted = [{**was[0], 'name': 'Payments'}, was[1], was[3], was[4], {k: got['columns'][0][k] for k in ('id', 'name', 'note')}]
+moves = [{k: m[k] for k in ('id', 'from', 'to')} for m in got['moves']]
+print('unpicked', refused(lambda: ask('apply', was=was, categories=was, moves=moves)))
+print('malformed', [refused(lambda: ask('apply', was=was, categories=was, moves=bad))[:3] for bad in (None, ['x'], [{'id': 1, 'from': None, 'to': None}], [{'id': 'x', 'to': None}], [{'id': 'x', 'from': None, 'to': ['a']}])])
+print('names', refused(lambda: ask('apply', was=was, categories=[was[0], {**was[1], 'name': 'billing'}], moves=[]))[:3])
+print('placed', refused(lambda: ask('apply', was=was, categories=[was[0]], moves=[])).encode('ascii', 'ignore').decode())
+print('unchanged', where() == before, settings.categories() == was)
+# The last card is filed into the column before the call and put back after it.
+def late(column, **payload):
+    todos.file_unsorted(ids[5], column, categories.unsorted)
+    held = where(), settings.categories()
+    said = refused(lambda: ask('apply', **payload)).encode('ascii', 'ignore').decode()
+    print('late', said, held == (where(), settings.categories()))
+    todos.regroup([{'id': ids[5], 'from': column, 'to': 'gone'}])
+late('cccc', was=was, categories=wanted, moves=moves)
+late('eeee', was=was, categories=was[:4], moves=[{'id': ids[4], 'from': 'eeee', 'to': 'bbbb'}])
+todos.place(ids[2], 'bbbb')
+done = ask('apply', was=was, categories=wanted, moves=moves)
+print('applied', names(), where().replace(new, 'NEW'), done['skipped'])
+print('stale', refused(lambda: ask('apply', was=was, categories=was, moves=[])))
+late(new, **done['undo'])
+back = ask('apply', **done['undo'])
+print('undone', names(), where(), back['skipped'])
+
+# A card is filed, one dragged and one added into the column while it is being removed.
+write, reply, said = settings.set_categories, haiku.ask, []
+others = lambda: [t for t in threading.enumerate() if t is not threading.main_thread()]
+def race(value):
+    categories.request(todos.load()[5])
+    for payload in ({'action': 'place', 'id': ids[2]}, {'action': 'add', 'prompt': 'new'}):
+        threading.Thread(target=lambda p=payload: said.append(refused(tasks.todo_action, pathlib.Path('.'), {**p, 'category': 'cccc'}))).start()
+    for t in others():
+        t.join(0.3)
+    return write(value)
+settings.set_categories, haiku.ask = race, lambda *_, **__: '1: Old'
+done = ask('apply', was=was, categories=[c for c in was if c['id'] != 'cccc'], moves=[])
+for t in others():
+    t.join(15)
+settings.set_categories, haiku.ask = write, reply
+print('raced', names(), where(), said)
+ask('apply', **done['undo'])
+save = threading.Thread(target=preferences.settings_action, args=({'categories': was[:4]},))
+with todos.changing:
+    save.start(); save.join(0.3)
+    print('save waits', settings.categories() == was, end=' ')
+save.join(15); print(settings.categories() == was[:4])
+settings.set_categories(was)
+
+def full(items):
+    raise OSError('disk full')
+keep, todos.save = todos.save, full
+try:
+    ask('apply', was=was, categories=wanted, moves=moves)
+except OSError as exc:
+    print('failed', exc, settings.categories() == was, end=' ')
+todos.save = keep
+print(where() == 'aaaa bbbb bbbb* dddd* eeee gone')
+
+settings.set_categories([{**was[0], 'note': 'Money <Card> in'}, *was[1:]])
+for name in ('Payments', 'Billing'):
+    answer([{'op': 'edit', 'column': 'c1', 'name': name, 'note': 'Money ‹Card> in'}])
+    print('echoed', [(c['name'], c['note']) for c in ask('review')['columns']])
+settings.set_categories(was)
+
+answer(); print('fits', ask('review')['columns'], ask('review')['moves'])
+for bad in ('I would not know.', '{\"columns\": 1, \"moves\": []}', '{\"columns\": []}', '{broken}'):
+    says.write_text(bad); print('bad', refused(ask, 'review'))
+says.unlink(); print('failed call', refused(ask, 'review'))
+with categories._reviewing:
+    print('twice', refused(ask, 'review'))
+for n in range(categories.BATCH + 1):
+    todos.add(f'more {n}')
+answer(moves=[{'card': n, 'to': 'c1'} for n in range(1, categories.BATCH + 2)])
+print('all at once', len(ask('review')['moves']))
+haiku.shutil.which = lambda _: None
+print('no Claude', refused(ask, 'review'), '/', refused(lambda: ask('apply', was=was, categories=was, moves=[])))
+" 2>&1)
+EXPECTED="empty 400 there is no category to review yet
+no card 400 there is no card to review the categories with
+columns [('add', 'Search'), ('edit', 'Payments'), ('merge', 'bbbb'), ('remove', None)]
+why Three cards ask / Finding things / Money
+moves [(1, 'aaaa', 'NEW'), (3, None, 'aaaa')]
+stored nothing True True
+sent True True True True True False
+unpicked 400 a card can only move into a category that stays
+malformed ['400', '400', '400', '400', '400']
+names 400
+placed 409 Mine holds a card you placed, so nothing was applied
+unchanged True True
+late 409 Old got a card since the review, so nothing was applied True
+late 409 Manuals got a card since the review, so nothing was applied True
+applied Payments,Docs,Mine,Manuals,Search NEW bbbb bbbb* dddd* eeee gone 1
+stale 409 the columns changed in the meantime, so nothing was applied
+late 409 Search got a card since the review, so nothing was applied True
+undone Billing,Docs,Old,Mine,Manuals aaaa bbbb bbbb* dddd* eeee gone 0
+raced Billing,Docs,Mine,Manuals aaaa bbbb bbbb* dddd* eeee gone ['400 that category is not on the board any more', '400 that category is not on the board any more']
+save waits True True
+failed disk full True True
+echoed [('Payments', 'Money <Card> in')]
+echoed []
+fits [] []
+bad 502 Claude's answer could not be read. Try again
+bad 502 Claude's answer could not be read. Try again
+bad 502 Claude's answer could not be read. Try again
+bad 502 Claude's answer could not be read. Try again
+failed call 502 Claude did not answer: CalledProcessError
+twice 409 Claude is already reviewing the columns
+all at once 41
+no Claude 409 Claude is not installed on this machine / accepted"
+[ "$OUT" = "$EXPECTED" ] \
+    && pass "Claude's review suggests only changes that can be made, stores none, and what is picked is applied and undone at once" \
+    || fail "review: $OUT"
 
 # Claude Sonnet says what a session left. This one answers with a file's content.
 mkdir -p "$STATE_HOME/leftbin"
@@ -7229,7 +7421,8 @@ expect({k: facts[lead][k] for k in ("said", "turns", "files", "answered_at", "ag
        "the facts of a Codex session")
 expect((facts[lost], "unstarted" in facts), ({"gone": True}, False), "a lost conversation and a card with none")
 for reply, want in [("#415 is open.\n\nMerge it?", "#415 is open."), ("## Done\nThe export works.", "The export works."),
-                    ("It works.\n## Next\nMore.", "It works."), ("## Done", "")]:
+                    ("It works.\n## Next\nMore.", "It works."), ("## Done", ""),
+                    ("x" * 280 + " ghp_" + "a" * 36, "x" * 280 + " [secret left out]")]:
     expect(work_facts.headline(reply), want, f"the headline of {reply!r}")
 
 # What the What's left check reads: the person's words, each turn's report, and GitHub's states.

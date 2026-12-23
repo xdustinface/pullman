@@ -34,8 +34,9 @@ STATE_DIR: Path | None = None
 
 _CHECKOUTS: dict[str, Path] = {}
 
-# Every change loads the whole list, edits it and saves it back.
-_lock = threading.Lock()
+# Every change loads the whole list, edits it and saves it back. A caller holds this around
+# several steps that belong together, such as checking that a category exists before using it.
+changing = threading.RLock()
 
 
 def _locked(change):
@@ -43,7 +44,7 @@ def _locked(change):
 
     @functools.wraps(change)
     def alone(*args, **kwargs):
-        with _lock:
+        with changing:
             return change(*args, **kwargs)
 
     return alone
@@ -344,6 +345,25 @@ def file_unsorted(item_id: str, category: str, unsorted) -> None:
         if item["id"] == item_id and unsorted(item):
             item.update(category=category, placed=False)
             save(items)
+
+
+@_locked
+def regroup(moves: list[dict]) -> list[dict]:
+    """Moves each card `id` from the category `from` to `to`, and returns the moves it made.
+
+    A card stays when it is gone, no longer in `from`, or was placed by the user.
+    """
+    items = load()
+    by_id = {item["id"]: item for item in items}
+    made = []
+    for move in moves:
+        item = by_id.get(move["id"])
+        if item and not item["placed"] and item["category"] == move["from"]:
+            item["category"] = move["to"]
+            made.append(move)
+    if made:
+        save(items)
+    return made
 
 
 @_locked
