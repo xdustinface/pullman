@@ -3357,6 +3357,19 @@ def answered_with(rpc_id, turns):
             json.dumps({"dir": "in", "msg": {"id": rpc_id, "result": {"data": turns, "nextCursor": None}}})]
 
 step = (STEP, CALL, "completed", "hi\n")
+# Once it is known to have finished, the agent messages it live, first without giving it work.
+def tells(item, thread="0b9e6a52-9001-7001-8a00-000000000001"):
+    return json.dumps({"dir": "in", "msg": {"method": "item/completed", "params": {"item": item, "threadId": thread, "turnId": "t"}}})
+
+def arrives(rpc_id, *lines):
+    ask = {"id": rpc_id, "method": "thread/backgroundTerminals/list"}
+    return [json.dumps({"dir": "out", "msg": ask}), *lines, json.dumps({"dir": "in", "msg": {"id": rpc_id, "result": {"data": []}}})]
+
+LIVE = "subagent-interacted-9"
+told = arrives(60, tells(dict(acts[2], id=LIVE)), json.dumps({"dir": "out", "msg": {"id": 61, "method": "thread/resume"}}),
+               json.dumps({"dir": "in", "msg": {"id": 61, "result": {}}}))
+told += arrives(62, tells({"type": "commandExecution", "id": "exec-live", "command": "make", "status": "completed"}, CH1),
+                tells({"type": "agentMessage", "id": "msg-live", "text": "built"}, CH1), tells(dict(acts[3], id="subagent-completed-9")))
 for session, listing, replies, call_ended, want in (
     ("rocket-pr-15", lines[missed], answered_with(4, [turn]), False, [(CALL, None, "completed", "finished"), step]),
     ("rocket-pr-16", json.dumps(main), answered_with(4, [turn]), True, [step]),
@@ -3381,7 +3394,7 @@ for session, listing, replies, call_ended, want in (
         agent_driver.save_meta(session, meta)
     seen = log.seq
     script = home / "subagent-finished.ndjson"
-    script.write_text("\n".join(lines[:missed] + [listing] + lines[missed + 1 : listed] + replies + lines[limits : limits + 2]) + "\n")
+    script.write_text("\n".join(lines[:missed] + [listing] + lines[missed + 1 : listed] + replies + lines[limits : limits + 2] + told) + "\n")
     driver = CodexDriver.reattach(session, **argvs(script))
     wait_for(driver, "the end of the step", lambda e: e["type"] == "tool.end" and e["item"] == STEP)
     ended = [(e["item"], e.get("parent"), e["status"], e.get("output")) for e in of(driver, "tool.end", seen)]
@@ -3392,6 +3405,15 @@ for session, listing, replies, call_ended, want in (
         raise SystemExit("the step ended at " + repr(at))
     if len(asked("thread/turns/list")) != 1 + len(replies) // 2:
         raise SystemExit(session + " listed " + repr(asked("thread/turns/list")))
+    settled(driver, "idle")
+    seen = driver.log.seq
+    driver.background_commands()
+    if asked("thread/resume")[-1]["threadId"] != CH1 or of(driver, "tool.start", seen):
+        raise SystemExit(session + " did not follow it, or shows work for a mere message: " + repr(driver.history(after=seen)))
+    driver.background_commands()
+    calls = [(e["type"], e["item"], e.get("parent"), e.get("output")) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
+    if calls != [("tool.start", LIVE, None, None), ("tool.end", "exec-live", LIVE, None), ("tool.end", LIVE, None, "built")]:
+        raise SystemExit(session + " logged its new work as " + repr(calls))
     driver.stop()
 print("ok")'
 

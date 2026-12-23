@@ -566,6 +566,10 @@ class CodexDriver(Emitter):
         # Each subagent's thread, with the agent call that started it and the turn it ran in.
         self._children: dict[str, tuple[str, str | None]] = {}
         self._child_states: dict[str, str] = {}
+        # The subagents whose threads Codex reports to this connection.
+        self._heard: set[str] = set()
+        # The `tool.start` fields of calls a message stands for, until its subagent does something.
+        self._unopened: dict[str, dict] = {}
         # The last message of each subagent, by its agent call, and the calls already ended.
         self._answers: dict[str, str] = {}
         self._agents_ended: set[str] = set()
@@ -1532,6 +1536,8 @@ class CodexDriver(Emitter):
         self._drop_pending()
         # A new connection hears no more from the subagents of this one.
         self._children.clear()
+        self._heard.clear()
+        self._unopened.clear()
         self._child_states.clear()
         self._idle_children.clear()
         self._commandless.clear()
@@ -1714,6 +1720,7 @@ class CodexDriver(Emitter):
             "choices": _choices(method, params),
         }
         if child:
+            self._open_call(child[0])
             fields["parent"] = child[0]
         if kind == "command":
             fields.update(title=params.get("command") or "", cwd=params.get("cwd"))
@@ -1817,6 +1824,8 @@ class CodexDriver(Emitter):
         """
         self._idle_children.discard(thread)
         parent, turn = self._children[thread]
+        if method.startswith("item/"):
+            self._open_call(parent)
         if method == "item/started":
             self._item_started(turn, params.get("item") or {}, parent)
         elif method == "item/completed":
@@ -1847,8 +1856,7 @@ class CodexDriver(Emitter):
     def _adopt(self, turn: str | None, item: dict) -> list[str]:
         """Follows the subagent threads `item` starts, under its call. Returns the new ones.
 
-        One that ended before this connection counts as new once `item` messages it again. The
-        call that started it has ended by then, so `item` stands for it.
+        One that `item` messages and nothing here knows of counts as new, with `item` as its call.
         """
         known = {self.thread, *self._children}
         fresh = [c for c in (*_spawned(item), *_messaged(item)) if c not in known]
@@ -1858,16 +1866,31 @@ class CodexDriver(Emitter):
         return fresh
 
     def _adopt_live(self, turn: str | None, item: dict, parent: str | None) -> None:
-        """Follows the subagents of an item this connection hears of as it happens."""
-        for child in self._adopt(turn, item):
-            if child not in _messaged(item):
+        """Follows the subagents of an item this connection hears of as it happens.
+
+        Codex reports the thread of a subagent from an earlier connection only after a resume. The
+        call that started it does not end twice, so once that has ended, `item` stands for it.
+        """
+        self._adopt(turn, item)
+        self._heard.update(_spawned(item))
+        for child in _messaged(item):
+            if child == self.thread or child in self._heard:
                 continue
-            if item.get("type") == "subAgentActivity":
+            self._heard.add(child)
+            if self._children[child][0] in self._agents_ended:
+                self._children[child] = (item.get("id"), turn)
+                self._remember(child, turn, item)
+            call, _ = self._children[child]
+            if call == item.get("id") and item.get("type") == "subAgentActivity":
                 extra = {"parent": parent} if parent else {}
-                call = item.get("id")
-                self._emit("tool.start", turn=turn, item=call, **_agent_call(item), **extra)
-            # Codex reports the thread of an earlier subagent here only after a resume.
+                self._unopened[call] = {"turn": turn, "item": call, **_agent_call(item), **extra}
             self._ask("thread/resume", lambda _: None, {"threadId": child, "excludeTurns": True})
+
+    def _open_call(self, call: str) -> None:
+        """Logs the start of a call a message stands for. Not every message starts new work."""
+        fields = self._unopened.pop(call, None)
+        if fields:
+            self._emit("tool.start", **fields)
 
     def _item_started(self, turn: str | None, item: dict, parent: str | None = None) -> None:
         self._adopt_live(turn, item, parent)
@@ -1890,6 +1913,7 @@ class CodexDriver(Emitter):
         call = child[0]
         if call in self._agents_ended:
             return
+        self._open_call(call)
         self._agents_ended.add(call)
         fields = {"status": "completed" if item["kind"] == "completed" else "failed"}
         answer = self._answers.pop(call, None)
@@ -2277,6 +2301,7 @@ class CodexDriver(Emitter):
             if opened and call not in self._shown():
                 self._emit("tool.start", turn=turn, item=call, **_agent_call(item), backfill=True)
             self._request("thread/resume", {"threadId": child, "excludeTurns": True})
+            self._heard.add(child)
             latest = self._latest_turn(child)
         except AgentError as exc:
             self._emit("notice", level="warning", text=f"A subagent cannot be followed: {exc}")
