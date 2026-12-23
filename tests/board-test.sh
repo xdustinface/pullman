@@ -6944,6 +6944,13 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   el("toast-undo").click();
   await new Promise(done => setTimeout(done));
   console.log("opened over it", box.value, "/", composeDraft().text, el("toast").hidden);
+  box.files = failed;
+  type("sent beside a file");
+  sendElsewhere();
+  await todoAction("close");
+  await openCompose();
+  console.log("failed file and sent elsewhere", box.value, composeDraft());
+  delete box.files;
   type("");
   box.files = failed;
   type(" ");
@@ -6953,8 +6960,47 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   type("/tmp/e.png ");
   const keptElsewhere = composeDraft().text;
   await openCompose();
-  console.log("lone file landed", keptElsewhere, "/", box.value, "/", el("toast-undo").textContent);
-  el("toast-dismiss").click();
+  console.log("lone file landed", keptElsewhere, "/", box.value, "/", el("toast-undo").textContent, "/", composeDraft().text);
+  const landedHolds = [];
+  for (const end of [() => type("/tmp/e.png and more"), () => todoAction("add"), () => type("")]) {
+    await openCompose();
+    type("");
+    box.files = failed;
+    type(" ");
+    await todoAction("close");
+    storeElsewhere("over a lone file");
+    delete box.files;
+    type("/tmp/e.png ");
+    el("toast-dismiss").click();
+    landedHolds.push(isWriting());
+    await openCompose();
+    el("toast-dismiss").click();
+    await end();
+    await todoAction("close");
+    landedHolds.push(isWriting());
+  }
+  console.log("reload held for a landed file", landedHolds.join(" "));
+  await openCompose();
+  if (HOSTED) {
+    await readRepo("shop");
+    await todoAction("repo", "shop");
+    await todoAction("cmdset", "review");
+    el("todo-model").value = "opus";
+    el("todo-category").value = "c1";
+    box.files = failed;
+    type("for the shop");
+    await todoAction("close");
+    REPO_READS.delete("shop");
+    await todoAction("open");
+    const fallback = sheet();
+    await todoAction("close");
+    await readRepo("shop");
+    await openCompose();
+    console.log("file for an unread repo", fallback, "/", sheet(), "/", composeDraft().repo);
+    delete box.files;
+    type("");
+    await todoAction("repo", "rocket");
+  }
   type("later elsewhere");
   if (HOSTED) { await readRepo("shop"); await todoAction("repo", "shop"); }
   el("todo-model").value = "opus";
@@ -7043,9 +7089,12 @@ expect_bar 'refused over a file true 1 " "' "a prompt given back asks before it 
 expect_bar 'only a file null "shop /review opus c1  " / /tmp/d.png  / shop /review opus c1 /tmp/d.png  / shop /review opus c1 /tmp/d.png ' "a sheet that holds only a file keeps it and its picks when shut, and a file landing then outlives a reload with them"
 expect_bar "sent here unsent elsewhere / unsent elsewhere" "sending a prompt leaves the draft another tab stored meanwhile, and the next open shows it"
 expect_bar "open sheet open elsewhere / open elsewhere / later elsewhere" "an open sheet shows the draft another tab stores, but not while a file is on its way into it"
-expect_bar "failed file beside a file / Open the prompt / beside a file / Open the prompt / beside a file" "a file that did not arrive stays in the sheet, open or reopened, and the other tab's draft is offered"
+expect_bar "failed file beside a file / Open the prompt / beside a file / Open the prompt / over a file" "a file that did not arrive stays in the sheet, open or reopened, and the other tab's draft stays stored and is offered"
+expect_bar "failed file and sent elsewhere sent beside a file null" "a prompt another tab sent is not stored again by reopening the sheet that still holds its file"
 expect_bar "opened over it over a file / over a file true" "which opens when asked for"
-expect_bar "lone file landed over a lone file / /tmp/e.png  / Open the prompt" "a file landing alone in the shut sheet stays beside a draft another tab stored"
+expect_bar "lone file landed over a lone file / /tmp/e.png  / Open the prompt / over a lone file" "a file landing alone in the shut sheet stays beside a draft another tab stored, also once reopened"
+expect_bar "reload held for a landed file true false true false true false" "and holds the reload until its prompt is stored, sent or emptied"
+expect_bar "file for an unread repo - /pr - - for the shop / shop /review opus c1 for the shop / shop" "a prompt with a file keeps its repo and picks when it is reopened while that repo cannot be read"
 expect_bar "open and sent elsewhere shop  opus c1 later elsewhere / - null - /pr - - |" "and empties when the other tab sends it, with its repo, command, model and category"
 expect_bar "picked in an empty sheet kept elsewhere" "a pick in an empty sheet leaves the draft another tab stored"
 expect_bar "open for another repo shop kept elsewhere" "a draft for another repo is shown once that repo is read"

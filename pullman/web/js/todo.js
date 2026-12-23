@@ -533,6 +533,13 @@ let COMPOSE_FILE_DRAFT = null;
 /* Whether the box last held such a file and no text. */
 const composeFileAlone = () => !!COMPOSE_FILE_DRAFT && !COMPOSE_FILE_DRAFT.text.trim();
 
+/* Whether the box holds a file that is stored nowhere else: one that has not arrived, or one that
+   landed alone beside a draft another tab stored. */
+function composeHoldsFile() {
+  const box = el("todo-prompt"), text = box.value;
+  return unfinishedFiles(box) || (composeFileAlone() && !!text.trim() && text !== COMPOSE_SYNCED);
+}
+
 function composeDraft() {
   return (STATE && storedIn(COMPOSE_DRAFT_KEY)[repoKey("new")]) || null;
 }
@@ -579,16 +586,18 @@ function unsentPrompt() {
 }
 
 /* Fills the open sheet with the draft and its picks, unless the box holds a prompt
-   that was never stored, which then becomes the draft. A box with a file that is not in its text
-   yet stays as it is and gets its own picks back. */
+   that was never stored, which then becomes the draft. A box with a file that is stored nowhere
+   else stays as it is and gets its own picks back. */
 function restoreCompose() {
   const box = el("todo-prompt"), draft = composeDraft(), text = box.value;
-  // A file that was alone can land while the sheet is shut and another tab's draft is stored.
-  if (unfinishedFiles(box) || (composeFileAlone() && text.trim() && text !== COMPOSE_SYNCED)) {
-    if (COMPOSE_FILE_DRAFT) fillCompose({ ...COMPOSE_FILE_DRAFT, text });
-    else renderCompose();
+  if (composeHoldsFile()) {
+    const own = COMPOSE_FILE_DRAFT && { ...COMPOSE_FILE_DRAFT, text };
+    if (own) fillCompose(own); else renderCompose();
     offerOtherDraft();
-    keepComposeDraft();
+    // Another tab's draft stays, and a prompt that tab sent is not stored again.
+    if (draft || text === COMPOSE_SYNCED) return;
+    // The sheet can show this page's repo while the prompt's own is not read.
+    if (own) storeComposeDraft(own); else keepComposeDraft();
     return;
   }
   COMPOSE_FILE_DRAFT = null;

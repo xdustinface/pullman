@@ -192,7 +192,7 @@ function isWriting() {
   if (PROMPTS_HELD || TOAST_STAYS) return true;
   if (holdsOwnAnswer()) return true;
   // A draft keeps only text, and the New task sheet keeps its file while shut.
-  if (lostFile(el("todo-prompt")) || (AGENT_VIEW && lostFile(el("agv-in")))) return true;
+  if (composeHoldsFile() || (AGENT_VIEW && lostFile(el("agv-in")))) return true;
   // Hidden behind the coordinator's terminal or another tab, these boxes keep their text.
   // The markup of a closed view stays in the page, but its text can never come back.
   if (PRVIEW_BUILT && (startCardUsed() || el("cv-msg")?.value.trim() || lostFile(el("cv-msg")) || answerLostFile())) return true;
