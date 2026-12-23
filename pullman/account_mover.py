@@ -578,10 +578,14 @@ def runs_unseen(
     agent = running_agent(sess, server.drivers)
     # Claude's subagents run inside its process, so only their transcripts show all they do.
     try:
-        written = conversations.last_written(workflow.claude_id(sess.pr, sess.kind))
+        cid = workflow.claude_id(sess.pr, sess.kind)
+        stamps = [conversations.last_written(cid)]
+        if name not in driver_facts:
+            # `last_written` leaves out the subagents of a Codex conversation.
+            stamps.append(conversations.subagents_written(cid))
     except UnreadableState:
         return True
-    if written is not None and now - written < WORK_QUIET_SECONDS:
+    if any(written is not None and now - written < WORK_QUIET_SECONDS for written in stamps):
         return True
     if name in driver_facts:
         # A Codex subagent's steps show only in the driver's log.

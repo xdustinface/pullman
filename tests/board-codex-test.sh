@@ -1180,7 +1180,8 @@ for bad in (agents.CODEX_PREFIX + str(uuid.uuid4()), "codex:../../etc/passwd", "
 print("ok")'
 
 probe "a Codex conversation is read for the subagents that wrote their transcript lately" '
-import os
+import os, types
+from pullman import account_mover
 from pullman.actions import pr_sessions
 cid = rollout(tree, "split this up")
 thread = agents.codex_id(cid)
@@ -1202,10 +1203,21 @@ sub(1, session_id=str(uuid.uuid4()))
 sub(conversations.WORK_QUIET_SECONDS + 60, session_id=thread)
 if conversations.subagents_written(cid) is not None or pr_sessions.subagents_wrote(name):
     raise SystemExit("no subagent of it wrote lately, but one is read")
+# In a terminal, its own transcript is quiet and no command runs under it.
+os.utime(agents.codex_rollout(cid), (time.time() - conversations.WORK_QUIET_SECONDS - 60,) * 2)
+server = types.SimpleNamespace(drivers=types.SimpleNamespace(running=lambda name: None))
+engine = types.SimpleNamespace(launched=lambda name: (tree, 10))
+table = [{"pid": 10, "ppid": 1, "command": "bash"}, {"pid": 11, "ppid": 10, "command": "codex"}]
+def unseen():
+    return account_mover.runs_unseen(server, engine, live("7", "main"), {}, table, time.time())
+if unseen():
+    raise SystemExit("a terminal session with nothing running reads as working")
 for key in ("session_id", "parent_thread_id"):
     path = sub(5, **{key: thread})
     if not pr_sessions.subagents_wrote(name):
         raise SystemExit("a subagent named by " + key + " went unnoticed")
+    if not unseen():
+        raise SystemExit("a terminal session with a subagent named by " + key + " reads as at rest")
     path.unlink()
 print("ok")'
 
