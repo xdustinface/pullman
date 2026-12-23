@@ -128,7 +128,7 @@ Beside it, the merge queue shows your open pull requests with their review, chec
 | **Checks** | Inspect individual jobs, open their logs and rerun a failed GitHub Actions job. |
 | **Files changed** | Compare changes side by side or in one column, pictures, videos and PDFs included. Comment on a line, then approve or request changes. |
 
-The buttons **Review**, **Fix**, **Converge**, **Rebase** and **Merge** hand the job to an agent. They come with Pullman's Claude Code plugin, so [set that up](docs/getting-started.md#pull-request-skills) first, or [name your own commands](docs/configuration.md#actions). **Merge** stops when a check failed, a required review is missing or the branch has conflicts.
+The buttons **Review**, **Fix**, **Converge**, **Rebase** and **Merge** hand the job to an agent. They come with Pullman's Claude Code plugin, so [set that up](docs/getting-started.md#pull-request-skills) first, or [name your own commands](docs/configuration.md#actions). [Converge on Codex or Google Antigravity](docs/getting-started.md#converge-with-codex-or-google-antigravity) works without the plugin. **Merge** stops when a check failed, a required review is missing or the branch has conflicts.
 
 **Pull requests** and **Issues** search everything in the repository, open or closed, by any author. In an issue you can comment, change its labels and milestone, or close it. A project can also define a [**To review** tab](docs/configuration.md#review). Comments and reviews use the GitHub account signed in to `gh`.
 
