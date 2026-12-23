@@ -90,7 +90,8 @@ function patchHTML(box, html) {
 }
 
 /* Makes the children of `old` match those of `next`, pair by pair in order. A form field
-   is kept only when equal, because its typed value no longer follows its attribute. */
+   is kept only when equal, because its typed value no longer follows its attribute. A prompt
+   field is kept when it has the same `data-keep` key, with its caret and files on their way. */
 function patchChildren(old, next) {
   const want = [...next.childNodes];
   want.forEach((node, i) => {
@@ -98,7 +99,11 @@ function patchChildren(old, next) {
     if (!have) old.appendChild(node);
     else if (have.isEqualNode(node)) return;
     else if (have.nodeType === 3 && node.nodeType === 3) have.nodeValue = node.nodeValue;
-    else if (have.nodeType === 1 && have.nodeName === node.nodeName && !/^(INPUT|TEXTAREA|SELECT)$/.test(have.nodeName)) {
+    else if (have.nodeName === "PROMPT-FIELD" && node.nodeName === "PROMPT-FIELD" && have.dataset.keep && have.dataset.keep === node.dataset.keep) {
+      // Setting an equal text would drop the caret and any file still on its way.
+      if (!have.composing && have.value !== node.textContent) have.value = node.textContent;
+    }
+    else if (have.nodeType === 1 && have.nodeName === node.nodeName && !/^(INPUT|TEXTAREA|SELECT|PROMPT-FIELD)$/.test(have.nodeName)) {
       [...have.attributes].forEach(a => { if (!node.hasAttribute(a.name)) have.removeAttribute(a.name); });
       [...node.attributes].forEach(a => { if (have.getAttribute(a.name) !== a.value) have.setAttribute(a.name, a.value); });
       patchChildren(have, node);

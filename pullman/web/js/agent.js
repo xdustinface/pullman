@@ -652,7 +652,7 @@ function agentResolved(r) {
   if (r.kind === "question") {
     const qs = r.questions || [];
     const head = qs.length > 1 ? `${qs.length} questions` : (qs[0] || {}).header || r.title || "Question";
-    return `<div class="agdone"><span class="v">Answered</span>${esc(head)}: <b>${esc(word)}</b></div>`;
+    return `<div class="agdone"><span class="v">Answered</span>${esc(head)}: <b>${chipPaths(esc(word), true)}</b></div>`;
   }
   return `<div class="agdone"><span class="v">Asked</span>${esc(r.title)}: <b>${esc(word)}</b></div>`;
 }
@@ -1480,10 +1480,11 @@ function agentAskBody(r, qi) {
   }).join("");
   const none = !(q.options || []).length;
   const val = a.own[q.id] || "";
-  const own = q.other === false && !none ? "" : `<label class="agopt own${picked.includes(AGENT_OWN) ? " on" : ""}">`
-    + `<span class="mk">${agentKeycap("o")}</span><span class="tx"><input data-agown="${req}" data-q="${qi}" type="${q.secret ? "password" : "text"}"`
-    + ` value="${esc(val)}" placeholder="${none ? "Your answer" : "Write your own answer"}"></span>`
-    + `<span class="end">${val.trim() ? `${agentKeycap("↩")} ${r.questions.length > 1 ? "next" : "send"}` : ""}</span></label>`;
+  const attrs = `data-agown="${req}" data-q="${qi}" placeholder="${none ? "Your answer" : "Write your own answer"}"`;
+  const own = q.other === false && !none ? "" : `<div class="agopt own${picked.includes(AGENT_OWN) ? " on" : ""}">`
+    + `<span class="mk">${agentKeycap("o")}</span><span class="tx">${q.secret ? `<input type="password" ${attrs} value="${esc(val)}">`
+      : `<prompt-field ${attrs} data-keep="${req}:${qi}">${esc(val)}</prompt-field>`}</span>`
+    + `<span class="end">${val.trim() ? `${agentKeycap("↩")} ${r.questions.length > 1 ? "next" : "send"}` : ""}</span></div>`;
   return `<div class="ask">${agentInline(ask)}${q.multiple ? ` <span class="any">Pick any</span>` : ""}</div>`
     + `${ctx.length ? `<div class="ctx">${ctx.map(x => agentAskProse(x)).join("")}</div>` : ""}`
     + `<div class="opts">${opts}${own}</div>`;
@@ -1495,7 +1496,7 @@ function agentAskReview(r) {
     const given = agentAnswered(r, q);
     return `<button class="revrow" data-agact="asktab" data-req="${esc(r.request)}" data-tab="${qi}">`
       + `<span class="h">${esc(q.header || `Question ${qi + 1}`)}</span>`
-      + `<span class="a${given ? "" : " none"}">${given ? esc(agentAnswerWords(q, agentAnswerOf(r, q))) : "Not answered yet"}</span></button>`;
+      + `<span class="a${given ? "" : " none"}">${given ? chipPaths(esc(agentAnswerWords(q, agentAnswerOf(r, q)))) : "Not answered yet"}</span></button>`;
   }).join("") + "</div>";
 }
 
@@ -1658,13 +1659,6 @@ function mountAgentView(host, opts) {
   const ownCaret = () => { if (AGENT_VIEW) AGENT_VIEW.caretAuto = false; };
   el("agv-in").addEventListener("pointerdown", ownCaret);
   el("agv-in").addEventListener("blur", () => { if (document.activeElement !== el("agv-in")) ownCaret(); });
-  // A question's own answer is drawn again on every event, so the path goes to its latest copy.
-  mountPathTarget(el("agv-tx"), (text, box) => {
-    if (!AGENT_VIEW || AGENT_VIEW.session !== opts.session) return;
-    const now = box.isConnected ? box
-      : AGENT_VIEW.host.querySelector(`[data-agown="${box.dataset.agown}"][data-q="${box.dataset.q}"]`);
-    if (now) insertAtCaret(now, text);
-  }, "[data-agown]");
   el("agv-model").addEventListener("change", ev => agentAct("model", { value: ev.target.value }));
   el("agv-effort").addEventListener("change", ev => agentAct("effort", { value: ev.target.value }));
   el("agv-mode").addEventListener("change", ev => agentAct("mode", { value: ev.target.value }));
@@ -1852,13 +1846,13 @@ function agentPinned(box, draw, hold, still) {
 function agentRender(hold) {
   const v = AGENT_VIEW;
   if (!v) return;
-  // A question's own answer keeps its focus and caret across a redraw.
+  // A secret answer's plain input keeps its focus and caret across a redraw.
   const active = document.activeElement;
   const own = active && active.dataset && active.dataset.agown != null ? active : null;
   // The request bar and the composer come and go with a question and resize the
   // transcript, so the pin spans them too.
   // A selection in the transcript holds it still, so the text never moves under the pointer.
-  agentPinned(el("agv-tx"), () => agentDraw(v), hold, selectionLive("#agv-tx"));
+  agentPinned(el("agv-tx"), () => keepFields(v.host, () => agentDraw(v)), hold, selectionLive("#agv-tx"));
   agentLightHere();
   const back = own && v.host.querySelector(`[data-agown="${own.dataset.agown}"][data-q="${own.dataset.q}"]`);
   if (back && back !== own) {
@@ -1956,7 +1950,7 @@ const agentJumpArrow = d => `<svg viewBox="0 0 16 16" fill="none" stroke="curren
    it. A message sent while a turn ran has a hollow mark. Hovering the rail lists them beside the
    same marks, and two buttons step to the one above or below what is in sight. */
 function agentJumpHTML(mine, v) {
-  const line = it => it.text.trim().split("\n")[0].slice(0, AGENT_SENT_MAX);
+  const line = it => labelPaths(it.text.trim()).split("\n")[0].slice(0, AGENT_SENT_MAX);
   const button = (it, cls, rest) => {
     const all = [cls, it.steer ? "mid" : "", it.id === v.here ? "here" : "", it.id === v.over ? "over" : ""].filter(Boolean).join(" ");
     return `<button${all ? ` class="${all}"` : ""} data-agact="jump" data-msg="${esc(it.id)}"${rest}</button>`;
@@ -2515,9 +2509,11 @@ function agentPick(r, qi, k) {
   agentRender(true);
 }
 
+const agentOwnField = r => AGENT_VIEW.host.querySelector(`[data-agown="${r.request}"]`);
+
 /* Puts the cursor in the open question's own answer. Returns whether there was one. */
 function agentFocusOwn(r) {
-  const box = AGENT_VIEW.host.querySelector(`[data-agown="${r.request}"]`);
+  const box = agentOwnField(r);
   if (box) box.focus();
   return !!box;
 }
@@ -2535,7 +2531,7 @@ function agentAnswerSend(r) {
 }
 
 /* Keeps the reader's own words for a question as they type, picked while they hold any.
-   A redraw replaces the field, so an IME composition is kept only once it ends. */
+   A redraw replaces a secret answer's field, so an IME composition is kept only once it ends. */
 function agentOwnInput(ev) {
   if (ev.isComposing) return;
   const d = ev.target.dataset || {};
@@ -2571,9 +2567,12 @@ function agentAct(act, data = {}) {
   } else if (act === "pick" && r && r.decision === undefined) {
     agentPick(r, Number(data.q) || 0, data.opt === "own" ? AGENT_OWN : Number(data.opt));
   } else if (act === "asktab" && r && r.decision === undefined) {
+    // The next tab takes this one's field away, and a file on its way with it.
+    if (awaitsFiles(agentOwnField(r), () => agentAct(act, data))) return;
     agentAsk(r).tab = Math.max(0, Math.min(Number(data.tab) || 0, (r.questions || []).length));
     agentRender(true);
   } else if (act === "asksend" && r && r.decision === undefined) {
+    if (awaitsFiles(agentOwnField(r), () => agentAct(act, data))) return;
     agentAnswerSend(r);
   } else if (act === "showask") {
     // The reader may have folded the turn that asks, and its card is the only way on.
@@ -2741,20 +2740,25 @@ function agentRecall(step) {
   return true;
 }
 
+/* Takes the own answer in `field` as given: sends a lone question, else opens the next tab. */
+function agentOwnDone(field) {
+  const r = AGENT_VIEW && AGENT_VIEW.m.reqs[field.dataset.agown];
+  if (!r || r.decision !== undefined || awaitsFiles(field, () => agentOwnDone(field))) return;
+  if (r.questions.length === 1) { agentAnswerSend(r); return; }
+  agentAsk(r).tab = Number(field.dataset.q) + 1;
+  field.blur();
+  agentRender(true);
+}
+
 /* Keys inside the view's own fields: the composer and a question's own answer. */
 function agentFieldKey(ev) {
   const v = AGENT_VIEW;
-  if (!v || upnextKey(ev, v)) return;
-  // Enter in a question's own answer sends a lone question, else opens the next tab.
+  // Safari gives the Enter that ends an IME composition only by its key code, 229.
+  if (!v || ev.keyCode === 229 || upnextKey(ev, v)) return;
   const own = ev.target.dataset && ev.target.dataset.agown;
-  if (own != null && ev.key === "Enter" && !ev.isComposing) {
+  if (own != null && ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
     ev.preventDefault();
-    const r = v.m.reqs[own];
-    if (!r || r.decision !== undefined) return;
-    if (r.questions.length === 1) { agentAnswerSend(r); return; }
-    agentAsk(r).tab = Number(ev.target.dataset.q) + 1;
-    ev.target.blur();
-    agentRender(true);
+    agentOwnDone(ev.target);
     return;
   }
   // A path link or an open turn's line is no `<button>`, so the browser does not click it on Enter.

@@ -100,6 +100,8 @@ function openIssueAsk(ask, html) {
 function closeIssueAsk() {
   ISSUE_ASK = null;
   el("issuedlg").hidden = true;
+  const field = el("issue-form").querySelector("prompt-field");
+  if (field) field.release();
 }
 
 const issueAskActs = (note, ok, cls) => `<div class="composeacts"><span class="t-faint">${note}</span><span class="sp"></span>
@@ -152,7 +154,7 @@ function askWorkIssues(numbers, start) {
     ${issueNames(free)}
     <div class="ireason">${issueChoice("cards", "one", "One card for all of them", "One session, one pull request. Good for a batch of follow-ups.", { on: !each })}
       ${issueChoice("cards", "each", "One card each", tooMany ? `At most ${ISSUE_CARDS_MAX} at a time.` : `${free.length} sessions, ${free.length} pull requests.`, { on: each, off: tooMany })}</div>
-    <textarea name="prompt" aria-label="The card's prompt">${esc(issuePrompt(free))}</textarea>
+    <div class="composefield"><prompt-field placeholder="The card's prompt">${esc(issuePrompt(free))}</prompt-field></div>
     ${issueAskActs("", "", "go")}`);
   issueAskChanged(each);
 }
@@ -160,7 +162,9 @@ function askWorkIssues(numbers, start) {
 /* Follows the pick between one card and one each. The prompt to edit belongs to one card. */
 function issueAskChanged(each) {
   const { numbers, start } = ISSUE_ASK;
-  el("issue-form").querySelector("textarea").hidden = each;
+  const field = el("issue-form").querySelector("prompt-field");
+  field.release();
+  field.parentNode.hidden = each;
   el("issue-ask-ok").textContent = start ? (each ? `Start ${numbers.length} sessions` : "Start one session")
     : (each ? `Add ${numbers.length} cards` : "Add one card");
 }
@@ -169,8 +173,10 @@ function sendIssueAsk() {
   const { kind, numbers, start, titles } = ISSUE_ASK;
   const form = el("issue-form");
   const picked = form.querySelector("input[type=radio]:checked").value;
-  const text = form.querySelector("textarea").value;
-  if (kind === "work" && picked === "one" && !text.trim()) { toast("write the prompt first", null, true); return; }
+  const field = form.querySelector("prompt-field, textarea"), one = kind === "work" && picked === "one";
+  if (one && field.holdFor(el("issue-ask-ok"), sendIssueAsk)) return;
+  const text = field.value;
+  if (one && !text.trim()) { toast("write the prompt first", null, true); return; }
   closeIssueAsk();
   if (kind === "close") setIssuesState(numbers, "closed", picked, text);
   else if (picked === "each") makeIssueCards(numbers.map(n => [n]), start, null, n => titles.get(n));

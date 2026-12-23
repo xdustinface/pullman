@@ -23,8 +23,8 @@ const COORD_MSG = "message";
 // The question whose tab is open, by `coordKey`, or null for the first one still waiting.
 let COORD_TAB = null;
 // What the reader typed or kept on a question card, by `coordKey`. Kept out of the
-// drawn markup, so typing never causes a redraw. A redraw still replaces the inputs,
-// so `restoreCoordInputs` puts this back, with the focus and caret.
+// drawn markup, so typing never causes a redraw. `keepFields` keeps the open field through
+// a redraw, and `restoreCoordInputs` fills in one that was not kept.
 const COORD_OWN = new Map();
 const COORD_KEEP = new Set();
 const COORD_DRAWN = {};
@@ -33,8 +33,9 @@ const KEEP_RULING = "Keep this as a standing ruling.";
 const isCoordSession = session => !!session && session === sessionNames().coordinator;
 const coordState = () => (STATE && STATE.coordinator) || null;
 const capFirst = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
-// A question's key. The same wording can be asked about two pull requests.
-const coordKey = need => `${need.pr}|${need.question}`;
+// A question's key. The same wording can be asked about two pull requests. The key is read back
+// from an attribute, where the HTML parser turns each carriage return into a line feed.
+const coordKey = need => `${need.pr}|${need.question}`.replace(/\r\n?/g, "\n");
 
 /* Whether a question passes on what its pull request's own session asks, while that session still
    asks it or works on the answer. A quiet converge can still run, which `converge.running`
@@ -79,7 +80,7 @@ function coordViewHTML() {
       <div class="agdock"><div class="agcol">
         <div class="cpstate"><div class="cpnote" id="cv-state"></div><span class="hint">↩ send · ⇧↩ new line</span></div>
         <div class="cp">
-          <div class="composefield"><textarea id="cv-msg" rows="2" placeholder="Message the coordinator"></textarea></div>
+          <div class="composefield"><prompt-field id="cv-msg" placeholder="Message the coordinator"></prompt-field></div>
           <div class="cpbar"><span class="cvfacts" id="cv-facts"></span><span class="sp"></span>
             <span class="cpacts"><button class="rbtn tiny go" data-coact="send">Send</button></span></div>
         </div>
@@ -99,8 +100,7 @@ function renderCoordView() {
   coordDraw("cv-state", coordStatus(c, now()));
   coordDraw("cv-facts", coordFacts(c));
   coordDraw("cv-news", coordNews(c));
-  const active = document.activeElement;
-  coordDraw("cv-needs", coordNeeds(c), node => restoreCoordInputs(node, active));
+  coordDraw("cv-needs", coordNeeds(c), restoreCoordInputs);
   coordDraw("cv-ready", coordReady(c));
   coordDraw("cv-way", coordUnderWay(c));
   coordDraw("cv-passes", coordPasses());
@@ -128,25 +128,20 @@ function coordQuestion(text) {
 function coordDraw(id, html, after) {
   const node = el(id);
   if (!node || COORD_DRAWN[id] === html) return;
-  node.innerHTML = html;
+  keepFields(node, () => { node.innerHTML = html; });
   node.hidden = !html;
   COORD_DRAWN[id] = html;
   if (after) after(node);
 }
 
-/* Puts back what the reader typed. The own-words box `active` was typed in gets its focus
-   and caret back, found by its question, since a new question can shift the cards. */
-function restoreCoordInputs(node, active) {
+/* Puts back what the reader typed, in a box that was not kept through the redraw. */
+function restoreCoordInputs(node) {
   const needs = ((coordState() || {}).report || {}).needs_you || [];
-  node.querySelectorAll("[data-coown]").forEach(input => {
-    input.value = COORD_OWN.get(coordKey(needs[+input.dataset.coown])) || "";
+  node.querySelectorAll("[data-coown]").forEach(field => {
+    const text = COORD_OWN.get(coordKey(needs[+field.dataset.coown])) || "";
+    // Setting an equal text would drop the caret and any file still on its way.
+    if (field.value !== text) field.value = text;
   });
-  const key = active && active.dataset ? active.dataset.cokey : null;
-  if (key == null) return;
-  const back = [...node.querySelectorAll("[data-coown]")].find(input => input.dataset.cokey === key);
-  if (!back || back === active) return;
-  back.focus();
-  back.setSelectionRange(active.selectionStart, active.selectionEnd);
 }
 
 /* What it is doing, for the line over the message box. */
@@ -265,7 +260,7 @@ function coordNeeds(c) {
   const sent = coordAnswered(n);
   return coordHead("Needs you", waiting || "", waiting ? "" : "All answered")
     + `<div class="agask cvask" data-q="${i}">${tabs}<div class="cvabout">${about}</div><div class="cvsplit">${words}`
-    + `<div>${sent != null ? `<div class="cvsent">✓ You answered: ${esc(sent)}</div>` : coordAnswers(n, i)}</div></div></div>`;
+    + `<div>${sent != null ? `<div class="cvsent">✓ You answered: ${chipPaths(esc(sent))}</div>` : coordAnswers(n, i)}</div></div></div>`;
 }
 
 /* The answers to pick from, the reader's own words last, and whether to keep the answer. */
@@ -274,9 +269,9 @@ function coordAnswers(n, i) {
   const opts = options.map((o, k) => `<button class="agopt" data-coact="answer" data-q="${i}" data-opt="${k}">`
     + `<span class="mk">${k < 9 ? agentKeycap(k + 1) : ""}</span><span class="tx"><span class="l">${mdInline(o, false)}</span></span>`
     + `<span class="end">${k === 0 && options.length > 1 ? `<span class="rec">Recommended</span>` : ""}</span></button>`).join("");
-  const own = `<label class="agopt own"><span class="mk">${agentKeycap("o")}</span><span class="tx">`
-    + `<input data-coown="${i}" data-cokey="${esc(coordKey(n))}" type="text" placeholder="${options.length ? "Write your own answer" : "Your answer"}"></span>`
-    + `<span class="end">${agentKeycap("↩")} send</span></label>`;
+  const own = `<div class="agopt own"><span class="mk">${agentKeycap("o")}</span><span class="tx">`
+    + `<prompt-field data-coown="${i}" data-keep="${esc(coordKey(n))}" placeholder="${options.length ? "Write your own answer" : "Your answer"}"></prompt-field></span>`
+    + `<span class="end">${agentKeycap("↩")} send</span></div>`;
   return `<div class="opts">${opts}${own}</div><div class="cvfoot">`
     + `<button class="cvkeep" aria-pressed="${kept}" data-coact="keep" data-q="${i}" title="It answers cases like this one by itself from then on">`
     + `${kept ? "✓ Kept as a standing ruling" : "Keep as a standing ruling"}</button>`
@@ -321,10 +316,10 @@ function coordPasses() {
     const n = p.lines.length;
     const row = `<button class="cvpass${open ? " open" : ""}" data-coact="fold" data-at="${p.at}">`
       + `<span class="chev">›</span>${when}`
-      + `<span class="what">${p.kind === "message" ? "<em>You</em> " : ""}${coordMd(coordPassTitle(p), false)}</span>`
+      + `<span class="what">${p.kind === "message" ? "<em>You</em> " : ""}${chipPaths(coordMd(coordPassTitle(p), false))}</span>`
       + `<span class="n">${n ? `${n} action${n === 1 ? "" : "s"}` : ""}</span></button>`;
     if (!open) return row;
-    const said = p.kind === "message" ? `<div class="cvyou">${mdInline(p.woke[0] || "")}</div>` : "";
+    const said = p.kind === "message" ? `<div class="cvyou">${chipPaths(mdInline(p.woke[0] || ""))}</div>` : "";
     const reply = p.reply ? `<div class="agrep cvreply"><div class="am">${mdBlocks(p.reply)}</div></div>` : "";
     // A pass woken by one change already names it in its title.
     const listed = p.kind === "start" || (p.kind === "pass" && p.woke.length > 1) ? p.woke : [];
@@ -419,11 +414,13 @@ async function answerCoordinator(index, answer) {
 
 async function sendCoordMessage() {
   const box = el("cv-msg");
+  if (box && box.holdFor(document.querySelector("[data-coact=send]"), sendCoordMessage)) return;
   if (!box || !box.value.trim() || COORD_SENDING.has(COORD_MSG)) return;
-  const text = box.value.trim();
+  const taken = box.value;
   COORD_SENDING.add(COORD_MSG);
   try {
-    if (await tellCoordinator(text) && box.value.trim() === text) {
+    // A file added while the board answered shows only as a space in the value.
+    if (await tellCoordinator(taken.trim()) && box.value === taken) {
       box.value = "";
       coordFitBox();
     }
@@ -458,12 +455,27 @@ function toggleCoordTerm() {
   renderCoordView();
 }
 
+/* Where the question with `key` stands now, or -1. A new report can move or drop a question
+   while a file is on its way. */
+const coordAskIndex = key => (((coordState() || {}).report || {}).needs_you || []).findIndex(n => coordKey(n) === key);
+
 /* Opens the tab of the question at `index`. */
 function openCoordAsk(index) {
   const need = (((coordState() || {}).report || {}).needs_you || [])[index];
-  if (!need) return;
-  COORD_TAB = coordKey(need);
+  if (need) openCoordTab(coordKey(need));
+}
+
+function openCoordTab(key) {
+  // The next tab takes this one's field away, and a file on its way with it.
+  if (awaitsFiles(document.querySelector("#pv-coord [data-coown]"), () => openCoordTab(key)) || coordAskIndex(key) < 0) return;
+  COORD_TAB = key;
   renderCoordView();
+}
+
+/* Sends the own answer in `field` once its files have landed. */
+function sendCoordOwn(field) {
+  if (awaitsFiles(field, () => sendCoordOwn(field))) return;
+  answerCoordinator(coordAskIndex(field.dataset.keep), field.value);
 }
 
 async function mergeFromCoordinator(pr) {
@@ -502,8 +514,10 @@ document.addEventListener("input", ev => {
   const t = ev.target;
   if (!t.closest || !t.closest("#pv-coord")) return;
   if (t.id === "cv-msg") { coordFitBox(); return; }
-  const needs = ((coordState() || {}).report || {}).needs_you || [];
-  if (t.dataset.coown != null && needs[+t.dataset.coown]) COORD_OWN.set(coordKey(needs[+t.dataset.coown]), t.value);
+  if (t.dataset.coown == null || coordAskIndex(t.dataset.keep) < 0) return;
+  // Stays on the question being answered when a new one arrives.
+  COORD_TAB = t.dataset.keep;
+  COORD_OWN.set(COORD_TAB, t.value);
 });
 
 window.addEventListener("resize", coordFitBox);
@@ -516,14 +530,15 @@ function coordKeydown(ev) {
   if (!host || !t || host.hidden || frontView() !== "prview" || !el("askdim").hidden || !el("pairdim").hidden) return;
   // Safari gives the Enter that ends an IME composition only by its key code, 229.
   if (ev.isComposing || ev.keyCode === 229) return;
-  if (t.dataset && t.dataset.coown != null && ev.key === "Enter") {
+  if (t.dataset && t.dataset.coown != null && ev.key === "Enter" && !ev.shiftKey) {
     ev.preventDefault();
-    answerCoordinator(+t.dataset.coown, t.value);
+    sendCoordOwn(t);
     return;
   }
   if (t.id === "cv-msg" && ev.key === "Enter" && !ev.shiftKey) {
     ev.preventDefault();
-    sendCoordMessage();
+    // Pressed again while files are on their way, the button calls the wait off. Enter does not.
+    if (!t.held) sendCoordMessage();
     return;
   }
   if (ev.metaKey || ev.ctrlKey || ev.altKey || (t.closest && t.closest("input, textarea, select, [contenteditable]"))) return;

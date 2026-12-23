@@ -116,7 +116,7 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
   const ticked = () => [...ISSUE_PICKED].sort().join(" ");
   const tick = (n, shiftKey = false) => issueClick({ shiftKey, target: { closest: sel => (sel === "[data-issue-box]" ? { dataset: { issueBox: String(n) } } : null) } });
   const form = {};
-  el("issue-form").querySelector = sel => (sel === "textarea" ? (form.text = form.text || {}) : sel.startsWith("input") ? { value: form.pick, focus() {} } : null);
+  el("issue-form").querySelector = sel => (sel.startsWith("prompt-field") ? (form.text = Object.assign({ parentNode: {}, holdFor: () => false, release() {} }, form.text)) : sel.startsWith("input") ? { value: form.pick, focus() {} } : null);
   const formHTML = () => el("issue-form").innerHTML;
   const posts = [];
   const realFetch = fetch;
@@ -177,7 +177,14 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
   answer = (url, sent) => ({ ok: true, added: `c${sent.issues}` });
   tick(11); tick(12); tick(14); click("issue-act", "work");
   check("several are asked about, without those that have work already", posts.length === 0 && formHTML().includes("1 of the 3 selected already has a task or a pull request"));
-  form.pick = "one"; form.text = { value: "Both" }; sendIssueAsk(); await drain();
+  let landed = null, released = 0;
+  form.pick = "one"; form.text = { value: "", holdFor(button, go) { landed = button === el("issue-ask-ok") ? go : null; return true; }, release() { released++; } };
+  sendIssueAsk(); await drain();
+  check("one card waits for a file on its way", landed === sendIssueAsk && !posts.length && !el("issuedlg").hidden, JSON.stringify(posts));
+  issueAskChanged(true); closeIssueAsk();
+  check("picking one card each or closing the dialog calls the wait off", released === 2 && form.text.parentNode.hidden === true, released);
+  click("issue-act", "work");
+  form.text = { value: "Both" }; sendIssueAsk(); await drain();
   check("one card can hold them all", posts.length === 1 && posts[0][1].prompt === "Both" && posts[0][1].issues.join() === "11,14" && posts[0][1].title === null, JSON.stringify(posts));
   posts.length = 0;
   answer = (url, sent) => ({ ok: true, session: `s${sent.issues}` });

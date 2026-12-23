@@ -237,6 +237,10 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("and is undone in one step", f.value === text, f.value);
   f.step(false);
   check("and done again", f.value.startsWith("look at\nthis\n\nsee"), f.value);
+  const kept = f.value;
+  f.dropHistory();
+  f.step(true);
+  check("but not once the history was dropped", f.value === kept, f.value);
   f.value = "a";
   f.insert("\n");
   check("a line break at the end opens a line", f.value === "a\n" && f.childNodes.length === 3, f.value);
@@ -328,6 +332,16 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("sending waits for it", f.holdFor(button, go) && button.textContent === "Waiting for the file. Cancel" && !gone, button.textContent);
   check("pressed again it waits no longer", f.holdFor(button, go) && !f.held && button.innerHTML === "Start");
   f.holdFor(button, go);
+  const again = { innerHTML: "Save", textContent: "" };
+  f.holdOn(again);
+  check("a button drawn again takes over the wait", again.textContent === "Waiting for the file. Cancel" && !!f.held, again.textContent);
+  check("and pressing it calls the wait off", f.holdFor(again, go) && !f.held && again.innerHTML === "Save" && !gone, again.innerHTML);
+  f.holdFor(null, go);
+  f.holdOn(again);
+  check("a wait without a button stays without one", f.held.button === null && again.innerHTML === "Save");
+  f.release();
+  toasts = [];
+  f.holdFor(button, go);
   uploads[0].answer(200, { path: LOG });
   await turn();
   check("it goes once the file has landed, with its path", gone === 1 && !f.held && f.value.trim() === `see ${LOG}`, [gone, f.value]);
@@ -362,6 +376,15 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("a refused file says so on its chip, with the reason and a Retry",
     states(f) === "failed" && f.chips()[0].textContent === "big.binDid not arriveRetry" && f.chips()[0].title === "that file is too large",
     [f.chips()[0].textContent, f.chips()[0].title]);
+  const atStart = (from, to) => {
+    const r = new FakeRange();
+    r.setStart(f, from);
+    r.setEnd(f, to);
+    f.select(r);
+    return f.atStart();
+  };
+  const starts = [atStart(0, 0), atStart(1, 1), atStart(0, 1)];
+  check("the caret is at the start before a file with no path yet, not after it or with it selected", starts.join() === "true,false,false", starts);
   check("and what waited for it is not sent", !f.held && toasts.length === 1 && gone === sentBefore, [toasts, gone]);
   f.dispatchEvent({ type: "click", target: f.chips()[0].childNodes[f.chips()[0].childNodes.length - 1] });
   uploads[1].answer(200, { path: LOG });
@@ -389,6 +412,40 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   await turn();
   check("a field taken off the page sends nothing more", uploads[0].aborted && uploads.length === 1 && !called && !f.held,
     [uploads.length, called]);
+
+  // --- a redraw around the field ---
+  {
+    const m = newField(), fresh = newField();
+    m.dataset.keep = fresh.dataset.keep = "q1";
+    m.value = "look at ";
+    uploads = [];
+    drop(m, file("shot.png"));
+    m.isConnected = false;
+    let went = 0;
+    toasts = [];
+    check("without a button a toast says that the file is waited for", m.holdFor(null, () => { went += 10; }) && toasts.length === 1, toasts);
+    check("and asking again waits on without saying so twice", m.holdFor(null, () => { went++; }) && !!m.held && toasts.length === 1, toasts);
+    let inBox = [m];
+    const redrawn = { querySelectorAll: () => inBox };
+    fresh.replaceWith = field => { inBox = [field]; field.isConnected = true; field.connectedCallback(); };
+    document.activeElement = m;
+    m.setSelectionRange(2, 4);
+    keepFields(redrawn, () => { m.disconnectedCallback(); shown = null; document.activeElement = null; inBox = [fresh]; });
+    await turn();
+    check("a field a redraw took out goes back with its text, its caret and the file on its way",
+      inBox[0] === m && document.activeElement === m && m.selectionStart === 2 && m.selectionEnd === 4
+      && states(m) === "sending" && !uploads[0].aborted && !!m.held, [m.value, states(m), m.selectionStart, m.selectionEnd]);
+    uploads[0].answer(200, { path: SHOT });
+    await turn();
+    check("and what waited for the file goes once", went === 1 && m.value.includes(SHOT), [went, m.value]);
+    uploads = [];
+    drop(m, file("more.png"));
+    keepFields(redrawn, () => { m.isConnected = false; m.disconnectedCallback(); inBox = []; });
+    await turn();
+    check("one that is inBox no more stops its upload", uploads[0].aborted, m.value);
+    check("a missing field or a plain input has no files to wait for", !awaitsFiles(null) && !awaitsFiles({}));
+    check("a file reads as its label where no chip fits", labelPaths(`see ${SHOT} and ${LOG}.`) === "see Screenshot 20:01 and drive.log.", labelPaths(`see ${SHOT} and ${LOG}.`));
+  }
 
   const p = newField();
   uploads = [];
