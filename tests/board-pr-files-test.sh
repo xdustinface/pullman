@@ -960,6 +960,15 @@ tell("whole line", line("+one", 1));
 tell("ends before a mark", line("-one", 1), line("+two", 0, 0));
 tell("ends before code", line("-one", 1), line("+two", 0, 1));
 tell("empty line last", line("-one", 1), line("+"));
+const part = (from, to) => ({ startContainer: from, startOffset: 0, endContainer: to, endOffset: 1,
+  cloneRange() { return { ...this }; }, setEnd(node, offset) { this.endContainer = node; this.endOffset = offset; } });
+const [a, b, c, d] = ["a", "b", "c", "d"].map(name => ({ name, nodeType: 1 }));
+const split = (anchorNode, anchorOffset) => {
+  const parts = [part(a, b), part(c, d)];
+  const { range, start } = selectedRange({ rangeCount: 2, getRangeAt: i => parts[i], anchorNode, anchorOffset });
+  return `${range.startContainer.name}-${range.endContainer.name} from ${start.name}`;
+};
+console.log("split selection", split(c, 0), "and", split(b, 1));
 const rows = parsePatch("@@ -1,2 +1,3 @@\n one\n-two\n+TWO\n+");
 const cells = html => [...html.matchAll(/<td class=\x22pvc[^>]*>(?:<button[^]*?<\/button>)?(<span class=\x22pvmk\x22>[^]*?)<\/td>/g)].map(m => m[1].replace(/<[^>]*>/g, ""));
 console.log("cells", JSON.stringify(cells(diffTable({ path: "a.txt", rows }, false, new Map()))));
@@ -975,6 +984,7 @@ whole line "one"
 ends before a mark "one"
 ends before code "one"
 empty line last "-one\n+"
+split selection a-d from a and a-d from d
 cells [" one","-two","+TWO","+"]
 excerpt [" one","+TWO"]'
     if [ "$OUT" = "$WANT" ]; then

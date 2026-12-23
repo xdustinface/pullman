@@ -346,12 +346,21 @@ function diffSide(node) {
 
 const CODE_CELL = ".pvexcerpt td.pvc, .pvdiff tr.pvline > td.pvc:not(.empty)";
 
+/* All of `sel` as one range, and the element where the drag began. Firefox splits a selection
+   around text that cannot be selected, and its anchor belongs to only one of the parts. */
+function selectedRange(sel) {
+  const parts = Array.from({ length: sel.rangeCount }, (_, i) => sel.getRangeAt(i));
+  const range = parts[0].cloneRange(), last = parts[parts.length - 1];
+  range.setEnd(last.endContainer, last.endOffset);
+  const forward = parts.some(p => p.startContainer === sel.anchorNode && p.startOffset === sel.anchorOffset);
+  return { range, start: elementAt(forward ? range.startContainer : range.endContainer) };
+}
+
 /* The cells of code that `sel` reaches. None when it starts or stays in a comment, or starts
    outside a diff, so that text is copied as usual. */
 function selectedCode(sel) {
   if (!sel || sel.isCollapsed || !sel.rangeCount) return [];
-  const range = sel.getRangeAt(0);
-  const start = elementAt(sel.anchorNode), shared = elementAt(range.commonAncestorContainer);
+  const { range, start } = selectedRange(sel), shared = elementAt(range.commonAncestorContainer);
   if (!start || !shared) return [];
   const excerpt = shared.closest(".pvexcerpt");
   if (!excerpt && (!start.closest(".pvdiff") || start.closest(".pvtrow"))) return [];
@@ -397,7 +406,8 @@ document.addEventListener("copy", ev => {
   const sel = window.getSelection(), cells = selectedCode(sel);
   if (!cells.length) return;
   ev.preventDefault();
-  ev.clipboardData.setData("text/plain", diffText(cells.map(c => selectedLine(c, sel.getRangeAt(0)))));
+  const { range } = selectedRange(sel);
+  ev.clipboardData.setData("text/plain", diffText(cells.map(c => selectedLine(c, range))));
 });
 
 document.addEventListener("pointerdown", ev => {
