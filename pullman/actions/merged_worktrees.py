@@ -8,7 +8,7 @@ import re
 import threading
 from pathlib import Path
 
-from .. import todos, workflow
+from .. import agents, todos, workflow
 from ..providers import CommandFailed, run
 from ..providers.worktrees import list_worktrees
 from .claude import launched_conversation, recorded_cwd
@@ -82,11 +82,11 @@ def _on_pull(number: str, path: Path, tree: dict, pull: dict) -> bool:
     return (_private_dir(path) / f"pullman-merged-{number}").is_file()
 
 
-def _check_merged(board, number: str, path: Path, tree: dict, pull: dict) -> None:
-    """Refuses a worktree at `path` that no longer belongs to the merged PR."""
+def _check_owner(board, number: str, path: Path, tree: dict, pull: dict) -> None:
+    """Refuses a worktree at `path` that no longer belongs to the PR."""
     if _on_pull(number, path, tree, pull):
         return
-    # A checkout moved after the merge still has the PR's head in its own HEAD log.
+    # A checkout moved off the PR's branch still has the PR's head in its own HEAD log.
     # Git deletes that log with the worktree, so a replacement does not match.
     head = pull.get("head_sha")
     log = run(["git", "-C", str(path), "log", "-g", "--format=%H", "HEAD"]).split()
@@ -99,6 +99,21 @@ def _check_merged(board, number: str, path: Path, tree: dict, pull: dict) -> Non
     if board.github and not set(log).isdisjoint(board.github.commits(number)):
         return
     raise PermanentRefusal(f"Another worktree now occupies {path}", 409)
+
+
+def _unmerged_folder(
+    board, number: str, path: Path, tree: dict | None, pull: dict, movable: bool
+) -> Path | None:
+    """Returns an open or closed PR's folder at `path`, or None for normal launch planning.
+
+    Refuses a worktree that no longer belongs to the PR, unless the conversation is `movable`
+    and so resumes in another folder.
+    """
+    if tree and _on_pull(number, path, tree, pull):
+        return path
+    if tree and not movable:
+        _check_owner(board, number, path, tree, pull)
+    return None
 
 
 def for_reply(
@@ -114,14 +129,16 @@ def for_reply(
 
     Every agent leaves a record of the original working directory. A missing
     worktree is recoverable only once GitHub can identify the commit that landed.
-    An open or closed PR gets its folder only while that still belongs to it. If the
-    folder is gone, a reply is refused, but with `starting` it gets None, since a
-    start can begin a new conversation. `rebuild` checks out that PR's head commit
-    there instead, so its conversation can resume. A fork's head is refused with
-    `PermanentRefusal`, since nobody here may have reviewed it. An existing folder outside
-    this repo's worktrees gets None, or with `rebuild` the folder itself. A missing one is
-    never recreated, so `rebuild` raises `PermanentRefusal` for it. `cid` names an earlier
-    conversation to bring back, and one the session never replaced gets None.
+    An open or closed PR gets its folder only while that is on the PR's head or branch. One
+    another worktree took over raises `PermanentRefusal`, except for a start of Antigravity,
+    which runs in the PR's current worktree instead. If the folder is gone, a reply is
+    refused, but with `starting` it gets None, since a start can begin a new conversation.
+    `rebuild` checks out that PR's head commit there instead, so its conversation can resume.
+    A fork's head is refused with `PermanentRefusal`, since nobody here may have reviewed it.
+    An existing folder outside this repo's worktrees gets None, or with `rebuild` the folder
+    itself. A missing one is never recreated, so `rebuild` raises `PermanentRefusal` for it.
+    `cid` names an earlier conversation to bring back, and one the session never replaced
+    gets None.
     """
     if cid:
         cid = cid if cid in workflow.superseded_ids(number, kind) else None
@@ -164,7 +181,8 @@ def for_reply(
             if not missing and (path / ".git").is_file():
                 tree = next((t for t in list_worktrees(home) if t["path"] == str(path)), None)
             if unmerged and exists:
-                return path if tree and _on_pull(number, path, tree, pull) else None
+                movable = starting and agents.of_conversation(cid) == agents.ANTIGRAVITY
+                return _unmerged_folder(board, number, path, tree, pull, movable)
             if not _under_worktrees(home, path):
                 # Without GitHub's answer the PR's state is unknown, so a retry may still help.
                 refusal = PermanentRefusal if state else ActionError
@@ -176,7 +194,7 @@ def for_reply(
             if not missing:
                 if tree is None:
                     raise PermanentRefusal(f"{path} is no longer a worktree of this repo", 409)
-                _check_merged(board, number, path, tree, pull)
+                _check_owner(board, number, path, tree, pull)
                 return path
             oid = pull.get("head_sha") if at_head else (pull.get("mergeCommit") or {}).get("oid")
             if not (at_head or state == "MERGED") or not re.fullmatch("[0-9a-f]{40}", oid or ""):

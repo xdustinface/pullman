@@ -515,7 +515,10 @@ git(tree, "worktree", "add", "--quiet", "-b", "elsewhere", str(old), merged)
 for state in ("OPEN", "CLOSED"):
     pull["state"] = state
     git(old, "branch", "-m", "elsewhere")
-    assert started_in() is None, "a folder on another branch is not the PR worktree"
+    assert "Another worktree" in reopen_refused() and "Another worktree" in refused()
+    assert started_in(cid=first) is None, "Antigravity starts in the current worktree of the PR"
+    with patch.object(github, "commits", lambda n: [merged]):
+        assert started_in() is None, "a worktree moved to a follow-up branch is still the one of the PR"
     git(old, "branch", "-m", "topic")
     assert started_in() == old
 pull["state"] = "MERGED"
