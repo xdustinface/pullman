@@ -2133,7 +2133,7 @@ log(
         ? 'the caller passed no branchFiles'
         : territories.length
           ? 'this branch touches no ' + territories.join('/') + ' area'
-          : 'the config names no [converge] territories') +
+          : 'the caller passed no territories') +
       ')'
 )
 

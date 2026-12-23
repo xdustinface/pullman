@@ -479,7 +479,7 @@ console.log('\n9. A fix that stays inside the branch does not fire')
 console.log('\n10. No branchFiles, or no territories, disarms the guard, loudly')
 for (const [args, why] of [
   [{ ...BASE_ARGS, territories: ['apps'] }, /unarmed.*no branchFiles/],
-  [{ ...IOS_BRANCH, territories: undefined }, /unarmed.*names no \[converge\] territories/],
+  [{ ...IOS_BRANCH, territories: undefined }, /unarmed.*passed no territories/],
 ]) {
   const { result, logs } = await run({
     args,
