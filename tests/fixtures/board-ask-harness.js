@@ -406,7 +406,7 @@ fetch = async (url, opts) => {
   renderUpdate();
   check("a board on current code offers no restart", el("updatebtn").hidden);
   STATE = { update: { home: "/work/tree", cuts: [] } };
-  renderUpdate();
+  renderBand();
   check("updated code puts a button in the header and opens nothing",
     !el("updatebtn").hidden && el("updatebtn").textContent === "Update ready" && !panel());
   el("updatebtn").click();
