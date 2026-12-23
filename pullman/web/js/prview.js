@@ -1999,11 +1999,12 @@ function renderBacklog() {
 async function backlogAdd() {
   const box = el("bl-new");
   if (box && box.holdFor(document.querySelector("[data-bl=add]"), backlogAdd)) return;
-  const prompt = ((box && box.value) || "").trim();
+  const taken = (box && box.value) || "", prompt = taken.trim();
   if (!prompt) { toast("write the prompt first", null, true); return; }
   if (!await backlogPost({ action: "add", prompt })) return;
-  // What the reader typed while the board answered stays.
-  if (box.value.trim() === prompt) box.value = "";
+  // What the reader typed while the board answered stays. A file still on its way shows only
+  // as a space in the value.
+  if (box.value === taken) box.value = "";
   renderBacklog();
 }
 

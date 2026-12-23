@@ -3479,12 +3479,18 @@ console.log("rows", el("pv-backlog").innerHTML.split(`class="filechip" data-file
   box.value = `look at ${shot}`;
   await landed();
   console.log("add", waited, posted.length, posted[0].prompt === `look at ${shot}`, box.value === "");
+  // A file pasted while the board answers counts as a space until it lands.
+  backlogPost = async () => { box.value += " "; return true; };
+  box.value = "next";
+  await backlogAdd();
+  console.log("pasted", box.value === "next ");
 })();
 JS
 )
     [ "$OUT" = "rows 2
-add true 1 true true" ] \
-        && pass "the backlog shows a file as a chip, and Add waits for one on its way and then empties its box" \
+add true 1 true true
+pasted true" ] \
+        && pass "the backlog shows a file as a chip, and Add waits for one on its way and then empties its box, but not of one pasted since" \
         || fail "backlog files: $OUT"
 fi
 grep -q 'window.addEventListener(type, refuseStrayFile)' "$PKG/web/js/boot.js" \

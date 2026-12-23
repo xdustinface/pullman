@@ -415,10 +415,11 @@ async function sendCoordMessage() {
   const box = el("cv-msg");
   if (box && box.holdFor(document.querySelector("[data-coact=send]"), sendCoordMessage)) return;
   if (!box || !box.value.trim() || COORD_SENDING.has(COORD_MSG)) return;
-  const text = box.value.trim();
+  const taken = box.value;
   COORD_SENDING.add(COORD_MSG);
   try {
-    if (await tellCoordinator(text) && box.value.trim() === text) {
+    // A file added while the board answered shows only as a space in the value.
+    if (await tellCoordinator(taken.trim()) && box.value === taken) {
       box.value = "";
       coordFitBox();
     }

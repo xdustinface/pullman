@@ -440,6 +440,7 @@ sendOwn();
 console.log("moved", dropped, did.join().split("\n")[0]);
 reported(needs);
 answerCoordinator = (i, text) => did.push(`answer ${i} ${text}`);
+const sendMessage = sendCoordMessage;
 sendCoordMessage = () => did.push("message");
 const opt = k => ({ click: () => did.push(`pick ${k}`) });
 const own = { focus: () => did.push("own") };
@@ -465,12 +466,25 @@ el("askdim").hidden = true; el("settings").hidden = false;
 console.log("behind", press("1"), press("Enter", box));
 el("settings").hidden = true; el("pv-coord").hidden = true;
 console.log("terminal", press("1"));
+(async () => {
+  // Lets the message sent above finish.
+  await new Promise(done => setTimeout(done));
+  const left = [];
+  for (const added of [" ", ""]) {
+    message.value = "see it";
+    tellCoordinator = async () => { message.value += added; return true; };
+    await sendMessage();
+    left.push(JSON.stringify(message.value));
+  }
+  console.log("message-left", left.join(" "));
+})();
 PAGEJS
 OUT=$(page_js "$JS" 2>&1)
 expect "restored -,-,after #7 0" "a redraw keeps what was typed on each question, and leaves a field that still holds it alone"
 expect "field true true" "an own answer is a prompt field kept through a redraw by its question"
 expect "chips 1 2" "a file in an answer or a message to the coordinator shows as a chip"
 expect "message-waits true told see it" "a message waits for a file on its way, also when it holds nothing else"
+expect 'message-left "see it " ""' "a file pasted while a message is sent stays in the box, which is emptied otherwise"
 expect "answer-waits none answer 0 with file none" "so does an own answer, and Shift-Enter starts a new line in it"
 expect "failed-file 0" "an answer whose file did not arrive is not sent"
 expect "saved true mine false" "a file that lands saves the text under the question it was written for, wherever that stands now"
