@@ -143,7 +143,7 @@ function agentFold(events, sent) {
   // The next live turn takes the notices logged while the process was down or starting. A turn
   // read back from history never does, since nobody started it from here.
   const claim = t => { t.notes.push(...m.held); m.held = []; };
-  // A reply that is cut off gets no closing `message`, so it stops being live here.
+  // A reply that is cut off may get no closing `message`, so it stops being live here.
   const drop = t => { if (t.writing) t.writing.live = false; t.writing = null; };
   // A message without an `item` is the prompt a start waits to send. Its turn shows it until the
   // agent's echo takes its place, whatever the agent made of the words.
