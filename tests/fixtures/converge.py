@@ -862,6 +862,30 @@ def unended_turns():
         calls.clear()
         assert host.arguments({}) == args and not calls
 
+    # A role in the shared server that a full disk cannot record gets no prompt. An Antigravity
+    # role ends with the board and needs no record.
+    Role.fault = Role.reopened = None
+    workers = []
+
+    def make(listener):
+        workers.append(Role(listener, {}))
+        return workers[-1]
+
+    host.worker = make
+    ask = {"id": 1, "prompt": "p", "schema": {"type": "object"}}
+    with patch("pullman.agent_driver.write_json", side_effect=OSError("disk full")):
+        try:
+            host.ask(ask)
+        except OSError as error:
+            assert "disk full" in str(error), error
+        else:
+            raise AssertionError("ran a role that no later board could stop")
+        assert not workers[0].asked and workers[0].closed
+        assert host.saved["roles"] == [accepted]
+        parent.agent = agents.ANTIGRAVITY
+        assert host.ask(ask) == {}
+        assert len(workers[1].asked) == 1 and workers[1].closed
+
 
 unended_turns()
 

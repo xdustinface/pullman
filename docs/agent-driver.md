@@ -79,6 +79,8 @@ The board saves the original arguments and completed replies under the board’s
 
 When the disk does not take the record of a finished run, the result still goes to the agent at once. The board keeps the record in memory and tries again every 5 seconds. If the board stops before the disk has space, the next one can show the finished run as interrupted or send its result again.
 
+While the disk is full, a new Codex role is refused before its prompt is sent. Its conversation id could not be kept, and the board could not stop a role in the shared daemon after a crash. A refused finder ends the run, and any other refused role counts as failed. An Antigravity role ends with the board and needs no such record, so it goes on.
+
 ### Background workflows
 
 Claude can run a workflow: a script that starts agents of its own, while the conversation is idle. The tool call `item` in `turn` started it, and `run` names the run. A resumed run keeps its `run` with a new `item` and `turn`, and `earlier` counts the seconds its earlier launches took. A `workflow` event is logged when one of the agents starts or ends, and never twice in a row with the same fields.
