@@ -448,7 +448,8 @@ function wfDisplay(number) {
     if (held && !held.length) {
       const sweep = ((panel("trunk_red").data || {}).supervisor || {}).cards || {};
       const refused = (sweep.refused || {})[String(number)];
-      return { tone: "idle", label: refused ? `${trunk} is fixed, but converge could not restart: ${refused}`
+      return { tone: "idle", label: refused
+        ? `${trunk} is fixed, but converge could not restart yet: ${refused.replace(/\.$/, "")}. The board tries again shortly`
         : `${trunk} is fixed, converge restarts shortly`, ticks, rank: 3 };
     }
     const claims = (held || named).join(", ");

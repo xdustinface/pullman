@@ -166,13 +166,17 @@ class ActionError(Exception):
     """A request the board refuses before running anything.
 
     `retry` marks a refusal a second, deliberate press may override. It goes in
-    the error body because the page reads `res.ok`, never the status.
+    the error body because the page reads `res.ok`, never the status. `reason` is the
+    message without its advice to press again, for a refusal no press caused.
     """
 
-    def __init__(self, message: str, status: int = 400, retry: bool = False) -> None:
+    def __init__(
+        self, message: str, status: int = 400, retry: bool = False, reason: str | None = None
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.retry = retry
+        self.reason = reason or message
 
 
 class PermanentRefusal(ActionError):

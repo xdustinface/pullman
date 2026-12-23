@@ -414,8 +414,11 @@ class Engine:
     def silent_for(self, name): return 0.0
 
 started, refuse, seen_drivers, models = [], {"on": False}, [], []
+real_refusal = actions.pr_sessions.refuse_busy_replace
 def fake_start(root, payload, cwd=None, pulls=None, **kw):
     if refuse["on"]:
+        if refuse["on"] == "busy":
+            real_refusal(payload["pr"], "review", Engine(), False)
         raise actions.common.ActionError("#2's review session is already in that worktree", 409)
     started.append((payload["pr"], payload["action"], str(cwd)))
     models.append(payload.get("model", "none"))
@@ -435,9 +438,12 @@ print("drivers", seen_drivers)
 refuse["on"] = True
 claims()
 s = trunkred.supervise(board, engine=Engine(), now=t + 60)
-print("refused", started, sorted(s["cards"]["refused"]))
+print("refused", started, s["cards"]["refused"])
+refuse["on"] = "busy"
+s = trunkred.supervise(board, engine=Engine(), now=t + 361)
+print("busy", s["cards"]["refused"])
 refuse["on"] = False
-s = trunkred.supervise(board, engine=Engine(), now=t + 400)
+s = trunkred.supervise(board, engine=Engine(), now=t + 700)
 print("retried", started)
 
 s = trunkred.supervise(board, engine=Engine(), now=t + 800)
@@ -466,7 +472,8 @@ PY
 expect "held [] ['1', '2']" "nothing restarts while a card's claims are open, and an unnamed stop waits on every claim"
 expect "named-fixed [('1', 'converge', '$WORK')] ['2']" "a card is restarted through the converge action in its worktree once its own claims are fixed"
 expect "drivers [True]" "with the board's drivers, so it sees and replaces the agent-view sessions in that worktree"
-expect "refused [('1', 'converge', '$WORK')] ['2']" "a restart the action refuses is not counted"
+expect "refused [('1', 'converge', '$WORK')] {'2': \"#2's review session is already in that worktree\"}" "a restart the action refuses is not counted, and says why"
+expect "busy {'2': \"#2's review session is busy: it is working\"}" "a busy session is the reason alone, with no advice to press what nobody pressed"
 expect "retried [('1', 'converge', '$WORK'), ('2', 'converge', '$WORK')]" "so it is tried again on the next sweep"
 expect "once [('1', 'converge', '$WORK'), ('2', 'converge', '$WORK')]" "and each stop is restarted exactly once, never in a loop"
 expect "again [('1', 'converge', '$WORK'), ('2', 'converge', '$WORK'), ('1', 'converge', '$WORK')]" "a later base-broken stop on the same card is a new transition"

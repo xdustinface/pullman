@@ -448,7 +448,7 @@ fetchWithin = async url => {
     supervisor: { cards: { refused: { 97: "stacked on feat/<b>x</b>" } } } } } };
   check("a restart the board refused is told with its reason escaped",
     stands(ungated, run({ stop: "base-broken", trunk_red_claims: ["unit"] })),
-    ["idle", "Waits for main", "Main is fixed, but converge could not restart: stacked on feat/&lt;b&gt;x&lt;/b&gt;"]);
+    ["idle", "Waits for main", "Main is fixed, but converge could not restart yet: stacked on feat/&lt;b&gt;x&lt;/b&gt;. The board tries again shortly"]);
   delete STATE.panels;
   STATE.features.gate_verdicts = false;
   check("a board without a gate is ready on its review and checks", stands({ review: "APPROVED" }, null),

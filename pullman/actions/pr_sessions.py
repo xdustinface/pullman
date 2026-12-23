@@ -271,10 +271,12 @@ def refuse_busy_replace(
         return
     called = "chat" if kind == sessions.ASK_KIND else kind
     who = f"the {called} session" if kind in sessions.FIXED else f"#{pr}'s {kind} session"
+    reason = f"{who} is busy: {why}"
     raise ActionError(
-        f"{who} is busy: {why}. Press again to {ending}, or open it to see what it is doing.",
+        f"{reason}. Press again to {ending}, or open it to see what it is doing.",
         409,
         retry=True,
+        reason=reason,
     )
 
 
