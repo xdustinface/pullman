@@ -601,7 +601,7 @@ function restoreCompose() {
     return;
   }
   COMPOSE_FILE_DRAFT = null;
-  if (draft && (!text || text === draft.text || text === COMPOSE_SYNCED)) {
+  if (draft && (!text.trim() || text === draft.text || text === COMPOSE_SYNCED)) {
     COMPOSE_SYNCED = draft.text;
     fillCompose(draft);
     return;
@@ -649,7 +649,7 @@ async function openCompose() {
    other draft is offered then. */
 async function refreshCompose() {
   const box = el("todo-prompt"), open = () => STATE && !TODO_EDITING && !el("compose").hidden;
-  const synced = () => open() && !unfinishedFiles(box) && box.value === (COMPOSE_SYNCED || "");
+  const synced = () => open() && !unfinishedFiles(box) && (!box.value.trim() || box.value === COMPOSE_SYNCED);
   const repo = synced() && unreadDraftRepo();
   if (repo) await readRepo(repo);
   if (synced()) restoreCompose();

@@ -7040,6 +7040,14 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   await hear();
   console.log("open for another repo", COMPOSE_REPO, box.value);
   if (HOSTED) await todoAction("repo", "rocket");
+  type(" ");
+  storeElsewhere("over a space");
+  const overSpace = await hear();
+  type(" ");
+  await todoAction("close");
+  storeElsewhere("over a space, shut");
+  await openCompose();
+  console.log("only a space", overSpace, "/", box.value);
   type("newer here");
   storeElsewhere("older elsewhere");
   box.value = "newest here";
@@ -7155,6 +7163,7 @@ expect_bar "file for an unread repo - /pr - - for the shop / shop /review opus c
 expect_bar "open and sent elsewhere shop  opus c1 later elsewhere / - null - /pr - - |" "and empties when the other tab sends it, with its repo, command, model and category"
 expect_bar "picked in an empty sheet kept elsewhere" "a pick in an empty sheet leaves the draft another tab stored"
 expect_bar "open for another repo shop kept elsewhere" "a draft for another repo is shown once that repo is read"
+expect_bar "only a space over a space / over a space, shut" "a sheet holding only whitespace shows another tab's draft, open or reopened"
 expect_bar "both changed newest here" "text not stored yet is not replaced by another tab's draft"
 expect_bar "heard over an edit a a saved card" "nor is a card being edited"
 expect_bar "edit over a file 1 null beside a lost file / 2 a a saved card / 2 b" "editing a card asks before it drops a file the shut sheet still holds, and only then"
