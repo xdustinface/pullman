@@ -311,10 +311,10 @@ function fileNotes(f, split) {
    only read. */
 function diffTable(f, split, notes = null) {
   const after = (...rows) => (notes ? [...new Set(rows.filter(Boolean))].map(r => notes.get(r) || "").join("") : "");
-  const mark = { add: "+", del: "-", ctx: "" };
+  const mark = { add: "+", del: "-", ctx: " " };
   const plus = (r, side) => (notes ? `<button class="pvplus" data-pvr="compose" data-path="${esc(f.path)}" data-line="${side === "LEFT" ? r.old : r.new}"
     data-side="${side}" title="Comment on this line">+</button>` : "");
-  const code = (r, side, cls = "") => `<td class="pvc ${r.type}${cls}">${plus(r, side)}<span class="pvmk">${mark[r.type]}</span>${highlightLine(r.text, f.path, r.marks) || " "}</td>`;
+  const code = (r, side, cls = "") => `<td class="pvc ${r.type}${cls}">${plus(r, side)}<span class="pvmk">${mark[r.type]}</span>${highlightLine(r.text, f.path, r.marks) || "<br>"}</td>`;
   const hunk = (r, span) => `<tr class="pvhunk"><td class="pvn"></td><td class="pvc" colspan="${span}">`
     + `<span class="pvhh">${esc(r.text.replace(/ @@ .*$/, " @@"))}</span> ${esc(r.context || "")}</td></tr>`;
   let body = "";
@@ -335,6 +335,103 @@ function diffTable(f, split, notes = null) {
   const cols = split ? `<col class="n"><col><col class="n"><col>` : `<col class="n"><col class="n"><col>`;
   return `<table class="pvdiff ${split ? "split" : "unified"}"><colgroup>${cols}</colgroup><tbody>${body}</tbody></table>`;
 }
+
+const elementAt = node => (node && node.nodeType !== 1 ? node.parentElement : node);
+
+/* The side of the diff that `node` is on. Only a split diff has an old one. */
+function diffSide(node) {
+  const cell = node.closest(".pvdiff.split tr.pvline > td");
+  return cell && cell.cellIndex < 2 ? "old" : "new";
+}
+
+const QUOTED_CELL = ".pvexcerpt td.pvc", DIFF_CELL = ".pvdiff tr.pvline > td.pvc:not(.empty)";
+
+/* The ranges of `sel`, all of them as one, and the element where the drag began. Firefox splits
+   a selection around text that cannot be selected, and its anchor belongs to only one part.
+   It also keeps selections made with Ctrl or Cmd apart, so the joined range can hold more. */
+function selectedRange(sel) {
+  const parts = Array.from({ length: sel.rangeCount }, (_, i) => sel.getRangeAt(i));
+  const range = parts[0].cloneRange(), last = parts[parts.length - 1];
+  range.setEnd(last.endContainer, last.endOffset);
+  const forward = parts.some(p => p.startContainer === sel.anchorNode && p.startOffset === sel.anchorOffset);
+  return { parts, range, start: elementAt(forward ? range.startContainer : range.endContainer) };
+}
+
+/* The cells of code that `sel` reaches, only quoted ones when it starts on a quoted line. None
+   when it starts in a comment or outside a diff, so that text is copied as usual. */
+function selectedCode(sel) {
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return [];
+  const { parts, range, start } = selectedRange(sel), shared = elementAt(range.commonAncestorContainer);
+  if (!start || !shared) return [];
+  const quoted = start.closest(".pvexcerpt");
+  if (!quoted && (!start.closest(".pvdiff") || start.closest(".pvtrow"))) return [];
+  const code = quoted ? QUOTED_CELL : DIFF_CELL, side = diffSide(start), only = shared.closest(code);
+  return (only ? [only] : [...shared.querySelectorAll(code)]).filter(c => parts.some(p => p.intersectsNode(c))
+    && !c.closest(".pvtrow, [hidden]") && (!c.closest(".split") || diffSide(c) === side));
+}
+
+/* One cell's line, its mark first, and which part of it the selection's ranges `parts` hold. */
+function selectedLine(cell, parts) {
+  const upTo = (node, offset) => {
+    const part = document.createRange();
+    part.setStart(cell, 0);
+    part.setEnd(node, offset);
+    const copy = part.cloneContents();
+    for (const button of copy.querySelectorAll(".pvplus")) button.remove();
+    // The parser turns the `\r` that ends a line of a CRLF file into a `\n`.
+    return copy.textContent.replace(/\n$/, "");
+  };
+  const text = upTo(cell, cell.childNodes.length);
+  const own = parts.filter(p => p.intersectsNode(cell)), first = own[0], last = own[own.length - 1];
+  return {
+    text, changed: !!cell.closest(".add, .del"),
+    from: cell.contains(first.startContainer) ? upTo(first.startContainer, first.startOffset).length : 0,
+    to: cell.contains(last.endContainer) ? upTo(last.endContainer, last.endOffset).length : text.length,
+  };
+}
+
+/* The selected lines as text, each with its mark. Unchanged lines alone go without, so they
+   paste as plain code. */
+function diffText(reached) {
+  // A selection of whole lines ends at the start of the next one.
+  const lines = reached.length > 1 ? reached.filter(l => l.to > 1 || l.to === l.text.length) : reached;
+  const several = lines.length > 1;
+  // A drag from the end of a changed line takes none of its code.
+  const marked = lines.some(l => l.changed && !(l.from > 1 && l.from === l.text.length));
+  return lines.map(l => {
+    // A drag from the first letter of the code starts behind the mark.
+    const from = several && l.from === 1 ? 0 : l.from;
+    return l.text.slice(marked ? from : Math.max(from, 1), l.to);
+  }).join("\n");
+}
+
+document.addEventListener("copy", ev => {
+  if (ev.defaultPrevented || ev.target.closest?.("textarea, input")) return;
+  const sel = window.getSelection(), cells = selectedCode(sel);
+  if (!cells.length) return;
+  ev.preventDefault();
+  const { parts } = selectedRange(sel);
+  ev.clipboardData.setData("text/plain", diffText(cells.map(c => selectedLine(c, parts))));
+});
+
+let PRESSING = false; // the primary button is down, so a selection that starts now is a drag or a click
+
+document.addEventListener("pointerdown", ev => {
+  if (!ev.button) PRESSING = true;
+  // Shift extends the selection, which stays on the side where it began.
+  if (ev.shiftKey) return;
+  const quoted = ev.target.closest(".pvexcerpt");
+  const code = quoted || (ev.target.closest(".pvdiff") && !ev.target.closest(".pvtrow"));
+  const side = code && (quoted ? "quote" : diffSide(ev.target)), page = document.documentElement.dataset;
+  // A right click never narrows the selection, so what Select All took stays whole for Copy.
+  if (code && (!ev.button || side === page.diffSide)) page.diffSide = side;
+  else delete page.diffSide;
+});
+for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, () => { PRESSING = false; });
+// Select All may select anything, whatever was clicked before.
+document.addEventListener("selectstart", () => {
+  if (!PRESSING) delete document.documentElement.dataset.diffSide;
+});
 
 /* How many comments sit on file `f`, the pending ones too, as an icon and a count. */
 function fileTalk(f, cls = "") {

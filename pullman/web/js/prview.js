@@ -1596,7 +1596,7 @@ function pvExcerpt(rows, { anchor = true, numbers = true } = {}) {
   const n = x => (numbers ? `<td class="pvn">${x == null ? "" : esc(x)}</td>` : "");
   return `<table class="pvexcerpt"><colgroup>${numbers ? `<col class="n"><col class="n">` : ""}<col></colgroup><tbody>${rows.map((r, i) =>
     `<tr class="${esc(r.kind)}${anchor && i === rows.length - 1 ? " anchor" : ""}">${n(r.old)}${n(r.new)}`
-    + `<td class="pvc"><span class="pvmk">${mark[r.kind] || ""}</span>${esc(r.text)}</td></tr>`).join("")
+    + `<td class="pvc"><span class="pvmk">${mark[r.kind] || " "}</span>${esc(r.text) || "<br>"}</td></tr>`).join("")
   }</tbody></table>`;
 }
 

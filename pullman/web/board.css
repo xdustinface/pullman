@@ -3277,7 +3277,7 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .gh .gh-Box-header p { margin: 0; }
 .gh .gh-blob-wrapper table { width: auto; margin: 0; padding: 5px 0; }
 .gh td.gh-blob-num, .gh td.gh-blob-code-inner { border: 0; padding: 0 12px; font: 12px/20px var(--mono); }
-.gh td.gh-blob-num { text-align: right; color: var(--faint); user-select: none; }
+.gh td.gh-blob-num { text-align: right; color: var(--faint); -webkit-user-select: none; user-select: none; }
 .gh td.gh-blob-code-inner { white-space: pre; }
 .gh .gh-js-suggested-changes-blob .gh-blob-wrapper { overflow-x: auto; }
 /* A real table, so the rows' colours reach the box's edge. */
@@ -3341,9 +3341,9 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvexcerpt { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/20px var(--mono); border-bottom: 1px solid var(--line); }
 .pvexcerpt col.n { width: 50px; }
 .pvexcerpt td { padding: 0; vertical-align: top; }
-.pvexcerpt td.pvn { text-align: right; padding: 0 10px 0 4px; color: var(--faint); user-select: none; font-size: 11.5px; }
+.pvexcerpt td.pvn { text-align: right; padding: 0 10px 0 4px; color: var(--faint); -webkit-user-select: none; user-select: none; font-size: 11.5px; }
 .pvexcerpt td.pvc { position: relative; padding: 0 16px 0 22px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
-.pvmk { position: absolute; left: 8px; color: var(--mut); user-select: none; }
+.pvmk { position: absolute; left: 8px; color: var(--mut); }
 .pvexcerpt tr.add td { background: var(--ok-wash); }
 .pvexcerpt tr.add td.pvn { background: color-mix(in srgb, var(--ok) 24%, transparent); color: var(--ink2); }
 .pvexcerpt tr.del td { background: var(--bad-wash); }
@@ -3559,7 +3559,7 @@ a.pvsha:hover { color: var(--accent); }
 .pvfpath { font: 600 12.5px var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .pvfpath span { color: var(--mut); font-weight: 400; }
 .pvviewed { display: inline-flex; align-items: center; gap: 7px; padding: 3px 10px; border: 1px solid var(--line2);
-  border-radius: var(--r-sm); font-size: 12px; color: var(--mut); background: var(--surf); cursor: pointer; user-select: none; }
+  border-radius: var(--r-sm); font-size: 12px; color: var(--mut); background: var(--surf); cursor: pointer; -webkit-user-select: none; user-select: none; }
 .pvviewed:has(input:checked) { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line2)); background: var(--accent-wash); }
 .pvviewed input { margin: 0; accent-color: var(--accent); }
 .pvfnote { padding: 14px 16px; color: var(--mut); font-size: 13px; }
@@ -3587,7 +3587,7 @@ a.pvsha:hover { color: var(--accent); }
 .pvdiff col.n { width: 50px; }
 /* `:where`, so a table in a review comment keeps its own padding. */
 :where(.pvdiff) td { padding: 0; vertical-align: top; }
-.pvdiff td.pvn { text-align: right; padding: 0 10px 0 4px; color: var(--faint); user-select: none; font-size: 11.5px; }
+.pvdiff td.pvn { text-align: right; padding: 0 10px 0 4px; color: var(--faint); -webkit-user-select: none; user-select: none; font-size: 11.5px; }
 .pvdiff td.pvc { position: relative; padding: 0 16px 0 22px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
 .pvdiff td.add, .gh td.gh-blob-code-addition { background: var(--ok-wash); }
 .pvdiff td.pvn.add, .gh td.gh-blob-num-addition { background: color-mix(in srgb, var(--ok) 24%, transparent); color: var(--ink2); }
@@ -3598,6 +3598,13 @@ a.pvsha:hover { color: var(--accent); }
 .pvhunk td { background: var(--accent-wash); color: var(--ink2); line-height: 30px; }
 .pvhunk td.pvc { padding-left: 12px; }
 .pvhh { color: var(--faint); }
+/* While code is selected, the comments between its lines and the other side stay out. */
+[data-diff-side] .pvtrow, [data-diff-side="new"] .pvdiff.split td.pvc.lhalf, [data-diff-side="old"] .pvdiff.split td.pvc:not(.lhalf) {
+  -webkit-user-select: none; user-select: none; }
+/* While quoted lines are selected, everything else on the page stays out. */
+[data-diff-side="quote"] body { -webkit-user-select: none; user-select: none; }
+[data-diff-side="quote"] .pvexcerpt td.pvc, [data-diff-side] :is(textarea, input, [contenteditable="true"]):focus {
+  -webkit-user-select: text; user-select: text; }
 /* Writing to GitHub: the + on a hovered line, the rows under a line, the comment boxes
    and the review popover. */
 .pvfiles { position: relative; }
@@ -3605,7 +3612,7 @@ a.pvsha:hover { color: var(--accent); }
 /* Centred on the line's own + or -, which `.pvmk` draws 8px in, in the same font. */
 .pvplus { display: none; position: absolute; left: calc(8px + .5ch - 10.5px); top: 1px; z-index: 2; width: 21px; height: 18px; padding: 0; border: 0;
   border-radius: 5px; background: var(--accent); color: var(--accent-ink); font: 700 12px/18px var(--mono); cursor: pointer;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .25); user-select: none; }
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .25); -webkit-user-select: none; user-select: none; }
 .pvdiff.unified tr.pvline:hover .pvplus, .pvdiff.split td.pvc:hover .pvplus { display: block; }
 .pvplus:hover { transform: scale(1.12); }
 .pvdiff tr.pvline:hover td.pvc:not(.add):not(.del):not(.empty) { background: var(--surf2); }

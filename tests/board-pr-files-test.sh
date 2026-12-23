@@ -938,6 +938,100 @@ else
     fail "unscoped rules on the diff's classes: $(echo "$STRAY" | head -4 | cut -c1-60 | tr '\n' ' ')"
 fi
 
+# The desktop app and Safari only know the prefixed property.
+BARE=$(grep -n 'user-select:' "$PKG/web/board.css" | grep -vE -- '-webkit-user-select: ([a-z]+); user-select: \1;')
+if [ -z "$BARE" ]; then
+    pass "what may not be selected is not in the desktop app either"
+else
+    fail "user-select without its -webkit- form: $(echo "$BARE" | head -4 | cut -c1-60 | tr '\n' ' ')"
+fi
+
+if have node "the copied text cannot be built"; then
+    OUT=$(page_js - 2>&1 <<'JS'
+// A line as `selectedLine` gives it: its mark first, selected in full unless told otherwise.
+const line = (text, from = 0, to = text.length) => ({ text, from, to, changed: text[0] !== " " });
+const tell = (name, ...lines) => console.log(name, JSON.stringify(diffText(lines)));
+tell("mixed", line(" one"), line("-two"), line("+"), line("+  three"));
+tell("context", line(" one"), line("   two"));
+tell("behind the mark", line("+one", 1), line("+two"));
+tell("mid-line", line("+one", 2), line("+two", 0, 3));
+tell("part", line("+one two", 5));
+tell("whole line", line("+one", 1));
+tell("ends before a mark", line("-one", 1), line("+two", 0, 0));
+tell("ends before code", line("-one", 1), line("+two", 0, 1));
+tell("empty line last", line("-one", 1), line("+"));
+tell("ends before a line between", line("-one"), line(" two", 0, 0), line(" three", 0, 1), line("+four"));
+tell("starts after a line", line("+one", 4), line(" two"), line(" three"));
+const part = (from, to) => ({ startContainer: from, startOffset: 0, endContainer: to, endOffset: 1,
+  cloneRange() { return { ...this }; }, setEnd(node, offset) { this.endContainer = node; this.endOffset = offset; } });
+const [a, b, c, d] = ["a", "b", "c", "d"].map(name => ({ name, nodeType: 1 }));
+const split = (anchorNode, anchorOffset) => {
+  const parts = [part(a, b), part(c, d)];
+  const { range, start } = selectedRange({ rangeCount: 2, getRangeAt: i => parts[i], anchorNode, anchorOffset });
+  return `${range.startContainer.name}-${range.endContainer.name} from ${start.name}`;
+};
+console.log("split selection", split(c, 0), "and", split(b, 1));
+const quote = { nodeType: 1, closest: s => (s === ".pvexcerpt" ? {} : null) }, note = { nodeType: 1, closest: () => null };
+const thread = { nodeType: 1, closest: () => null, querySelectorAll: s => (s === ".pvexcerpt td.pvc" ? [quote] : []) };
+const reached = (from, to, anchorNode, anchorOffset) => {
+  const range = Object.assign(part(from, to), { commonAncestorContainer: thread, intersectsNode: () => true });
+  return selectedCode({ rangeCount: 1, getRangeAt: () => range, anchorNode, anchorOffset }).length;
+};
+console.log("quoted lines into a comment", reached(quote, note, quote, 0), "and back", reached(quote, note, note, 1));
+const touched = [a, b, c].map(({ name }) => ({ name, nodeType: 1, closest: s => (s === ".pvdiff" ? {} : null) }));
+const table = { nodeType: 1, closest: () => null, querySelectorAll: () => touched };
+const apart = [touched[0], touched[2]].map(cell => Object.assign(part(cell, cell),
+  { commonAncestorContainer: table, intersectsNode: c => c === cell }));
+console.log("lines apart", selectedCode({ rangeCount: 2, getRangeAt: i => apart[i], anchorNode: touched[2], anchorOffset: 0 }).map(c => c.name).join());
+const fire = (type, ev = {}) => document.listeners[type].forEach(f => f(ev));
+const sideAfter = (...events) => {
+  fire("pointerdown", { button: 0, target: quote });
+  for (const [type, ev] of events) fire(type, ev);
+  return document.documentElement.dataset.diffSide || "all";
+};
+const all = ["selectstart"], selectsAfter = (...events) => sideAfter(...events, all);
+const right = target => ["pointerdown", { button: 2, target }];
+const up = ["pointerup"], stop = ["pointercancel"], shift = ["pointerdown", { button: 0, shiftKey: true }];
+console.log("selection started by a press", selectsAfter(), "a shift press", selectsAfter(up, shift),
+  "after a click", selectsAfter(up), "a cancelled press", selectsAfter(stop));
+// Browsers fire no `selectstart` for a right click on text that cannot be selected.
+console.log("right click outside code", sideAfter(up, right(note)), "on the clicked code", sideAfter(up, right(quote)),
+  "on code after Select All", sideAfter(up, all, right(quote)));
+document.createRange = () => ({ setStart() {}, setEnd() {}, cloneContents: () => ({ querySelectorAll: () => [], textContent: "+one\n" }) });
+console.log("crlf", JSON.stringify(selectedLine({ childNodes: [], closest: () => null, contains: () => false }, [{ intersectsNode: () => true }])));
+const rows = parsePatch("@@ -1,2 +1,3 @@\n one\n-two\n+TWO\n+");
+const cells = html => [...html.matchAll(/<td class=\x22pvc[^>]*>(?:<button[^]*?<\/button>)?(<span class=\x22pvmk\x22>[^]*?)<\/td>/g)].map(m => m[1].replace(/<[^>]*>/g, ""));
+console.log("cells", JSON.stringify(cells(diffTable({ path: "a.txt", rows }, false, new Map()))));
+const excerpt = pvExcerpt([{ kind: "ctx", text: "one" }, { kind: "add", text: "TWO" }, { kind: "add", text: "" }]);
+console.log("excerpt", JSON.stringify(cells(excerpt)), "blank line held open", excerpt.includes("</span><br></td>"));
+JS
+)
+    WANT='mixed " one\n-two\n+\n+  three"
+context "one\n  two"
+behind the mark "+one\n+two"
+mid-line "ne\n+tw"
+part "two"
+whole line "one"
+ends before a mark "one"
+ends before code "one"
+empty line last "-one\n+"
+ends before a line between "-one\n+four"
+starts after a line "\ntwo\nthree"
+split selection a-d from a and a-d from d
+quoted lines into a comment 1 and back 0
+lines apart a,c
+selection started by a press quote a shift press quote after a click all a cancelled press all
+right click outside code all on the clicked code quote on code after Select All all
+crlf {"text":"+one","changed":false,"from":0,"to":4}
+cells [" one","-two","+TWO","+"]
+excerpt [" one","+TWO","+"] blank line held open true'
+    if [ "$OUT" = "$WANT" ]; then
+        pass "copied diff lines are their marks and code"
+    else
+        fail "copied diff lines: $(diff <(echo "$WANT") <(echo "$OUT") | tr '\n' ' ')"
+    fi
+fi
+
 # Its rule hides the version behind the one shown, so another element with the class vanishes.
 LAYER=$(sed -nE 's/.*<div class="([a-z]+)\$\{one .*/\1/p' "$PKG/web/js/previews.js")
 USERS=$(grep -lwE -- "${LAYER:-none}" "$PKG"/web/index.html "$PKG"/web/js/*.js | xargs -n1 basename | tr '\n' ' ')
