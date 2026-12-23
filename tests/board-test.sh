@@ -2152,7 +2152,7 @@ pasted.tiff image/tiff
 scan.tif image/tiff
 PICTURES
     [ "$(code -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=$STORED" "$URL/api/drop")" = "404" ] \
-        && [ "$(code -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=/etc/hosts" "$URL/api/drop/look")" = "404" ] \
+        && [ "$(body -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=/etc/hosts" "$URL/api/drop/look")" = '{"gone":true}' ] \
         && pass "no other kind of file is served, and none the board did not store" \
         || fail "the board served a file it should refuse"
     body -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=$STORED" "$URL/api/drop/look" | contains -F '"the log line that matters"' \
@@ -6866,7 +6866,7 @@ base = {"now": 1.0, "pulls": [], "panels": {
 def answer(state, query, tag=None):
     sent = {}
     handler = BoardHandler.__new__(BoardHandler)
-    handler.server = types.SimpleNamespace(board=types.SimpleNamespace(
+    handler.server = types.SimpleNamespace(matching_page_version=lambda: "1", update=lambda: None, board=types.SimpleNamespace(
         snapshot=lambda: copy.deepcopy(state), accounts=None),
         pause=types.SimpleNamespace(activity=lambda: contextlib.nullcontext(True), report=dict))
     handler.headers = {"If-None-Match": tag} if tag else {}

@@ -45,6 +45,11 @@ _LINE = re.compile(r"\s*(\d+)\s*:\s*(.+?)\s*")
 _filing = threading.Lock()
 
 
+def busy() -> bool:
+    """Whether Claude is filing cards. A restart cuts that off."""
+    return _filing.locked()
+
+
 def request(item: dict) -> None:
     """Files a new card in the background, when there are categories and filing is on."""
     if settings.categories() and settings.filing():
@@ -62,7 +67,7 @@ def categories_action(payload: dict) -> tuple[ActionResult, dict]:
             raise ActionError("there is no category to file cards into yet")
         if not cards:
             return ActionResult(True, 0, "every card has its place", []), {}
-        if _filing.locked():
+        if busy():
             raise ActionError("Claude is already filing the cards", 409)
         _start(cards)
         return ActionResult(True, 0, f"Claude is filing {_cards(len(cards))}", []), {}

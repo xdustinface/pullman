@@ -311,6 +311,48 @@ class Drivers:
         driver = self.get(session)
         return driver if driver is not None and driver.state() != "exited" else None
 
+    def cut_by_restart(self) -> bool:
+        """Whether a restart of the board would cut a session off.
+
+        That is one that starts or is joined again, and a turn of an agent that runs as the
+        board's own child. Every other agent outlives the board.
+        """
+        with self._changed:
+            if self._rejoining:
+                return True
+            held = list(self._drivers.values())
+        for driver in held:
+            state = driver.state()
+            if state == "starting":
+                return True
+            own = driver.driver if isinstance(driver, Starting) else driver
+            child = isinstance(own, AntigravityDriver) or (
+                isinstance(own, CodexDriver) and own.transport == "stdio"
+            )
+            if child and state in BUSY_STATES:
+                return True
+        return False
+
+    def codex_inside(self) -> bool:
+        """Whether a Codex session at rest runs as the board's own child, not on a shared server.
+
+        A restart ends its subagents and the commands it left running. Codex is not asked
+        whether there are any, since the page reads this on every poll.
+        """
+        with self._changed:
+            held = list(self._drivers.values())
+        return any(
+            isinstance(driver, CodexDriver)
+            and driver.transport == "stdio"
+            and driver.state() not in ("exited", *BUSY_STATES)
+            for driver in held
+        )
+
+    def hosts_converge(self) -> bool:
+        """Whether the board itself runs a Converge. A restart ends that run for good."""
+        with self._changed:
+            return any(converge.running(driver) for driver in self._drivers.values())
+
     def launch(
         self,
         session: str,

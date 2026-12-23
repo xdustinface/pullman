@@ -573,6 +573,23 @@ out="$(in_repo locate)"
 out="$(in_repo stop)"
 [ $? = 0 ] && pass "and can still be stopped" || fail "stop while starting: $out"
 
+# A board that restarts holds no lock for a moment.
+rm -f "$T/opened"
+in_repo open >"$T/gap.out" &
+asked=$!
+sleep 1
+start_holder "$URL"
+wait "$asked" && [ "$(cat "$T/opened" 2>/dev/null)" = "$URL" ] && pass "open waits for a board that is mid-restart" ||
+    fail "open in the restart gap: $(cat "$T/gap.out")"
+in_repo stop >/dev/null
+began=$SECONDS
+in_repo stop >"$T/gap.out" &
+asked=$!
+sleep 1
+start_holder ""
+wait "$asked" && contains "stopped the board named rocket-app (pid $HOLDER)" <"$T/gap.out" &&
+    [ $((SECONDS - began)) -lt 5 ] && pass "and so does stop, without waiting for its URL" || fail "stop in the restart gap took $((SECONDS - began))s: $(cat "$T/gap.out")"
+
 section "a bare pullman still serves, and stop ends it"
 
 (cd "$LOCAL" && exec python3 "$BOARD" --no-open --port 0 >"$T/serve.log" 2>&1) &
@@ -640,6 +657,44 @@ out="$(cd "$LOCAL" && pullman restart --from "$LOCAL" 2>&1)"
 out="$(cd "$LOCAL" && pullman restart --from "$T/run-good" 2>&1 && pullman restart 2>&1)"
 [ $? = 0 ] && [ "$(lock_field home)" = "$main" ] && [ "$(lock_field launch_home)" = "$main" ] &&
     pass "and a bare restart from a worktree goes back there" || fail "restart to the main checkout: $out"
+
+# The board runs the copy in the main checkout now.
+token="${url#*t=}"
+state_field() {
+    curl -s -H "X-Board-Token: $token" "${url%%/\?*}/api/state" |
+        python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin)[sys.argv[1]]))' "$1"
+}
+press_restart() {
+    curl -s -H "X-Board-Token: $token" -H "Content-Type: application/json" -d '{"home": null}' "${url%%/\?*}/api/restart"
+}
+started="$(lock_field started_at)" was="$(state_field page_version)"
+echo '/* new */' >>"$LOCAL/pullman/web/board.css"
+[ "$(state_field update)" = null ] && [ "$(state_field page_version)" != "$was" ] &&
+    pass "a change to the page alone reloads it and offers no restart" || fail "page edit: $(state_field update)"
+was="$(state_field page_version)"
+cp "$LOCAL/pullman/cli.py" "$T/cli.good"
+printf 'raise SystemExit("half an update")\n' >>"$LOCAL/pullman/cli.py"
+echo '/* newer */' >>"$LOCAL/pullman/web/board.css"
+[ "$(state_field update)" = '{"home": null, "cuts": []}' ] && [ "$(state_field page_version)" = "$was" ] &&
+    pass "updated code is offered to the page, which does not reload yet" || fail "updated code: $(state_field update)"
+press_restart | contains "half an update" && [ "$(lock_field started_at)" = "$started" ] &&
+    pass "a restart onto code that does not start is refused, and the board keeps running" ||
+    fail "broken code: $(tail -5 "$T/serve.log")"
+cp "$T/cli.good" "$LOCAL/pullman/cli.py"
+echo '# new' >>"$LOCAL/pullman/server.py"
+sleep 1
+[ "$(lock_field started_at)" = "$started" ] && pass "nothing restarts until it is asked for" || fail "the board restarted by itself"
+press_restart >/dev/null
+for _ in $(seq 100); do
+    at="$(lock_field started_at 2>/dev/null)" && [ -n "$at" ] && [ "$at" != "$started" ] && [ -n "$(lock_field url)" ] && break
+    sleep 0.2
+done
+[ "$(lock_field pid)" = "$SERVER" ] && [ "$(lock_field url)" = "$url" ] && [ "$(lock_field home)" = "$main" ] &&
+    [ "$(state_field update)" = null ] && [ "$(state_field page_version)" != "$was" ] &&
+    pass "the page's restart keeps the URL, runs the new code and reloads the page" ||
+    fail "restart from the page: $(state_field update), $(tail -5 "$T/serve.log")"
+cd "$LOCAL" && pullman restart --from "$T/run-good" >/dev/null 2>&1
+cd - >/dev/null || exit
 
 out="$(PYTHONPATH="$BOARD" python3 - "$T/run-good" 2>&1 <<'PY'
 import json, os, pathlib, subprocess, sys, time
@@ -746,10 +801,13 @@ branch_with 'seq 1 60 >>src/app.py'
 
 # Serves `/api/session` and holds the lock in <state dir> as a board does. Each post
 # is logged to $REQ_LOG, and answered with $T/req-reply ("<status> <json>") when it exists.
+# With URL_AFTER set, the lock gets its URL only after that many seconds. With SERVE_AFTER, the
+# port refuses connections for that long.
 cat >"$T/fake-board.py" <<'PY'
-import http.server, json, pathlib, sys
+import http.server, json, os, pathlib, sys, threading, time
 from pullman import state
 state_dir, root, log, reply = (pathlib.Path(a) for a in sys.argv[1:5])
+url_after = float(os.environ.get("URL_AFTER") or 0)
 class Board(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -767,10 +825,16 @@ class Board(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
     def log_message(self, *_):
         pass
-httpd = http.server.HTTPServer(("127.0.0.1", 0), Board)
+httpd = http.server.HTTPServer(("127.0.0.1", 0), Board, bind_and_activate=False)
+httpd.server_bind()
 port = httpd.server_port
-state.hold(state_dir, "req", root, url=f"http://127.0.0.1:{port}/?t=tok{port}")
+url = f"http://127.0.0.1:{port}/?t=tok{port}"
+state.hold(state_dir, "req", root, url=None if url_after else url)
+if url_after:
+    threading.Timer(url_after, state.note_url, [url]).start()
 (state_dir / "port").write_text(str(port))
+time.sleep(float(os.environ.get("SERVE_AFTER") or 0))
+httpd.server_activate()
 httpd.serve_forever()
 PY
 # Starts a fake board holding <state dir> for <root> (default $REQ), and sets BOARD_PORT to its port.
@@ -812,8 +876,19 @@ out="$(cd "$T" && pullman request converge --pr 7 --root "$T" 2>&1)"
 [ $? = 4 ] && printf '%s' "$out" | contains "no board config found" &&
     pass "a directory with no config finds no board" || fail "no config: $out"
 
+# Outlasts the wait on the empty state directory, so only a second wait finds the board.
+(cd "$WT" && PULLMAN_STATE_DIR="$T/no-such-dir" pullman request converge --pr 7 --dry-run >"$T/gap-env.out" 2>&1) &
+asked_env=$!
+sleep 5
+(cd "$WT" && pullman request converge --pr 7 --dry-run >"$T/gap.out" 2>&1) &
+asked=$!
+sleep 1
 fake_board "$PULLMAN_STATE_ROOT/req"
 MAIN_PORT="$BOARD_PORT"
+wait "$asked" && pass "a board that is back within seconds, as after a restart, is waited for" ||
+    fail "a board in the restart gap: $(cat "$T/gap.out")"
+wait "$asked_env" && pass "and also after a PULLMAN_STATE_DIR no board holds was waited on" ||
+    fail "a config board in the restart gap: $(cat "$T/gap-env.out")"
 req
 [ "$rc" = 0 ] && posted_to "$MAIN_PORT" && printf '%s' "$out" | contains "converge started on #7" &&
     pass "from a linked worktree, the config's board gets the button's request with its token" ||
@@ -842,6 +917,16 @@ SESSION_PORT="$BOARD_PORT"
 PULLMAN_STATE_DIR="$T/session-state" req
 [ "$rc" = 0 ] && posted_to "$SESSION_PORT" && pass "PULLMAN_STATE_DIR names the board ahead of the config" ||
     fail "PULLMAN_STATE_DIR: $rc $out $(cat "$REQ_LOG" 2>&1)"
+mkdir -p "$T/late-state"
+URL_AFTER=2 fake_board "$T/late-state"
+PULLMAN_STATE_DIR="$T/late-state" req
+[ "$rc" = 0 ] && posted_to "$BOARD_PORT" && pass "a PULLMAN_STATE_DIR board whose URL comes late is waited for" ||
+    fail "PULLMAN_STATE_DIR with a late URL: $rc $out"
+mkdir -p "$T/refusing-state"
+SERVE_AFTER=2 fake_board "$T/refusing-state"
+PULLMAN_STATE_DIR="$T/refusing-state" req
+[ "$rc" = 0 ] && posted_to "$BOARD_PORT" && pass "a board that refuses connections at first gets the request once" ||
+    fail "a board that refuses at first: $rc $out $(cat "$REQ_LOG" 2>&1)"
 PULLMAN_STATE_DIR="$T/no-such-dir" req
 [ "$rc" = 0 ] && posted_to "$MAIN_PORT" && pass "a PULLMAN_STATE_DIR no board holds falls back to the config" ||
     fail "empty PULLMAN_STATE_DIR: $rc $out"

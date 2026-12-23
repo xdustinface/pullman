@@ -398,6 +398,58 @@ fetch = async (url, opts) => {
   renderCleanup();
   check("and it goes away once the setting is there", el("cleanupbtn").hidden);
 
+  const panel = () => !el("update-panel").hidden;
+  const answering = fetch, sent = [];
+  let reply = () => ({ ok: false, status: 409, json: async () => ({ error: "its code fails to start" }) });
+  fetch = async (url, opts) => { sent.push(`${url} ${opts.body}`); return reply(); };
+  STATE = { update: null };
+  renderUpdate();
+  check("a board on current code offers no restart", el("updatebtn").hidden);
+  STATE = { update: { home: "/work/tree", cuts: [] } };
+  renderBand();
+  check("updated code puts a button in the header and opens nothing",
+    !el("updatebtn").hidden && el("updatebtn").textContent === "Update ready" && !panel());
+  el("updatebtn").click();
+  check("its click opens the panel, which names no cut when there is none", panel() && el("update-cuts").hidden);
+  STATE.update.cuts = ["a phone <being> paired"];
+  let placed = 0;
+  const placing = placeMenu;
+  placeMenu = () => { placed++; };
+  renderUpdate();
+  placeMenu = placing;
+  check("an open panel follows its button when the header is drawn again", placed === 1);
+  check("what a restart would cut off is named while the panel is open", panel() && !el("update-cuts").hidden
+    && el("update-cut-list").innerHTML === "<li>a phone &lt;being&gt; paired</li>");
+  let focused = 0;
+  el("updatebtn").focus = () => { focused++; };
+  press("Escape");
+  check("Escape closes it and gives the focus back to its button", !panel() && focused === 1, focused);
+  press("Escape");
+  check("Escape with no panel open moves no focus", focused === 1, focused);
+  el("updatebtn").click();
+  el("update-later").click();
+  check("Later closes it, keeps the button and restarts nothing", !panel() && !el("updatebtn").hidden && !sent.length && focused === 2);
+  toasts = [];
+  el("updatebtn").click();
+  el("update-restart").click();
+  check("Restart asks for the code the board is on, once", !panel() && el("updatebtn").disabled
+    && sent.length === 1 && /restart {"home":"\/work\/tree"}$/.test(sent[0]), sent.join());
+  await tick();
+  check("a refusal says why and offers the restart again", !el("updatebtn").disabled
+    && toasts.some(t => t.text.includes("its code fails to start")), JSON.stringify(toasts));
+  reply = () => ({ ok: true, status: 200, json: async () => ({ ok: true }) });
+  el("update-restart").click();
+  await tick();
+  renderUpdate();
+  check("an accepted restart waits for the board", el("updatebtn").disabled && el("updatebtn").textContent === "Restarting…");
+  UPDATE_ASKED -= UPDATE_WAIT_MS;
+  renderUpdate();
+  check("and is offered again when the board stays on the old code", !el("updatebtn").disabled);
+  STATE = { update: null };
+  renderUpdate();
+  check("the button goes once the board runs the new code", el("updatebtn").hidden);
+  fetch = answering;
+
   BACKLOG_DATA = { items: [{ id: "q1", prompt: "queued work" }] };
   posted = [];
   pending = backlogAction("remove", "q1");

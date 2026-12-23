@@ -107,7 +107,14 @@ from .actions.review import THREAD_RE, review_write
 from .actions.review import body as comment_body
 from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import BacklogAutosend, backlog_action, backlog_subject, todo_action
-from .agent_driver import AgentError, LogTail, log_path, logged_output, trimmed_history
+from .agent_driver import (
+    AgentError,
+    LogTail,
+    code_changed,
+    log_path,
+    logged_output,
+    trimmed_history,
+)
 from .commits import (
     HISTORY_LIMIT,
     SHA,
@@ -430,6 +437,7 @@ class BoardServer(LocalServer):
         self.account_watch = account_watch.Watch()
         self.error_retry = error_retry.Watch()
         self.code_watch = code_restart.Watch()
+        self._page_version = page_version()
 
     def server_close(self) -> None:
         super().server_close()
@@ -443,6 +451,48 @@ class BoardServer(LocalServer):
 
     def forget_snapshot(self) -> None:
         self.board.forget_snapshot()
+
+    def matching_page_version(self) -> str:
+        """Returns the `page_version` of the last page that matched the code this board runs.
+
+        An open page reloads when it changes, so after an update it waits for the restart.
+        """
+        current = page_version()
+        if not code_changed(self.code_watch.code):
+            self._page_version = current
+        return self._page_version
+
+    def update(self) -> dict | None:
+        """Returns what the page's restart needs when the code on disk is newer, else None.
+
+        `home` is the worktree to stay on, or None for the launch code. `cuts` names what a
+        restart now would cut off.
+        """
+        if not code_changed(self.code_watch.code):
+            return None
+        home = restart.home()
+        return {
+            "home": None if home == restart.launch_home() else str(home),
+            "cuts": self._restart_cuts(),
+        }
+
+    def _restart_cuts(self) -> list[str]:
+        accounts = self.board.accounts
+        cuts = {
+            "a session being moved, restarted or sent a prompt": account_moves.in_progress(),
+            "a sign-in waiting for its browser page": accounts and accounts.sign_ins.waiting(),
+            "a phone being paired": adbpair.active(),
+            "Claude filing cards into categories": categories.busy(),
+            "a queued prompt about to be sent": self.autosend.busy(),
+            "a Converge run of Codex or Antigravity, which cannot be resumed": (
+                self.drivers.hosts_converge()
+            ),
+            "an agent that is starting or runs inside the board": self.drivers.cut_by_restart(),
+            "anything an idle Codex session inside the board left running": (
+                self.drivers.codex_inside()
+            ),
+        }
+        return [what for what, cut in cuts.items() if cut]
 
 
 def pull_filters(query: dict) -> dict[str, str]:
@@ -1005,7 +1055,8 @@ in <code>{path}</code>.</p></main>
             state.update(board.session_fields())
         state["pause"] = self.server.pause.report()
         # The page never re-fetches its own HTML, so it reloads when this changes.
-        state["page_version"] = page_version()
+        state["page_version"] = self.server.matching_page_version()
+        state["update"] = self.server.update()
         # Outside the cached panel, so each step of a sign-in shows on the next poll.
         state["account_sign_in"] = board.accounts and board.accounts.sign_ins.shown()
         del state["now"]
@@ -2597,7 +2648,9 @@ in <code>{path}</code>.</p></main>
         self._send(HTTPStatus.OK, path.read_bytes(), content_type, cache)
 
     def _drop_look(self, query: dict) -> None:
-        self._json(HTTPStatus.OK, state.look_at_drop(self._stored_drop(query)))
+        path = state.stored_drop((query.get("path") or [""])[0])
+        # Said outright, since a 404 can also mean that the board lacks this route.
+        self._json(HTTPStatus.OK, state.look_at_drop(path) if path else {"gone": True})
 
     def _reveal(self, payload: dict) -> None:
         self._reply(reveal_path(payload))

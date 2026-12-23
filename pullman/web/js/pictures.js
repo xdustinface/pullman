@@ -89,6 +89,7 @@ function viewerBody(kind, url, name, look, loaded) {
   // The empty `sandbox` keeps a page from running script. The board's own policy has no `frame-src`,
   // so a link in the page cannot open another site.
   if (kind === "html") return `<iframe class="picfile sheet" sandbox="" src="${src}" title="${title}"></iframe>`;
+  if (loaded === null && kind === "image" && !look) return `<p class="mono">${esc(PICTURE.path)}</p>`;
   if (loaded === null) return `<p>${kind === "image" ? PICTURE_UNSHOWN : FILE_UNREAD}</p>`;
   if (kind === "image") return `<img src="${src}" alt="${title}" draggable="false">`;
   if (!loaded) return "<p>This file is empty.</p>";

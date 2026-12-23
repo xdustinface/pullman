@@ -209,6 +209,16 @@ def status(pairing_id: str) -> dict | None:
     return current.view() if current is not None and current.id == pairing_id else None
 
 
+def active() -> bool:
+    """Whether a phone can still pair with the code on the page."""
+    with _lock:
+        return (
+            _current is not None
+            and not _current.cancelled.is_set()
+            and _current.state in ("waiting", "pairing")
+        )
+
+
 def cancel(pairing_id: str) -> None:
     with _lock:
         if _current is not None and _current.id == pairing_id:

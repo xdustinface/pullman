@@ -19,6 +19,7 @@ function renderBand() {
   renderAccounts();
   renderTrunkRed();
   renderCleanup();
+  renderUpdate();
   renderCoordinator();
 
   renderModels();
@@ -166,6 +167,75 @@ async function explainCleanup() {
     + "This notice goes away once the setting is there, whatever number you choose.",
   { ok: "Copy the line", cancel: "Close" })) copySelection(line);
 }
+
+// When the restart was asked for, or 0. The button offers it again if the board has not
+// come back on the new code by then.
+let UPDATE_ASKED = 0;
+const UPDATE_WAIT_MS = 60000;
+
+/* Offers a restart while the code on disk is newer than the board. */
+function renderUpdate() {
+  const update = STATE && STATE.update;
+  if (!update) UPDATE_ASKED = 0;
+  const waiting = !!UPDATE_ASKED && Date.now() - UPDATE_ASKED < UPDATE_WAIT_MS;
+  el("updatebtn").hidden = !update;
+  el("updatebtn").disabled = waiting;
+  el("updatebtn").textContent = waiting ? "Restarting…" : "Update ready";
+  if (!update || waiting) { closeUpdate(); return; }
+  const cuts = update.cuts;
+  el("update-cuts").hidden = !cuts.length;
+  el("update-cut-list").innerHTML = cuts.map(cut => `<li>${esc(cut)}</li>`).join("");
+  el("update-keeps").textContent = `${cuts.length ? "Everything else keeps" : "Running sessions keep"} running. `
+    + "Idle Claude sessions in the agent view then restart onto the new version, one by one.";
+  // The header can shift under an open panel.
+  if (!el("update-panel").hidden) placeUpdate();
+}
+
+const placeUpdate = () => placeMenu(el("update-panel"), el("updatebtn"), true);
+
+function openUpdate() {
+  el("update-panel").hidden = false;
+  el("updatebtn").setAttribute("aria-expanded", "true");
+  placeUpdate();
+  el("update-restart").focus();
+}
+
+/* Returns whether it was open. */
+function closeUpdate() {
+  if (el("update-panel").hidden) return false;
+  el("update-panel").hidden = true;
+  el("updatebtn").setAttribute("aria-expanded", "false");
+  return true;
+}
+
+/* Closes it for the keyboard, whose place in the header is the button. Returns whether it was open. */
+function leaveUpdate() {
+  const open = closeUpdate();
+  if (open) el("updatebtn").focus();
+  return open;
+}
+
+async function restartForUpdate() {
+  const { home } = STATE.update;
+  UPDATE_ASKED = Date.now();
+  renderUpdate();
+  try {
+    const res = await fetch(`${API}restart`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ home }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.ok) throw new Error(body.error || `the board answered ${res.status}`);
+  } catch (err) {
+    UPDATE_ASKED = 0;
+    renderUpdate();
+    toast(`The board did not restart: ${err.message || err}`, null, true);
+  }
+}
+
+el("updatebtn").addEventListener("click", () => { if (!closeUpdate()) openUpdate(); });
+el("update-later").addEventListener("click", leaveUpdate);
+el("update-restart").addEventListener("click", restartForUpdate);
+document.addEventListener("click", ev => { if (!ev.target.closest("#updatebtn, #update-panel")) closeUpdate(); });
 
 function renderTrunkRed() {
   const node = el("trunkred");
