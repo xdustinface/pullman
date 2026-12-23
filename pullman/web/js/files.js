@@ -227,11 +227,14 @@ const HL_WORDS = new Set(("as async await break case catch class const continue 
   + "new nil None not null or pass pub raise return self Self static struct super switch this throw true True False try "
   + "type typeof undefined use var where while with yield").split(" "));
 const HL_HASH = /\.(py|sh|bash|zsh|rb|toml|ya?ml|cfg|conf|ini|pl|r|mk)$|(^|\/)(Makefile|Dockerfile|justfile)$/i;
+// Colouring can take quadratic time on a long line, such as one of repeated escaped quotes.
+const HL_MAX_CHARS = 2000;
 
 /* Escaped HTML for one line of `path`, with comments, strings, keywords, numbers and
    type names wrapped in `hl-*` spans, and the changed stretches in `marks` in `pvword`
    spans inside those. Lines are coloured alone, so a block comment or a string
-   spanning lines colours only the lines that show its delimiter. */
+   spanning lines colours only the lines that show its delimiter. A line longer than
+   `HL_MAX_CHARS` keeps its marks but gets no colours. */
 function highlightLine(text, path, marks = []) {
   const piece = (from, to) => {
     let html = "";
@@ -242,6 +245,7 @@ function highlightLine(text, path, marks = []) {
     }
     return html + esc(text.slice(from, to));
   };
+  if (text.length > HL_MAX_CHARS) return piece(0, text.length);
   if (/\.(md|markdown|txt|rst)$/i.test(path)) {
     let html = "", from = 0;
     for (const m of text.matchAll(/`[^`]+`/g)) {

@@ -537,6 +537,9 @@ const long = parsePatch(`@@ -1 +1 @@\n-x ${"a b ".repeat(300)}.\n+x ${"b a ".rep
 console.log("long", long.slice(1).map(r => JSON.stringify(r.marks)).join(" "));
 console.log("marked", highlightLine('let x = "<b>"; // done', "a.rs", [[9, 12], [15, 20]]));
 console.log("mdmarked", highlightLine("# use `a b` here", "a.md", [[8, 13]]));
+const quotes = `${'\\"'.repeat(HL_MAX_CHARS)} let \`a\``, escaped = quotes.replaceAll('"', "&quot;");
+console.log("longline", ["a.rs", "a.md"].map(path => highlightLine(quotes, path) === escaped
+  && highlightLine(quotes, path, [[0, 2]]) === `<span class="pvword">\\&quot;</span>${escaped.slice(7)}`).join(" "));
 console.log("order", ["b.txt", "src/z.rs", "a/b/c.rs", "a/a.rs"].map(p => ({ path: p })).sort(fileTreeOrder).map(f => f.path).join(" "));
 console.log("cased", ["foo/a", "Foo/b", "foo/c"].map(p => ({ path: p })).sort(fileTreeOrder).map(f => f.path).join(" "));
 PR_FILES = { number: "0" };
@@ -860,6 +863,7 @@ JS
 		"marked stretches sit escaped inside the syntax colours"
 	expect 'mdmarked <span class="hl-kw"># use <span class="hl-str">`a<span class="pvword"> b`</span></span><span class="pvword"> h</span>ere</span>' \
 		"a markdown line takes the marks too, split where they cross a colour"
+	expect "longline true true" "a very long line is escaped and marked but not coloured"
 	expect "order a/b/c.rs a/a.rs src/z.rs b.txt" "files list in GitHub's tree order, folders first"
 	expect "cased foo/a foo/c Foo/b" "folders that differ only in case keep their files together"
 	expect "tree 0:.github/workflows 1:ci.yml 0:android/app/src 1:ui 2:B.kt 1:A.kt 0:docs 1:a 2:x.md 1:b 2:y.md 0:top.txt" "folders that hold only one other folder share a row"
