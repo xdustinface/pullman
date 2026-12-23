@@ -1893,6 +1893,7 @@ rows = [
     {'pid': 35, 'ppid': 31, 'command': '/Applications/Acme.app/Contents/MacOS/acme-desktop --mcp'},
     {'pid': 36, 'ppid': 31, 'command': 'npm exec @playwright/mcp@latest'},
     {'pid': 37, 'ppid': 31, 'command': os.environ['WATCHER']},
+    {'pid': 38, 'ppid': 31, 'command': '/bin/bash /opt/tools/mcp-server.sh --stdio'},
     {'pid': 40, 'ppid': 0, 'command': 'bash -lc claude'},
     {'pid': 41, 'ppid': 40, 'command': 'claude --resume jkl'},
     {'pid': 42, 'ppid': 41, 'command': '/bin/zsh -c source ~/.claude/shell-snapshots/snapshot-zsh-1.sh && eval git fsmonitor--daemon run && pwd -P'},
@@ -1917,7 +1918,7 @@ expect "menu False" "a menu's highlighted option is not a draft, since a menu ha
 expect "quiet 2 False" "a Claude with nothing under it is at rest"
 expect "busy 11 True" "a Claude with a build running under it is not, and is found by its path too"
 expect "none None False" "a shell with no Claude in it is recognised as such"
-expect "helpers 31 False" "a language server, an MCP server, caffeinate or Claude's own git watcher under a Claude is not work, or the session would never move"
+expect "helpers 31 False" "a language server, an MCP server, even one a shell script runs, caffeinate or Claude's own git watcher under a Claude is not work, or the session would never move"
 expect "shell 41 True" "a background shell beside an MCP server and the git watcher is work, even one that names the watcher"
 expect "model opus sonnet None max" "the model and effort a running Claude was launched with are carried over"
 

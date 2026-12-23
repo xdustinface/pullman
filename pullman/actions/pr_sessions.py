@@ -229,7 +229,7 @@ def runs_behind(name: str, driver, drivers) -> bool:
     if drivers.runs_background(name):
         return True
     # A Claude host on older code may not log its background commands, but its processes show them.
-    # A current host's log is enough, and an MCP server run by a shell script would read as work.
+    # A current host's log is enough, and an MCP server started with `sh -c` would read as work.
     if driver.agent != agents.CLAUDE or not drivers.outdated(name):
         return False
     return runs_under(drivers.root(name), driver.agent)
