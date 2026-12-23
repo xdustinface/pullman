@@ -3102,6 +3102,8 @@ const save = async (text, how = "add") => { type(text); posted.length = 0; await
     console.log("to gemini", id, model || "default", cmd(), await save(box.value));
   }
   await todoAction("edit", "a"); el("todo-model").value = "antigravity:neon"; el("todo-model").dispatchEvent({ type: "change" });
+  await todoAction("cmdpick");
+  console.log("to gemini lists", rows(), /Commands can.t be picked for Gemini/.test(toasts.at(-1)));
   box.selectionStart = box.selectionEnd = 0; key("Backspace");
   console.log("to gemini, removed", cmd(), await save(box.value));
   delete STATE.settings.personal;
@@ -3200,6 +3202,7 @@ JS
     expect 'to gemini a antigravity:neon /converge "/converge 12" plain=true' "a card's own command stays when the card moves to Gemini"
     expect 'to gemini a default /converge "/converge 12" plain=true' "and when it moves to a Gemini default"
     expect 'to gemini b antigravity:neon /converge "/converge" plain=true' "and when the command is the whole prompt"
+    expect 'to gemini lists shut true' "and a click on it keeps the list shut and says Gemini has no commands to pick"
     expect 'to gemini, removed none "12" plain=true' "and Backspace at the start removes it there"
     expect 'edit a /converge "12"' "a saved card's command shows as the command"
     expect 'edit b none "/Users/me/a.png why"' "a path in a saved card is never read as a command"
