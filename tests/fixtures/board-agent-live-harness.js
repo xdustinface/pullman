@@ -869,6 +869,12 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   chatDefault("haiku");
   check("with text typed too, which stays", picked.value === "haiku" && ASK_TAB.field.value === "Half a question",
     [picked.value, ASK_TAB.field.value]);
+  ASK_DRAFTS.clear();
+  ASK_SYNCED.clear();
+  ASK_TAB.show(askNew(), [question]);
+  chatDefault("opus");
+  check("and after a reload brought that text back", picked.value === "opus" && ASK_TAB.field.value === "Half a question",
+    [picked.value, ASK_TAB.field.value]);
   STATE.settings.personal = { all: { "job_chat-question": "sonnet" }, repo: {} };
   renderModels();
   check("a poll brings a default changed in another window", picked.value === "sonnet", picked.value);
@@ -968,6 +974,13 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   check("the popup shows it too, and the box under it once the popup closes", popup === "In both boxes"
     && ASK_TAB.field.value === "In both boxes", [popup, ASK_TAB.field.value]);
   check("a model picked in the popup reaches the box under it, even one no longer listed", pickedModel(ASK_TAB) === "retired", pickedModel(ASK_TAB));
+  await openQuickAsk();
+  QUICK_ASK.show(ask, [question]);
+  localStorage.setItem("board.askdrafts", JSON.stringify({ [repoKey(ask)]: { text: "No model picked" } }));
+  hear();
+  closeQuickAsk();
+  check("a draft without a pick puts the conversation's own model back", pickedModel(ASK_TAB) === "sonnet"
+    && ASK_TAB.field.value === "No model picked", [pickedModel(ASK_TAB), ASK_TAB.field.value]);
   storeElsewhere("");
   hear();
   check("an open box empties when another tab sends its reply", !ASK_TAB.field.value, ASK_TAB.field.value);

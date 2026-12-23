@@ -494,9 +494,9 @@ function closeQuickAsk() {
   QUICK_ASK = null;
   if (ASK_TAB) {
     // Not the stored draft, which another tab may have replaced while this box was open.
-    const { text, model } = ASK_SYNCED.get(repoKey(ASK_TAB.key)) || { text: "" };
+    const { text } = ASK_SYNCED.get(repoKey(ASK_TAB.key)) || { text: "" };
     if (!unfinishedFiles(ASK_TAB.field) && ASK_TAB.field.value !== text) ASK_TAB.write(text);
-    if (model !== undefined) ASK_TAB.pickModel(model);
+    ASK_TAB.pickModel(ASK_TAB.wantedModel());
     if (FIXTURE) ASK_TAB.update(agentFold(askFixtureEvents(ASK_TAB.key)));
     ASK_TAB.refresh();
   }
