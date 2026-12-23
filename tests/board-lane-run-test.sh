@@ -66,9 +66,11 @@ hold() {
 line() { sed -n "$1p" "$2" 2>/dev/null; }
 
 section "a run holds a lane while its command runs"
+began=$(date +%s)
 hold a --pool test --lanes 2 --label "build app"
 A=$LAST
 until_true "[ -e '$IN/a' ]" || fail "the first run never started its command"
+took=$(($(date +%s) - began))
 [ "$(line 1 "$POOL/slot-1")" = "$A" ] && [ "$(line 3 "$POOL/slot-1")" = "build app" ] &&
     [ "$(line 4 "$POOL/slot-1")" = "$R" ] && [ "$(line 5 "$POOL/slot-1")" = main ] &&
     [ "$(line 6 "$POOL/slot-1")" -ge 1 ] && [ "$(line 7 "$POOL/slot-1")" = human ] &&
@@ -82,9 +84,12 @@ wait "$A"
 rc=$?
 [ "$rc" = 0 ] && [ ! -e "$POOL/slot-1" ] &&
     pass "the lane is given back when the command exits" || fail "exit $rc, slot-1 left: $(ls "$POOL")"
-grep -qE "acquire pid=$A slot=1 prio=0 jobs=[0-9]+ wait=0s label=build app branch=main$" "$POOL/history.log" &&
+waited=$(sed -nE "s/.*acquire pid=$A slot=1 prio=0 jobs=[0-9]+ wait=([0-9]+)s label=build app branch=main$/\1/p" "$POOL/history.log")
+# The lane was free, so the wait is at most the time the run took to start. A run that
+# starts just before a new second begins logs 1s.
+[ -n "$waited" ] && [ "$waited" -le "$took" ] &&
     grep -qE "release pid=$A slot=1 hold=[0-9]+s label=build app$" "$POOL/history.log" &&
-    pass "history.log has the run's acquire and release lines" || fail "history: $(cat "$POOL/history.log")"
+    pass "history.log has the run's acquire and release lines" || fail "history, for a run that took ${took}s to start: $(cat "$POOL/history.log")"
 
 "$LANE" run --pool test -- sh -c 'exit 3' 2>/dev/null
 [ $? = 3 ] && pass "the run exits with its command's code" || fail "the command's exit code was lost"
