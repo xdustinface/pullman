@@ -853,6 +853,14 @@ function awaitPeek(node) {
   PEEK.timer = setTimeout(() => { PEEK.rests = false; showPeek(node); }, PEEK_OPEN_MS);
 }
 
+/* Drops a pending popup, or closes an open one shortly, once the pointer is off its file. */
+function leavePeek() {
+  if (!PEEK.node) return;
+  clearTimeout(PEEK.timer);
+  PEEK.rests = false;
+  PEEK.timer = setTimeout(hidePeek, PEEK_CLOSE_MS);
+}
+
 document.addEventListener("mouseover", ev => {
   const node = ev.target.closest && ev.target.closest(".filechip, #pv-related button[data-file]:not(.rbtn)");
   const shown = !el("filepeek").hidden;
@@ -864,12 +872,10 @@ document.addEventListener("mouseover", ev => {
     hidePeek();
     Object.assign(PEEK, { node, path: node.dataset.file, rests: !node.matches(".filechip") });
     awaitPeek(node);
-  } else if (PEEK.node) {
-    clearTimeout(PEEK.timer);
-    PEEK.rests = false;
-    PEEK.timer = setTimeout(hidePeek, PEEK_CLOSE_MS);
-  }
+  } else leavePeek();
 });
+// No `mouseover` follows when the pointer goes straight out of the window.
+document.documentElement.addEventListener("mouseleave", leavePeek);
 // A row is wide, so a pointer on its way across one opens nothing.
 document.addEventListener("mousemove", () => { if (PEEK.rests) awaitPeek(PEEK.node); });
 // Typing, or scrolling what the chip is in, moves it from under the popup.

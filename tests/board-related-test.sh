@@ -488,6 +488,13 @@ assert(menu.hidden);
     RELATED = panel;
     Object.assign(row, { dataset: { file: "/s/a.md" }, isConnected: true });
   }
+  // Nothing opens once the pointer has left the window.
+  fire("mouseover");
+  document.documentElement.dispatchEvent({ type: "mouseleave" });
+  assert.equal(timers.length, 1);
+  timers[0]();
+  assert.equal(PEEK.node, null);
+  assert.equal(shown.length, 1);
   console.log("peek checked");
 })().catch(err => { console.error(err); process.exit(1); });
 STATE.capabilities = { desktop: { reveal: false } };
