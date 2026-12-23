@@ -286,11 +286,12 @@ footer nav { display: grid; gap: 10px; font-size: 16px; text-align: right }
 
 /* The dive on a phone held sideways */
 @media (max-width: 899px) and (orientation: landscape), (max-width: 999px) and (max-height: 400px) {
+  #rail { display: none }
   #bar { height: 58px }
   #hero, #end { top: 66px }
   #hero h1, #end h2 { font-size: min(11.5svh, 6.5vw) }
   #hero > p, #end > p { margin-top: .7em; font-size: 16px }
-  #stage .actions { margin-top: .9em }
+  #stage .actions { width: max-content; margin-top: .9em }
   .runs { gap: 12px; width: max-content; margin-top: .8em; font-size: min(14.5px, 1.88vw) }
   .runs li:last-child { display: none }
   #band { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); height: 96px }
