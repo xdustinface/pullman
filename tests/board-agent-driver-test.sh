@@ -2506,9 +2506,10 @@ if [(e["seq"], e["type"]) for e in kept] != [(30, "notice"), (31, "notice"), (32
     raise SystemExit("the log kept " + repr([(e["seq"], e["type"]) for e in kept]) + " and says " + repr(told()))
 print("ok")'
 
-probe "a board restarted on a full disk rejoins its Codex session, and one it cannot rejoin leaves no Codex running" '
+probe "a board restarted on a full disk rejoins its Codex session, one it cannot rejoin leaves no Codex running, and a start that fails on a full disk logs why" '
 import errno
 from unittest.mock import patch
+from pullman.drivers import Drivers
 agent_driver.HELD_RETRY = 0.05
 full = OSError(errno.ENOSPC, "No space left on device")
 name = "rocket-codex-rejoin"
@@ -2541,6 +2542,34 @@ with patch.object(codex_driver, "start_child", starting), patch.object(CodexDriv
         pass
 if not children or any(child.poll() is None for child in children):
     raise SystemExit("left Codex running")
+# The disk fills once `starting` is logged, in this board or before a restart.
+keep = agent_driver.EventLog._keep
+def filling(log, event):
+    if event.get("state") != "starting":
+        raise full
+    keep(log, event)
+def launched(name):
+    try:
+        Drivers({"codex": argvs("turn")}).launch(name, "codex", WORK).started()
+        raise SystemExit("a start whose settings were not saved reads as started")
+    except AgentError:
+        pass
+left_by_a_board("rocket-codex-midstart")
+agent_driver.log_starting("rocket-codex-midstart")
+for name, fail, why in (("rocket-codex-nostart", launched, "No space left on device"),
+                        ("rocket-codex-midstart", Drivers().reattach, "while the session started")):
+    path = agent_driver.log_path(name)
+    with patch.object(agent_driver.EventLog, "_keep", filling), patch.object(agent_driver, "write_json", side_effect=full):
+        fail(name)
+        if agent_driver.last_state(agent_driver.read_events(path)) != "starting":
+            raise SystemExit("the disk was not full for " + name)
+    for _ in range(500):
+        kept = agent_driver.read_events(path)
+        if agent_driver.last_state(kept) == "exited":
+            break
+        time.sleep(0.02)
+    if why not in kept[-2].get("text", "") or kept[-1].get("state") != "exited":
+        raise SystemExit("a failed start of " + name + " logged " + repr(kept[-3:]))
 print("ok")'
 
 probe "a Codex turn that started counts as sent when its settings cannot be saved" '

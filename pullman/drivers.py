@@ -241,7 +241,8 @@ class Drivers:
             if agent == agents.CLAUDE:
                 with contextlib.suppress(AgentError):
                     rejoin(session, **self.options.get(agent, {})).stop()
-            settle_exited(session, "the board stopped while the session started", FAILED_START_WAIT)
+            reason = "the board stopped while the session started"
+            settle_exited(session, reason, FAILED_START_WAIT, hold=agent != agents.CLAUDE)
             return None
         # Listening from the start, so a reader hears what the rejoin itself logs.
         heard = functools.partial(self._heard, session)
@@ -483,7 +484,8 @@ class Drivers:
     def _fail(self, session: str, pending: Starting, reason: str) -> None:
         try:
             # Logged while the session is held, so a launch that replaces it waits and logs after.
-            settle_exited(session, reason, FAILED_START_WAIT)
+            hold = pending.driver.agent != agents.CLAUDE
+            settle_exited(session, reason, FAILED_START_WAIT, hold=hold)
         finally:
             with self._changed:
                 if self._drivers.get(session) is pending:
