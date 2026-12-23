@@ -1886,10 +1886,13 @@ async function openBacklog() {
       nowhere to keep a backlog for it.</div>`;
     return;
   }
-  pane.innerHTML = `<div class="empty">Reading the backlog…</div>`;
+  // A prompt in a drawn pane can still wait for its file, and taking its field out would drop it.
+  const drawn = () => !!pane.querySelector("#bl-new");
+  if (!drawn()) pane.innerHTML = `<div class="empty">Reading the backlog…</div>`;
   const why = await loadBacklog(subject);
   if (why) {
-    pane.innerHTML = `<div class="empty">${esc(why)}</div>`;
+    if (drawn()) toast(why, null, true);
+    else pane.innerHTML = `<div class="empty">${esc(why)}</div>`;
     return;
   }
   renderBacklog();

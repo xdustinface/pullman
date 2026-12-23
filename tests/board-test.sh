@@ -3512,6 +3512,18 @@ console.log("rows", el("pv-backlog").innerHTML.split(`class="filechip" data-file
   pane.querySelector = sel => ({ "[data-bl-box]": row, "[data-bl=add]": "add", "[data-bl=save]": "save" })[sel] || null;
   renderBacklog();
   console.log("redrawn", moved.sort().join());
+  const toasts = [];
+  toast = msg => { toasts.push(msg); };
+  backlogSubject = () => "7";
+  loadBacklog = () => new Promise(done => { landed = done; });
+  for (const drawn of [true, false]) {
+    pane.querySelector = sel => (drawn && sel === "#bl-new" ? box : null);
+    pane.innerHTML = "before";
+    const opening = openBacklog(), pending = pane.innerHTML;
+    landed("no answer");
+    await opening;
+    console.log("shown", drawn, pending, pane.innerHTML, toasts.splice(0).join());
+  }
 })();
 JS
 )
@@ -3520,8 +3532,10 @@ add true 1 true true
 pasted true
 switch true edit a new a a
 switch true edit a new a c
-redrawn new add,row save" ] \
-        && pass "the backlog shows a file as a chip, Add and Save wait for one on its way, also through a redraw, and Edit on another row waits for the save" \
+redrawn new add,row save
+shown true before before no answer
+shown false <div class=\"empty\">Reading the backlog…</div> <div class=\"empty\">no answer</div> " ] \
+        && pass "the backlog shows a file as a chip, Add and Save wait for one on its way, also through a redraw or a hidden drawer, and Edit on another row waits for the save" \
         || fail "backlog files: $OUT"
 fi
 grep -q 'window.addEventListener(type, refuseStrayFile)' "$PKG/web/js/boot.js" \
