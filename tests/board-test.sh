@@ -6861,11 +6861,18 @@ art = {"schema": 1, "branch": "feat/x", "stage": "converge", "stop": "fix-failed
 for name, tree_hash in (("same", "aaaa"), ("dirty", None), ("moved", "bbbb")):
     run = prruns.load(str(wt), "feat/x", tree_hash)
     print(name, run["stale"], run["moved"])
+art["head_sha"] = "one"
+(wt / ".pr-runs" / "feat__x.json").write_text(json.dumps(art))
+for head in ("one", "two"):
+    run = prruns.load(str(wt), "feat/x", None, head)
+    print("unhashed", head, run["stale"], run["moved"])
 PROBE
 )
 expect "same False False" "a stopped run on its own tree is neither stale nor moved"
 expect "dirty True False" "a dirty tree makes it stale, but not moved"
 expect "moved True True" "a commit past it makes it both"
+expect "unhashed one True False" "with no tree hash to compare, the run's own commit is not past it"
+expect "unhashed two True True" "and another commit is"
 
 section "a finished run in a dirty worktree is stale only when its tree moved"
 
