@@ -600,15 +600,19 @@ def list_worktrees(root: Path) -> list[dict]:
     return trees
 
 
+def _git_dir(path: Path) -> Path:
+    """Returns the folder git keeps its state for the worktree at `path` in."""
+    dot_git = path / ".git"
+    if not dot_git.is_file():
+        return dot_git
+    # Joining an absolute path replaces the first one.
+    return path / dot_git.read_text("utf-8").strip().removeprefix("gitdir:").strip()
+
+
 def rebasing_branch(path: Path) -> str | None:
     """Returns the branch a rebase in the worktree at `path` is rewriting, or None."""
     try:
-        dot_git = path / ".git"
-        git_dir = dot_git
-        if dot_git.is_file():
-            git_dir = Path(dot_git.read_text("utf-8").strip().removeprefix("gitdir:").strip())
-            if not git_dir.is_absolute():
-                git_dir = path / git_dir
+        git_dir = _git_dir(path)
         for state in ("rebase-merge", "rebase-apply"):
             head = git_dir / state / "head-name"
             if head.is_file():
