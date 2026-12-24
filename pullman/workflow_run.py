@@ -424,6 +424,10 @@ class Converge:
         self._keys: dict[str, dict] = {}
         # The GitHub id of each review bot's item, which the fixer knows it by, by finding id.
         self._github: dict[str, str] = {}
+        # The case each of those items is at, by key, as converge numbers them.
+        self._cases: dict[str, int] = {}
+        # Whether the person had decided it, for each item and case handed to a fixer.
+        self._handed: dict[tuple[str, int], bool] = {}
         self.last = max((a["cycle"] for a in agents), default=1)
         for cycle in sorted({a["cycle"] for a in agents}):
             mine = [a for a in agents if a["cycle"] == cycle]
@@ -586,13 +590,29 @@ class Converge:
         kept, tally = [], dict.fromkeys(states, 0)
         for item in items.values():
             verdict = item["verdict"]
+            key = str(item.get("key") or "")
             origin = raised.get(item.get("key"), {})
+            case = self._cases.get(key, 1)
+            if self._handed.get((key, case)):
+                # Converge acts on a decided item again only for a new case.
+                if item.get("newCase") is not True:
+                    continue
+                case += 1
             # Converge leaves a maintainer's item to the person, whatever the judge said.
             if origin.get("source") == "maintainer":
                 verdict = "ask"
+            # A question about an item already fixed is a case of its own.
+            if verdict == "ask" and (key, case) in self._handed:
+                case += 1
+            self._cases[key] = case
             # Converge hands an item the person has decided to the fixer in the same cycle.
-            if verdict == "ask" and any(_names(d, _github_id(item)) for d in self.decided):
+            decided = verdict == "ask" and any(
+                _names(_norm(d), _case_title(item, case)) for d in self.decided
+            )
+            if decided:
                 verdict = "fix"
+            if verdict == "fix":
+                self._handed[key, case] = decided
             tally[verdict] += 1
             state = states[verdict]
             if state == "ask" and cycle < self.last:
@@ -603,7 +623,7 @@ class Converge:
             by = "the review bot"
             if origin.get("source") in ("also", "maintainer"):
                 by = str(origin.get("author") or "a reviewer")
-            held = self._add(cycle, f"bot|{item.get('key')}", finding, [by], state)
+            held = self._add(cycle, f"bot|{case}|{key}", finding, [by], state)
             self._github[held["id"]] = _github_id(item)
             if state == "open":
                 kept.append(held)
@@ -729,11 +749,18 @@ def _github_id(item: dict) -> str:
     return str(item.get("key") or "").partition(":")[2]
 
 
-def _names(text: str, github_id: str) -> bool:
-    """Whether `text` holds the title converge gives a bot's item, `<author> <kind> <id>`."""
-    return bool(github_id) and (
-        re.search(rf"\s{re.escape(github_id)}(?![\w-])", text, re.I) is not None
-    )
+def _case_title(item: dict, case: int) -> str:
+    """Returns the title converge gives a review bot's item, without its author."""
+    kind = str(item.get("key") or "").partition(":")[0]
+    return f"{kind} case {case} {_github_id(item)}" if case > 1 else f"{kind} {_github_id(item)}"
+
+
+def _names(text: str, name: str) -> bool:
+    """Whether `text` names a bot's item by `name`, its GitHub id or the end of its title.
+
+    The title is `<author> <kind> <id>`, with `case <n>` before the id from the second case on.
+    """
+    return bool(name) and re.search(rf"\s{re.escape(name)}(?![\w-])", text, re.I) is not None
 
 
 def _places(text: str, finding: dict) -> bool:

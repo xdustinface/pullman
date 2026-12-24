@@ -217,6 +217,20 @@ same("once decided the fixer has it", (states(e), results(e)[1][2]), ({"Fix this
 asked = [{"title": "Rename it?", "finding": "ann review 3"}]
 same("decided by its question", states(answered(fixed("abcdef1 fix: both"), decisions={"rename  it?": "Fix it"}, escalations=asked))["Rename it"], "fixed")
 same("another item decided", states(answered(None, decisions={"ann review 33": "Fix it"}))["Rename it"], "ask")
+thread = {"key": "thread:1", "rationale": "Right.", "file": "a.rs", "line": 3}
+seen = {"state": "changes", "items": [{"key": "thread:1", "source": "bot", "author": "bot"}]}
+def twice(first, second, *decided):
+    """Runs two cycles over one thread, the second still being fixed."""
+    return run(("bot:wait:1", seen), ("bot:judge:1", {"items": [{**thread, "summary": "First", **first}]}), ("fix:review:1", fixed("abcdef1 fix: it")),
+               ("bot:wait:2", seen), ("bot:judge:2", {"items": [{**thread, "summary": "Second", **second}]}), ("fix:review:2", None),
+               args={"reviewBot": {"login": "bot"}, "decisions": dict.fromkeys(decided, "Do it")})
+ask, new = {"verdict": "ask"}, {"verdict": "ask", "newCase": True}
+e = twice(ask, {"verdict": "fix", "newCase": False}, "bot thread 1")
+same("a decided thread judged again", (states(e), [r[2] for r in results(e) if r[:2] == (2, "Verify")]), ({"First": "fixed"}, ["Nothing to check"]))
+same("a new case is asked", states(twice(ask, new, "bot thread 1")), {"First": "fixed", "Second": "ask"})
+same("and once decided the fixer has it", states(twice(ask, new, "bot thread 1", "bot thread case 2 1")), {"First": "fixed", "Second": "fixing"})
+same("a question about a fixed thread", states(twice({"verdict": "fix"}, ask, "bot thread 1")), {"First": "fixed", "Second": "ask"})
+same("is decided as a case of its own", states(twice({"verdict": "fix"}, ask, "bot thread case 2 1")), {"First": "fixed", "Second": "fixing"})
 print("ok")'
 
 probe "the budget comes from the arguments, as an object or as JSON text, and another workflow shows its phases alone" '
