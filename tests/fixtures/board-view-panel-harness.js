@@ -30,6 +30,7 @@ for (const [name, flow, tone, word, next] of [
   ["a run that died says so", cv({ dead: true }), "bad", "Converge died mid-run", "nothing"],
   ["also with the dirty tree it left behind", cv({ dead: true, stale: true }), "bad", "Converge died mid-run", "nothing"],
   ["and with its session open again at the prompt", { ...cv({ dead: true }), converge_session: "idle" }, "bad", "Converge died mid-run", "nothing"],
+  ["but not while the task's session works on", { ...cv({ dead: true }), work_session: "running" }, "run", "A task is working on this", "nothing"],
   ["an answer that was not applied stops a ready run", cv({ stop: "decision-unapplied", verdict: "READY" }), "warn", "Converge stopped", "nothing"],
   ["and one without a verdict", cv({ stop: "decision-unapplied" }), "warn", "Converge stopped", "nothing"],
   ["a gate that could not run is no clean finish", cv({ stop: "gate-blocked", verdict: "READY" }), "warn", "Converge could not run the gate", "nothing"],

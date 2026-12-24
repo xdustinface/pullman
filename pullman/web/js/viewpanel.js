@@ -244,6 +244,10 @@ function convergeState(pr) {
     const [word, why] = labelParts(failed);
     return says("warn", word, why && `${why}.`, cv.at);
   }
+  // A restart of the task session leaves the record of the converge it ran without a live owner.
+  if (cv.dead && cv.stage === "converge" && wf.work_session === "running") {
+    return says("run", "A task is working on this", "Its session goes on after a run that was cut off.");
+  }
   // The commits past a dead run can be its own, so it still reads as died.
   if (cv.dead && cv.stage === "converge") return says("bad", "Converge died mid-run", "Look at the worktree before you run it again.", cv.at, { due: cv.moved });
   // Before the verdict, which can be left from an earlier cycle.
