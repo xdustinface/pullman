@@ -1074,6 +1074,7 @@ def _load_config(args: argparse.Namespace) -> config.BoardConfig:
         return config.load(
             path if serves and isinstance(path, str) else None,
             cwd=Path(root) if serves else None,
+            alone=serves and record.get("config_alone") is True,
         )
     except config.NoConfig as exc:
         if root and not serves:

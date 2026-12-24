@@ -259,13 +259,15 @@ def hold(
     repo: str | None = None,
     launch_home: Path | None = None,
     config: Path | None = None,
+    config_alone: bool = False,
 ) -> None:
     """Claims this state directory for this process, or raises `AlreadyRunning`.
 
     The lock file names the board, its repo's main checkout `root`, its URL,
     `home`, the folder of the Pullman code it runs, `launch_home`, the folder it was launched
     from, `repo`, its `org/repo` on GitHub, and `config`, the config file the board reads, or
-    null when a lookup from `root` finds that file.
+    null when a lookup from `root` finds that file. `config_alone` is there only when true, which
+    means that `config` is the whole config, with no personal file merged over it.
     `flock` is released by the kernel when the holder dies, so a crash never
     strands the directory.
     """
@@ -300,6 +302,8 @@ def hold(
     if repo:
         _HOLDER["repo"] = repo
     _HOLDER["config"] = str(config) if config is not None else None
+    if config_alone:
+        _HOLDER["config_alone"] = True
     _write_holder(fd, url)
     _LOCK_FD = fd
 

@@ -1020,7 +1020,29 @@ out="$(cd "$POINTED" && PULLMAN_STATE_DIR="$PULLMAN_STATE_ROOT/pointed-repo" pul
 [ $? = 0 ] && printf '%s\n' "$out" | contains -x "gate.run: just ops" &&
     pass "and context in that repo reads the board's gate" || fail "context in the served repo: $out"
 (cd "$T/ops" && pullman stop >/dev/null 2>&1)
-rm -f "$HOME/.config/pullman/pointed-repo.toml"
+# A found personal file is the whole config. The same file given with `--config` is not.
+make_repo "$T/alone-repo" "" ""
+ALONE="$HOME/.config/pullman/alone-repo.toml"
+printf 'repo_root = "%s"\n[gate]\nrun = "just alone"\n' "$POINTED" >"$ALONE"
+printf '[gate]\nrun = "just overlay"\n' >"$HOME/.config/pullman/pointed-repo.toml"
+for gate in alone overlay; do
+    named=()
+    [ "$gate" = overlay ] && named=(--config "$ALONE")
+    (cd "$T/alone-repo" && exec python3 "$BOARD" --no-open --port 0 ${named[@]+"${named[@]}"} >"$T/alone.log" 2>&1) &
+    ALONE_PID=$!
+    disown "$ALONE_PID"
+    on_exit "kill $ALONE_PID 2>/dev/null"
+    for _ in $(seq 150); do
+        (cd "$T/alone-repo" && pullman locate >/dev/null 2>&1) && break
+        sleep 0.1
+    done
+    out="$(cd "$POINTED" && PULLMAN_STATE_DIR="$PULLMAN_STATE_ROOT/pointed-repo" pullman context 2>&1)"
+    [ $? = 0 ] && printf '%s\n' "$out" | contains -x "gate.run: just $gate" &&
+        pass "context reads a personal file the way its board did (just $gate)" ||
+        fail "context with a personal file, expected just $gate: $out / $(cat "$T/alone.log")"
+    (cd "$T/alone-repo" && pullman stop >/dev/null 2>&1)
+done
+rm -f "$ALONE" "$HOME/.config/pullman/pointed-repo.toml"
 
 
 section "request converge asks the running board, as the card's button does"

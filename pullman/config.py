@@ -728,19 +728,22 @@ def named_path(explicit: str | None) -> Path | None:
     return path if path and path.is_file() else None
 
 
-def load(explicit: str | None = None, cwd: Path | None = None) -> BoardConfig:
+def load(
+    explicit: str | None = None, cwd: Path | None = None, *, alone: bool = False
+) -> BoardConfig:
     """Reads the first config that exists, or raises with the paths that were tried.
 
     A personal file found for a repo is the whole config. Any other file gets the
-    personal file named after its board merged over it.
+    personal file named after its board merged over it. `alone` says that `explicit` is
+    a personal file a board found, so it is the whole config too.
     """
     cwd = (cwd or Path.cwd()).resolve()
     tried = candidate_paths(explicit, cwd)
     for path, repo in tried:
         if path.is_file():
             table = _decode(path.read_bytes(), path)
-            if repo is not None:
-                return _build(table, path, cwd, repo)
+            if repo is not None or alone:
+                return _build(table, path, cwd, repo or cwd)
             return _overlaid(table, path, cwd)
     if explicit or os.environ.get(CONFIG_ENV):
         raise ConfigError(
