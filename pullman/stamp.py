@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import sessions, state, work_stage
 from .providers import prruns, write_json
-from .providers.worktrees import tree_hash
+from .providers.worktrees import clean_tree_hash, tree_hash
 
 STAGES = {
     "planning": "plan",
@@ -327,6 +327,11 @@ def _apply_result(record: dict, result: dict) -> None:
     record.pop("result_error", None)
     verdict = result.get("verdict") if isinstance(result.get("verdict"), dict) else {}
     record["verdict"] = verdict.get("verdict")
+    # The verdict covers its own commit only, so a later one must read as stale.
+    covered = verdict.get("head")
+    if record["stop"] == "ready" and covered and covered != record["head_sha"]:
+        record["head_sha"] = covered
+        record["tree_hash"] = clean_tree_hash(covered)
     record["summary"] = verdict.get("summary")
     record["what_this_does"] = verdict.get("whatThisDoes")
     record["versions"] = verdict.get("versions")

@@ -34,8 +34,8 @@ The file is rewritten whole on every update. Write it atomically (to a temporary
 |-------|------|---------|
 | `schema` | integer | `1`. The board ignores a record with any other value |
 | `branch` | string | The branch, as git names it. The board ignores a record whose `branch` is not the worktree's branch |
-| `head_sha` | string | The commit the run last saw |
-| `tree_hash` | string | The [tree hash](#the-tree-hash) of the worktree when the record was written |
+| `head_sha` | string | The commit the run last saw. For a `ready` run, the commit its verdict covered |
+| `tree_hash` | string | The [tree hash](#the-tree-hash) of the worktree when the record was written, or of `head_sha` when a `ready` verdict covered another commit |
 | `stage` | string | `plan`, `implement`, `converge` or `publish` |
 | `phase` | string | Where the run is within its stage. See below |
 | `cycle` | integer or null | The converge cycle the run is in |

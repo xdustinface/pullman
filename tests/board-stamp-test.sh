@@ -126,10 +126,25 @@ view=$(board_view "$WT" feat/x)
 printf '%s' "$view" | contains -Fx "stop=ready" && printf '%s' "$view" | contains -Fx "running=False" &&
     printf '%s' "$view" | contains -Fx "stale=False" && printf '%s' "$view" | contains -Fx "verdict=READY" &&
     pass "the board reads a finished, current run" || fail "board view: $view"
+covered=$(git -C "$WT" rev-parse HEAD)
+printf '{"verdict": {"verdict": "READY", "head": "%s"}}' "$covered" >"$T/covered.json"
+pullman stamp --root "$WT" --phase "done" --stop ready --pid $$ --result "$T/covered.json"
+board_view "$WT" feat/x | contains -Fx "stale=False" && pass "so is one whose verdict names the commit it covered" ||
+    fail "board view: $(board_view "$WT" feat/x)"
 printf 'two\n' >>"$WT/a.txt"
 git -C "$WT" commit -qam two
 board_view "$WT" feat/x | contains -Fx "stale=True" && pass "and a stale one once the tree moves" ||
     fail "board view after a commit: $(board_view "$WT" feat/x)"
+pullman stamp --root "$WT" --phase "done" --stop ready --pid $$ --result "$T/covered.json"
+board_view "$WT" feat/x | contains -Fx "stale=True" && [ "$(field "$RECORD" head_sha)" = "'$covered'" ] &&
+    pass "a commit made between the verdict and the stamp is stale too" || fail "record: $(cat "$RECORD")"
+pullman stamp --root "$WT" --phase "done" --stop needs-approval --pid $$ --result "$T/covered.json"
+board_view "$WT" feat/x | contains -Fx "stale=False" && pass "but only a ready run is tied to its verdict's commit" ||
+    fail "board view: $(board_view "$WT" feat/x)"
+pullman stamp --root "$WT" --phase "done" --stop ready --pid $$ --result "$T/result.json"
+board_view "$WT" feat/x | contains -Fx "stale=False" &&
+    [ "$(field "$RECORD" head_sha)" = "'$(git -C "$WT" rev-parse HEAD)'" ] &&
+    pass "and a verdict that names no commit keeps the worktree's" || fail "record: $(cat "$RECORD")"
 
 printf 'not json' >"$T/bad.json"
 pullman stamp --root "$WT" --phase "done" --stop ready --pid $$ --result "$T/bad.json"
