@@ -9,11 +9,12 @@ import threading
 from pathlib import Path
 
 from .. import agents, backends, sessions, todos, workflow
+from ..agent_driver import AgentError
 from ..providers import CommandFailed, run
 from ..providers.worktrees import list_worktrees, local_branch
 from .claude import launched_conversation, recorded_cwd
 from .common import ActionError, PermanentRefusal
-from .pr_sessions import busy_reason, session_ended, worktree_holders
+from .pr_sessions import busy_reason, end_and_wait, session_ended, worktree_holders
 
 # Two simultaneous replies must not both try to create the same checkout. The lock is
 # per path because a fetch and a checkout can take minutes.
@@ -141,21 +142,31 @@ def _settle_move(path: Path) -> None:
     record.unlink()
 
 
+def _movable(board, number: str, kind: str, path: Path, engine: object) -> bool:
+    """Whether the rebuilt worktree at `path` is outdated and no work or agent is in the way."""
+    if not outdated(board, number, path):
+        return False
+    if worktree_holders(number, kind, engine, path, board.drivers):
+        return False
+    name = sessions.session_name(number, kind)
+    driver = board.drivers.running(name) if board.drivers is not None else None
+    # An exited terminal keeps its last screen, which can read as busy.
+    ended = session_ended(name, engine, board.drivers)
+    return ended or not busy_reason(number, kind, engine, driver)
+
+
 def _catch_up(board, number: str, kind: str, home: Path, path: Path, tree: dict) -> None:
     """Moves a rebuilt worktree to the open PR's current head, so no agent resumes on old code.
 
     One that holds work, is on a branch or has another session of the PR in it stays as it is.
     So does one whose own session is busy, which an earlier conversation can be asked to replace.
+    An idle session is ended before the move, so no agent runs on files of both commits.
     """
     marker = _marker(path, number)
-    if not tree.get("detached") or not marker.is_file() or not outdated(board, number, path):
+    engine = backends.current()
+    if not tree.get("detached") or not marker.is_file():
         return
-    engine, name = backends.current(), sessions.session_name(number, kind)
-    if worktree_holders(number, kind, engine, path, board.drivers):
-        return
-    driver = board.drivers.running(name) if board.drivers is not None else None
-    # An exited terminal keeps its last screen, which can read as busy.
-    if not session_ended(name, engine, board.drivers) and busy_reason(number, kind, engine, driver):
+    if not _movable(board, number, kind, path, engine):
         return
     # The snapshot can be older than the checkout.
     pull = _read_pull(board, number, fresh=True)
@@ -169,6 +180,18 @@ def _catch_up(board, number: str, kind: str, home: Path, path: Path, tree: dict)
     if oid == tree.get("head"):
         return
     _fetch(home, oid)
+    # A message can start a turn during the fetch.
+    if not _movable(board, number, kind, path, engine):
+        return
+    name = sessions.session_name(number, kind)
+    if not session_ended(name, engine, board.drivers):
+        try:
+            end_and_wait(engine, name, board.drivers)
+        except (sessions.SessionError, AgentError) as exc:
+            raise ActionError(
+                f"The worktree at {path} was not updated, since its session did not end. {exc}",
+                409,
+            ) from exc
     # Without the option, git replaces ignored files the new commit tracks.
     move = ["checkout", "--quiet", "--detach", "--no-overwrite-ignore", oid]
     _move_record(path).write_text(oid, "ascii")

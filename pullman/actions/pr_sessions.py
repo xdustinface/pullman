@@ -1012,10 +1012,7 @@ def reopen(launch: Launch, view: str, engine: object, drivers) -> Starting | Non
         if hosted:
             raise ActionError("This Converge runs in Agent view only", 409)
     try:
-        drivers.end(name, hand_over=True)
-        # Also a terminal left under the name of a conversation the driver ran.
-        if engine.exists(name):
-            engine.kill_and_wait(name)
+        end_and_wait(engine, name, drivers)
         if view == "agent":
             return launch_driver(drivers, launch)
         else:
@@ -1073,6 +1070,18 @@ def end_session(engine: object, name: str, drivers=None) -> None:
     except AgentError as exc:
         raise sessions.SessionError(str(exc)) from exc
     engine.kill(name)
+
+
+def end_and_wait(engine: object, name: str, drivers=None) -> None:
+    """Ends the session `name` and returns once another process can resume its conversation.
+
+    Raises `SessionError` or `AgentError` when it cannot be ended.
+    """
+    if drivers is not None:
+        drivers.end(name, hand_over=True)
+    # Also a terminal left under the name of a conversation the driver ran.
+    if engine.exists(name):
+        engine.kill_and_wait(name)
 
 
 def dismiss_sessions(

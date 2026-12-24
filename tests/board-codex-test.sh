@@ -776,11 +776,39 @@ send()
 assert at() == pull["head_sha"]
 # Bringing an earlier conversation back must not move the files under a session mid-turn.
 pull["head_sha"] = commit(origin, "during a turn")
-for state, moved in (("working", False), ("idle", True)):
+def recorded(argv, **options):
+    if "fetch" in argv:
+        state.append(fetched)
+    if "checkout" in argv:
+        steps.append("checkout")
+    return git_run(argv, **options)
+@contextlib.contextmanager
+def beside_session(run):
+    # The session is in the last state of `state`, and `steps` gets its end.
     with patch.object(board, "drivers", drivers), \
-            patch.object(drivers, "running", return_value=SimpleNamespace(state=lambda: state)):
+            patch.object(drivers, "running", return_value=SimpleNamespace(state=lambda: state[-1])), \
+            patch.object(drivers, "end", lambda s, hand_over: steps.append((s, hand_over))), \
+            patch.object(server.merged_worktrees, "run", run):
+        yield
+# The second one gets a message during the fetch.
+for before, fetched, moved in (("working", "working", False), ("idle", "working", False), ("idle", "idle", True)):
+    state, steps = [before], []
+    with beside_session(recorded):
         assert started_in(cid=first) == old
-    assert (at() == pull["head_sha"]) == moved, state
+    assert steps == ([(name, True), "checkout"] if moved else []), (before, fetched, steps)
+    assert (at() == pull["head_sha"]) == moved, (before, fetched)
+held = at()
+pull["head_sha"] = commit(origin, "beside an idle session")
+state, steps = ["idle"], []
+with beside_session(git_run), patch.object(drivers, "end", side_effect=agent_driver.AgentError("it hangs")):
+    assert "it hangs" in taken(lambda: started_in(cid=first)) and at() == held
+with beside_session(interrupted):
+    assert "timed out" in taken(lambda: started_in(cid=first))
+assert steps == [(name, True)], "an idle session kept running on a half-updated worktree"
+assert "was interrupted" in refused() and at() == held
+git(old, "checkout", "-q", "--", "tracked")
+send()
+assert at() == pull["head_sha"]
 # The card of a closed PR disappears once its sessions rest, and its checkout goes with it.
 from pullman import merged_cards
 board.kept_merged = lambda n: False
