@@ -8,11 +8,12 @@ import re
 import threading
 from pathlib import Path
 
-from .. import agents, todos, workflow
+from .. import agents, backends, todos, workflow
 from ..providers import CommandFailed, run
 from ..providers.worktrees import list_worktrees
 from .claude import launched_conversation, recorded_cwd
 from .common import ActionError, PermanentRefusal
+from .pr_sessions import worktree_holders
 
 # Two simultaneous replies must not both try to create the same checkout. The lock is
 # per path because a fetch and a checkout can take minutes.
@@ -35,6 +36,11 @@ def _under_worktrees(home: Path, path: Path) -> bool:
 
 def _private_dir(path: Path) -> Path:
     return Path(run(["git", "-C", str(path), "rev-parse", "--absolute-git-dir"]).strip())
+
+
+def _marker(path: Path, number: str) -> Path:
+    """Returns the file that marks the worktree at `path` as rebuilt for the PR."""
+    return _private_dir(path) / f"pullman-merged-{number}"
 
 
 def _read_pull(board, number: str, *, fresh: bool = False) -> dict:
@@ -79,7 +85,7 @@ def _on_pull(number: str, path: Path, tree: dict, pull: dict) -> bool:
     branch = f"pr-{number}" if pull.get("fork") else pull.get("branch")
     if branch and tree.get("branch") == branch:
         return True
-    return (_private_dir(path) / f"pullman-merged-{number}").is_file()
+    return _marker(path, number).is_file()
 
 
 def _check_owner(board, number: str, path: Path, tree: dict, pull: dict) -> None:
@@ -99,6 +105,49 @@ def _check_owner(board, number: str, path: Path, tree: dict, pull: dict) -> None
     if board.github and not set(log).isdisjoint(board.github.commits(number)):
         return
     raise PermanentRefusal(f"Another worktree now occupies {path}", 409)
+
+
+def _fetch(home: Path, oid: str) -> None:
+    """Fetches the commit `oid` unless the repo already has it."""
+    git = ["git", "-C", str(home)]
+    try:
+        run([*git, "cat-file", "-e", f"{oid}^{{commit}}"])
+    except CommandFailed:
+        run([*git, "fetch", "--quiet", "--no-tags", "origin", oid], timeout=120)
+
+
+def _catch_up(board, number: str, kind: str, home: Path, path: Path, tree: dict) -> None:
+    """Moves a rebuilt worktree to the open PR's current head, so no agent resumes on old code.
+
+    One that holds work, is on a branch or has another session of the PR in it stays as it is.
+    """
+    marker = _marker(path, number)
+    if not tree.get("detached") or not marker.is_file() or not outdated(board, number, path):
+        return
+    if worktree_holders(number, kind, backends.current(), path, board.drivers):
+        return
+    # The snapshot can be older than the checkout.
+    pull = _read_pull(board, number, fresh=True)
+    oid = pull.get("head_sha") or ""
+    if pull.get("error") or not re.fullmatch("[0-9a-f]{40}", oid):
+        raise ActionError(
+            f"#{number} has newer commits than its worktree at {path}, and the board could not "
+            f"read them{_because(pull)}",
+            409,
+        )
+    if oid == tree.get("head"):
+        return
+    _fetch(home, oid)
+    # Without the option, git replaces ignored files the new commit tracks.
+    move = ["checkout", "--quiet", "--detach", "--no-overwrite-ignore", oid]
+    try:
+        run(["git", "-C", str(path), *move], timeout=600)
+    except CommandFailed:
+        # A failing `post-checkout` hook leaves the commit checked out.
+        if not _checked_out(home, path, oid):
+            raise
+    marker.write_text(oid, "ascii")
+    board.cache.expire("worktrees")
 
 
 def _unmerged_folder(
@@ -124,6 +173,7 @@ def for_reply(
     starting: bool = False,
     rebuild: bool = False,
     cid: str | None = None,
+    current: Path | None = None,
 ) -> Path | None:
     """Returns the worktree for a saved reply, or None for normal launch planning.
 
@@ -134,6 +184,8 @@ def for_reply(
     which runs in the PR's current worktree instead. If the folder is gone, a reply is
     refused, but with `starting` it gets None, since a start can begin a new conversation.
     `rebuild` checks out that PR's head commit there instead, so its conversation can resume.
+    An Antigravity one gets None when the PR has a `current` worktree, where it resumes. A
+    rebuilt folder that holds no work moves to an open PR's newer head first.
     A fork's head is refused with `PermanentRefusal`, since nobody here may have reviewed it.
     An existing folder outside this repo's worktrees gets None, or with `rebuild` the folder
     itself. A missing one is never recreated, so `rebuild` raises `PermanentRefusal` for it.
@@ -161,6 +213,9 @@ def for_reply(
             pull = _read_pull(board, number, fresh=missing)
             state = pull.get("state")
             unmerged = state in ("OPEN", "CLOSED")
+            movable = starting and agents.of_conversation(cid) == agents.ANTIGRAVITY
+            if unmerged and missing and movable and current and current.is_dir():
+                return None
             at_head = rebuild and missing and unmerged and _under_worktrees(home, path)
             if at_head and pull.get("fork"):
                 raise PermanentRefusal(
@@ -181,8 +236,10 @@ def for_reply(
             if not missing and (path / ".git").is_file():
                 tree = next((t for t in list_worktrees(home) if t["path"] == str(path)), None)
             if unmerged and exists:
-                movable = starting and agents.of_conversation(cid) == agents.ANTIGRAVITY
-                return _unmerged_folder(board, number, path, tree, pull, movable)
+                folder = _unmerged_folder(board, number, path, tree, pull, movable)
+                if folder:
+                    _catch_up(board, number, kind, home, path, tree)
+                return folder
             if not _under_worktrees(home, path):
                 # Without GitHub's answer the PR's state is unknown, so a retry may still help.
                 refusal = PermanentRefusal if state else ActionError
@@ -204,11 +261,8 @@ def for_reply(
                     f"{_because(pull)}",
                     409,
                 )
+            _fetch(home, oid)
             git = ["git", "-C", str(home)]
-            try:
-                run([*git, "cat-file", "-e", f"{oid}^{{commit}}"])
-            except CommandFailed:
-                run([*git, "fetch", "--quiet", "--no-tags", "origin", oid], timeout=120)
             # A folder deleted by hand is still registered, and only `--force` replaces that.
             add = [*git, "worktree", "add", "--force", "--quiet", "--detach", str(path), oid]
             try:
@@ -226,7 +280,7 @@ def for_reply(
             # Keep ownership in Git's private directory for this worktree. Removing
             # and replacing the checkout at the same path loses the marker.
             try:
-                (_private_dir(path) / f"pullman-merged-{number}").write_text(oid, "ascii")
+                _marker(path, number).write_text(oid, "ascii")
             except (OSError, RuntimeError):
                 # Leave the path available for a retry unless local work appeared.
                 _remove_unchanged(home, path, oid)
@@ -302,7 +356,7 @@ def outdated(board, number: str, path: Path) -> bool:
     head = run([*git, "rev-parse", "HEAD"]).strip()
     if pull.get("state") != "OPEN" or pull.get("head_sha") in (None, "", head):
         return False
-    made_at = (_private_dir(path) / f"pullman-merged-{number}").read_text("ascii")
+    made_at = _marker(path, number).read_text("ascii")
     if run([*git, "status", "--porcelain"]):
         return False
     if head == made_at:

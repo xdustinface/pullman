@@ -382,7 +382,7 @@ github = SimpleNamespace(view=view, lookup=lambda n: {"state": "CLOSED"}, commit
 toolbox = config.ActionsConfig(commands={"fix": "/fix", "rebase": "/rebase"})
 snapshot = {"pulls": [{"number": 42, "pr_run": {"stop": "needs-input", "at": 1.0}}]}
 board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree, actions=toolbox), snapshot=lambda: snapshot, github=github,
-    pull=lambda n: pull, forget_sessions=lambda: None, cache=SimpleNamespace(expire=lambda key: None))
+    pull=lambda n: pull, forget_sessions=lambda: None, drivers=None, cache=SimpleNamespace(expire=lambda key: None))
 launched, sent = [], []
 drivers = server.drivers.Drivers()
 drivers.launched = lambda s: old
@@ -405,13 +405,18 @@ def remove():
     handler._dismiss({"pr": number})
     workflow.set_merged_removed(number, False)
 class Started(Exception): pass
-def started_in(**fields):
+def folder_of(act):
     # `worktree_holders` gets the folder the session starts in, which is `tree` for a PR without its own.
     with patch.object(pr_sessions, "worktree_holders", side_effect=Started) as holders, \
             contextlib.suppress(Started):
-        handler._session({"pr": number, "action": "reopen-converge", **fields})
+        act()
     where = holders.call_args.args[3]
     return None if where == tree else where
+def started_in(**fields):
+    return folder_of(lambda: handler._session({"pr": number, "action": "reopen-converge", **fields}))
+def restored_in():
+    workflow.remember_dismissed(number, "a fix", ["converge"], "topic")
+    return folder_of(lambda: handler._restore_pr({"pr": number}))
 def reopen_refused():
     try:
         handler._session({"pr": number, "action": "reopen-converge"})
@@ -462,6 +467,11 @@ for agent in ("antigravity", "codex", "claude"):
     assert not resumable()
     pull["worktree"] = str(second)
     assert resumable() == (agent == "antigravity"), "only Antigravity resumes in another worktree"
+    if agent == "antigravity":
+        for state, fork in (("OPEN", False), ("CLOSED", False), ("OPEN", True)):
+            pull.update(state=state, fork=fork)
+            assert restored_in() == second and not old.exists(), "Restore left the current worktree"
+        pull.update(state="OPEN", fork=False)
     del pull["worktree"]
     assert started_in() is None, "an open PR without its worktree starts normally"
     assert gone in reopen_refused()
@@ -716,6 +726,63 @@ assert git(current, "rev-parse", "HEAD") == pull["head_sha"] and git(current, "b
 assert git(old, "rev-parse", "HEAD") == merged, "Open in editor moved the restored worktree"
 git(tree, "worktree", "remove", str(current))
 git(tree, "branch", "-D", old.name)
+# An agent resumed on the open PR works on its current commit, unless that would touch work.
+pull["state"] = "OPEN"
+at = lambda: git(old, "rev-parse", "HEAD")
+(old / "notes").write_text("mine")
+assert started_in() == old and at() == merged
+(old / "notes").unlink()
+with patch.object(server.merged_worktrees, "worktree_holders", return_value=["review"]):
+    assert started_in() == old and at() == merged, "the checkout moved under another session"
+git(old, "switch", "-qc", "mine")
+assert started_in() == old and git(old, "branch", "--show-current") == "mine"
+git(old, "switch", "-q", "--detach", merged)
+git(tree, "branch", "-D", "mine")
+with patch.object(github, "view", unreachable):
+    assert "cannot be reached" in refused() and at() == merged
+newer = pull["head_sha"]
+send()
+assert (launched[-1].cwd, at(), git(old, "branch", "--show-current")) == (old, newer, "")
+with patch.object(board, "pull", lambda n: {**pull, "head_sha": merged}):
+    send()
+assert at() == newer, "an older snapshot moved the checkout back"
+(tree / ".git/info/exclude").write_text("local.env\n")
+(old / "local.env").write_text("mine")
+(origin / "local.env").write_text("theirs")
+git(origin, "add", "local.env")
+pull["head_sha"] = commit(origin, "tracks local.env")
+why = refused()
+assert "would be overwritten" in why, why
+assert (old / "local.env").read_text() == "mine"
+(old / "local.env").unlink()
+send()
+assert at() == pull["head_sha"]
+# The card of a closed PR disappears once its sessions rest, and its checkout goes with it.
+from pullman import merged_cards
+board.kept_merged = lambda n: False
+def rested():
+    host = SimpleNamespace(board=board, drivers=drivers, merged_checked_at=0.0)
+    sess = sessions.Session(name=name, pr=number, kind="converge", touched=0.0)
+    with patch.object(merged_cards, "_at_rest", return_value=True), \
+            patch.object(merged_cards.account_moves, "process_table", return_value=[]), \
+            patch.object(merged_cards, "dismiss_sessions", return_value=[name]), \
+            contextlib.redirect_stdout(None):
+        merged_cards.end_finished(host, server.backends.current(), [sess], {}, {}, {number: {"state": "CLOSED"}}, {})
+        for thread in threading.enumerate():
+            if thread.name == "board-merged-cleanup":
+                thread.join(30)
+pull["state"] = "CLOSED"
+(old / "notes").write_text("mine")
+rested()
+assert (old / "notes").read_text() == "mine", "the cleanup removed a worktree with work in it"
+(old / "notes").unlink()
+rested()
+assert not old.exists(), "a closed PR left its checkout behind"
+assert restored_in() == old and at() == pull["head_sha"]
+rested()
+assert not old.exists()
+pull["state"] = "MERGED"
+send()
 del board.worktrees, pull["head_sha"]
 pull.update(branch="topic", state="MERGED")
 # Opening the main session starts anew when its folder cannot be used again. A message

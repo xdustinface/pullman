@@ -1615,7 +1615,14 @@ in <code>{path}</code>.</p></main>
             board.cfg.repo_root,
             cwd=tree,
             drivers=self.server.drivers,
-            restore=partial(merged_worktrees.for_reply, board, number, starting=True, rebuild=True),
+            restore=partial(
+                merged_worktrees.for_reply,
+                board,
+                number,
+                starting=True,
+                rebuild=True,
+                current=tree,
+            ),
         )
         opened, refused = [], []
         permanent = True
