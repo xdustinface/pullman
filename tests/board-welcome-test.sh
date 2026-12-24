@@ -594,12 +594,14 @@ import os
 from pathlib import Path
 from pullman import repo_setup
 os.environ["PULLMAN_CONFIG"] = "one.toml"
-try:
-    repo_setup.RepoAdder(Path.home(), "rocket").add({"repo": "acme/mobile", "path": "~/GIT/mobile"})
-except repo_setup.ActionError as exc:
-    assert "PULLMAN_CONFIG names one config" in str(exc), exc
-else:
-    raise SystemExit("taken")'; then pass "nothing is checked out while one config is set for every repo"; else fail "a repo is added under PULLMAN_CONFIG"; fi
+adder = repo_setup.RepoAdder(Path.home(), "rocket")
+for ask in (adder.offer, lambda: adder.add({"repo": "acme/mobile", "path": "~/GIT/mobile"})):
+    try:
+        ask()
+    except repo_setup.ActionError as exc:
+        assert "PULLMAN_CONFIG names one config" in str(exc), exc
+    else:
+        raise SystemExit("taken")'; then pass "nothing is offered or checked out while one config is set for every repo"; else fail "a repo is added under PULLMAN_CONFIG"; fi
 make_checkout "$HOME/spare/rocket" "https://github.com/acme/rocket.git"
 : >"$T/told"
 repos '{"op":"add","repo":"acme/rocket","path":"~/spare/rocket"}' >/dev/null

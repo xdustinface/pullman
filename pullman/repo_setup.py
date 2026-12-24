@@ -355,6 +355,7 @@ class RepoAdder(RepoSetup):
 
     def offer(self) -> dict:
         """Returns what the page can add, and reads it again where the last reading is old."""
+        _refuse_shared_config()
         now = time.monotonic()
         with self._lock:
             stale = self._read_at is None or now - self._read_at > OFFER_SECONDS
@@ -390,9 +391,7 @@ class RepoAdder(RepoSetup):
 
     def add(self, payload: dict) -> ActionResult:
         """Starts adding a repo, which `on_bar` says gets a tab that stays."""
-        if os.environ.get(config.CONFIG_ENV):
-            why = f"${config.CONFIG_ENV} names one config for every repo. Start Pullman without it"
-            raise ActionError(why, 409)
+        _refuse_shared_config()
         repo = _repo(payload.get("repo"))
         path, new = _placed(repo, _folder(payload.get("path")))
         on_bar = payload.get("on_bar") is not False
@@ -496,6 +495,13 @@ def _fail(one: Setup, exc: Exception) -> None:
     """Records why `one` failed. A repo left under way could not be tried again."""
     one.error = str(exc) or type(exc).__name__
     one.step = FAILED
+
+
+def _refuse_shared_config() -> None:
+    """Raises `ActionError` when the environment names one config for every repo."""
+    if os.environ.get(config.CONFIG_ENV):
+        why = f"${config.CONFIG_ENV} names one config for every repo. Start Pullman without it"
+        raise ActionError(why, 409)
 
 
 def _same_folder(one: Path | str, other: Path | str) -> bool:
