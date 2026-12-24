@@ -746,6 +746,9 @@ fetch = async (url, opts) => {
   FETCHED_AT -= 61;
   await refreshPRFiles({ ...pr, head_sha: "h2" });
   console.log("behind", kept());
+  // The push is undone, so the board names the head shown again.
+  await refreshPRFiles(pr);
+  console.log("undone push", shows("src/x.rs"), outdated());
   const retarget = refreshPRFiles({ ...pr, head_sha: "h1", base_sha: "b2" });
   await retarget;
   await refreshPRFiles(pr, true);
@@ -996,6 +999,7 @@ JS
 	expect "moved true,false,true,false,true true,false,false,true,true h1" "a push keeps the old diff without its review controls, also when the new files cannot be read"
 	expect "retried true,false,true,false,true" "and while they are read once more"
 	expect "behind true,false,false,false,true" "and when GitHub still answers the old head"
+	expect "undone push true false" "a push that is undone gives the controls back"
 expect "one read 1" "details that arrive during the first read do not start another"
 expect "first visit false,true" "a pull request opened for the first time waits for its files"
 expect "back again true,false,false,3 true false" "going back to one shows its files at once, folded as at first, without a tick GitHub refused"

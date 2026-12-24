@@ -88,7 +88,7 @@ async function refreshPRFiles(pr, fresh = false) {
   // A failed read is tried again after a minute, never on every poll.
   if (have && !moved && same && PR_FILES.error && now() - PR_FILES.at < 60) return;
   if (have && !PR_FILES.error && !fresh) {
-    if (!pr?.head_sha || PR_FILES.head === pr.head_sha) {
+    if (!pr?.head_sha || (PR_FILES.head === pr.head_sha && !PR_FILES.old)) {
       if (base) PR_FILES.base = base;
       if (baseSha) PR_FILES.baseSha = baseSha;
       return;
