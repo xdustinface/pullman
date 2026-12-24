@@ -4112,6 +4112,17 @@ for now, told in (("working", "working"), ("waiting_approval", "choosing")):
 stub.now = "waiting_approval"
 if card("3")["own_sessions"].keys() != {"asks", "attention"}:
     raise SystemExit("its own question is hidden by the one of the task: " + repr(card("3")))
+# A Claude converge rests between turns while its workflow goes on.
+stub.now = "idle"
+quiet = Stub()
+quiet.now = "idle"
+httpd.drivers.add("rocket-pr-3-converge", quiet)
+for run, want in (({"running": True}, {"attention", "working"}), ({"running": False}, {"attention"})):
+    pulls[1]["pr_run"] = run
+    if card("3")["own_sessions"].keys() != want:
+        raise SystemExit("a quiet converge session with the run " + repr(run) + " reads " + repr(card("3")))
+del pulls[1]["pr_run"]
+httpd.drivers.end("rocket-pr-3-converge")
 stub.now = work.now = "working"
 board.opened_prs = lambda: {c["id"]: spans for c in cards}
 drivers.lost_path().write_text(json.dumps({name: "why" for name in (*(c["session"] for c in cards), "rocket-pr-3-converge")}))

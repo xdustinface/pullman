@@ -530,8 +530,6 @@ def poll(server) -> dict:
         if sess.kind == sessions.WORK_KIND:
             work[pr] = state_now
             continue
-        if state_now == "running":
-            own_working.add(pr)
         if sess.kind == "converge":
             if state_now == "idle" and (by_pr[pr].get("pr_run") or {}).get("running"):
                 try:
@@ -540,6 +538,8 @@ def poll(server) -> dict:
                     cid = None
                 state_now = quiet_run_state(cid, now)
             converge[pr] = state_now
+        if state_now == "running":
+            own_working.add(pr)
     server.printed_last = printing
     reask_lost_questions(
         server, engine, live_sessions, facts, by_pr, ended, waiting, set(asks), driven
