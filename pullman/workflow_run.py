@@ -424,7 +424,7 @@ class Converge:
         self._keys: dict[str, dict] = {}
         # The GitHub id of each review bot's item, which the fixer knows it by, by finding id.
         self._github: dict[str, str] = {}
-        # The case each of those items is at, by key, as converge numbers them.
+        # The last case of each item fixed or asked about, by key, as converge numbers them.
         self._cases: dict[str, int] = {}
         # Whether the person had decided it, for each item and case handed to a fixer.
         self._handed: dict[tuple[str, int], bool] = {}
@@ -619,13 +619,14 @@ class Converge:
             # A question about an item already fixed is a case of its own, and so is a new case.
             if (verdict == "ask" or new) and (key, case) in self._handed:
                 case += 1
-            self._cases[key] = case
             # Converge hands an item the person has decided to the fixer in the same cycle.
             decided = verdict == "ask" and any(
                 _names(_norm(d), _case_title(item, case)) for d in self.decided
             )
             if decided:
                 verdict = "fix"
+            if verdict != "reject":
+                self._cases[key] = case
             if verdict == "fix":
                 self._handed[key, case] = decided
                 self._handed_at[key] = last

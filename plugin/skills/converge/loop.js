@@ -2440,15 +2440,12 @@ let botStampWait = true
 // fixer's skip note when it left one. Such an item stays open on GitHub until someone answers it there,
 // which this run may not do for a review body, so it is owed a reply rather than counted as a repeat.
 const botDecided = new Map()
-// The number of the case a thread is at, by item key. In a thread already handed to a fixer, a new case
-// takes the next number, and so does a question. An answer then reaches the fixer of its own case alone,
-// and a resume replays the earlier one from cache.
+// The number of the last case fixed or asked about in a thread, by item key. In a thread already handed
+// to a fixer, a new case takes the next number, and so does a question. An answer then reaches the fixer
+// of its own case alone, and a resume replays the earlier one from cache. A rejected case is not counted,
+// or the run would forget that it already handled the one before it.
 const botCase = new Map()
 const caseTitle = (it) => botTitle(it, botCase.get(it.key))
-const nextCaseTitle = (it) => {
-  botCase.set(it.key, (botCase.get(it.key) || 1) + 1)
-  return caseTitle(it)
-}
 // The decided items still open at the last read.
 let botOwed = []
 // Titles of the review items already handed to a fixer.
@@ -2543,21 +2540,21 @@ while (cycle < budget) {
         const j = byKey.get(waited.key)
         // Somebody can comment between the wait's read and the judge's, so the judge's read counts.
         const it = j ? { ...waited, lastSource: j.lastSource, lastAuthor: j.lastAuthor, lastId: j.lastId } : waited
-        let title = caseTitle(it)
+        const held = caseTitle(it)
         const isNew = !!j && j.newCase === true && it.lastId !== botHanded.get(it.key)
-        if (botDecided.has(title)) {
+        if (botDecided.has(held)) {
           if (!isNew) continue // still owed its reply
-          botOwed = botOwed.filter((t) => t !== title)
-          title = nextCaseTitle(it)
+          botOwed = botOwed.filter((t) => t !== held)
         }
         if (!j) {
-          defer([title + ' — the judge returned nothing for it'])
+          defer([held + ' — the judge returned nothing for it'])
           continue
         }
         // A maintainer's item is never acted on without the user's answer, whatever the judge said.
         // Neither is a thread anyone but a review bot spoke in, since anyone can comment there.
         const asking = it.source === 'maintainer' || j.verdict === 'ask' || !saidByBot(it)
-        if ((asking || isNew) && botFixed.has(title)) title = nextCaseTitle(it)
+        const n = (botCase.get(it.key) || 1) + ((asking || isNew) && botFixed.has(held) ? 1 : 0)
+        const title = botTitle(it, n)
         const f = {
           severity: j.severity || 'warning',
           category: j.category || 'correctness',
@@ -2574,6 +2571,7 @@ while (cycle < budget) {
         }
         const call = asking ? (answeredDecisionFor(title) ? 'fix' : 'ask') : j.verdict
         f.decided = asking && call === 'fix'
+        if (call !== 'reject') botCase.set(it.key, n)
         if (call === 'fix') fixes.push(f)
         else if (call === 'ask') asks.push(botQuestion(it, j, title, isNew))
         else if (f.thread && j.reply) rejects.push({ title, thread: f.thread, reply: j.reply })

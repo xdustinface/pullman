@@ -244,6 +244,9 @@ for comment, want in (("C1", {"First": "fixed"}), ("C2", {"First": "fixed", "Sec
 same("a question about a fixed thread", states(twice({"verdict": "fix"}, ask, "bot thread 1")), {"First": "fixed", "Second": "ask"})
 same("a new case from the bot is fixed", states(twice({"verdict": "fix"}, {"verdict": "fix", "newCase": True})), {"First": "fixed", "Second": "fixing"})
 same("and numbered as a case of its own", states(judged({"verdict": "fix"}, {"verdict": "fix", "newCase": True}, ask, decided=["bot thread case 3 1"])), {"First": "fixed", "Second": "fixed", "Third": "fixing"})
+wrong, back = {"verdict": "reject", "newCase": True}, {"verdict": "fix", "newCase": False}
+same("a rejected new case leaves a fixed thread at the case before it", states(judged({"verdict": "fix"}, wrong, back)), {"First": "fixed", "Second": "rejected", "Third": "fixing"})
+same("and a decided one", states(judged(ask, wrong, back, decided=["bot thread 1"])), {"First": "fixed", "Second": "rejected"})
 other = {"state": "changes", "items": [{**seen["items"][0], "lastSource": "other", "lastAuthor": "passerby"}]}
 e = twice({"verdict": "fix"}, {"verdict": "fix", "newCase": True}, last=other)
 same("a new case from anyone else is asked", (states(e), e["findings"][1]["by"]), ({"First": "fixed", "Second": "ask"}, ["passerby"]))

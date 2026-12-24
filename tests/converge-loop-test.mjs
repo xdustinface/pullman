@@ -2137,6 +2137,30 @@ console.log('\n79b. A new case raised in a thread already fixed is fixed too, an
   check('the same complaint with an answer is fixed, not a repeat', answered.result.stop === 'ready', 'stop=' + answered.result.stop)
   check('and the second fixer gets the answer', /manki-review thread case 2 T1 => Use the lock/.test(promptAt(answered.calls, 'fix:review:2')))
   check('which the first fixer never sees', !/Use the lock/.test(promptAt(answered.calls, 'fix:review:1')))
+
+  for (const decisions of [{}, { 'manki-review thread T1': 'Leave it' }]) {
+    const decided = Object.keys(decisions).length > 0
+    const verdicts = [
+      [{ ...item('thread:T1', 'tab then pop-out'), verdict: decided ? 'ask' : 'fix' }],
+      [{ ...item('thread:T1', 'pop-out then tab', true), verdict: 'reject', reply: 'Covered.' }, item('thread:T2', 'wrong comment')],
+      [item('thread:T1', 'tab then pop-out', false)],
+    ]
+    const { result, labels, calls } = await run({
+      args: { ...BOT_ARGS, decisions },
+      answer: botAnswer(
+        [
+          { state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] },
+          { state: 'changes', head: 'a2', draft: false, items: [{ ...THREAD_BOT, lastId: 'C2' }, THREAD_ALSO] },
+          { state: 'approved', head: 'a3', draft: false, items: [{ ...THREAD_BOT, lastId: 'C3' }] },
+        ],
+        { 'bot:judge:': () => ({ items: verdicts.shift() }), 'fix:review:': pushed, 'gate:': GREEN }
+      ),
+    })
+    const said = 'after a rejected new case, the first complaint in a ' + (decided ? 'decided' : 'fixed') + ' thread '
+    check(said + 'reaches no fixer', labels.includes('fix:review:2') && !labels.includes('fix:review:3'), labels.join())
+    check(said + (decided ? 'stays owed a reply' : 'stops not-converging'), result.stop === (decided ? 'ready' : 'not-converging') && (!decided || (result.pending || []).some((p) => p.startsWith('answer manki-review thread T1 '))), result.stop + ' ' + JSON.stringify(result.pending))
+    check(said + 'is known to the judge', /already acted on these, and each is open again: thread:T1\./.test(promptAt(calls, 'bot:judge:3')))
+  }
 }
 
 console.log('\n79c. In a thread the user decided, only a new case is work, and it never reuses the earlier answer')
