@@ -28,7 +28,7 @@ MEMO_LIMIT = 512
 # The verdicts that say what a gate found on a tree. Any other leaves that open.
 SETTLED = ("mutated", "failed", "verified")
 CLEAN_WORKERS = 8
-# How long a clean worktree is not read again while git has not written to it.
+# How long a clean worktree is not read again while neither git nor a run writes to it.
 CLEAN_SECONDS = 300
 # Bounds what a gate's own words can put on a card.
 REASON_MAX = 200
@@ -172,7 +172,8 @@ class WorktreeProvider:
         """Returns each worktree's cleanliness, one `git status` each, run in parallel.
 
         `last` is the previous answer. A worktree it found clean is read again only once git
-        has written to it, or after `CLEAN_SECONDS`, which is when an edit alone shows up.
+        or a run record was written in it, or after `CLEAN_SECONDS`, which is when an edit
+        alone shows up.
         """
         if not paths:
             return {}
@@ -185,7 +186,7 @@ class WorktreeProvider:
     def _clean_one(self, path: str, last: dict | None) -> dict:
         now = time.time()
         # Taken before the read, so a write during it counts as a later one.
-        written = _git_written(path)
+        written = _last_written(path)
         recent = last and last["clean"] and now - last["at"] < CLEAN_SECONDS
         if recent and written and last["written"] == written:
             return last
@@ -201,7 +202,7 @@ class WorktreeProvider:
             "error": None,
             # A clean tree's hash comes from its HEAD alone. A dirty tree's costs a few git
             # calls, so it is taken only where a run record waits to be compared with it.
-            "tree_hash": tree_hash(path) if lines and _holds_run_record(path) else None,
+            "tree_hash": tree_hash(path) if lines and _run_records(path) else None,
             "written": written,
             "at": now,
         }
@@ -586,8 +587,8 @@ def _git_bytes(root: Path, *args: str | bytes) -> bytes:
     return proc.stdout
 
 
-def _holds_run_record(path: str) -> bool:
-    return any(any((Path(path) / d).glob("*.json")) for d in prruns.RUN_DIRS)
+def _run_records(path: str) -> list[Path]:
+    return [record for d in prruns.RUN_DIRS for record in (Path(path) / d).glob("*.json")]
 
 
 def local_branch(number: int | str, branch: str | None, fork: bool) -> str | None:
@@ -623,11 +624,19 @@ def _git_dir(path: Path) -> Path:
     return path / dot_git.read_text("utf-8").strip().removeprefix("gitdir:").strip()
 
 
-def _git_written(path: str) -> tuple[int, int] | None:
-    """Returns when git last wrote the index and moved HEAD in the worktree at `path`."""
+def _last_written(path: str) -> tuple[int, int, int] | None:
+    """Returns when the index, HEAD's log and the newest run record at `path` were last written.
+
+    A run record holds the hash of the tree it was written on, so an older answer about
+    that tree would make the run look stale.
+    """
     try:
         git_dir = _git_dir(Path(path))
-        return (git_dir / "index").stat().st_mtime_ns, (git_dir / "logs/HEAD").stat().st_mtime_ns
+        return (
+            (git_dir / "index").stat().st_mtime_ns,
+            (git_dir / "logs/HEAD").stat().st_mtime_ns,
+            max((record.stat().st_mtime_ns for record in _run_records(path)), default=0),
+        )
     except OSError:
         return None
 

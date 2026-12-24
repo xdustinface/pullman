@@ -6921,7 +6921,7 @@ PROBE
 [ "$OUT" = "ok" ] && pass "a finished run on its own dirty tree is current, stale once the tree changes, and moved once committed past" ||
     fail "dirty-tree staleness: $OUT"
 
-section "a clean worktree is read again once git writes to it, and never locked"
+section "a clean worktree is read again once git or a run writes to it, and never locked"
 
 OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/clean-reads" 2>&1 <<'PROBE'
 import os, pathlib, subprocess, sys
@@ -6964,12 +6964,19 @@ git("add", "-A")
 expect(False, "a staged edit shows at once")
 git("commit", "-qm", "two")
 expect(True, "a commit shows at once")
+(repo / ".git/info/exclude").write_text(".pr-runs/\n")
+(tree / ".pr-runs").mkdir()
+(tree / "a.txt").write_text("three\n")
+(tree / ".pr-runs/feat__x.json").write_text("{}")
+expect(False, "an edit shows at once when a run record is written after it")
+(tree / "a.txt").write_text("two\n")
+expect(True, "a dirty worktree is read every time")
 git("reset", "-q", "--soft", "HEAD~1")
 expect(False, "a HEAD that moved without the index shows at once")
 print("ok")
 PROBE
 )
-[ "$OUT" = "ok" ] && pass "git's own writes show at once, an edit alone within the longer interval, and no read takes the index lock" ||
+[ "$OUT" = "ok" ] && pass "git's own writes and run records show at once, an edit alone within the longer interval, and no read takes the index lock" ||
     fail "clean worktree reads: $OUT"
 
 section "every pull request lands in exactly one column"
