@@ -165,9 +165,9 @@ function startSysbar() {
   el("repo-segs").addEventListener("click", ev => {
     const pop = ev.target.closest("[data-pop]"), seg = ev.target.closest("[data-repo]");
     const pause = ev.target.closest("[data-pause]"), keep = ev.target.closest("[data-keep]"), close = ev.target.closest("[data-unpeek]");
-    const ask = ev.target.closest("[data-add-ask]");
+    const ask = ev.target.closest("[data-add-answer]");
     if (pause) changePause(pause);
-    else if (ask) askAdding(ask.dataset.addAsk);
+    else if (ask) askAdding(ask.dataset.addAnswer);
     else if (keep) showOnBar(keep.dataset.keep, true);
     else if (close) closePeek(close.dataset.unpeek);
     else if (ev.target.closest(".pause-wait, .paused-mark")) return;
@@ -546,9 +546,9 @@ function writeTabs(html) {
   const segs = el("repo-segs"), had = document.activeElement, { dismissed } = TAB_CARD;
   const tab = segs.contains(had) ? [...segs.children].find(t => t.contains(had)) : null;
   segs.innerHTML = SEGS_DRAWN = html;
-  // The open repo's tab has neither value. One that waits for an answer has only `data-add-ask`.
+  // The open repo's tab has neither value. One that waits for an answer has only `data-add-answer`.
   const now = tab && [...segs.children]
-    .find(t => t.dataset.repo === tab.dataset.repo && t.dataset.addAsk === tab.dataset.addAsk);
+    .find(t => t.dataset.repo === tab.dataset.repo && t.dataset.addAnswer === tab.dataset.addAnswer);
   if (!now) return;
   const same = had !== tab && buttonLike(now, had.dataset);
   // Losing and taking the focus both forget a dismissed card, which would open it again.

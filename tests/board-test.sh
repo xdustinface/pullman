@@ -6652,7 +6652,7 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
 {
   const segs = el("repo-segs"), told = [];
   const tab = (name, dataset) => Object.assign(document.createElement("span"), { dataset, focus: () => told.push(name) });
-  const tabs = () => [tab("open", {}), tab("web", { repo: "web" }), tab("armed", { addAsk: "acme/armed" }), tab("kit", { addAsk: "acme/kit" })];
+  const tabs = () => [tab("open", {}), tab("web", { repo: "web" }), tab("armed", { addAnswer: "acme/armed" }), tab("kit", { addAnswer: "acme/kit" })];
   segs.contains = node => segs.children.includes(node);
   for (const at of [0, 1, 2, 3]) {
     segs.replaceChildren(...tabs());
@@ -6728,7 +6728,7 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
 
   // The board of shop checked this one out, and it waits for its answer.
   REPO_READS.set("shop", { ...shop, tags: {} });
-  const tab = addingTabs().match(/data-add-ask="(.*?)"/)[1], answers = [], bar = [];
+  const tab = addingTabs().match(/data-add-answer="(.*?)"/)[1], answers = [], bar = [];
   let drawn;
   drawSysbar = () => { drawn = (addingTabs().match(/class="sw">([^<]*)/) || [])[1] || "gone"; };
   for (const pick of [null, "start", "drop"]) {

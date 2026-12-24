@@ -50,7 +50,7 @@ const boardOfRepo = repo => HOST_BOARDS.find(b => sameName(repoSlug(b), repo));
    answer opens its question. */
 function addingTabs() {
   return repoAdds().filter(one => one.step === "asking" || (underWay(one) && !boardOfRepo(one.repo)))
-    .map(one => `<span class="seg adding" role="tab" aria-selected="false" ${one.step === "asking" ? `tabindex="0" data-add-ask="${esc(one.repo)}"` : `aria-busy="true"`}><span class="id">${repoIdent({ name: one.repo, repo: one.repo })}</span>`
+    .map(one => `<span class="seg adding" role="tab" aria-selected="false" ${one.step === "asking" ? `tabindex="0" data-add-answer="${esc(one.repo)}"` : `aria-busy="true"`}><span class="id">${repoIdent({ name: one.repo, repo: one.repo })}</span>`
       + `<span class="sw">${addingWord(one)}</span></span>`).join("");
 }
 

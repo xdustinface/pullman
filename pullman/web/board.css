@@ -898,8 +898,8 @@ button { font: inherit; color: inherit; }
 .repotabs .seg .tb:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
 .repotabs .seg .tb svg { width: 13px; height: 13px; }
 .repotabs .seg.adding { cursor: default; color: var(--mut); }
-.repotabs .seg.adding[data-add-ask] { cursor: pointer; }
-.repotabs .seg.adding[data-add-ask]:focus-visible { outline: 2px solid var(--accent); }
+.repotabs .seg.adding[data-add-answer] { cursor: pointer; }
+.repotabs .seg.adding[data-add-answer]:focus-visible { outline: 2px solid var(--accent); }
 .repotabs .seg .pop, .popbtn { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0;
   border: 0; border-radius: 7px; background: none; color: var(--mut); cursor: pointer; }
 .repotabs .seg .pop { width: 24px; height: 24px; border-radius: 6px; }
