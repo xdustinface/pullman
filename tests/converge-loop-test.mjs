@@ -2079,7 +2079,7 @@ console.log('\n79b. A new case raised in a thread already fixed is fixed too, an
 
   let n = 0
   const answered = await run({
-    args: { ...BOT_ARGS, decisions: { 'manki-review thread T1': 'Use the lock' } },
+    args: { ...BOT_ARGS, decisions: { 'manki-review thread case 2 T1': 'Use the lock' } },
     answer: botAnswer(
       [
         { state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] },
@@ -2094,7 +2094,8 @@ console.log('\n79b. A new case raised in a thread already fixed is fixed too, an
     ),
   })
   check('the same complaint with an answer is fixed, not a repeat', answered.result.stop === 'ready', 'stop=' + answered.result.stop)
-  check('and the second fixer gets the answer', /manki-review thread T1 => Use the lock/.test(promptAt(answered.calls, 'fix:review:2')))
+  check('and the second fixer gets the answer', /manki-review thread case 2 T1 => Use the lock/.test(promptAt(answered.calls, 'fix:review:2')))
+  check('which the first fixer never sees', !/Use the lock/.test(promptAt(answered.calls, 'fix:review:1')))
 }
 
 console.log('\n79c. In a thread the user decided, only a new case is work, and it never reuses the earlier answer')

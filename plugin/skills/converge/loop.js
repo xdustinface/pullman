@@ -2419,9 +2419,14 @@ let botStampWait = true
 // which this run may not do for a review body, so it is owed a reply rather than counted as a repeat.
 const botDecided = new Map()
 // The number of the case a thread is at, by item key. A new case in a decided thread takes the next
-// number, so the user's answer to the earlier case is not applied to it.
+// number, and so does a question about a thread already fixed. An answer then reaches the fixer of its
+// own case alone, and a resume replays the earlier one from cache.
 const botCase = new Map()
 const caseTitle = (it) => botTitle(it, botCase.get(it.key))
+const nextCaseTitle = (it) => {
+  botCase.set(it.key, (botCase.get(it.key) || 1) + 1)
+  return caseTitle(it)
+}
 // The decided items still open at the last read.
 let botOwed = []
 // Titles of the review items already handed to a fixer.
@@ -2515,13 +2520,15 @@ while (cycle < budget) {
         if (botDecided.has(title)) {
           if (!j || j.newCase !== true) continue // still owed its reply
           botOwed = botOwed.filter((t) => t !== title)
-          botCase.set(it.key, (botCase.get(it.key) || 1) + 1)
-          title = caseTitle(it)
+          title = nextCaseTitle(it)
         }
         if (!j) {
           defer([title + ' — the judge returned nothing for it'])
           continue
         }
+        // A maintainer's item is never acted on without the user's answer, whatever the judge said.
+        const asking = it.source === 'maintainer' || j.verdict === 'ask'
+        if (asking && botFixed.has(title)) title = nextCaseTitle(it)
         const f = {
           severity: j.severity || 'warning',
           category: j.category || 'correctness',
@@ -2536,8 +2543,6 @@ while (cycle < budget) {
           source: it.source,
           newCase: j.newCase === true,
         }
-        // A maintainer's item is never acted on without the user's answer, whatever the judge said.
-        const asking = it.source === 'maintainer' || j.verdict === 'ask'
         const call = asking ? (answeredDecisionFor(title) ? 'fix' : 'ask') : j.verdict
         f.decided = asking && call === 'fix'
         if (call === 'fix') fixes.push(f)
@@ -2548,7 +2553,7 @@ while (cycle < budget) {
     }
 
     if (fixes.length) {
-      const repeats = fixes.filter((f) => botFixed.has(f.title) && !f.newCase && !f.decided)
+      const repeats = fixes.filter((f) => botFixed.has(f.title) && !f.newCase)
       if (repeats.length > 0) {
         stop = 'not-converging'
         // The questions stay out of `needsInput`, because this stop is not resumed with answers.
