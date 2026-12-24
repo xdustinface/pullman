@@ -441,6 +441,7 @@ class RepoAdder(RepoSetup):
     def _add_one(self, one: Setup, path: Path) -> None:
         try:
             self._prepare(one, path)
+            _check_listed(path)
             runs = self._unread(one, path)
         except Exception as exc:  # noqa: BLE001 - see `_fail`
             _fail(one, exc)
@@ -505,6 +506,21 @@ def _fail(one: Setup, exc: Exception) -> None:
         traceback.print_exception(exc)
         one.error = f"{type(exc).__name__}: {exc}"
     one.step = FAILED
+
+
+def _check_listed(path: Path) -> None:
+    """Raises `RuntimeError` when a host runs but could not find the board of the repo at `path`.
+
+    The host finds boards only in the folders directly under the state root.
+    """
+    if hosting.host_url() is None:
+        return
+    cfg = config.load(None, path)
+    if cfg.state_dir.parent.resolve() != state.state_root().resolve():
+        raise RuntimeError(
+            f"{cfg.name} keeps its state in {shown(cfg.state_dir)}, set by [state] dir, where "
+            f"the host cannot find it. Run `pullman` in {shown(path)} instead"
+        )
 
 
 def _same_folder(one: Path | str, other: Path | str) -> bool:
