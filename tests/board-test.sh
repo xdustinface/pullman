@@ -6397,7 +6397,7 @@ const rowAt = html => {
   const row = { dataset: data, closest: sel => (sel === "button" || /^(\[data-[a-z-]+\])+$/.test(sel) && sel.match(/\[[^\]]+\]/g).every(has) ? row : null) };
   return row;
 };
-const click = async html => { (document.listeners.click || []).forEach(fn => fn({ target: rowAt(html), stopPropagation() {} })); await tick(); await tick(); };
+const click = async html => { (document.listeners.click || []).forEach(fn => fn({ target: rowAt(html), composedPath: () => [], stopPropagation() {} })); await tick(); await tick(); };
 (async () => {
   const pr = prByNumber(405);
   mountTerminal = name => opened.push(name);
