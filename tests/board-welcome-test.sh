@@ -755,13 +755,15 @@ from pathlib import Path
 from pullman import repo_setup
 
 asked = []
-parent = Path.home().resolve() / "asks"
+git = repo_setup.run
+# Git reads this file only for a repo below the folder the checkout goes to.
+included = Path.home() / "asks.gitconfig"
+git(["git", "config", "--global", f"includeIf.gitdir:{Path.home().resolve()}/asks/.path", str(included)])
 
 
 def run(argv, env=None, **_):
-    if argv[-1] == "core.sshCommand":
-        assert argv[:3] == ["git", "-C", str(parent)], f"read the config of another folder: {argv}"
-        return f"{configured}\n"
+    if argv[0] == "git":
+        return git(argv)
     asked.append(env)
     raise RuntimeError("stop here")
 
@@ -776,6 +778,7 @@ for command, configured, program, wanted in (
     ("", "", "/opt/plink", None),
 ):
     os.environ["GIT_SSH_COMMAND"], os.environ["GIT_SSH"] = command, program
+    included.write_text(f"[core]\n\tsshCommand = {configured}\n" if configured else "")
     try:
         repo_setup._clone("acme/mobile", Path.home() / "asks/mobile")
     except RuntimeError:
@@ -784,7 +787,7 @@ for command, configured, program, wanted in (
     assert env.get("GIT_SSH_COMMAND") == wanted, env
     assert (env["GIT_TERMINAL_PROMPT"], env["GIT_ASKPASS"], env["SSH_ASKPASS_REQUIRE"]) == ("0", "", "never"), env
 PY
-    pass "fails instead of asking for a password, also with an ssh command of the user's own"
+    pass "fails instead of asking for a password, also with an ssh command git is set to for that folder"
 else
     fail "a checkout in the background can wait for a password"
 fi

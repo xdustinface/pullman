@@ -582,19 +582,21 @@ def _clone(repo: str, path: Path) -> None:
     # Nobody can answer a question in the background, so git must fail instead of asking.
     env = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
     ssh = os.environ.get("GIT_SSH_COMMAND", "").strip()
-    if not ssh:
-        # Git ignores its own setting once the variable is set. It is read from the parent
-        # folder, since the board runs in a checkout whose config belongs to another repo.
-        key = ["config", "--default", "", "--get", "core.sshCommand"]
-        ssh = run(["git", "-C", str(path.parent), *key]).strip()
-    if not ssh and not os.environ.get("GIT_SSH"):
-        ssh = "ssh"
-    # Only OpenSSH knows the option.
-    if ssh and Path(ssh.split()[0]).name == "ssh":
-        env["GIT_SSH_COMMAND"] = f"{ssh} -oBatchMode=yes"
     with tempfile.TemporaryDirectory(
         dir=path.parent, prefix=f".{path.name}.", ignore_cleanup_errors=True
     ) as tmp:
+        if not ssh:
+            # Git ignores its own setting once the variable is set. It is read from an empty repo
+            # beside the clone, since an `includeIf "gitdir:"` section counts only inside a repo.
+            scratch = str(Path(tmp) / f"{path.name}.config")
+            run(["git", "init", "--quiet", scratch])
+            key = ["config", "--default", "", "--get", "core.sshCommand"]
+            ssh = run(["git", "-C", scratch, *key]).strip()
+        if not ssh and not os.environ.get("GIT_SSH"):
+            ssh = "ssh"
+        # Only OpenSSH knows the option.
+        if ssh and Path(ssh.split()[0]).name == "ssh":
+            env["GIT_SSH_COMMAND"] = f"{ssh} -oBatchMode=yes"
         made = Path(tmp) / path.name
         argv = ["gh", "repo", "clone", repo, str(made), "--", "--quiet"]
         try:
