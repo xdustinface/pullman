@@ -3118,7 +3118,7 @@ const cards = el("b-ready").innerHTML + el("b-active").innerHTML + el("b-stale")
 const gates = [...cards.matchAll(/data-step="gate"[\s\S]*?<\/svg><span>([^<]*)</g)].map(m => m[1]);
 console.log("cards", [...new Set(gates)].sort().join(",") || "none", cards.includes("behind"));
 console.log("header", el("mq-why").hidden, /gate artifact/.test(el("mq-caveat").textContent));
-PRVIEW = 412; el("pv-device").options = [];
+PRVIEW = 412;
 renderPRView();
 console.log("prview", JSON.stringify(el("pv-state").textContent || ""));
 JS

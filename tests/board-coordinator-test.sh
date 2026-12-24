@@ -649,7 +649,6 @@ JS="$WORK/coord-open.js"
 cat >"$JS" <<'PAGEJS'
 STATE = makeFixture(false);
 FIXTURE_STATE = STATE;
-el("pv-device").options = [];
 const mounted = [];
 mountTerminal = name => mounted.push(name);
 closeTerminal = () => {};

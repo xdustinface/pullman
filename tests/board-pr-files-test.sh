@@ -667,7 +667,6 @@ fetch = async (url, opts) => {
 };
 (async () => {
   PRVIEW = "412";
-  el("pv-device").options = [];
   const pr = prByNumber("412");
   pr.head_sha = "h1";
   // Opening the view reads the files, so the count shows before the tab does.

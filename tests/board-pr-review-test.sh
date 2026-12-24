@@ -273,7 +273,6 @@ const under = mark => {
 };
 (async () => {
   PRVIEW = "412";
-  el("pv-device").options = [];
   const pr = prByNumber("412");
   pr.head_sha = head;
   renderPRView();
@@ -513,7 +512,6 @@ const pick = (act, id, more = {}) => click({ textAct: act, id, inMenu: true, ...
 const last = () => JSON.stringify(posts[posts.length - 1]);
 (async () => {
   PRVIEW = "412";
-  el("pv-device").options = [];
   renderPRView();
   showPRTab("conversation");
   await settle();
