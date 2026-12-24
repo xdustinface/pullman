@@ -1025,11 +1025,15 @@ def _refuse_lost_checkout(root: Path) -> None:
     """Raises `ConfigError` when `root` is a linked worktree whose main checkout cannot be found.
 
     That checkout can hold a config the lookup missed. Only a shared git directory named `.git`
-    leads to it, which a bare clone, a submodule and a separate git directory do not have.
+    leads to it, which a submodule and a separate git directory do not have. A bare clone's
+    can have that name too, but its parent is no work tree.
     """
     shared = todos.common_dir(root)
     own = _output(["git", "rev-parse", "--absolute-git-dir"], root)
-    if shared and own and shared.name != ".git" and Path(own).resolve() != shared:
+    if shared is None or own is None or Path(own).resolve() == shared:
+        return
+    toplevel = ["git", "rev-parse", "--show-toplevel"]
+    if shared.name != ".git" or _output(toplevel, shared.parent) is None:
         raise config.ConfigError(
             "the main checkout of this worktree cannot be found, so its config may be out of "
             f"reach. Name it with --config or {config.CONFIG_ENV}."

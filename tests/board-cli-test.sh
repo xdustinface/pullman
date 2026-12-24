@@ -1293,10 +1293,22 @@ for dir in "" "$T/other-state"; do
         pass "without a board of this repo, a worktree that cannot find its main checkout says so (${dir:-no session})" ||
         fail "context in a worktree with a separate git directory, state dir '$dir': $out"
 done
-for repo in "$SPLIT" "$NAMED"; do
+# A bare clone's git directory can be named `.git` too, with no checkout beside it.
+git clone -q --bare "$NAMED" "$T/bare-repo/.git"
+git -C "$T/bare-repo/.git" worktree add -q "$T/bare-repo/main" -b tree
+printf 'name = "req"\n[gate]\nrun = "just branch"\n' >"$T/bare-repo/main/.pullman.toml"
+for dir in "" "$T/other-state"; do
+    out="$(cd "$T/bare-repo/main" && PULLMAN_STATE_DIR="$dir" pullman context 2>&1)"
+    [ $? = 2 ] && printf '%s' "$out" | contains "the main checkout of this worktree cannot be found" &&
+        ! printf '%s' "$out" | contains "no board config found" &&
+        pass "and so does a worktree of a bare clone in .git (${dir:-no session})" ||
+        fail "context in a worktree of a bare clone in .git, state dir '$dir': $out"
+done
+git -C "$NAMED" worktree add -q "$T/named-tree" -b named-tree
+for repo in "$SPLIT" "$NAMED" "$T/named-tree"; do
     out="$(cd "$repo" && pullman context 2>&1)"
     [ $? = 2 ] && printf '%s' "$out" | contains "no board config found" &&
-        pass "and the main checkout of $(basename "$repo") has no config" || fail "context in $repo: $out"
+        pass "and $(basename "$repo") has no config" || fail "context in $repo: $out"
 done
 printf 'name = "req"\n[gate]\nrun = "just branch"\n' >"$T/split-tree/.pullman.toml"
 out="$(cd "$T/split-tree" && pullman context 2>&1)" && printf '%s\n' "$out" | contains -x "gate.run: just branch" &&
