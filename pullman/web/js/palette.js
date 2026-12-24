@@ -264,11 +264,41 @@ function settleRun() {
   RUN_WATCH = null;
 }
 
+/* Notes which run each start of this page led to: the first one its lane shows after the start. */
+function tieStarts() {
+  for (const [lane, started] of Object.entries(RUN_STARTED_ON)) {
+    const since = laneRunSince(lane);
+    if (started && !started.since && since !== started.before) started.since = since;
+  }
+}
+
+// The start each lane has asked the board for, as `sent`, and the latest one that waits behind it, as `next`.
+const RUN_STARTS = {};
+
+/* Starts a run on the lane and device picked last. The board ends a lane's previous run only once
+   that run has recorded itself, so two starts of a lane never overlap. */
 async function startRun(target, label) {
-  const platform = RUNNER_DEV;
-  const device = RUN_DEVICE[platform];
-  const before = laneRunSince(platform);
-  rememberDevice(platform, device);
+  const platform = RUNNER_DEV, start = { target, label, pr: target.pr, device: RUN_DEVICE[platform] };
+  rememberDevice(platform, start.device);
+  const out = RUN_STARTS[platform];
+  if (out) {
+    const same = ["pr", "ref"].every(k => out.sent.target[k] === target[k]) && out.sent.device === start.device;
+    out.next = same ? null : start;
+    return;
+  }
+  const lane = RUN_STARTS[platform] = { sent: null, next: start };
+  while (lane.next) {
+    Object.assign(lane, { sent: lane.next, next: null });
+    // The board answers before the run shows, so the next start also waits for a new poll.
+    if (await sendStart(platform, lane.sent)) await poll();
+  }
+  delete RUN_STARTS[platform];
+}
+
+/* Asks the board for a start. Whether it took it. */
+async function sendStart(platform, { target, label, pr, device }) {
+  const before = laneRunSince(platform), last = RUN_STARTED_ON[platform];
+  RUN_STARTED_ON[platform] = { device, pr, before, since: null };
   toast(`starting ${label} on ${runLabel(platform)}\u2026`);
   try {
     const res = await fetch(`${API}run`, {
@@ -281,14 +311,13 @@ async function startRun(target, label) {
     if (res.ok && body.ok) {
       toast(body.message || `started ${label} on ${runLabel(platform)}`);
       RUN_WATCH = { lane: platform, label, before };
-      RUN_STARTED_ON[platform] = device;
-      // The run writes its status first, so poll now rather than next interval.
       ETAG = null;
-      poll();
-    } else {
-      toast(body.message || body.error || `the board could not start it (${res.status})`, null, true);
+      return true;
     }
+    toast(body.message || body.error || `the board could not start it (${res.status})`, null, true);
   } catch (err) {
     toast(`the board could not reach the runner: ${err}`, null, true);
   }
+  RUN_STARTED_ON[platform] = last;
+  return false;
 }

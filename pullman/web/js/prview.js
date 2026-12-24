@@ -63,7 +63,8 @@ function withPending(pending, fromBoard) {
 let DEVICES = {};
 let DEVICE_ERRORS = {};
 let RUN_DEVICE = {};
-// The device of the last run this page started on each lane. `RUN_DEVICE` also changes without a run.
+/* The last start this page asked for on each lane: its `device` and `pr`, `before` as the `since` of
+   the run the lane showed then, and the `since` of the run it led to once that one shows. */
 let RUN_STARTED_ON = {};
 
 function appRunLanes() {

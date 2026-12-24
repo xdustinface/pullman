@@ -4540,23 +4540,59 @@ else
     fetch = realFetch;
   };
   const starts = id => `/api/run {"platform":"phone","pr":"155","device":"${id}"}`;
-  for (const [device, id, want, what, first = () => {}] of [
-    ["pixel", "pixel", "", "picking the phone it already runs on starts nothing"],
-    ["pixel", "fold", starts("fold"), "another phone of the same lane starts it there, though it still runs on the first"],
-    ["Fold 7", "fold", "", "a run recorded under another name counts as on the phone it was started on"],
-    ["Fold 7", "pixel", starts("pixel"), "but not as on one only chosen in the App runner", () => dropdown("pixel")],
-    ["Pixel 9", "fold", starts("fold"), "nor as on one the board refused to start it on", () => refused("fold")],
-    ["-", "fold", starts("fold"), "and with no start remembered, a pick starts it", () => { RUN_STARTED_ON = {}; }],
+  const boardRuns = served;
+  const phoneRuns = async (device, since) => {
+    served = board([run({ platform: "phone", device, pr: "155", phase: "running", live: true, since })]);
+    await poll();
+    posted.length = 0;
+  };
+  for (const [since, device, id, want, what, first = () => {}] of [
+    [60, "pixel", "pixel", "", "picking the phone it already runs on starts nothing"],
+    [60, "pixel", "fold", starts("fold"), "another phone of the same lane starts it there, though it still runs on the first"],
+    [60, "pixel", "fold", "", "and picking that phone again before its run shows starts nothing more"],
+    [70, "Fold 7", "fold", "", "a run recorded under another name counts as on the phone it was started on"],
+    [70, "Fold 7", "pixel", starts("pixel"), "but not as on one only chosen in the App runner", () => dropdown("pixel")],
+    [80, "Pixel 9", "pixel", "", "a refused start leaves it on the phone it was on", () => refused("fold")],
+    [80, "Pixel 9", "fold", starts("fold"), "and not on the one that was refused", () => refused("fold")],
+    [90, "Fold 7", "fold", "", "the run of the last start is known"],
+    [100, "Fold 7", "fold", starts("fold"), "but a later one was started elsewhere, so a pick starts it"],
+    [110, "-", "fold", starts("fold"), "as it does with no start remembered", () => { RUN_STARTED_ON = {}; }],
   ]) {
-    STATE = board([run({ platform: "phone", device, pr: "155", phase: "running", live: true, since: 60 })]);
+    await phoneRuns(device, since);
     await first();
     posted.length = 0;
     pickRun(id);
     await settled();
     eq(want, posted.join(), what);
   }
+  const answers = [];
+  const answer = async () => { answers.shift()(); await settled(); };
+  fetch = async (url, init) => {
+    if (url === "/api/run") await new Promise(done => { posted.push(url + " " + init.body); answers.push(done); });
+    return url === "/api/run" ? { ok: true, status: 200, json: async () => ({ ok: true }) } : realFetch(url, init);
+  };
+  let shownSince = 120;
+  for (const [picks, sent, what] of [
+    [["fold", "pixel"], ["fold", "pixel"], "a phone picked and then the old one again sends both starts"],
+    [["fold", "pixel", "fold"], ["fold"], "back on the first pick, nothing more is sent"],
+  ]) {
+    await phoneRuns("pixel", shownSince);
+    shownSince += 10;
+    picks.forEach(pickRun);
+    await settled();
+    eq(starts(sent[0]), posted.join(), `${what}: one at a time`);
+    while (answers.length) await answer();
+    eq(sent.map(starts).join(), posted.join(), what);
+  }
+  await phoneRuns("pixel", shownSince);
+  pickRun("fold");
+  pickRun("pixel");
+  await stopRun("phone");
+  await answer();
+  eq([starts("fold"), '/api/run/stop {"platform":"phone"}'].join(), posted.join(), "Stop drops a start that still waits");
+  fetch = realFetch;
   DEVICES.phone = [{ id: "pixel", name: "Pixel" }];
-  STATE = served;
+  STATE = served = boardRuns;
 
   globalThis.Element = class {};
   const target = { closest: sel => (sel === "[data-pv-devrun]" ? target : null) };

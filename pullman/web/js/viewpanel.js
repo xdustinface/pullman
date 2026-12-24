@@ -131,11 +131,15 @@ function pressRun() {
   runOn(target);
 }
 
-/* The id of the device a live run is on, or undefined when it is unknown. A runner may record
-   something other than an offered id. Then it is the device this page last started a run on. */
+/* The id of the device a live run is on, or undefined when it is unknown. A start this page asked
+   for replaces the run, so until its own run shows, the answer is the device of that start. A runner
+   may record something other than an offered id. Then only a run this page started is known. */
 function runDevice(run) {
-  const offered = (DEVICES[run.platform] || []).some(d => d.id === run.device);
-  return offered ? run.device : RUN_STARTED_ON[run.platform];
+  const { platform, pr, device } = run, since = run.since || null, last = RUN_STARTED_ON[platform];
+  const coming = (RUN_STARTS[platform] || {}).next || (last && last.before === since ? last : null);
+  if (coming) return String(coming.pr) === String(pr) ? coming.device : undefined;
+  if ((DEVICES[platform] || []).some(d => d.id === device)) return device;
+  return last && last.since === since ? last.device : undefined;
 }
 
 /* Picks where the open pull request runs, and runs it there unless it already does. */
