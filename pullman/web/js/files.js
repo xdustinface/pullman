@@ -109,8 +109,7 @@ async function refreshPRFiles(pr, fresh = false) {
     return;
   }
   if (PR_FILES !== request) return;
-  const budget = { left: WORD_DIFF_BUDGET };
-  const files = (body.files || []).slice().sort(fileTreeOrder).map(f => ({ ...f, rows: f.patch ? parsePatch(f.patch, budget) : null }));
+  const files = (body.files || []).slice().sort(fileTreeOrder).map(f => ({ ...f, rows: f.patch ? parsePatch(f.patch) : null }));
   for (const f of files) {
     const tick = VIEWED_TICKS.get(tickKey(number, f.path));
     if (tick && started < tick.settled) f.viewed = tick.on;
@@ -141,9 +140,8 @@ function fileTreeOrder(a, b) {
 }
 
 /* Parses a unified `patch` into rows: `hunk` headers, then `ctx`, `add` and `del`
-   lines with their old and new line numbers. Patches read together share one `budget`
-   for marking changed words. */
-function parsePatch(patch, budget = { left: WORD_DIFF_BUDGET }) {
+   lines with their old and new line numbers. */
+function parsePatch(patch) {
   const rows = [];
   let o = 0, n = 0;
   for (const raw of String(patch).replace(/\n$/, "").split("\n")) {
@@ -156,8 +154,12 @@ function parsePatch(patch, budget = { left: WORD_DIFF_BUDGET }) {
     else if (c === "-") rows.push({ type: "del", old: o++, new: null, text });
     else rows.push({ type: "ctx", old: o++, new: n++, text });
   }
-  // GitHub marks changed words only where a change removes as many lines as it adds,
-  // pairing them in order.
+  return rows;
+}
+
+/* Sets `marks`, the changed words, on the removed and added lines among `rows`. GitHub marks
+   them only where a change removes as many lines as it adds, pairing them in order. */
+function markWords(rows, budget) {
   for (let i = 0; i < rows.length;) {
     let j = i;
     while (j < rows.length && (rows[j].type === "del" || rows[j].type === "add")) j++;
@@ -167,12 +169,11 @@ function parsePatch(patch, budget = { left: WORD_DIFF_BUDGET }) {
     }
     i = Math.max(j, i + 1);
   }
-  return rows;
 }
 
 // Past this many tokens a pair is not diffed and its whole changed middle is marked.
 const WORD_DIFF_MAX = 1000;
-// The diff steps one read may spend on changed words, about half a second of work.
+// The diff steps one draw may spend on changed words, about half a second of work.
 // Once they are spent, every later pair has its whole changed middle marked.
 const WORD_DIFF_BUDGET = 1000000;
 
@@ -321,8 +322,13 @@ function fileNotes(f, split) {
 
 /* One file's diff, side by side with `split`. `notes` is what `fileNotes` gave, drawn under its
    rows and at the diff's end, with a `+` on each line to comment there. Without it the diff is
-   only read. */
-function diffTable(f, split, notes = null) {
+   only read. The first draw of a file marks its changed words, and files drawn together share
+   one `budget` for that. */
+function diffTable(f, split, notes = null, budget = { left: WORD_DIFF_BUDGET }) {
+  if (!f.marked) {
+    markWords(f.rows, budget);
+    f.marked = true;
+  }
   const after = (...rows) => (notes ? [...new Set(rows.filter(Boolean))].map(r => notes.get(r) || "").join("") : "");
   const mark = { add: "+", del: "-", ctx: " " };
   const plus = (r, side) => (notes ? `<button class="pvplus" data-pvr="compose" data-path="${esc(f.path)}" data-line="${side === "LEFT" ? r.old : r.new}"
@@ -460,7 +466,7 @@ function filePath(f) {
     + (f.previous ? `<span class="t-faint" title="Renamed from ${esc(f.previous)}">← ${esc(f.previous)}</span>` : "");
 }
 
-function fileCard(f) {
+function fileCard(f, budget) {
   const folded = FILES_UI.fold.has(f.path);
   let body = "";
   if (!folded) {
@@ -470,7 +476,7 @@ function fileCard(f) {
       ? `<div class="pvfnote">${fileNote(f)} ${filesOnGitHub()}</div>${loneComments(PR_FILES.number, f.path)}`
       : bigDiff(f) && !FILES_UI.shown.has(f.path)
         ? `<div class="pvfnote">A large diff${f.rows.length > FILES_BIG ? ` of ${f.rows.length} lines` : ""}. <button class="rbtn tiny" data-pvf="show" data-path="${esc(f.path)}">Show it</button></div>`
-        : diffTable(f, split, fileNotes(f, split));
+        : diffTable(f, split, fileNotes(f, split), budget);
   }
   return `<section class="pvfile${folded ? " folded" : ""}" data-file="${esc(f.path)}"${fileMatches(f) ? "" : " hidden"}>
     <header class="pvfh"><button class="pvfold" data-pvf="fold" data-path="${esc(f.path)}" title="${folded ? "Show" : "Hide"} the diff">${pvIcon(FILE_ICONS.chev)}</button>
@@ -576,6 +582,7 @@ function renderPRFiles(full = false) {
   const keepTree = list ? list.scrollTop : 0;
   const filter = pane.querySelector("[data-pvf-filter]");
   const typing = filter && document.activeElement === filter;
+  const budget = { left: WORD_DIFF_BUDGET };
   keepPreviews(pane, () => writeTexts(pane, `<div class="pvfiles">
     <div class="pvftop">${filesTopHTML(files)}</div>
     <div id="pv-reviewpop">${reviewPopHTML(PR_FILES.number)}</div>
@@ -583,7 +590,7 @@ function renderPRFiles(full = false) {
       ${FILES_UI.tree ? `<nav class="pvtree"><label class="pvfilter">${pvIcon(FILE_ICONS.search)}
         <input data-pvf-filter placeholder="Filter files…" value="${esc(FILES_UI.filter)}"></label>
         <div class="pvtreelist">${fileTreeHTML(files)}</div></nav>` : ""}
-      <div class="pvdiffs">${files.map(fileCard).join("")}${strayComments(files)}</div>
+      <div class="pvdiffs">${files.map(f => fileCard(f, budget)).join("")}${strayComments(files)}</div>
     </div></div>`));
   const fresh = pane.querySelector(".pvdiffs");
   if (fresh) {
