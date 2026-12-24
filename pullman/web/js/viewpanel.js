@@ -214,8 +214,12 @@ function convergeState(pr) {
     const [word, why] = labelParts(failed);
     return says("warn", word, why && `${why}.`, cv.at);
   }
-  if (cv.dead && !cv.stale && cv.stage === "converge" && session !== "idle")
-    return says("bad", "Converge died mid-run", "Look at the worktree before you run it again.", cv.at);
+  // An agent that died mid-edit leaves a dirty tree, which reads as stale, so only a commit past the run counts.
+  if (cv.dead && cv.stage === "converge") {
+    return cv.moved
+      ? says("idle", "Changed since Converge", "The last run died before it finished. Look at the worktree, then run it again.", cv.at, { due: true })
+      : says("bad", "Converge died mid-run", "Look at the worktree before you run it again.", cv.at);
+  }
   if (settled) {
     return String(cv.verdict).toUpperCase() === "READY"
       ? says("ok", "Converge finished", "It reviewed the branch and has nothing left to fix.", cv.at)

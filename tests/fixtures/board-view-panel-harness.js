@@ -28,6 +28,9 @@ for (const [name, flow, tone, word, next] of [
   ["one that left findings says so", cv({ stop: "max-cycles", verdict: "ADDRESS" }), "warn", "Converge left findings", "nothing"],
   ["a push after the run asks for another", cv({ stop: "ready", verdict: "READY", stale: true, moved: true }), "idle", "Changed since Converge", "Converge"],
   ["a run that died says so", cv({ dead: true }), "bad", "Converge died mid-run", "nothing"],
+  ["also with the dirty tree it left behind", cv({ dead: true, stale: true }), "bad", "Converge died mid-run", "nothing"],
+  ["and with its session open again at the prompt", { ...cv({ dead: true }), converge_session: "idle" }, "bad", "Converge died mid-run", "nothing"],
+  ["a push after a run that died asks for another", cv({ dead: true, stale: true, moved: true }), "idle", "Changed since Converge", "Converge"],
 ]) {
   const pr = show(409, flow, plain), state = convergeState(pr) || {};
   check(name, state.tone === tone && state.word === word && card().includes(word) && filled() === next, [state, filled(), words(card())]);
