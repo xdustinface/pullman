@@ -6649,6 +6649,11 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
 
   openAddRepo();
   await tick();
+  console.log("links", ["https://github.com/acme/probe/pulls", "git@github.com:acme/probe.git", "ssh://git@github.com/acme/probe.git"].map(link => {
+    el("addrepo-find").value = link;
+    return typedRepo().repo;
+  }).join(" "));
+  el("addrepo-find").value = "";
   console.log("groups", el("addrepo-list").innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
   pickRepo("acme/probe");
   await tick();
@@ -6724,6 +6729,7 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
 })();
 JS
 )
+expect_bar "links acme/probe acme/probe acme/probe" "a web address and both kinds of SSH clone link name their repo"
 expect_bar "groups On this computer acme/ handbook ~/GIT/handbook On GitHub acme/ probe" "it lists the repos on this computer, then the others, without those in Pullman"
 expect_bar "picked ~/GIT/probe/probe | Gets checked out to | " "a picked repo shows the folder the board would really use"
 expect_bar "typing ~/GIT | Gets checked out to | " "a changed folder drops the last answer"

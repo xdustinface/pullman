@@ -143,7 +143,7 @@ async function readOffer() {
 function typedRepo() {
   const text = el("addrepo-find").value.trim();
   if (/^[~/]/.test(text)) return { folder: text };
-  const repo = text.replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+\/[\w.-]+).*$/i, "$1").replace(/\.git$/, "");
+  const repo = text.replace(/^(?:(?:https?:\/\/)?(?:www\.)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:\/])([\w-]+\/[\w.-]+).*$/i, "$1").replace(/\.git$/, "");
   return { words: repo.toLowerCase(), repo: /^[\w-]+\/[\w.-]+$/.test(repo) ? repo : "" };
 }
 
