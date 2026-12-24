@@ -188,15 +188,17 @@ WORK_CARDS = {
 };
 const sent = [];
 sent.sheet = [];
+// `fails` is keyed by action, or by action and board such as "remove@/".
 let fails = {}, answers = {}, along = {};
 fetch = async (url, opts) => {
   const body = opts.body ? JSON.parse(opts.body) : null, what = body ? body.action : "handover";
+  const where = `${what}@${url.replace(/api.*/, "")}`, fail = fails[where] || fails[what];
   if (!/todo/.test(url)) return { ok: true, json: async () => ({}) };
-  sent.push(`${what}@${url.replace(/api.*/, "")}`);
+  sent.push(where);
   sent.sheet.push(`${el("compose").hidden ? "shut" : "open"}:${el("todo-start").textContent}`);
   if (body) sent.last = { ...sent.last, [what]: body };
-  if (fails[what] === "gone") throw new Error("gone");
-  if (fails[what]) return { ok: false, status: 409, json: async () => ({ error: fails[what] }) };
+  if (fail === "gone") throw new Error("gone");
+  if (fail) return { ok: false, status: 409, json: async () => ({ error: fail }) };
   const said = { handover: { note: "NOTE", queue: ["next"], held: true, ...along }, add: { ok: true, added: "n1", queued: 1, ...answers },
     remove: { ok: true, removed: body && body.id }, start: { ok: true, session: "shop-work-n1" } }[what];
   return { ok: true, status: 200, json: async () => said };
@@ -303,9 +305,13 @@ const go = async (id, kind, failing = {}) => {
   await go("run", "addstart", { handover: "unreadable" });
   console.log("unreadable", sent.join(" "), said());
   await todoAction("close");
-  await go("run", "addstart", { remove: "restarting" });
-  console.log("stayed", sent.join(" "), said());
+  await go("run", "addstart", { "remove@/": "restarting" });
+  console.log("stayed", sent.join(" "), sent.last.remove.id, said(), el("todo-prompt").value);
   console.log("sheet stayed", sheet());
+  await todoAction("close");
+  await go("run", "addstart", { remove: "restarting" });
+  console.log("both", sent.join(" "), said());
+  console.log("sheet both", sheet());
   await go("run", "addstart", { remove: "gone" });
   console.log("sheet unanswered", sheet());
   await go("run", "addstart", { start: "no backend" });
@@ -356,7 +362,8 @@ expect "lost The new session starts without the earlier conversation, since its 
 expect "saved handover@/ add@/b/shop/ remove@/ Moved to shop true" "Save makes the card there, then removes the one here"
 expect "started handover@/ add@/b/shop/ remove@/ start@/b/shop/ Moved to shop and started" "Start waits until the old session has ended"
 expect "sheet started open:Moving… open:Moving… open:Moving… open:Moving… shut" "the sheet stays up and says so until the new session was started"
-expect "sheet stayed open:Moving… open:Moving… open:Moving… shut" "and closes when the old card can't be removed"
+expect "sheet stayed open:Moving… open:Moving… open:Moving… open:Moving… open" "it stays open for another try when the old card can't be removed"
+expect "sheet both open:Moving… open:Moving… open:Moving… open:Moving… shut" "but closes when the new card can't be taken back either"
 expect "sheet unanswered open:Moving… open:Moving… open:Moving… shut" "or this board does not answer"
 expect "sheet unstarted open:Moving… open:Moving… open:Moving… open:Moving… shut" "or the start is refused"
 expect 'add {"prompt":"build it\n\nNOTE","plain":false,"model":null,"effort":null,"category":null,"action":"add","title":"Build","name":"Mine","queue":["next"],"held":true}' \
@@ -366,12 +373,13 @@ expect "refused handover@/ add@/b/shop/ Not moved, shop: that board is paused fa
 expect "silent handover@/ add@/b/shop/ shop did not answer, so the task stays here. Look there before you move it again false" "so does one that does not answer"
 expect "dropped handover@/ add@/b/shop/ remove@/b/shop/ n1 Not moved: shop has to be restarted before it can take the card false build it" \
     "a board that drops the queue gives the new card back, and the old one stays"
-expect "copied handover@/ add@/b/shop/ remove@/b/shop/ Not moved: shop has to be restarted before it can take the card. A copy of the card is still there" \
+expect "copied handover@/ add@/b/shop/ remove@/b/shop/ Not moved: shop has to be restarted before it can take the card. A copy of the card is still in shop" \
     "and a copy it keeps is named"
 expect "unnamed handover@/ add@/b/shop/ remove@/b/shop/ Mine n1 Not moved: shop has to be restarted before it can take the card" \
     "a board that drops only the typed name gives the new card back too"
 expect "unreadable handover@/ Not moved: unreadable" "nothing is made when the old card can't hand over"
-expect "stayed handover@/ add@/b/shop/ remove@/ The task is in shop now, but its card here stayed: restarting" "a card that can't be removed is not worked on twice"
+expect "stayed handover@/ add@/b/shop/ remove@/ remove@/b/shop/ n1 Not moved: restarting build it" "a card that can't be removed takes the new one back"
+expect "both handover@/ add@/b/shop/ remove@/ remove@/b/shop/ Not moved: restarting. A copy of the card is still in shop" "and a new card that stays is named and not started"
 expect "unstarted handover@/ add@/b/shop/ remove@/ start@/b/shop/ Moved to shop, but not started: no backend" "a start that is refused says the card did move"
 expect "twice handover@/ add@/b/shop/ remove@/ start@/b/shop/" "a second press while a move runs does nothing"
 expect "trash moved to shop,moved to shop" "Recently deleted says where a card went"

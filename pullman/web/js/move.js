@@ -74,15 +74,24 @@ function renderMoveNote() {
 
 /* Moves the sheet's card as `card`, its prompt and picks there, and starts it when `start` is set.
    The new card is made first and the old session ended before the new one starts, so a failure
-   never loses the task and two sessions never work on it. The sheet stays open over the repo tabs
-   until the end, since opening another repo stops this script. */
+   never loses the task and two sessions never work on it. When the old card can't be removed, the
+   new one is taken back. The sheet stays open over the repo tabs until the end, since opening
+   another repo stops this script. */
 async function moveCard(card, start) {
   if (MOVE_RUNNING) return;
   const id = TODO_EDITING, repo = COMPOSE_REPO, there = repoLabel(repo);
   const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
   if (!item) { toast("that card is not on the board any more", null, true); return; }
   const buttons = [el("todo-save"), el("todo-start")], pressed = buttons[start ? 1 : 0], label = pressed.innerHTML;
-  const failed = (what, { res, body }) => toast(`${what}: ${body.error || `that did not work (${res.status})`}`, null, true);
+  const reason = ({ res, body }) => body.error || `that did not work (${res.status})`;
+  const failed = (what, reply) => toast(`${what}: ${reason(reply)}`, null, true);
+  // Takes the new card back and says why. Returns whether it is gone.
+  const undo = async (added, why) => {
+    const undone = await postTodo({ action: "remove", id: added.body.added }, repo).catch(() => null);
+    const gone = !!undone && undone.res.ok;
+    toast(`Not moved: ${why}${gone ? "" : `. A copy of the card is still in ${there}`}`, null, true);
+    return gone;
+  };
   let unanswered = "Not moved: this board did not answer", made = false;
   MOVE_RUNNING = true;
   buttons.forEach(b => { b.disabled = true; });
@@ -99,15 +108,13 @@ async function moveCard(card, start) {
     // A board still on older code takes the card but drops its queue and its typed name without an
     // error. It never answers with `queued`, not even for a card without a queue.
     if (added.body.queued !== queued) {
-      const undone = await postTodo({ action: "remove", id: added.body.added }, repo).catch(() => null);
-      toast(`Not moved: ${there} has to be restarted before it can take the card`
-        + (undone && undone.res.ok ? "" : ". A copy of the card is still there"), null, true);
+      await undo(added, `${there} has to be restarted before it can take the card`);
       return;
     }
     made = true;
     unanswered = `The task is in ${there} now, but this board did not answer, so its card may still be here too`;
     const removed = await postTodo({ action: "remove", id, end: true, moved_to: repo });
-    if (!removed.res.ok) { failed(`The task is in ${there} now, but its card here stayed`, removed); return; }
+    if (!removed.res.ok) { made = !await undo(added, reason(removed)); return; }
     unanswered = `Moved to ${there}, which did not answer when it was started`;
     const begun = start ? await postTodo({ action: "start", id: added.body.added }, repo) : null;
     if (begun && !begun.res.ok) failed(`Moved to ${there}, but not started`, begun);
@@ -119,7 +126,8 @@ async function moveCard(card, start) {
     MOVE_RUNNING = false;
     buttons.forEach(b => { b.disabled = false; });
     pressed.innerHTML = label;
-    // Also when a later step failed, since a second press would make another card.
+    // Also when a later step failed but the new card is still there, since a second press would
+    // make another one.
     if (made && TODO_MOVING && TODO_EDITING === id) {
       el("todo-prompt").value = "";
       await todoAction("close");
