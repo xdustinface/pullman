@@ -364,7 +364,7 @@ class WorktreeProvider:
             elif judged.verdict in SETTLED and covers not in passed:
                 if newest_run and newest_run.verdict in ("blocked", "superseded"):
                     detail = f"{judged.detail}. Since then, {newest_run.detail}"
-                    return dataclasses.replace(judged, detail=detail)
+                    return dataclasses.replace(judged, detail=detail, since=newest_run.detail)
                 return judged
             newest_run = newest_run or judged
         return newest_run

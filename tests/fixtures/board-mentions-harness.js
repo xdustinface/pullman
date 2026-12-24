@@ -436,7 +436,7 @@ fetchWithin = async url => {
     ["approvals GitHub did not answer for", { approvals_error: "Could not read <approvals>" }, null,
       ["warn", "Review: unknown", "Could not read &lt;approvals&gt;"]],
     ["nothing has reviewed it", ungated, null, ["idle", "Not reviewed yet", "No converge has run on it."]],
-    ["a blocked gate with markup in its reason", { verdict: "blocked", verdict_detail: "the gate could not run: no <b>lane</b> came free" },
+    ["a blocked gate with markup in its reason", { verdict: "blocked", gates: [{ verdict: "blocked", detail: "the gate could not run: no <b>lane</b> came free" }] },
       { gate: "blocked" }, ["idle", "Not reviewed yet", "The gate could not run: no &lt;b&gt;lane&lt;/b&gt; came free"]],
     ["a draft nothing has reviewed", { ...ungated, draft: true }, null, ["idle", "Still a draft", "No converge has run on it."]],
     ["reviewed with no gate yet", ungated, { review: "ready" }, ["idle", "Reviewed, gate not run", "no gate has run"]],

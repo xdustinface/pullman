@@ -537,8 +537,10 @@ function wfDisplay(number) {
     return { tone: "bad", label: [...ticks, "gate failed — see its log"].join(" · "), ticks, rank: 2, fromGate: true };
   // Neither judged the branch. The run's exit code carries no reason, but its artifact can.
   if ((wf.gate === "blocked" || wf.gate === "superseded") && !wf.gate_stale) {
-    const pr = prByNumber(number) || {};
-    const why = pr.verdict === wf.gate ? pr.verdict_detail
+    // Read per label, since the pull request's verdict can come from its checks or a worse label.
+    const gates = (prByNumber(number) || {}).gates || [];
+    const own = gates.find(g => g.verdict === wf.gate), later = gates.find(g => g.since);
+    const why = own ? own.detail : later ? later.since
       : wf.gate === "blocked" ? "gate could not run, see its log" : "gate replaced by a newer run";
     return { tone: "warn", label: [...ticks, why].join(" · "), ticks, rank: 4 };
   }
