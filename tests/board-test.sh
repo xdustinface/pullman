@@ -8179,11 +8179,11 @@ if board.cache.peek("worktrees.clean") is not None:
 
 # The next scan gets the last answer, to skip what it can. A Refresh must skip nothing.
 known = []
+# No interval, so every scan reads again.
+board.cfg = dataclasses.replace(cfg, worktrees=dataclasses.replace(cfg.worktrees, dirty_ttl=0))
 board.worktrees.cleanliness = lambda paths, last: known.append(last) or dict.fromkeys(paths, {})
 trees = [{"path": "/w", "branch": "b"}]
 board._cleanliness(trees, blocking=True)
-entry = board.cache.peek("worktrees.clean")
-board.cache._entries["worktrees.clean"] = dataclasses.replace(entry, ts=entry.ts - 3600)
 board._cleanliness(trees, blocking=True)
 board.cache.expire("worktrees.clean")
 board._cleanliness(trees, blocking=True)
