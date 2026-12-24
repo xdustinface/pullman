@@ -110,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     # cannot move it, and a reaped session cannot be recovered.
     if not args.dump_state:
         try:
-            state.hold_pool(cfg.name)
+            state.hold_pool(cfg.name, cfg.repo_root)
         except state.AlreadyRunning as exc:
             print(f"pullman: {exc.explain()}", file=sys.stderr)
             return 3

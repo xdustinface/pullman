@@ -290,8 +290,7 @@ class RepoSetup:
                     f"{shown(held)} already sets up another repo named like this one"
                 )
             # Sessions go by the board's name alone, wherever its state is kept.
-            for folder in (cfg.state_dir, state.default_dir(cfg.name)):
-                root = state.last_root(folder)
+            for root in (state.last_root(cfg.state_dir), *_last_roots(cfg.name)):
                 # A checkout that was moved keeps its board.
                 if root and os.path.isdir(root) and not _same_folder(root, path):
                     raise RuntimeError(f"the board {cfg.name} already serves {shown(root)}")
@@ -513,12 +512,14 @@ def _fail(one: Setup, exc: Exception) -> None:
 def _check_listed(path: Path) -> None:
     """Raises `RuntimeError` when a host runs but could not find the board of the repo at `path`.
 
-    The host finds boards only in the folders directly under the state root.
+    The host finds boards only in the folders directly under the state root, and skips a folder
+    whose name starts with a dot.
     """
     if hosting.host_url() is None:
         return
     cfg = config.load(None, path)
-    if cfg.state_dir.parent.resolve() != state.state_root().resolve():
+    outside = cfg.state_dir.parent.resolve() != state.state_root().resolve()
+    if outside or cfg.state_dir.name.startswith("."):
         raise RuntimeError(
             f"{cfg.name} keeps its state in {shown(cfg.state_dir)}, set by [state] dir, where "
             f"the host cannot find it. Run `pullman` in {shown(path)} instead"
@@ -622,13 +623,22 @@ def _configured_names(folder: Path) -> set[str]:
     return names
 
 
+def _last_roots(name: str) -> tuple[str | None, str | None]:
+    """Returns the checkouts the board called `name` last ran for.
+
+    `board.lock` names one when the state is in the default folder, `pool.lock` wherever it is.
+    """
+    folder = state.default_dir(name)
+    return state.last_root(folder), state.last_root(folder, state.POOL_LOCK_FILE)
+
+
 def _free_name(repo: str, path: Path, taken: set[str]) -> str:
     """Returns a board name no other repo's board has, since boards of one name share a state."""
     owner, name = repo.split("/")
     for wanted in (name, f"{owner}-{name}", *(f"{name}-{n}" for n in range(2, 100))):
         found = commands.board_name(wanted)
-        root = state.last_root(state.default_dir(found))
-        if found not in taken and found != WELCOME and root in (None, str(path)):
+        free = set(_last_roots(found)) <= {None, str(path)}
+        if found not in taken and found != WELCOME and free:
             return found
     raise RuntimeError(f"no board name is free for {repo}")
 

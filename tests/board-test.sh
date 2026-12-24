@@ -3623,8 +3623,8 @@ state.hold(pathlib.Path('$STATE_HOME/elsewhere'), 'rocket', pathlib.Path('.')); 
 
 # The pool lock holds even across --state-dir: sessions are named per project, so
 # every board for a project reaps the same pool.
-POOL_PY="import sys;sys.path.insert(0,'$BOARD');from pullman import state
-state.hold_pool('rocket-pooltest')
+POOL_PY="import pathlib,sys;sys.path.insert(0,'$BOARD');from pullman import state
+state.hold_pool('rocket-pooltest', pathlib.Path('.'))
 print('held', flush=True)
 import time; time.sleep(30)"
 HOME="$STATE_HOME/poolhome" python3 -c "$POOL_PY" >"$WORK/pool.out" 2>&1 &
@@ -3637,9 +3637,10 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
     perl -e 'select undef, undef, undef, 0.3'
 done
 OUT=$(HOME="$STATE_HOME/poolhome" PYTHONPATH="$BOARD" python3 -c "
+import pathlib
 from pullman import state
 try:
-    state.hold_pool('rocket-pooltest'); print('ACCEPTED')
+    state.hold_pool('rocket-pooltest', pathlib.Path('.')); print('ACCEPTED')
 except state.AlreadyRunning as exc: print(exc.explain())
 " 2>&1)
 case "$OUT" in
@@ -3654,8 +3655,9 @@ case "$OUT" in
 esac
 # A different project is a different pool, so nothing here blocks a second repo.
 OUT=$(HOME="$STATE_HOME/poolhome" PYTHONPATH="$BOARD" python3 -c "
+import pathlib
 from pullman import state
-state.hold_pool('some-other-project'); print('ok')
+state.hold_pool('some-other-project', pathlib.Path('.')); print('ok')
 " 2>&1)
 [ "$OUT" = "ok" ] \
     && pass "another project's board is unaffected" || fail "other pool: $OUT"

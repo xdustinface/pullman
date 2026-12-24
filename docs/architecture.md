@@ -88,7 +88,7 @@ Everything the board must not lose sits in one directory, `~/.local/state/pullma
 |------|---------------|
 | `board.lock` | The running board: see below |
 | `launch-code` | The folder of the Pullman code the board was launched with and the Python that runs it, one per line, for the plugin's `pullman` command |
-| `pool.lock` | Held while a board owns this name's sessions |
+| `pool.lock` | Held while a board owns this name's sessions, with the main checkout it runs for as `root`. Always under the state root, also when `[state] dir` moves the rest |
 | `todos.json` | Saved task prompts, with the issues each was made from, the title typed for it, its automatic one, from Claude Haiku or its issue, and its category |
 | `todos-removed.json` | Removed prompts, for undo |
 | `backlog/` | Prompts queued behind a running session |

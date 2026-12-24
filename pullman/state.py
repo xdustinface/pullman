@@ -311,12 +311,13 @@ def _write_holder(fd: int, url: str | None) -> None:
     os.fsync(fd)
 
 
-def hold_pool(name: str) -> None:
+def hold_pool(name: str, root: Path) -> None:
     """Claims the sessions named after `name` for this process, or raises `AlreadyRunning`.
 
     Sessions are named after the config's `name`, so two boards of the same name
     reap the same pool whatever their state directories. The lock therefore sits
-    under the default root by name, never under the adopted directory.
+    under the default root by name, never under the adopted directory. It records the repo's
+    main checkout `root`, which tells who has the name even when the state is kept elsewhere.
     """
     global _POOL_LOCK_FD
     path = state_root() / name / POOL_LOCK_FILE
@@ -329,7 +330,8 @@ def hold_pool(name: str) -> None:
         os.close(fd)
         raise AlreadyRunning(path.parent, holder, pool=name) from exc
     os.ftruncate(fd, 0)
-    os.write(fd, json.dumps({"pid": os.getpid(), "started_at": time.time(), "url": None}).encode())
+    held = {"pid": os.getpid(), "root": str(Path(root).resolve()), "started_at": time.time()}
+    os.write(fd, json.dumps({**held, "url": None}).encode())
     os.fsync(fd)
     _POOL_LOCK_FD = fd
 
@@ -352,22 +354,22 @@ def holder(state_dir: Path) -> dict | None:
     return None
 
 
-def last_record(state_dir: Path) -> dict:
-    """Returns what the last board wrote into `board.lock` in `state_dir`, running or not.
+def last_record(state_dir: Path, lock: str = LOCK_FILE) -> dict:
+    """Returns what the last board wrote into `lock` in `state_dir`, running or not.
 
     Empty when there is no such file. Raises `OSError` or `ValueError` when it cannot be read.
     """
     try:
-        held = json.loads((state_dir / LOCK_FILE).read_text("utf-8"))
+        held = json.loads((state_dir / lock).read_text("utf-8"))
     except (FileNotFoundError, NotADirectoryError):
         return {}
     return held if isinstance(held, dict) else {}
 
 
-def last_root(state_dir: Path) -> str | None:
-    """Returns the main checkout a board last ran for in `state_dir`, or None when unknown."""
+def last_root(state_dir: Path, lock: str = LOCK_FILE) -> str | None:
+    """Returns the main checkout of the last board that took `lock` in `state_dir`, or None."""
     try:
-        root = last_record(Path(state_dir).expanduser()).get("root")
+        root = last_record(Path(state_dir).expanduser(), lock).get("root")
     except (OSError, ValueError):
         return None
     return root if isinstance(root, str) else None

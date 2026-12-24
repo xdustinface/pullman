@@ -597,15 +597,30 @@ repos '{"op":"add","repo":"acme/rocket","path":"~/spare/rocket"}' >/dev/null
     pass "a second checkout that would share a board's state is refused, and the bar stays as it is" ||
     fail "$(added acme/rocket), the host: $(cat "$T/told")"
 make_checkout "$HOME/GIT/depot" "https://github.com/acme/depot.git"
-printf 'name = "depot"\n[github]\nrepo = "acme/depot"\n[state]\ndir = "~/depot-state"\n' >"$HOME/.config/pullman/depot.toml"
-repos '{"op":"add","repo":"acme/depot","path":"~/GIT/depot"}' >/dev/null
-[ "$(added acme/depot)" = 'failed depot False depot keeps its state in ~/depot-state, set by [state] dir, where the host cannot find it. Run `pullman` in ~/GIT/depot instead' ] &&
-    [ ! -e "$HOME/depot-state" ] && pass "one that keeps its state where the host never looks is refused before its board starts" || fail "$(added acme/depot)"
+# depot <its state dir> <how Pullman shows that>
+depot() {
+    printf 'name = "depot"\n[github]\nrepo = "acme/depot"\n[state]\ndir = "%s"\n' "$1" >"$HOME/.config/pullman/depot.toml"
+    repos '{"op":"add","repo":"acme/depot","path":"~/GIT/depot"}' >/dev/null
+    [ "$(added acme/depot)" = "failed depot False depot keeps its state in $2, set by [state] dir, where the host cannot find it. Run \`pullman\` in ~/GIT/depot instead" ] &&
+        [ ! -e "$1" ]
+}
+depot "$PULLMAN_STATE_ROOT/.depot" "$PULLMAN_STATE_ROOT/.depot" && depot "$HOME/depot-state" \~/depot-state &&
+    pass "one that keeps its state where the host never looks is refused before its board starts" || fail "$(added acme/depot)"
+# This board runs once and keeps its state in a folder of its own.
+make_checkout "$HOME/GIT/vault" "https://github.com/acme/vault.git"
+printf 'name = "vault"\n[github]\nrepo = "acme/vault"\n[state]\ndir = "~/vault-state"\n' >"$HOME/GIT/vault/.pullman.toml"
+(cd "$HOME/GIT/vault" && exec python3 "$BOARD" --no-open --port 0 </dev/null >/dev/null 2>&1) &
+for _ in $(seq 100); do [ -s "$HOME/vault-state/board.lock" ] && break; sleep 0.1; done
+(cd "$HOME/GIT/vault" && python3 "$BOARD" stop >/dev/null) || fail "no board of vault ran"
 make_checkout "$HOME/GIT/annex" "https://github.com/acme/annex.git"
-printf 'name = "armed"\n[github]\nrepo = "acme/annex"\n[state]\ndir = "~/annex-state"\n' >"$HOME/GIT/annex/.pullman.toml"
-repos '{"op":"add","repo":"acme/annex","path":"~/GIT/annex"}' >/dev/null
-[ "$(added acme/annex)" = "failed  False the board armed already serves ~/GIT/armed" ] &&
-    pass "so is one that takes a stopped board's name and keeps its state elsewhere" || fail "$(added acme/annex)"
+# annex <name of a stopped board>
+annex() {
+    printf 'name = "%s"\n[github]\nrepo = "acme/annex"\n[state]\ndir = "~/annex-state"\n' "$1" >"$HOME/GIT/annex/.pullman.toml"
+    repos '{"op":"add","repo":"acme/annex","path":"~/GIT/annex"}' >/dev/null
+    [ "$(added acme/annex)" = "failed  False the board $1 already serves ~/GIT/$1" ]
+}
+annex armed && pass "so is one that takes a stopped board's name and keeps its state elsewhere" || fail "$(added acme/annex)"
+annex vault && pass "also when that board keeps its own state elsewhere" || fail "$(added acme/annex)"
 mkdir -p "$HOME/moved" && mv "$HOME/GIT/handbook" "$HOME/moved/handbook"
 repos '{"op":"add","repo":"acme/handbook","path":"~/moved/handbook"}' >/dev/null
 [ "$(added acme/handbook)" = "ready handbook False" ] && pass "but one that was moved keeps its board" || fail "$(added acme/handbook)"
@@ -656,6 +671,7 @@ except RuntimeError as exc:
     assert str(exc) == "the board depot already serves ~/GIT/depot", exc
 else:
     raise SystemExit("took a second checkout of a board that keeps its state elsewhere")
+assert repo_setup._free_name("rival/vault", home / "spare/vault", set()) == "rival-vault"
 PY
     pass "nor does the setup take a second checkout of a stopped board that keeps its state elsewhere"
 else
