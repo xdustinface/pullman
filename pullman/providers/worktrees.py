@@ -357,8 +357,9 @@ class WorktreeProvider:
             judged = self._judge_artifact(path, label, art, tree_hash, head)
             tier = str(art.get("gate_tier") or "full")
             covers = (self._partial(label, art), tier, str(art.get("command")))
-            # A `skipped` record checked nothing, so it clears nothing.
-            if judged.verdict == "unverified" and not judged.skipped:
+            # A `skipped` record checked nothing, and one without a `command` does not say
+            # what it checked, so neither clears anything.
+            if judged.verdict == "unverified" and not judged.skipped and art.get("command"):
                 passed.add(covers)
             elif judged.verdict in SETTLED and covers not in passed:
                 if newest_run and newest_run.verdict in ("blocked", "superseded"):

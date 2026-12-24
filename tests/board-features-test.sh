@@ -846,6 +846,7 @@ print("then fast", pick({**whole, "gate_tier": "full"}, later, gate=tiered), pic
 broke, mended = {**part, "exit_code": 1, "end_ts": "2026-01-01T11:00:00Z"}, {**part, "end_ts": "2026-01-01T12:00:00Z"}
 print("partial mended", pick(broke, mended), pick(whole, broke, mended))
 print("partial not mended", pick(broke, {**mended, "command": "make lint"}), pick(broke, {**mended, "skipped": True}))
+print("partial unnamed", pick(whole, {**broke, "command": None}, {**mended, "command": None}))
 print("fast mended", pick({**red, "gate_tier": "fast"}, later, gate=tiered))
 print("tiered", judge(tiered, "ios"))
 ')
@@ -870,6 +871,7 @@ expect "none settles blocked" "when no record settles the matter, the newest is 
 expect "then fast verified failed" "a later fast pass that is not enough leaves the full result standing"
 expect "partial mended unverified verified" "a later pass of the same partial run clears its failure, so an older full pass counts again"
 expect "partial not mended failed failed" "but a partial pass of another command does not, nor one with nothing in scope"
+expect "partial unnamed failed" "nor one that names no command, even when the failure names none either"
 expect "fast mended unverified" "a later fast pass clears an earlier fast failure"
 expect "tiered ('unverified', 'fast')" "a fast pass on a tiered label with no tier script is not taken as enough"
 
