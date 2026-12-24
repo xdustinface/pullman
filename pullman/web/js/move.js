@@ -36,8 +36,8 @@ function qualifyIssues(text, issues) {
     .replace(new RegExp(`(^|[^\\w/])#${number}`, "g"), `$1${repo}#$2`);
 }
 
-/* An issue or pull request number that names no repo. */
-const BARE_NUMBER_RE = /(^|[^\w/])#\d+\b|gh (issue|pr) [a-z-]+ \d+\b(?! --repo)/g;
+/* An issue or pull request number that names no repo. A false match only adds a harmless note. */
+const BARE_NUMBER_RE = /(^|[^\w/])#\d+\b|\b(issues?|prs?|pull requests?) \d+\b|gh (issue|pr) [a-z-]+ (?:-\S+ )*\d+\b(?! --repo)/gi;
 
 /* How the note on bare numbers starts, which also tells that a message has one from an earlier move. */
 const BARE_NUMBER_NOTE = "This message was written for";

@@ -346,6 +346,8 @@ const go = async (id, kind, failing = {}) => {
     { id: "again", prompt: "- #12 One\n\nThis message was written for `a/b`.", plain: true });
   const notes = text => text.split("This message was written for").length - 1;
   for (const [id, typed, queued] of [["check", "", "next"], ["new", "", "then do #15"], ["new", "", "gh pr view 15"],
+    ["new", "", "address the review on PR 15"], ["new", "", "fix issue 15"], ["new", "", "gh pr merge --squash 15"],
+    ["new", "", "pullman request converge --pr 15"], ["new", "", "gh pr merge --squash 15 --repo a/b"],
     ["new", "", "a/b#15, gh issue view 15 --repo a/b"], ["one", "", "gh issue close 12"],
     ["new", " like #15", "next"], ["check", " like #15", "next"], ["again", "", "then do #15"]]) {
     along = { note: "", queue: [queued] };
@@ -439,6 +441,11 @@ expect 'issues sent true ["then comment on mintkite/rocket#12, not #123, and run
 expect "bare number check, next: 1 0" "a card with a bare number is told which repo it belongs to, also one that never started"
 expect "bare number new, then do #15: 0 1" "a queued prompt with one is told so itself, not in the card's prompt"
 expect "bare number new, gh pr view 15: 0 1" "also with one in a command"
+expect "bare number new, address the review on PR 15: 0 1" "or without the hash"
+expect "bare number new, fix issue 15: 0 1" "for an issue too"
+expect "bare number new, gh pr merge --squash 15: 0 1" "or after a flag of the command"
+expect "bare number new, pullman request converge --pr 15: 0 1" "or as the value of one"
+expect "bare number new, gh pr merge --squash 15 --repo a/b: 0 0" "but not in a command that names the repo"
 expect "bare number new, a/b#15, gh issue view 15 --repo a/b: 0 0" "numbers that name their repo need no such note"
 expect "bare number one, gh issue close 12: 0 0" "nor do the card's own issues once named in full"
 expect "bare number new like #15, next: 0 0" "nor does a number typed only in the sheet"
