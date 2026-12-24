@@ -39,19 +39,20 @@ function qualifyIssues(text, issues) {
 /* An issue or pull request number that names no repo. A false match only adds a harmless note. */
 const BARE_NUMBER_RE = /(^|[^\w/])#\d+\b|\b(issues?|prs?|pull requests?) \d+\b|gh (issue|pr) [a-z-]+ (?:-\S+ )*\d+\b(?! --repo)/gi;
 
-/* How the note on bare numbers starts, which also tells that a message has one from an earlier move. */
-const BARE_NUMBER_NOTE = "This message was written for";
+/* How a note on bare numbers starts, which also finds the ones from earlier moves. */
+const BARE_NUMBER_NOTE = "Issue and pull request numbers from";
 
-/* A note on which repo the bare numbers in `text` belong to, or "" when it needs none. Only numbers
-   that `before` has too count, since one typed in the sheet can mean the repo the card moves to.
-   They are not rewritten for the same reason. */
+/* A note naming the bare numbers in `text` that belong to this repo, or "" when there are none. A
+   number that is not in `before` was typed in the sheet, so it can mean the repo the card moves to.
+   One that an earlier note names belongs to the repo named there. */
 function bareNumberNote(text, before = text) {
   const { repo } = STATE.project;
   const numbers = from => [...from.matchAll(BARE_NUMBER_RE)].map(([match]) => match.match(/\d+$/)[0]);
   const old = numbers(before);
-  if (!repo || text.includes(BARE_NUMBER_NOTE) || !numbers(text).some(n => old.includes(n))) return "";
-  return `${BARE_NUMBER_NOTE} \`${repo}\`. An issue or pull request number without a repo in it means one of that repo `
-    + "unless I say otherwise.";
+  const noted = numbers(text.split("\n").filter(line => line.startsWith(BARE_NUMBER_NOTE)).join("\n"));
+  const own = [...new Set(numbers(text))].filter(n => old.includes(n) && !noted.includes(n));
+  if (!repo || !own.length) return "";
+  return `${BARE_NUMBER_NOTE} \`${repo}\` in this message, unless I say otherwise: ${own.map(n => `#${n}`).join(", ")}.`;
 }
 
 function openMoveSheet(id) {

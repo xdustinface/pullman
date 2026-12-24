@@ -343,18 +343,18 @@ const go = async (id, kind, failing = {}) => {
   await go("one", "add");
   console.log("issues sent", sent.last.add.prompt.includes("Closes mintkite/rocket#12"), JSON.stringify(sent.last.add.queue));
   STATE.todos.push({ id: "check", prompt: "- #12 One", plain: true },
-    { id: "again", prompt: "- #12 One\n\nThis message was written for `a/b`.", plain: true });
-  const notes = text => text.split("This message was written for").length - 1;
+    { id: "again", prompt: "- #12 One, then #15\n\nIssue and pull request numbers from `a/b` in this message, unless I say otherwise: #12.", plain: true });
+  const notes = text => [...text.matchAll(/^Issue and pull request numbers from `(.+?)` .*: (.+)\.$/gm)].map(m => `${m[1]} ${m[2]}`).join(" + ") || "-";
   for (const [id, typed, queued] of [["check", "", "next"], ["new", "", "then do #15"], ["new", "", "gh pr view 15"],
     ["new", "", "address the review on PR 15"], ["new", "", "fix issue 15"], ["new", "", "gh pr merge --squash 15"],
     ["new", "", "pullman request converge --pr 15"], ["new", "", "gh pr merge --squash 15 --repo a/b"],
     ["new", "", "a/b#15, gh issue view 15 --repo a/b"], ["one", "", "gh issue close 12"],
-    ["new", " like #15", "next"], ["check", " like #15", "next"], ["again", "", "then do #15"]]) {
+    ["new", " like #15", "next"], ["check", " like #15", "next"], ["again", "", "then do #15"], ["new", "", "do #15, #7 and PR 15"]]) {
     along = { note: "", queue: [queued] };
     await todoAction("move", id);
     el("todo-prompt").value += typed;
     await todoAction("add");
-    console.log(`bare number ${id}${typed}, ${queued}:`, notes(sent.last.add.prompt), notes(sent.last.add.queue[0]));
+    console.log(`bare number ${id}${typed}, ${queued}:`, notes(sent.last.add.prompt), "|", notes(sent.last.add.queue[0]));
   }
   along = {};
   await go("check", "add");
@@ -438,20 +438,21 @@ expect 'issues none "- #12 One\n- #7 Two\nnot #123, ~gh issue view 123~ or a/b#1
     "a card made from no issue keeps its text"
 expect 'issues sent true ["then comment on mintkite/rocket#12, not #123, and run gh issue close 12 --repo mintkite/rocket"]' \
     "and the new card gets the full name, in its queued prompts and any command on the issue too"
-expect "bare number check, next: 1 0" "a card with a bare number is told which repo it belongs to, also one that never started"
-expect "bare number new, then do #15: 0 1" "a queued prompt with one is told so itself, not in the card's prompt"
-expect "bare number new, gh pr view 15: 0 1" "also with one in a command"
-expect "bare number new, address the review on PR 15: 0 1" "or without the hash"
-expect "bare number new, fix issue 15: 0 1" "for an issue too"
-expect "bare number new, gh pr merge --squash 15: 0 1" "or after a flag of the command"
-expect "bare number new, pullman request converge --pr 15: 0 1" "or as the value of one"
-expect "bare number new, gh pr merge --squash 15 --repo a/b: 0 0" "but not in a command that names the repo"
-expect "bare number new, a/b#15, gh issue view 15 --repo a/b: 0 0" "numbers that name their repo need no such note"
-expect "bare number one, gh issue close 12: 0 0" "nor do the card's own issues once named in full"
-expect "bare number new like #15, next: 0 0" "nor does a number typed only in the sheet"
-expect "bare number check like #15, next: 1 0" "which does not drop the note for one the card had before"
-expect "bare number again, then do #15: 1 1" "a card moved again keeps its one note, and a prompt queued since gets its own"
-expect 'bare number note "- #12 One\n\nNOTE\n\nThis message was written for ~mintkite/rocket~. An issue or pull request number without a repo in it means one of that repo unless I say otherwise."' \
+expect "bare number check, next: mintkite/rocket #12 | -" "a card with a bare number is told which repo it belongs to, also one that never started"
+expect "bare number new, then do #15: - | mintkite/rocket #15" "a queued prompt with one is told so itself, not in the card's prompt"
+expect "bare number new, gh pr view 15: - | mintkite/rocket #15" "also with one in a command"
+expect "bare number new, address the review on PR 15: - | mintkite/rocket #15" "or without the hash"
+expect "bare number new, fix issue 15: - | mintkite/rocket #15" "for an issue too"
+expect "bare number new, gh pr merge --squash 15: - | mintkite/rocket #15" "or after a flag of the command"
+expect "bare number new, pullman request converge --pr 15: - | mintkite/rocket #15" "or as the value of one"
+expect "bare number new, gh pr merge --squash 15 --repo a/b: - | -" "but not in a command that names the repo"
+expect "bare number new, a/b#15, gh issue view 15 --repo a/b: - | -" "numbers that name their repo need no such note"
+expect "bare number one, gh issue close 12: - | -" "nor do the card's own issues once named in full"
+expect "bare number new like #15, next: - | -" "nor does a number typed only in the sheet"
+expect "bare number check like #15, next: mintkite/rocket #12 | -" "and the note for one the card had before does not name it"
+expect "bare number again, then do #15: a/b #12 + mintkite/rocket #15 | mintkite/rocket #15" "a card moved again keeps its note, and a number added since is noted for the repo it leaves now"
+expect "bare number new, do #15, #7 and PR 15: - | mintkite/rocket #15, #7" "several numbers are named once each"
+expect 'bare number note "- #12 One\n\nNOTE\n\nIssue and pull request numbers from ~mintkite/rocket~ in this message, unless I say otherwise: #12."' \
     "the note goes after the one on the old session"
 expect "twice handover@/ add@/b/shop/ remove@/ start@/b/shop/" "a second press while a move runs does nothing"
 expect "trash moved to shop,moved to shop" "Recently deleted says where a card went"
