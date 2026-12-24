@@ -319,25 +319,32 @@ class RepoSetup:
             raise ActionError("that repo is not set up yet", 409)
         return one, Path(one.path)
 
+    def running(self, one: Setup, seconds: float = 0.0) -> dict | None:
+        """Returns the lock of the repo's board, or None when none runs after `seconds`.
+
+        Raises `ActionError` when the board of that name serves another checkout.
+        """
+        held = await_board(Path(one.path), seconds)
+        root = held.get("root") if held else None
+        if root and not _same_folder(root, one.path):
+            raise ActionError(f"the board {held.get('name')} already serves {shown(root)}", 409)
+        return held
+
     def start_board(self, one: Setup) -> dict:
         """Starts the repo's board in a process of its own, if none runs, and returns its lock."""
-        path = Path(one.path)
-        held = await_board(path, 0.0)
+        held = self.running(one)
         if held is None:
             subprocess.Popen(  # noqa: S603 - this Pullman, on an argv list
                 [*launcher(), "--no-open"],
-                cwd=path,
+                cwd=one.path,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
-            held = await_board(path, START_SECONDS)
+            held = self.running(one, START_SECONDS)
         if held is None:
             raise ActionError(f"the board of {one.repo} did not start. Run `pullman` there", 409)
-        root = held.get("root")
-        if root and not _same_folder(root, path):
-            raise ActionError(f"the board {held.get('name')} already serves {shown(root)}", 409)
         return held
 
 

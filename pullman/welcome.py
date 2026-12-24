@@ -20,7 +20,7 @@ from .accounts.sign_ins import SignIns
 from .actions.accounts import account_action
 from .actions.common import ActionError, ActionResult
 from .providers import UnreadableState
-from .repo_setup import WELCOME, RepoSetup, await_board, background, done, launcher
+from .repo_setup import WELCOME, RepoSetup, background, done, launcher
 
 
 class Welcome(RepoSetup):
@@ -156,7 +156,7 @@ class WelcomeHandler(server.BoardHandler):
         """
         one, path = self.server.welcome.checkout(payload.get("repo"))
         restart.preflight(launcher(), cwd=path)
-        held = await_board(path, 0.0)
+        held = self.server.welcome.running(one)
         if held is not None:
             body = {"ok": True, "message": f"{one.repo} has a running board", "url": held["url"]}
             self._json(HTTPStatus.OK, body)
