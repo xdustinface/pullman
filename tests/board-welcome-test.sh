@@ -581,6 +581,25 @@ agree acme/armed "$(settings_of acme/armed)" >/dev/null
 repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
 [ "$(added acme/armed)" = "ready armed False" ] && pass "and is not asked about again, since it ran from that checkout" || fail "$(added acme/armed)"
 for name in handbook probe armed; do (cd "$HOME/GIT/$name" && python3 "$BOARD" stop >/dev/null) || fail "no board of $name ran"; done
+mv "$HOME/GIT/armed" "$HOME/old-armed"
+for new in True False; do
+    repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
+    [ "$(added acme/armed)" = "asking armed $new" ] || fail "a new checkout in an old folder: $(added acme/armed)"
+    repos '{"op":"drop","repo":"acme/armed"}' >/dev/null
+done
+[ ! -e "$PULLMAN_STATE_ROOT/armed/board.lock" ] && pass "a new checkout in the folder of an old one is asked about until the user agrees" ||
+    fail "the old board can still start the new checkout"
+if python3 -c '
+import os
+from pathlib import Path
+from pullman import repo_setup
+os.environ["PULLMAN_CONFIG"] = "one.toml"
+try:
+    repo_setup.RepoAdder(Path.home(), "rocket").add({"repo": "acme/mobile", "path": "~/GIT/mobile"})
+except repo_setup.ActionError as exc:
+    assert "PULLMAN_CONFIG names one config" in str(exc), exc
+else:
+    raise SystemExit("taken")'; then pass "nothing is checked out while one config is set for every repo"; else fail "a repo is added under PULLMAN_CONFIG"; fi
 make_checkout "$HOME/spare/rocket" "https://github.com/acme/rocket.git"
 : >"$T/told"
 repos '{"op":"add","repo":"acme/rocket","path":"~/spare/rocket"}' >/dev/null

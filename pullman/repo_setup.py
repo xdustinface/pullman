@@ -390,6 +390,9 @@ class RepoAdder(RepoSetup):
 
     def add(self, payload: dict) -> ActionResult:
         """Starts adding a repo, which `on_bar` says gets a tab that stays."""
+        if os.environ.get(config.CONFIG_ENV):
+            why = f"${config.CONFIG_ENV} names one config for every repo. Start Pullman without it"
+            raise ActionError(why, 409)
         repo = _repo(payload.get("repo"))
         path, new = _placed(repo, _folder(payload.get("path")))
         on_bar = payload.get("on_bar") is not False
@@ -430,6 +433,10 @@ class RepoAdder(RepoSetup):
     def _add_one(self, one: Setup, path: Path) -> None:
         try:
             self._prepare(one, path)
+            folder = state.default_dir(one.name)
+            if one.new and state.holder(folder) is None:
+                # An earlier checkout ran its board here. Its lock would let this one start unread.
+                (folder / state.LOCK_FILE).unlink(missing_ok=True)
             unread = self._unread(one, path)
         except Exception as exc:  # noqa: BLE001 - see `_fail`
             _fail(one, exc)
