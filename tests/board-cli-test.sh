@@ -1250,6 +1250,13 @@ printf 'name = "req"\n[gate]\nrun = "just branch"\n' >"$T/split-tree/.pullman.to
 in_split null && printf '%s\n' "$out" | contains -x "gate.run: just board" &&
     pass "and reads the .pullman.toml of the board's checkout, not the worktree's own" ||
     fail "context with a separate git directory and two configs: $out"
+for held in "\"$T/split.toml\"" null; do
+    printf '{"root": "%s", "config": %s}' "$T/gone-tree" "$held" >"$T/split-state/board.lock"
+    out="$(cd "$T/split-tree" && PULLMAN_STATE_DIR="$T/split-state" pullman context 2>&1)"
+    [ $? = 2 ] && printf '%s' "$out" | contains "the checkout of the board that started this session is gone" &&
+        pass "and stops when the board's checkout is gone, with config $(basename "$held" '"')" ||
+        fail "context with the board's checkout gone and config $held: $out"
+done
 rm -f "$SPLIT/.pullman.toml" "$T/split-tree/.pullman.toml"
 mkdir -p "$HOME/.config/pullman"
 printf '[gate]\nrun = "just personal"\n' >"$HOME/.config/pullman/split-repo.toml"

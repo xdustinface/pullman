@@ -1041,9 +1041,9 @@ def _load_config(args: argparse.Namespace) -> config.BoardConfig:
 
     The session cannot find a file that board was given by path from the repo alone. The session
     may outlive its board, so the board need not run. Raises `ConfigError` when the lock cannot
-    be read, since the repo's own config can have another gate. Raises `NoConfig` only when that
-    board, if any, is for another repo, since a board of this repo has a config, and never in a
-    worktree whose main checkout cannot be found.
+    be read or names a checkout that is gone, since the config found here can have another gate.
+    Raises `NoConfig` only when that board, if any, is for another repo, since a board of this
+    repo has a config, and never in a worktree whose main checkout cannot be found.
     """
     state_dir = _session_dir(args)
     here = config.git_root(Path.cwd())
@@ -1058,6 +1058,13 @@ def _load_config(args: argparse.Namespace) -> config.BoardConfig:
     except (OSError, ValueError) as exc:
         raise config.ConfigError(f"the board lock could not be read: {exc}") from exc
     serves = _serves(record, here)
+    root = record.get("root")
+    # Nothing tells which repo a deleted checkout belonged to, so it can be this one.
+    if not serves and isinstance(root, str) and root and not Path(root).is_dir():
+        raise config.ConfigError(
+            f"the checkout of the board that started this session is gone: {root}. "
+            "Name the board's config with --config."
+        )
     path = record.get("config")
     if serves and "config" in record and path is None:
         # That board found its config from the repo, so the session's own variable does not count.
@@ -1066,10 +1073,10 @@ def _load_config(args: argparse.Namespace) -> config.BoardConfig:
         # The worktrees of a submodule or a bare clone cannot find the checkout with the config.
         return config.load(
             path if serves and isinstance(path, str) else None,
-            cwd=Path(record["root"]) if serves else None,
+            cwd=Path(root) if serves else None,
         )
     except config.NoConfig as exc:
-        if record.get("root") and not serves:
+        if root and not serves:
             _refuse_lost_checkout(here)
             raise
         raise config.ConfigError(
