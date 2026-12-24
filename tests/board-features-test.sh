@@ -598,19 +598,18 @@ expect "typed 8 409" "and refuses one in the other"
 
 OUT=$(page_js - --search '?fixture=1' 2>&1 <<'JS'
 STATE = makeFixture(false);
-PRVIEW = 412; el("pv-device").options = [];
+PRVIEW = 412;
 const pr = STATE.pulls.find(p => p.number === 412);
 pr.head_sha = "abc123";
 STATE.project.buttons = [{ id: "ship", label: "Ship", hint: "", run: "gh pr ready {pr} --body {head}", when: "draft", confirm: "Ship #{pr} at {head}?" },
   { id: "audit", label: "Audit", hint: "" }];
-renderPRView();
-const order = [...el("prviewbody").innerHTML.matchAll(/id="pv-(act-[a-z]+|gate|merge)"/g)].map(m => m[1]).join(" ");
-console.log("order", order);
-const shown = () => { renderPRView(); return el("pv-act-ship").hidden ? "hidden" : `shown ${el("prviewbody").innerHTML.includes("Runs gh pr ready 412 --body abc123")}`; };
+const own = () => /<div class="pvown">.*?<\/div>/.exec(el("pv-facts").innerHTML)[0];
+const shown = () => { renderPRView(); return own().includes('id="pv-act-ship"') ? `shown ${own().includes("Runs gh pr ready 412 --body abc123")}` : "hidden"; };
 pr.draft = false;
 console.log("ready", shown());
 pr.draft = true;
 console.log("draft", shown());
+console.log("order", [...own().matchAll(/id="pv-act-([a-z]+)"/g)].map(m => m[1]).join(" "));
 const asked = [], posted = [];
 let answer = false;
 askConfirm = async m => { asked.push(m); return answer; };
@@ -626,8 +625,7 @@ poll = () => {};
 })();
 JS
 )
-expect "order act-open act-converge act-rebase act-audit gate act-ship merge" \
-	"a button that starts a session sits after Rebase, and one that runs a command sits beside Merge"
+expect "order ship audit" "the configured buttons stand in one row under the converge card, in the config's order"
 expect "ready hidden" "a draft-only run button is not drawn on a pull request that is ready"
 expect "draft shown true" "on a draft it is, saying the command it runs"
 expect "declined Ship #412 at abc123? 0" "a press asks its confirm with the fields filled in, and declining runs nothing"
@@ -1208,40 +1206,43 @@ if have node "the page cannot be drawn"; then
 	draw_pr_view() {
 		page_js - --search "$1" 2>&1 <<'JS'
 STATE = makeFixture(false);
-PRVIEW = 412; el("pv-device").options = [];
+PRVIEW = 412;
 renderPRView();
-const ids = ["pv-act-converge", "pv-act-rebase", "pv-merge", "pv-gate", "pv-devrun", "pv-device"];
-console.log("pr", ids.filter(i => !el(i).hidden).join(" ") || "none");
-const body = el("prviewbody").innerHTML;
-console.log("typed", body.includes("Types /converge 412"), body.includes("Types /rebase main"), el("pv-merge").title, "|", el("pv-gate").title);
-console.log("custom", body.includes('id="pv-act-audit"') && body.includes(">PR Audit</button>"), body.includes("Read-only audit of the pull request. Types /pr-audit 412"));
+const ids = html => [...html.matchAll(/id="pv-([a-z-]+)"/g)].map(m => m[1].replace(/^act-/, "")).join(" ") || "none";
+const head = () => el("pv-acts").innerHTML, side = () => el("pv-facts").innerHTML;
+console.log("header", ids(head()));
+console.log("side", ids(side()));
+console.log("typed", side().includes("Types /converge 412"), head().includes("Types /merge 412"), side().includes("Runs make gate in the branch&#39;s worktree"),
+  viewMenuHTML("next").includes("Types /rebase main"));
+console.log("custom", />PR Audit<\/button>/.test(side()), side().includes("Read-only audit of the pull request. Types /pr-audit 412"));
 const pr = STATE.pulls.find(p => p.number === 412);
 const drawn = (state, busy = []) => {
   pr.state = state; WF_BUSY = new Set(busy); renderPRView();
-  const bar = [...el("pv-acts").innerHTML.matchAll(/id="(pv-[a-z]+)"/g)].map(m => m[1]);
-  return [...bar, "pv-act-rebase", "pv-gate", "pv-merge"].filter(i => !el(i).hidden)
-    .map(i => i.replace(/^pv-(act-)?/, "")).join(" ");
+  return `${ids(head())} / ${ids(side())}`;
 };
-console.log("states", [drawn("OPEN"), drawn("MERGED"), drawn("CLOSED"), drawn("MERGED", ["412"]), drawn("OPEN")].join(" | "));
+console.log("states", [drawn("OPEN"), drawn("MERGED"), drawn("CLOSED"), drawn("MERGED", ["412"])].join(" | "));
+pr.state = "OPEN"; WF_BUSY = new Set();
 const pill = (state, draft) => {
   pr.state = state; pr.draft = draft; renderPRView();
   const m = /^<span class="stblock ([a-z]*)"><svg [^]*<\/svg>([A-Za-z]+)<\/span>$/.exec(el("pv-pill").innerHTML);
   return m ? `${m[1] || "plain"} ${m[2]}` : el("pv-pill").innerHTML || "none";
 };
-console.log("number", el("pv-num").textContent, el("pv-num").classList.contains("ref"));
+console.log("title", el("pv-title").textContent, el("pv-num").textContent);
 console.log("pill", [pill("OPEN", false), pill("OPEN", true), pill("MERGED", false), pill("CLOSED", true), pill("OPEN", false)].join(" | "));
 const tabs = el("pv-tabs");
-console.log("tabs", tabs.hidden, (tabs.innerHTML.match(/data-pv-tab="[a-z]+"/g) || []).join(" "), PR_TAB,
-  el("pv-acts").innerHTML.includes('id="pv-park"'), el("pv-acts").innerHTML.includes('id="pv-merge"'),
-  /<div class="rlogwrap term" data-pv-pane="session">\s*<header>(?:(?!<\/header>)[^])*id="pv-merge"/.test(body));
+console.log("tabs", tabs.hidden, (tabs.innerHTML.match(/data-pv-tab="[a-z]+"/g) || []).join(" "), PR_TAB);
 showPRTab("checks");
 console.log("checks tab", PR_TAB, /All checks have passed|Some checks/.test(el("pv-checks-list").innerHTML), /\d+ of \d+ done/.test(el("pv-checks-list").innerHTML));
+PRVIEW_LIVE = ["main"]; WFLOW["412"] = { superseded: { audit: ["a1"], review: ["r1"], converge: ["c1"] } };
+drawFacts();
+console.log("live", ids(side()));
+renderPastSessions();
+const folded = el("pv-past").hidden;
+togglePastSessions();
+console.log("past", folded, el("pv-past").hidden, /1 conversation</.test(side()), (el("pv-past").innerHTML.match(/data-past="[^"]*"/g) || []).join(" "));
 PRVIEW = "work:rocket-work-1"; renderPRView();
-console.log("work tabs", el("pv-tabs").hidden, PR_TAB, el("pv-acts").innerHTML === "", el("pv-num").classList.contains("ref"));
+console.log("work tabs", el("pv-tabs").hidden, PR_TAB, head() === "", el("pv-num").textContent === "");
 PRVIEW = 412; PRVIEW_BUILT = null;
-WFLOW["412"] = { superseded: { audit: ["a1"], review: ["r1"], converge: ["c1"] } };
-el("pv-past").hidden = false; renderPastSessions();
-console.log("past", el("pv-past-toggle").textContent, (el("pv-past").innerHTML.match(/data-past="[^"]*"/g) || []).join(" "));
 renderMachine(); todoAction("open");
 console.log("deck", el("machinesum").hidden, el("panel-mq").hidden, el("panel-work").hidden,
   el("todo-cmd").hidden, el("todo-cmd-name").textContent || "none", el("chrome").hidden);
@@ -1252,28 +1253,30 @@ console.log("device queue", /#401/.test(queued), /gives up in 1h\b/.test(queued)
 JS
 	}
 	OUT=$(draw_pr_view '?fixture=1')
-	expect "pr pv-act-converge pv-act-rebase pv-merge pv-gate pv-devrun pv-device" \
-		"with every feature on, the PR view draws every button and the device picker"
-	expect "custom true true" "a configured button is drawn after Rebase with its label, and says the command it types"
-	expect 'tabs false data-pv-tab="session" data-pv-tab="conversation" data-pv-tab="commits" data-pv-tab="checks" data-pv-tab="files" session true false true' \
-		"a pull request opens on its Session tab, with Merge in that tab's toolbar and Park in the bar"
-	expect "states hand stage park rebase gate merge | dismiss park | dismiss park | park | hand stage park rebase gate merge" \
-		"a merged or closed pull request has no Merge, Rebase, gate or draft button, and has Remove beside Park"
+	expect "header devrun merge" "with every feature on, the header has Run and the next step, and nothing else of its own"
+	expect "side converge audit editor gate hand open" "and the side panel has every other button, each on the row it changes"
+	expect "custom true true" "a configured button is drawn with its label, and says the command it types"
+	expect 'tabs false data-pv-tab="session" data-pv-tab="conversation" data-pv-tab="commits" data-pv-tab="checks" data-pv-tab="files" session' \
+		"a pull request opens on its Session tab"
+	expect "states devrun merge / converge audit editor gate hand open | devrun / audit editor dismiss open | devrun / audit editor dismiss open | devrun / audit editor open" \
+		"a merged or closed pull request has no Merge, Converge, gate or draft button, and has Remove unless a session still works"
+	expect "live converge audit editor gate hand park past-toggle" "a session that runs is parked from the panel"
 	expect "pill ok Open | plain Draft | merged Merged | bad Closed | ok Open" \
-		"the PR view's bar marks the pull request open, draft, merged or closed in GitHub's colours"
+		"the header marks the pull request open, draft, merged or closed in GitHub's colours"
 	expect "checks tab checks true true" "the Checks tab lists the checks under a summary, grouped by workflow"
-	expect "number #412 true" "a pull request's number is drawn as a reference, after its title"
-	expect "work tabs true session true false" "a task session has no tabs and no pull request actions in its bar, and its label stays a label"
-	expect 'past Hide earlier (1) data-past="converge"' "and only a conversation some action can bring back is offered"
-	expect "typed true true Types /merge 412 | Runs make gate in the branch's worktree" "and each one says the command it types or runs"
+	expect "title feat(api): paginate the search endpoint #412" "a pull request's number follows its title"
+	expect "work tabs true session true true" "a task session has no tabs, no pull request actions and no number"
+	expect 'past true false true data-past="converge"' "only a conversation some action can bring back is offered, once asked for"
+	expect "typed true true true true" "and each button says the command it types or runs"
 	expect "deck false false true false /pr false" "the machine panel, merge queue, work prefix command and demo switch are all drawn"
 	expect "machine false true" "and the machine panel says nothing about what is not configured"
 	expect "device queue true true" "a device pool lists who waits for it, with the PR its worktree carries and when it gives up"
 
 	OUT=$(draw_pr_view '?fixture=1&features=github')
-	expect "pr none" "with none configured, the PR view draws no Review, Fix, Converge, Rebase, Merge, gate or run controls"
+	expect "header none" "with none configured, the header draws no Run, Rebase or Merge"
+	expect "side editor open" "the side panel no Converge or gate"
 	expect "custom false false" "and no button of its own"
-	expect "states stage park | dismiss park | dismiss park | park | stage park" "and a finished pull request there still has Remove"
+	expect "states none / editor open | none / editor dismiss open | none / editor dismiss open | none / editor open" "and a finished pull request there still has Remove"
 	expect "deck true false true true none false" "the machine summary and work prefix command are not drawn, and the queue takes the width"
 	OUT=$(draw_pr_view '?fixture=1&features=machine,lanes')
 	expect "deck false true false true none false" "a board with no merge queue shows Tasks in its place"
@@ -1282,10 +1285,10 @@ JS
 
 	OUT=$(page_js - --search '?fixture=1&verdict=checks' 2>&1 <<'JS'
 STATE = makeFixture(false);
-PRVIEW = 412; el("pv-device").options = [];
+PRVIEW = 412;
 const pr = STATE.pulls.find(p => p.number === 412);
 pr.head_sha = "abc123";
-const shown = () => { renderPRView(); return el("pv-act-selfreviewed").hidden ? "hidden" : "shown"; };
+const shown = () => { renderPRView(); return el("pv-facts").innerHTML.includes('id="pv-act-selfreviewed"') ? "shown" : "hidden"; };
 console.log("unset", shown());
 Object.assign(pr, { verdict: "checks_waiting", waiting_steps: ["Self-review"] });
 STATE.project.viewer = null;
@@ -1316,12 +1319,11 @@ const which = html => html.includes(`data-pr-ready="412"`) ? "ready" : html.incl
 const everywhere = () => {
   renderPRView();
   const card = prCard(pr), state = /class="n"><svg[^>]* data-state="(\w+)"/.exec(card);
-  return [state && state[1], which(card), which(el("pv-stage").innerHTML),
+  return [state && state[1], which(card), which(el("pv-facts").innerHTML),
     which(pullRowHTML({ ...pr, state: (pr.state || "OPEN").toLowerCase() }, true))].join(" ");
 };
 PRVIEW = 412;
 el("prview").hidden = false;
-el("pv-device").options = [];
 STATE.project.can_write = false;
 pr.draft = false;
 STATE.project.viewer = pr.author;
@@ -1395,22 +1397,22 @@ JS
 	draw_unread() {
 		page_js - 2>&1 <<'JS'
 STATE = { project: { repo: "acme/rocket", trunk: "dev" }, features: {}, pulls: [] };
-PRVIEW = 77; el("pv-device").options = [];
+PRVIEW = 77;
 renderPRView();
 console.log("unread", el("pv-gh").hidden, el("pv-gh").href);
 STATE.project.repo = null;
 renderPRView();
 console.log("norepo", el("pv-gh").hidden);
-PRVIEW = "work:rocket-new-1"; el("pv-editor").hidden = false;
+PRVIEW = "work:rocket-new-1";
 renderPRView();
-console.log("work", el("pv-gh").hidden, el("pv-editor").hidden);
+console.log("work", el("pv-gh").hidden, el("pv-related").hidden);
 console.log("fixture", el("chrome").hidden);
 JS
 	}
 	OUT=$(draw_unread)
 	expect "unread false https://github.com/acme/rocket/pull/77" "a pull request the board has not read links through the configured repo"
 	expect "norepo true" "and a board with no repo draws no link"
-	expect "work true true" "a session with no pull request draws neither the link nor the editor button"
+	expect "work true true" "a session with no pull request and no card draws neither the link nor the side panel"
 	expect "fixture true" "the demo switch is not drawn on a page that is not the demo"
 
 	OUT=$(page_js - 2>&1 <<'JS'

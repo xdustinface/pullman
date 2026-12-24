@@ -133,27 +133,36 @@ const pr = { number: 7, check_list: [
   c("fmt", "passed"), c("docs", "passed", { url: "javascript:alert(1)" }), c("fuzz", "skipped"),
 ] };
 
-ok(cardChecks({ number: 8, check_list: [] }) === "", "a pull request with no checks draws no strip");
+ok(cardChecks({ number: 8, check_list: [] }) === "", "a pull request with no checks draws no list");
 ok(cardChecks({ number: 8 }) === "", "nor does one whose check list is missing");
 
-let html = checksStrip(pr.check_list, checksKey(7, false));
-ok(html.includes("1 failing") && html.includes("4/5"), "the strip says how many fail and how many have finished");
-ok(html.includes('title="1 failing, 1 in progress, 2 passed, 1 skipped"'), "and its title sums the states as GitHub words them");
-ok(html.indexOf('<i class="failed"') < html.indexOf('<i class="running"')
-  && html.indexOf('<i class="running"') < html.indexOf('<i class="passed"'), "the ticks put failures first and passes last");
+// The Checks tab counts what passed, coloured by the worst state on the list.
+const tab = list => {
+  renderPRTabs({ check_list: list });
+  const count = el("pv-count-checks");
+  return `${count.textContent} ${count.className}`;
+};
+ok(tab(pr.check_list) === "3/5 pvcount ck-failed", `one failure makes the tab red while others still run (${tab(pr.check_list)})`);
+ok(el("pv-count-checks").title === "1 failing, 1 in progress, 2 passed, 1 skipped", "and its title sums the states as GitHub words them");
+ok(el("pv-icon-checks").innerHTML === checkGlyph("failed"), "the tab's icon is the failure's");
+ok(tab([c("fmt", "passed"), c("unit", "running")]) === "1/2 pvcount ck-running", "a check still going makes it orange");
+ok(tab([c("fmt", "passed"), c("unit", "queued")]) === "1/2 pvcount ck-running", "as does one that waits for a runner");
+ok(tab([c("fmt", "passed"), c("fuzz", "skipped")]) === "2/2 pvcount ck-passed", "all passed or skipped makes it green");
+ok(tab([]) === " pvcount" && el("pv-icon-checks").innerHTML !== checkGlyph("failed"), "with no checks the tab has no number and its own icon back");
+
 ok(cardChecks(pr) === "", "a card's list starts folded");
 ok(checksStep(pr).word === "1 failing" && checksStep(pr).tone === "bad", "the card's Checks step says how many fail");
 ok(checksStep(pr).detail.endsWith("Failing: CI / unit"), "and names the failing check on hover");
 ok(stepsRow(pr).includes(`data-checks="${checksKey(7, false)}" aria-expanded="false"`), "and is the toggle for the card's list");
 
 CHECKS_OPEN.add(checksKey(7, false));
-html = cardChecks(pr);
+let html = cardChecks(pr);
 ok(html.includes("cklist") && stepsRow(pr).includes('aria-expanded="true"'), "an open Checks step shows its list");
 ok(html.includes("3 passed or skipped") && !html.includes(">fmt<"), "passes fold into one row while a problem is listed");
 ok(html.includes('href="https://example.invalid/unit"'), "a check links to its log");
 ok(!html.includes("javascript:"), "a log link the page refuses is never drawn");
 ok(!cardChecks(Object.assign({}, pr, { number: 9 })).includes("cklist"), "opening one card leaves another folded");
-ok(checksKey(7, true) !== checksKey(7, false), "the PR view's strip opens apart from the card's");
+ok(checksKey(7, true) !== checksKey(7, false), "the PR view's list opens apart from the card's");
 
 CHECKS_ALL.add(checksKey(7, false));
 html = cardChecks(pr);
@@ -231,7 +240,7 @@ let drawn = 0;
 renderMergeQueue = () => { drawn += 1; };
 renderPRView = () => { drawn += 1; };
 toggleChecks(CHECKS_OPEN, "12");
-ok(CHECKS_OPEN.has("12") && drawn === 2, "a toggle opens the strip and redraws the queue and the PR view");
+ok(CHECKS_OPEN.has("12") && drawn === 2, "a toggle opens the list and redraws the queue and the PR view");
 toggleChecks(CHECKS_OPEN, "12");
 ok(!CHECKS_OPEN.has("12"), "and a second toggle folds it again");
 
@@ -249,6 +258,6 @@ else
 fi
 
 grep -qF '${cardChecks(pr)}' "$PKG/web/js/queue.js" || fail "the deck card draws no check list"
-grep -qF 'renderPRChecks(' "$PKG/web/js/prview.js" || fail "the PR view draws no check strip"
+grep -qF 'renderPRChecks(' "$PKG/web/js/prview.js" || fail "the PR view draws no checks"
 
 finish

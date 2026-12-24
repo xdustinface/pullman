@@ -68,15 +68,34 @@ function issueBulkHTML() {
     + `<button class="pvlink" data-issue-act="none">Clear selection <span class="mono">esc</span></button>`;
 }
 
-/* The buttons of the opened issue. */
+// What a click on one of the opened issue's buttons is read by.
+const issueOneAttrs = (kind, i) => `data-issue-act="${kind}" data-issue-one="${i.number}"`;
+
+// The other ways to hand on an issue nobody works on.
+const ISSUE_HAND_ON = [["work", "Add to Tasks"], ["check", "Check with Claude"]];
+
+/* The header's button for the opened issue: its next step. */
 function issueActsHTML(i) {
-  const act = (kind, text, cls = "") => `<button class="rbtn${cls}" data-issue-act="${kind}" data-issue-one="${i.number}">${text}</button>`;
-  if (!issueOpenState(i)) return act("reopen", "Reopen");
+  if (!issueOpenState(i)) return `<button class="rbtn" ${issueOneAttrs("reopen", i)}>Reopen</button>`;
   const card = issueWork(i.number);
-  const lead = i.pull ? issuePull(i.pull, "rbtn go", `Open #${esc(i.pull.number)}`)
-    : card && card.session ? `<button class="rbtn go" data-issue-session="${esc(card.id)}">Open its session</button>`
-    : act("start", "Start task", " go") + (card ? "" : act("work", "Add to Tasks") + act("check", "Check with Claude"));
-  return lead + act("close", "Close…", " stop");
+  if (i.pull) return issuePull(i.pull, "rbtn go", `Open #${esc(i.pull.number)}`);
+  if (card && card.session) return `<button class="rbtn go" data-issue-session="${esc(card.id)}">Open its session</button>`;
+  return splitButton(issueOneAttrs("start", i), "Start task", card ? "" : "issue", { cls: "go" });
+}
+
+function issueMenuActs() {
+  const i = issueData();
+  return i ? ISSUE_HAND_ON.map(([kind, name]) => `<button role="menuitem" ${issueOneAttrs(kind, i)}>${name}</button>`).join("") : "";
+}
+
+/* The card that says who works on the opened issue, with what else can be done about it. */
+function issueStandHTML(i) {
+  if (!i || !issueOpenState(i)) return "";
+  const button = (kind, name) => `<button class="rbtn" ${issueOneAttrs(kind, i)}>${name}</button>`;
+  const card = issueWork(i.number);
+  const word = i.pull ? "A pull request works on this" : !card ? "Nobody works on this yet" : card.session ? "A task works on this" : "Saved in Tasks, not started";
+  return `<div class="pvstand s-idle"><b><span>${word}</span></b><div class="acts">`
+    + `${i.pull || card ? "" : ISSUE_HAND_ON.map(([kind, name]) => button(kind, name)).join("")}${button("close", "Close…")}</div></div>`;
 }
 
 /* --- the dialog --------------------------------------------------------- */

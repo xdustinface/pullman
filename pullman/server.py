@@ -54,6 +54,7 @@ from . import (
     efforts,
     error_retry,
     features,
+    labels,
     merge_check,
     pause,
     restart,
@@ -2630,8 +2631,8 @@ in <code>{path}</code>.</p></main>
     def _settings(self, payload: dict) -> None:
         board = self.server.board
         try:
-            labels = claude.model_labels(board.cache) if "model" in payload else None
-            result = settings_action(payload, board.lane_pool(), labels=labels)
+            names = claude.model_labels(board.cache) if "model" in payload else None
+            result = settings_action(payload, board.lane_pool(), labels=names)
         finally:
             # Before the reply, because the page polls as soon as it has one. Also after a
             # failure, because the lane count is stored before the lanes are changed.
@@ -2673,8 +2674,15 @@ in <code>{path}</code>.</p></main>
         self._reply(reveal_path(payload))
 
     def _open_editor(self, payload: dict) -> None:
-        """Opens a pull request's worktree in the chosen editor, checking its branch out first."""
+        """Opens the worktree of a pull request or a task in the chosen editor.
+
+        A pull request's branch is checked out first. A task card, named by `work`, only opens
+        the worktree its session made.
+        """
         board = self.server.board
+        if card_id := str(payload.get("work") or ""):
+            self._reply(open_in_editor({"path": str(self._work_worktree(board, card_id))}))
+            return
         number = pr_number(payload.get("pr"))
         tree = self._pull_worktree(board, number)
         if tree is None or not tree.is_dir():
@@ -2686,6 +2694,15 @@ in <code>{path}</code>.</p></main>
                 # The rebuilt worktree often has the name the branch's own would get.
                 tree = self._add_pull_worktree(board, number, suffix=f"-{number}")
         self._reply(open_in_editor({"path": str(tree)}))
+
+    def _work_worktree(self, board, card_id: str) -> Path:
+        """Returns the worktree of the branch the task card's session works on."""
+        card = next((c for c in board.work_cards() if str(c.get("id")) == card_id), None)
+        branch = labels.work_branch(card) if card else ""
+        for tree in board.snapshot().get("worktrees") or []:
+            if branch and tree.get("branch") == branch and tree.get("path"):
+                return Path(tree["path"])
+        raise ActionError("that task has no worktree to open", 409)
 
     def _add_pull_worktree(self, board, number: str, **options) -> Path:
         pull = board.pull(number) or {}

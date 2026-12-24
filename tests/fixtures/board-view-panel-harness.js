@@ -1,0 +1,150 @@
+// The checks of an opened view's header and side panel, run by `tests/board-view-panel-test.sh`
+// against the page's scripts with `?fixture=1`. Each prints `ok <name>` or `FAIL <name>: <detail>`.
+const check = (name, ok, detail) => console.log(ok ? `ok ${name}` : `FAIL ${name}: ${detail === undefined ? "" : JSON.stringify(detail)}`);
+const words = html => String(html).replace(/<svg[^]*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+const head = () => el("pv-acts").innerHTML, facts = () => el("pv-facts").innerHTML;
+const card = () => (/<div class="pvstand[^]*?(?=<div class="pvown|<dl )/.exec(facts()) || [""])[0];
+const filled = () => (head() + facts()).split(/class="(?:pvsplit go|rbtn go)"/).slice(1).map(part => words(part.replace(/^[^>]*>/, "")).split(" ")[0]).join(" ") || "nothing";
+
+STATE = makeFixture(false);
+takeWorkflow(STATE.workflow_api);
+for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
+const pull = number => STATE.pulls.find(p => p.number === number);
+const show = (number, flow, fields = {}) => {
+  PRVIEW = String(number);
+  Object.assign(pull(number), fields);
+  if (flow) WFLOW[number] = flow;
+  renderPRView();
+  return pull(number);
+};
+
+// --- how converge went ---------------------------------------------------------
+const cv = more => ({ converge: { stage: "converge", running: false, stale: false, moved: false, at: now() - 120, ...more } });
+const plain = { mergeable: "MERGEABLE", verdict: null, review: "REVIEW_REQUIRED", worktree: "/w/x" };
+for (const [name, flow, tone, word, next] of [
+  ["one never converged asks for it", {}, "idle", "Not converged yet", "Converge"],
+  ["a run going on fills no button", { ...cv({ running: true, cycle: 2, budget: 5, phase: "fix" }), converge_session: "running" }, "run", "Converge is working", "nothing"],
+  ["a finished run leaves nothing to do", cv({ stop: "ready", verdict: "READY" }), "ok", "Converge finished", "nothing"],
+  ["one that left findings says so", cv({ stop: "max-cycles", verdict: "ADDRESS" }), "warn", "Converge left findings", "nothing"],
+  ["a push after the run asks for another", cv({ stop: "ready", verdict: "READY", stale: true, moved: true }), "idle", "Changed since Converge", "Converge"],
+  ["a run that died says so", cv({ dead: true }), "bad", "Converge died mid-run", "nothing"],
+]) {
+  const pr = show(409, flow, plain), state = convergeState(pr) || {};
+  check(name, state.tone === tone && state.word === word && card().includes(word) && filled() === next, [state, filled(), words(card())]);
+}
+show(409, { ...cv({ running: true, cycle: 2, budget: 5, phase: "fix" }), converge_session: "running" }, plain);
+check("a run going on counts its cycles and has no Converge button", words(card()).includes("cycle 2 of 5") && !card().includes("pv-act-converge"), words(card()));
+show(405);
+check("a question of converge stands in the card, escaped",
+  words(card()).startsWith("Converge asks you") && words(card()).includes("Should the settings page keep the old URL as a redirect?"), words(card()));
+show(401);
+check("a conflict fills Rebase alone, though converge stopped on it", filled() === "Rebase" && card().includes("pv-act-converge"), [filled(), words(card())]);
+show(412);
+check("a pull request that is ready fills Merge alone, though it was never converged", filled() === "Merge" && card().includes("Not converged yet"), filled());
+check("one without a worktree or a run of its own has no card", convergeState({ ...pull(412), worktree: null }) === null, null);
+STATE.features.converge = false;
+check("nor has a board without converge", convergeState(pull(412)) === null, null);
+STATE.features.converge = true;
+PR_ACTION_ARMED.add("412:merge");
+drawViewButtons();
+check("a refused Merge asks for the second press, and is no longer filled", words(head()).endsWith("Merge anyway?") && filled() === "nothing", words(head()));
+PR_ACTION_ARMED.delete("412:merge");
+
+// --- stopping a run ------------------------------------------------------------
+let SEQ = 0;
+const run = { item: "w1", run: "wf_1", name: "converge", status: "running", started: 1000, ended: null, earlier: 0, outcome: null,
+  phases: ["Review", "Verify", "Fix", "Verdict", "Gate"], budget: 5, bot: false, steps: [], findings: [] };
+const sent = [];
+agentCommand = c => sent.push(c);
+const session = prSessionName(409, "converge");
+for (const [agent, name] of [["claude", "Claude"], ["codex", "Codex"], ["antigravity", "Antigravity"]]) {
+  sent.length = 0;
+  AGENT_SESSIONS = { [session]: { view: "agent", agent } };
+  show(409, { ...cv({ running: true, cycle: 1, budget: 5 }), converge_session: "running" }, plain);
+  mountAgentView(el("pv-term"), { session, agent, model: "m1", models: [["m1", "One"]],
+    events: [{ seq: ++SEQ, at: 1000, session, type: "state", state: "working" }, { seq: ++SEQ, at: 1001, session, type: "workflow", turn: "a", ...run }] });
+  const press = html => {
+    const [, attrs] = /<button class="(?:rbtn tiny stop|pvtool)" (data-agact="flowstop"[^>]*)>/.exec(html);
+    const dataset = Object.fromEntries([...attrs.matchAll(/data-([a-z]+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
+    const button = { dataset, tagName: "BUTTON" };
+    el("pv-related").dispatchEvent({ type: "click", target: { closest: sel => (sel === "[data-agact]" ? button : null) } });
+  };
+  press(card());
+  const asked = words(card()).includes("Stop it Keep going") && !sent.length;
+  press(card());
+  check(`the panel stops a run of ${name} on the second press`, asked && JSON.stringify(sent) === '[{"command":"stop_workflow","item":"w1"}]', [asked, sent]);
+  AGENT_SESSIONS[session].commands = ["send"];
+  drawFacts();
+  check(`a host of ${name} that cannot stop a run offers no Stop`, card().includes("Converge is working") && !card().includes("flowstop"), words(card()));
+  delete AGENT_SESSIONS[session].commands;
+}
+WFLOW["409"] = {};
+drawFacts();
+check("the card follows the run the session shows, before the board reports it",
+  words(card()).startsWith("Converge is working") && card().includes("flowstop") && !card().includes("pv-act-converge"), words(card()));
+RELATED_FOLDED = true;
+drawFacts();
+check("the folded strip has the state and Stop", /class="pvtile s-run" data-view-fold/.test(facts()) && words(facts()).includes("Converge is working Stop"), words(facts()));
+closeTerminal();
+drawFacts();
+check("a run in a terminal has no Stop", !facts().includes("flowstop") && !words(facts()).includes("Stop"), words(facts()));
+
+// --- the folded strip ----------------------------------------------------------
+PRVIEW_LIVE = ["main"];
+show(409, {}, plain);
+check("the strip has what is left to do, by name", words(facts()) === "Not converged yet Converge Gate PR Audit Zed Park", words(facts()));
+el("pv-related").dispatchEvent({ type: "click", target: { closest: sel => (sel === "[data-view-fold]" ? {} : null) } });
+check("its state opens the panel", !RELATED_FOLDED && facts().includes("<dl"), RELATED_FOLDED);
+
+// --- the sessions --------------------------------------------------------------
+const row = name => words((new RegExp(`<dt>${name}</dt>(<dd>[^]*?</dd>)`).exec(facts()) || ["", ""])[1]);
+show(409, { attention: now() - 720 });
+check("one session says how long it is idle and parks", row("Session") === "Idle for 12m Park", row("Session"));
+show(409, { working: true });
+check("or that it works", row("Session") === "Working Park", row("Session"));
+PRVIEW_LIVE = ["main", "converge"];
+show(409, {});
+check("several are a switch between them", row("Session") === "main converge Park" && facts().split("data-view-kind").length === 3, row("Session"));
+PRVIEW_LIVE = [];
+show(409, {});
+check("none offers to start one", row("Session") === "None open Start", row("Session"));
+
+// --- a task --------------------------------------------------------------------
+const task = STATE.todos.find(t => t.id === "2b3c4d5e6f70");
+PRVIEW = "work:" + task.session;
+renderPRView();
+check("a task names its branch and when it started", row("Branch") === "feat/health-check" && /^Started .+ ago Remove$/.test(row("Task")), [row("Branch"), row("Task")]);
+check("and has no pull request actions", head() === "" && !facts().includes("pvstand"), head());
+STATE.worktrees = [...(STATE.worktrees || []), { branch: "feat/health-check", path: "/w/health" }];
+const posted = [];
+postJson = async (url, body) => { posted.push([url, body]); };
+const click = (sel, dataset = {}) => {
+  const target = { closest: s => (s === sel ? { dataset } : null) };
+  for (const fn of document.listeners.click) fn({ target, preventDefault() {}, stopPropagation() {} });
+};
+globalThis.Element = class {};
+click("[data-pv-editor]");
+check("its worktree opens in the editor by the card", JSON.stringify(posted) === `[["${API}pr/open-editor",{"work":"${task.id}"}]]`, posted);
+
+(async () => {
+  const closed = [];
+  closePRView = () => closed.push("closed");
+  const real = closeView;
+  closeView = hash => closed.push(hash);
+  toast = () => {};
+  poll = async () => {};
+  render = () => {};
+  fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, message: "parked" }) });
+  await todoAction("park", task.id);
+  check("parking it closes its view", closed.join() === `work=${task.session}`, closed);
+  closed.length = 0;
+  let answer = false;
+  askConfirm = async () => answer;
+  await todoAction("remove", task.id, closePRView);
+  check("a removal the reader cancels keeps the view", !closed.length, closed);
+  answer = true;
+  await todoAction("remove", task.id, closePRView);
+  check("a confirmed one closes it", closed.join() === "closed", closed);
+  closeView = real;
+  console.log("ok the checks ran to their end");
+})();

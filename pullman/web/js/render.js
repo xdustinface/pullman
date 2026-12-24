@@ -27,12 +27,10 @@ function render(force) {
   renderMachine();
   // Also draws the Tasks tab.
   renderMergeQueue();
-  const noRuns = appRuns().length === 0;
-  el("runnerbtn").hidden = noRuns;
+  el("runnerbtn").hidden = appRuns().length === 0;
   const running = appRuns().filter(run => run.live).length;
   el("runner-count").textContent = running || "";
   el("runnerbtn").title = running ? `App runner · ${running} active` : "App runner";
-  if (el("pv-runner")) el("pv-runner").hidden = noRuns;
   if (BOARD_KEYS_SHOWN) showBoardKeys(true);
   renderRunner();
   renderPRView();

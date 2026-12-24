@@ -488,27 +488,23 @@ function stackRow(pull, depth, current) {
   </div>`;
 }
 
-/* One head as a line of the commit chip's title: where it is, its sha and subject. */
+/* One head as a line of a hint: where it is, its sha and subject. */
 function headLine(label, head) {
   return `${label} ${head.sha.slice(0, 9)}${head.subject ? ": " + head.subject : ""}`;
 }
 
-/* A chip saying whether the branch is pushed, from the newest commit in the
-   worktree and on the remote. They differ nearly always because work was
-   committed and never pushed. */
-function renderHeads(pr) {
-  const host = el("pv-heads");
-  if (!host) return;
+/* The row that says when the branch was last pushed, from the newest commit in the worktree and
+   on the remote. They differ nearly always because work was committed and never pushed. */
+function headsRow(pr) {
   const local = pr && pr.local_head && pr.local_head.sha ? pr.local_head : null;
   const remote = pr && pr.remote_head && pr.remote_head.sha ? pr.remote_head : null;
-  const chip = (word, head, tone, lines) =>
-    `<button class="chip mono pvhead${tone ? " " + tone : ""}" title="${esc([...lines, "Opens the history."].join("\n"))}">`
-    + `${word} <b>${esc(head.sha.slice(0, 7))}</b></button>`;
-  if (!local && !remote) host.innerHTML = "";
-  else if (!local) host.innerHTML = chip("remote", remote, "", [headLine("Remote", remote)]);
-  else if (!remote) host.innerHTML = chip("local", local, "", [headLine("Local", local)]);
-  else if (local.sha === remote.sha) host.innerHTML = chip("pushed", local, "ok", [headLine("Pushed", local)]);
-  else host.innerHTML = chip("not pushed", local, "warn", [headLine("Local", local), headLine("Remote", remote)]);
+  const row = (name, head, lines, word = "") => factRow(name,
+    `<button class="pvhead" data-pv-history><span class="mono">${esc(head.sha.slice(0, 7))}</span> `
+    + `${word || (head.ts ? `<span class="t-mut">${ageSpan(head.ts, "", true)} ago</span>` : "")}</button>`, "", [...lines, "Opens the history."].join("\n"));
+  if (!local && !remote) return "";
+  if (!local) return row("Last push", remote, [headLine("Remote", remote)]);
+  if (local.sha === (remote && remote.sha)) return row("Last push", local, [headLine("Pushed", local)]);
+  return row("Last commit", local, [headLine("Local", local), ...(remote ? [headLine("Remote", remote)] : [])], `<b class="t-warn">not pushed</b>`);
 }
 
 function renderStack(number) {

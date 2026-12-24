@@ -613,9 +613,7 @@ function renderIssueBar() {
   el("iv-title").textContent = i ? i.title : "";
   el("iv-title").title = i ? i.title : "";
   el("iv-gh").href = `https://github.com/${refBoardRepo()}/issues/${ISSUE_OPEN}`;
-  issueWrite(el("iv-meta"), i ? refChip(i.state)
-    + `<span>opened ${issueAge(i.created)} ago by ${esc(i.author)}, ${i.comments} comment${i.comments === 1 ? "" : "s"}</span>`
-    : (ISSUE_READS.get(ISSUE_OPEN) || {}).error ? "" : waitLine("Reading the issue"));
+  issueWrite(el("iv-pill"), i ? refChip(i.state) : (ISSUE_READS.get(ISSUE_OPEN) || {}).error ? "" : waitLine("Reading the issue"));
   issueWrite(el("iv-acts"), i ? issueActsHTML(i) : "");
   // An issue opened from a mention may not be in the list.
   el("iv-step").hidden = !ISSUES_ON || !issuesShown().some(o => String(o.number) === ISSUE_OPEN);
@@ -644,7 +642,7 @@ function drawIssue() {
   focusDraft(caret);
   const none = (read, words) => (read || error ? `<span class="t-mut">${words}</span>` : waitLine("Reading"));
   const edit = menu => ` <button class="pvlink" data-issue-menu="${menu}" data-issue-one="${ISSUE_OPEN}" aria-haspopup="true">Edit</button>`;
-  issueWrite(el("iv-side"), `${section("Pull requests", links(pulls) || none(data, "None yet."))}
+  issueWrite(el("iv-side"), `${issueStandHTML(i)}${section("Pull requests", links(pulls) || none(data, "None yet."))}
       ${section("Task", i && issueWork(i.number) && `<div class="pvsr">${issueWorkChip(i.number)} ${esc(cardName(issueWork(i.number)))}</div>`)}
       ${section(`Labels${edit("setlabel")}`, `<div class="pvchips">${((i && i.labels) || []).map(issueLabel).join("") || none(i, "None yet.")}</div>`)}
       ${section(`Milestone${edit("setmilestone")}`, (i && i.milestone && esc(i.milestone)) || none(i, "None."))}

@@ -249,7 +249,7 @@ Without `blocked_exit` and `superseded_exit`, every non-zero exit is a failure.
 
 ## `[actions]`
 
-What the pull request view's buttons type into the pull request's session. A button with no command is not drawn, so with no section the view offers only the plain session button.
+What the pull request view's buttons type into the pull request's session. A button with no command is not drawn, so with no section the view only starts a plain session.
 
 `preset = "pullman"` types `/pullman:converge`, `/pullman:rebase {base}` and `/pullman:merge {pr}`. These are skills of the Claude Code plugin in the repo's `plugin/`, so [install it first](getting-started.md#pull-request-skills). `pullman init` sets this preset and the work prefix below when the plugin is installed, and `pullman doctor` reports the plugin as broken when the preset is set and the plugin is not installed. The built-in Converge action also runs on [Codex and Antigravity](getting-started.md#converge-with-codex-or-google-antigravity) through the board. Other plugin skills require Claude Code. For new tasks, `[work] prefix = "/pullman:pr "` types each prompt after the plugin's `pr` skill.
 
@@ -271,7 +271,7 @@ merge    = "/merge {pr}"
 
 ### `[[actions.buttons]]`
 
-Buttons of your own. A button with `command` is drawn after Rebase and starts a fresh session of its own on each press, `<name>-pr-<n>-<id>`, in the main checkout and types the command into it. A button with `run` is drawn beside Merge and starts no session. The board runs the shell command itself in the main checkout, in a login shell, and shows whether it worked.
+Buttons of your own. They stand in a row at the top of the pull request's side panel, in the order of the config. A button with `command` starts a fresh session of its own on each press, `<name>-pr-<n>-<id>`, in the main checkout and types the command into it. A button with `run` starts no session. The board runs the shell command itself in the main checkout, in a login shell, and shows whether it worked.
 
 | Key | Meaning |
 |-----|---------|
@@ -499,7 +499,7 @@ The Coordinator button opens a briefing built from that report, not the session'
 
 ## `[appruns]`
 
-A Run button that builds a pull request onto a device, a runner page with each lane's live log, and a device picker. Leave it out and none of those are drawn.
+A Run button that builds a pull request onto a device, with a menu to pick another one, and a runner page with each lane's live log. Leave it out and none of those are drawn.
 
 | Key | Default | Meaning |
 |-----|---------|---------|

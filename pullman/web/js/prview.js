@@ -196,11 +196,9 @@ function defaultRunTarget(labels) {
   return target ? target.id : "";
 }
 
-function deviceOptions(lane, markSelected = true) {
-  // `selected` may appear only once in a select, and the grouped picker joins every
-  // lane's options, so it sets its value itself.
+function deviceOptions(lane) {
   return (DEVICES[lane] || []).map(d =>
-    `<option value="${esc(d.id)}"${markSelected && RUN_DEVICE[lane] === d.id ? " selected" : ""}>${esc(d.name)}</option>`
+    `<option value="${esc(d.id)}"${RUN_DEVICE[lane] === d.id ? " selected" : ""}>${esc(d.name)}</option>`
   ).join("");
 }
 
@@ -209,24 +207,6 @@ function deviceOptions(lane, markSelected = true) {
 function deviceLane(id) {
   return deviceLanes().find(lane => (DEVICES[lane] || []).some(d => d.id === id))
     || deviceLanes()[0] || "";
-}
-
-/* The live run of the open pull request on the picked device's lane, or null. */
-function prViewRun() {
-  const picked = (el("pv-device") || {}).value;
-  if (!picked || !PRVIEW) return null;
-  const lane = deviceLane(picked);
-  return appRuns().find(r => r.live && r.platform === lane && String(r.pr) === String(PRVIEW)) || null;
-}
-
-/* The pull request's Run button stops its own live run, which only the runner could. */
-function paintPRViewRun() {
-  const button = el("pv-devrun");
-  if (!button) return;
-  const run = prViewRun();
-  button.textContent = run ? "Stop" : "Run";
-  button.classList.toggle("stop", !!run);
-  button.title = run ? `${run.step || run.phase}. Stops the run on ${runLabel(run.platform)}` : "";
 }
 
 /* Merges the open pull request on one click. The session running the merge comes
@@ -653,12 +633,6 @@ const PR_ACTIONS = [
 function prActions() {
   const custom = (((STATE && STATE.project) || {}).buttons || []).map(b => ({ ...b, custom: true }));
   return PR_ACTIONS.concat(custom);
-}
-
-/* A PR button. One that starts a session sits with the others after Rebase. One that runs a
-   command sits beside Merge. */
-function prActionButton(a, pr) {
-  return `<button class="rbtn" id="pv-act-${a.id}" data-pv-act="${a.id}" title="${esc(prActionHint(a, pr))}">${esc(a.label)}</button>`;
 }
 
 function prActionHint(spec, pr) {
@@ -1241,7 +1215,7 @@ function renderPRTabs(pr) {
   const counts = {
     conversation: conv ? String(convCount(conv)) : "",
     commits: PR_COMMIT_COUNT == null ? "" : String(PR_COMMIT_COUNT),
-    checks: list.length ? `${list.filter(checkDone).length}/${list.length}` : "",
+    checks: list.length ? checksPassed(list) : "",
     files: PR_FILES && PR_FILES.files && PR_FILES.number === String(PRVIEW) ? String(PR_FILES.files.length) : "",
   };
   document.querySelectorAll("#pv-tabs [data-pv-tab]").forEach(b => {
@@ -1251,6 +1225,13 @@ function renderPRTabs(pr) {
     const c = el(`pv-count-${id}`);
     if (c) c.textContent = text;
   }
+  const state = list.length ? checksState(list) : "", count = el("pv-count-checks");
+  if (count) {
+    count.className = `pvcount${state ? ` ck-${state}` : ""}`;
+    count.title = checkSummary(list);
+    issueWrite(el("pv-icon-checks"), state ? checkGlyph(state) : pvIcon(PR_TABS.find(t => t[0] === "checks")[2]));
+  }
+  if (el("pv-tab-session")) el("pv-tab-session").hidden = PR_TAB !== "session";
 }
 
 /* GitHub's five blocks beside a diffstat: green and red in proportion to the lines
@@ -1756,11 +1737,11 @@ function renderConversation(number) {
   drawPullSide(number);
 }
 
-/* The PR view's check strip, and the Checks tab's list grouped by workflow. Written
-   only when the checks or the tab change, so a poll keeps the list's scroll. */
+/* The Checks tab's list grouped by workflow. Written only when the checks or the tab
+   change, so a poll keeps the list's scroll. */
 function renderPRChecks(list) {
-  const strip = el("pv-checks"), pane = el("pv-checks-list");
-  if (!strip || !pane) return;
+  const pane = el("pv-checks-list");
+  if (!pane) return;
   const key = checksKey(PRVIEW, true);
   const flows = [...new Set(list.map(c => c.workflow || "Checks"))];
   const shown = PR_TAB === "checks";
@@ -1769,20 +1750,17 @@ function renderPRChecks(list) {
   const missing = viewPull(PRVIEW)?.checks_known === false ? `<div class="empty">Checks unavailable.</div>`
     : !list.length && viewFieldsMissing() ? viewMissing() : "";
   const sig = JSON.stringify([key, list, shown, pending, missing, [...busy], flows.map(w => CHECKS_ALL.has(`${key}:${w}`))]);
-  if (strip.dataset.sig === sig) return;
-  strip.dataset.sig = sig;
-  strip.innerHTML = checksStrip(list, key);
+  if (pane.dataset.sig === sig) return;
+  pane.dataset.sig = sig;
   if (!shown) return;
   if (!list.length) {
     pane.innerHTML = `<div class="pvnarrow">${pending ? waitBlock("Reading the checks from GitHub")
       : missing || `<div class="empty">No checks have reported on this pull request.</div>`}</div>`;
     return;
   }
-  const counts = checkCounts(list);
-  const done = list.filter(checkDone).length;
-  const [word, glyph] = counts.failed ? ["Some checks were not successful", "failed"]
-    : done < list.length ? ["Some checks haven't completed yet", "running"]
-    : ["All checks have passed", "passed"];
+  const glyph = checksState(list);
+  const word = { failed: "Some checks were not successful", running: "Some checks haven't completed yet",
+    passed: "All checks have passed" }[glyph];
   pane.innerHTML = `<div class="pvnarrow">
     <div class="pvbox pvcksum">${checkGlyph(glyph)}<div><b>${word}</b><div class="t-mut">${esc(checkSummary(list))}</div></div></div>
     ${flows.map(w => {
@@ -2072,25 +2050,25 @@ async function backlogAction(what, id) {
   }
 }
 
-/* The conversations a fresh Review or Converge replaced, so the reader can get
-   back to one. Hidden behind a toggle while there are none. Only kinds with a
-   reopen action are listed, so a configured button's replaced conversations are not. */
-function renderPastSessions() {
-  const toggle = el("pv-past-toggle");
-  const pane = el("pv-past");
-  if (!toggle || !pane) return;
+// Whether the list of the conversations a fresh Converge replaced is open.
+let PAST_OPEN = false;
+
+/* The replaced conversations of the open pull request that can come back, the last one replaced
+   first. Only kinds with a reopen action, so a configured button's are not among them. */
+function pastSessions() {
   const flow = WFLOW[String(PRVIEW)] || {};
   const replacedAt = flow.superseded_at || {};
   const reopens = kind => REOPENABLE.some(r => r.kind === kind && r.action.startsWith("reopen-"));
-  const rows = Object.entries(flow.superseded || {})
+  return Object.entries(flow.superseded || {})
     .filter(([kind]) => reopens(kind))
     .flatMap(([kind, ids]) => (ids || []).map(cid => ({ kind, cid, at: replacedAt[cid] })));
-  toggle.hidden = !rows.length;
-  if (!rows.length) { pane.hidden = true; return; }
-  toggle.textContent = pane.hidden
-    ? `Show earlier (${rows.length})`
-    : `Hide earlier (${rows.length})`;
-  toggle.title = "Conversations a fresh Converge replaced";
+}
+
+function renderPastSessions() {
+  const pane = el("pv-past");
+  if (!pane) return;
+  const rows = pastSessions();
+  pane.hidden = !PAST_OPEN || !rows.length;
   if (pane.hidden) return;
   pane.innerHTML = `<div class="blhead"><b>Earlier conversations</b></div>
     ${rows.map(r => `<div class="blrow">
@@ -2106,11 +2084,81 @@ function renderPastSessions() {
       moves into this list. A busy session asks first.</div>`;
 }
 
-/* The view's state line, which the bar cuts short, so its title holds all of it. */
+/* Shows or hides that list, which opens over the session. */
+function togglePastSessions() {
+  PAST_OPEN = !PAST_OPEN;
+  if (PAST_OPEN && PR_TAB !== "session") showPRTab("session");
+  else renderPRView();
+}
+
+/* The words after the title, which the header cuts short, so its hint holds all of them. */
 function setPRState(text) {
   const n = el("pv-state");
   n.textContent = text;
   n.title = text;
+}
+
+// The switch between the session's two views, and the terminal's prompt backlog beside it.
+const SESSION_SWITCH = `<button class="pvq" id="pv-backlog-toggle"></button>
+  <span class="pvviews" role="group" aria-label="Session view"><span id="pv-current"></span><button id="pv-switch" data-pv-switch hidden></button></span>`;
+
+/* Draws a task's session, the coordinator or the trunk-red lead. `item` is the task's card. */
+function renderWorkView(work, item, coord, lead) {
+  el("pv-num").textContent = "";
+  el("pv-gh").hidden = true;
+  if (PRVIEW_BUILT !== PRVIEW) {
+    // Linked pull requests open their own tabs, leaving this conversation intact.
+    PR_TAB = "session";
+    el("pv-tabs").hidden = true;
+    el("pv-tabs").innerHTML = "";
+    issueWrite(el("pv-acts"), "");
+    el("pv-extra").innerHTML = coord ? `
+      <button class="rbtn" id="pv-coord-term"
+        title="The coordinator's own session, where it works and where you can talk to it directly"></button>
+      <button class="rbtn" id="pv-fresh">Fresh chat</button>`
+      : lead ? "" : `${SESSION_SWITCH}
+      <button class="rbtn" id="pv-park" data-todo="park" title="${PARK_TASK_HINT}">Park</button>`;
+    // The coordinator opens on its briefing each time, whatever the view showed before.
+    COORD_TERM = false;
+    el("prviewbody").innerHTML = `
+    <div class="rmain">
+      <div class="pvdrawers"><div class="prdesc" id="pv-backlog" hidden></div></div>
+      ${coord ? coordViewHTML() : `<div class="rlogwrap term">
+        <div id="pv-term" class="pvterm"></div>
+      </div>`}
+    </div>`;
+    PRVIEW_BUILT = PRVIEW;
+    wireBacklog();
+  }
+  labelViewSwitch();
+  if (coord) {
+    // /resume is the terminal's own command, so the agent view never offers it.
+    el("pv-fresh").title = AGENT_SESSIONS[work] ? "Start an empty conversation here."
+      : "Start an empty conversation here. /resume in it brings back the last one.";
+    issueWrite(el("pv-pill"), "");
+    el("pv-title").textContent = "Coordinator";
+    const sup = (STATE && STATE.coordinator && STATE.coordinator.supervisor) || {};
+    const alone = Object.values(sup.left_alone || {}).reduce((sum, n) => sum + n, 0);
+    setPRState(`Steers ${sup.in_scope == null ? "your" : sup.in_scope} pull request${sup.in_scope === 1 ? "" : "s"} towards merge${alone ? `, ${alone} left alone` : ""}.`);
+    el("pv-state").title = coordScopeLine(sup);
+    renderCoordView();
+    return;
+  }
+  if (lead) {
+    issueWrite(el("pv-pill"), "");
+    el("pv-title").textContent = `${trunkRedName()}-red lead`;
+    setPRState(`The board's own session. It fixes every open claim on ${trunkRedName()} and merges its own fix.`);
+    return;
+  }
+  const title = item ? cardName(item) : work, status = item ? workState(item) : { tone: "idle", word: "Checking…" };
+  el("pv-title").textContent = title;
+  el("pv-title").title = title;
+  setPRState("");
+  issueWrite(el("pv-pill"), `<span class="pvwork s-${status.tone}"${status.why ? ` title="${esc(status.why)}"` : ""}><i></i>${status.word}</span>`);
+  labelBacklogToggle();
+  const park = el("pv-park");
+  park.hidden = !item || !item.running || !!item.session_unknown;
+  if (item) park.dataset.id = item.id;
 }
 
 function renderPRView() {
@@ -2118,136 +2166,39 @@ function renderPRView() {
   const work = String(PRVIEW).startsWith("work:") ? String(PRVIEW).slice(5) : null;
   const lead = work && work === (panel("trunk_red").data || {}).lead_session;
   const coord = !!work && work === sessionNames().coordinator;
-  const own = lead || coord;
-  const item = work && !own && STATE?.todos?.find(t => t.session === work);
+  const item = work && !lead && !coord && STATE?.todos?.find(t => t.session === work);
   renderRelated(work, item);
   if (isAskSession(work)) return;
-  if (work) {
-    el("pv-num").textContent = lead ? `${trunkRedName()} red` : "";
-    el("pv-num").classList.remove("ref");
-    el("pv-gh").hidden = true;
-    el("pv-editor").hidden = true;
-    // Removing reuses the list row's handler, so the prompt is named and undo is
-    // offered. That handler takes the saved prompt's id, not the session name, so the
-    // card is resolved here. The view closes on confirmation.
-    const rm = el("pv-remove");
-    if (rm) {
-      // The trunk-red lead and the coordinator have no card to remove.
-      rm.hidden = !item;
-      if (!rm.firstChild) rm.innerHTML = BIN_GLYPH;
-      rm.onclick = () => {
-        if (!item) { toast("this session has no saved prompt to remove", null, true); return; }
-        // Left only once the removal is confirmed: a cancel keeps the reader
-        // in the card they were looking at.
-        todoAction("remove", item.id, closePRView);
-      };
-    }
-    if (PRVIEW_BUILT !== PRVIEW) {
-      // Linked pull requests open their own tabs, leaving this conversation intact.
-      PR_TAB = "session";
-      el("pv-tabs").hidden = true;
-      el("pv-tabs").innerHTML = "";
-      el("pv-acts").innerHTML = "";
-      el("pv-meta").innerHTML = coord || !own ? `<span class="pvplain" id="pv-state"></span>` : `
-        <span>the board's own session, no pull request</span>
-        <span id="pv-state"></span>`;
-      el("pv-extra").innerHTML = `
-        <button class="rbtn tiny" id="pv-backlog-toggle"></button>
-        <button class="rbtn tiny" id="pv-fresh" hidden
-          title="Start an empty conversation here. /resume in it brings back the last one.">Fresh chat</button>
-        ${coord ? `<button class="rbtn tiny" id="pv-coord-term"
-          title="The coordinator's own session, where it works and where you can talk to it directly"></button>` : ""}`;
-      // The coordinator opens on its briefing each time, whatever the view showed before.
-      COORD_TERM = false;
-      el("prviewbody").innerHTML = `
-      <div class="rmain">
-        <div class="pvdrawers"><div class="prdesc" id="pv-backlog" hidden></div></div>
-        ${coord ? coordViewHTML() : `<div class="rlogwrap term">
-          <div id="pv-term" class="pvterm"></div>
-        </div>`}
-      </div>`;
-      PRVIEW_BUILT = PRVIEW;
-      wireBacklog();
-    }
-    labelViewSwitch();
-    el("pv-fresh").hidden = !coord;
-    // /resume is the terminal's own command, so the agent view never offers it.
-    el("pv-fresh").title = AGENT_SESSIONS[work] ? "Start an empty conversation here."
-      : "Start an empty conversation here. /resume in it brings back the last one.";
-    if (coord) {
-      el("pv-title").textContent = "Coordinator";
-      el("pv-backlog-toggle").hidden = true;
-      const sup = (STATE && STATE.coordinator && STATE.coordinator.supervisor) || {};
-      const alone = Object.values(sup.left_alone || {}).reduce((sum, n) => sum + n, 0);
-      setPRState(`Steers ${sup.in_scope == null ? "your" : sup.in_scope} pull request${sup.in_scope === 1 ? "" : "s"} towards merge${alone ? `, ${alone} left alone` : ""}.`);
-      el("pv-state").title = coordScopeLine(sup);
-      renderCoordView();
-      return;
-    }
-    if (lead) {
-      el("pv-title").textContent = `${trunkRedName()}-red lead`;
-      el("pv-backlog-toggle").hidden = true;
-      setPRState(`fixes every open claim on ${trunkRedName()} and merges its own fix. It never asks.`);
-      return;
-    }
-    el("pv-title").textContent = item ? cardName(item) : work;
-    labelBacklogToggle();
-    const status = item ? workState(item) : { tone: "idle", word: "Checking…" };
-    el("pv-state").innerHTML = `<span class="sdot ${status.tone}"><i></i>${status.word}</span>`;
-    el("pv-state").title = status.why || "";
-    return;
-  }
+  if (work) { renderWorkView(work, item, coord, lead); return; }
   refreshPRDetail();
-  const listed = prByNumber(PRVIEW);
   const pr = viewPull(PRVIEW);
   const detail = viewDetail(PRVIEW);
   el("pv-num").textContent = `#${PRVIEW}`;
-  el("pv-num").classList.add("ref");
-  // A pull request is not the board's to delete.
-  if (el("pv-remove")) el("pv-remove").hidden = true;
   // A pull request the board has not read links by the configured repo, and
   // a board with no repo draws no link.
   const repo = ((STATE && STATE.project) || {}).repo;
   const gh = pr ? safeHref(pr.url) : repo ? safeHref(`https://github.com/${repo}/pull/${PRVIEW}`) : "";
   el("pv-gh").hidden = !gh;
   el("pv-gh").href = gh || "#";
-  const trunk = ((STATE && STATE.project) || {}).trunk || "trunk";
-  const behind = pr && pr.behind_trunk != null ? `${pr.behind_trunk} behind ${trunk}` : "";
-  const gone = pr && pr.state && pr.state !== "OPEN";
-  let state;
-  if (!pr) state = viewPending() ? "asking GitHub for this pull request" : "this pull request is not in the board's current read";
-  else if (!gone) state = [verdictWord(pr), behind].filter(Boolean).join(" · ");
-  else if (!listed) state = pr.state.toLowerCase();
-  else state = pr.state === "MERGED" ? "merged, the card stays until you remove it"
-    : "closed, the card leaves once its sessions are idle for 10 minutes";
+  const unread = pr ? "" : viewPending() ? "asking GitHub for this pull request" : "this pull request is not in the board's current read";
 
   // Built once per pull request, then only the text is updated. Rebuilding would
   // destroy the terminal mounted inside.
   if (PRVIEW_BUILT !== PRVIEW) {
-    el("pv-meta").innerHTML = `
-      <span id="pv-pill"></span>
-      <span id="pv-branch"></span>
-      <span id="pv-state"></span>
-      <span id="pv-conflict"></span>`;
-    el("pv-extra").innerHTML = `
-      <div id="pv-checks"></div>
-      <span id="pv-heads"></span>`;
-    // These act on the card rather than the session, so they stay in the bar on every tab.
-    el("pv-acts").innerHTML = `
-      <button class="rbtn" id="pv-hand" data-pr-hand="${PRVIEW}" hidden></button>
-      <span id="pv-stage" hidden></span>
-      <button class="rbtn pvtrash" aria-label="Remove pull request from board" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
-        title="Remove this pull request from the board and end its sessions">${BIN_GLYPH}</button>
-      <button class="rbtn" id="pv-park" data-pr-park="${PRVIEW}" hidden
-        title="Close this pull request's sessions and free their memory. Opening the pull request again resumes each conversation where it stopped.">Park</button>`;
     PR_TAB = "session";
     PR_COMMIT_COUNT = null;
+    PAST_OPEN = false;
+    el("pv-extra").innerHTML = "";
     const tabs = el("pv-tabs");
     tabs.hidden = false;
     tabs.innerHTML = PR_TABS.map(([id, label, icon]) =>
-      `<button class="pvtab" role="tab" data-pv-tab="${id}" aria-selected="${id === PR_TAB}">${pvIcon(icon)}${label}`
+      `<button class="pvtab" role="tab" data-pv-tab="${id}" aria-selected="${id === PR_TAB}"><span id="pv-icon-${id}">${pvIcon(icon)}</span>${label}`
       + `<span class="pvcount" id="pv-count-${id}"></span></button>`).join("")
-      + `<span class="pvtabstat" id="pv-diff"></span>`;
+      + `<span class="pvtabstat"><span id="pv-diff"></span>
+        <span class="pvsession" id="pv-tab-session">${SESSION_SWITCH}
+        <span class="pvagent" id="pv-agent" hidden>Agent view
+          <button class="pvq" data-pv-agent="claude">Claude</button>
+          <button class="pvq" data-pv-agent="codex">Codex</button></span></span></span>`;
     tabs.querySelectorAll("[data-pv-tab]").forEach(b => { b.onclick = () => showPRTab(b.dataset.pvTab); });
     el("prviewbody").innerHTML = `
       <div class="rmain">
@@ -2256,28 +2207,8 @@ function renderPRView() {
           <div class="prdesc" id="pv-past" hidden></div>
         </div>
         <div class="rlogwrap term" data-pv-pane="session">
-          <header>
-            <span class="chip mono" id="pv-live"></span>
-            <span class="pvseg">${prActions().filter(a => !a.run).map(a => prActionButton(a, pr)).join("")}</span>
-            <span class="sp"></span>
-            <span class="pvseg">
-              <select class="rbtn" id="pv-device" title="Which device to run this PR on"></select>
-              <button class="rbtn" id="pv-devrun" data-pv-devrun>Run</button>
-              <button class="rbtn" id="pv-gate" data-pv-gate>Run gate</button>
-            </span>
-            ${prActions().filter(a => a.run).map(a => prActionButton(a, pr)).join("")}
-            <button class="rbtn" id="pv-merge" data-pv-merge>Merge</button>
-            <span class="pvagent" id="pv-agent" hidden>Agent view
-              <button class="rbtn" data-pv-agent="claude">Claude</button>
-              <button class="rbtn" data-pv-agent="codex">Codex</button></span>
-            <span class="pvquiet">
-              <button class="rbtn tiny" id="pv-backlog-toggle"></button>
-              <button class="rbtn tiny" id="pv-past-toggle" hidden></button>
-            </span>
-          </header>
-          <!-- What the running app says it is costing, under the controls that
-               started it. Hidden until a run on this pull request reports any,
-               so a pull request nobody has run carries no empty chart. -->
+          <!-- What the running app says it is costing. Hidden until a run on this pull
+               request reports any, so a pull request nobody has run carries no empty chart. -->
           <div id="pv-vitals" class="vitals" hidden></div>
           <div id="pv-term" class="pvterm"></div>
         </div>
@@ -2290,28 +2221,15 @@ function renderPRView() {
     resetCommits();
     resetFilesUI(String(PRVIEW));
     // Wired here because this runs once per pull request.
-    // The strip and the commit chip open their tabs.
-    el("pv-checks").onclick = ev => { ev.stopPropagation(); showPRTab("checks"); };
-    el("pv-heads").onclick = () => showPRTab("commits");
     wireFilesPane(el("pv-files"));
     wireCommitsPane(el("pv-commits"));
     wireBacklog();
-    const pastToggle = el("pv-past-toggle");
-    const past = el("pv-past");
-    if (pastToggle && past) {
-      past.hidden = true;
-      pastToggle.onclick = () => { past.hidden = !past.hidden; renderPastSessions(); };
-    }
   }
-  el("pv-pill").innerHTML = pr ? refChip(pullState(pr)) : "";
-  el("pv-branch").textContent = pr
-    ? `${pr.branch || ""}${pr.base ? "  →  " + pr.base : ""}`
-    : "";
+  issueWrite(el("pv-pill"), pr ? refChip(pullState(pr)) : "");
   el("pv-title").textContent = pr ? pr.title : "";
-  setPRState(detail?.error || state);
-  // Written on every poll, since a branch can start conflicting while it is open.
-  if (el("pv-conflict")) el("pv-conflict").innerHTML = gone ? "" : conflictChip(pr);
-  if (el("pv-diff")) el("pv-diff").innerHTML = gone ? "" : diffStat(pr) + diffBlocks(pr);
+  el("pv-title").title = pr ? pr.title : "";
+  setPRState(detail?.error || unread);
+  if (el("pv-diff")) el("pv-diff").innerHTML = pr && !finishedPull(pr) ? diffStat(pr) + diffBlocks(pr) : "";
   // Only the labels and stack, since a full redraw would take the caret out of a comment being typed.
   const drawnAt = el("pv-conv").dataset.pulls;
   if (drawnAt && drawnAt !== pullSideKey(pr)) drawPullSide(String(PRVIEW));
@@ -2321,108 +2239,14 @@ function renderPRView() {
   labelBacklogToggle();
   renderPastSessions();
   renderVitals();
-  renderHeads(pr);
   refreshCommits(pr);
   refreshConversation(String(PRVIEW), pr);
   refreshPRFiles(pr);
   renderPRFiles();
-  // Withheld while a session still prints, like the card's own exit: Remove ends
-  // every session, and a merge run keeps working after the merge.
-  if (el("pv-park")) el("pv-park").hidden = !listed && !PRVIEW_LIVE.length;
-  const pvDismiss = el("pv-dismiss");
-  if (pvDismiss) pvDismiss.hidden = !listed || !gone || exitWithheld(PRVIEW);
-  // A button with no configured command is not drawn. Converge also needs the
-  // branch's worktree, so it is withheld without one. Rebase changes the
-  // branch, so a finished pull request has none.
-  // A configured button with `when` shows only while the pull request is open in that state.
-  for (const a of prActions()) {
-    const b = el(`pv-act-${a.id}`);
-    if (b && a.custom) b.hidden = !listed || !buttonFits(a, pr);
-    else if (b && a.id !== "open")
-      b.hidden = !listed || !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree))
-        || (gone && a.id === "rebase");
-  }
   if (el("pv-agent")) el("pv-agent").hidden = !FIXTURE;
   labelViewSwitch();
-  if (el("pv-device")) el("pv-device").hidden = !listed || !feature("app_run");
-  if (el("pv-devrun")) el("pv-devrun").hidden = !listed || !feature("app_run");
-  if (el("pv-gate")) {
-    el("pv-gate").hidden = !listed || !!gone || !feature("gate");
-    el("pv-gate").title = feature("gate") ? `Runs ${STATE.project.gate_run} in the branch's worktree` : "";
-  }
-  if (el("pv-editor")) {
-    const editor = boardEditor();
-    el("pv-editor").hidden = !editor || !listed;
-    el("pv-editor").textContent = editor ? `Open in ${editor.label}` : "";
-    el("pv-editor").title = !pr ? ""
-      : pr.worktree ? `Opens ${pr.worktree} to read its code`
-      : "Checks the branch out into a new worktree, then opens it";
-  }
-  const pvSel = el("pv-device");
-  if (pvSel) {
-    const groups = new Map();
-    for (const pl of deviceLanes()) {
-      const name = runLabel(pl);
-      groups.set(name, (groups.get(name) || "") + deviceOptions(pl, false));
-    }
-    const grouped = [...groups].map(([name, opts]) =>
-      opts ? `<optgroup label="${esc(name)}">${opts}</optgroup>` : "").join("");
-    if (pvSel.dataset.built !== grouped) {
-      const keep = pvSel.value;
-      pvSel.innerHTML = grouped;
-      pvSel.dataset.built = grouped;
-      if (keep) pvSel.value = keep;
-    }
-    // Each pull request opens on the target its labels point at, which can arrive
-    // after the view. The reader's own pick holds until another pull request opens.
-    const offered = id => [...pvSel.options].some(o => o.value === id);
-    if (pvSel.dataset.pr !== String(PRVIEW)) {
-      pvSel.dataset.pr = String(PRVIEW);
-      pvSel.dataset.picked = "";
-    }
-    if (!pvSel.dataset.picked || !offered(pvSel.value)) {
-      const want = defaultRunTarget(pr && pr.labels);
-      if (offered(want)) pvSel.value = want;
-    }
-  }
-  paintPRViewRun();
-  const handB = el("pv-hand");
-  if (handB) {
-    handB.hidden = !canHand(pr);
-    const { label, hint } = handWords({ number: PRVIEW });
-    handB.textContent = label;
-    handB.title = hint;
-  }
-  const stageB = el("pv-stage");
-  if (stageB) {
-    const button = listed ? stageButton(listed, "rbtn") : "";
-    stageB.hidden = !button;
-    issueWrite(stageB, button);
-  }
-  const mergeB = el("pv-merge");
-  if (mergeB) {
-    mergeB.hidden = !listed || !!gone || !feature("merge");
-    mergeB.title = feature("merge") ? `Types ${actionCommand("merge", pr)}` : "";
-  }
-  const live = el("pv-live");
-  if (live) {
-    const d = wfDisplay(PRVIEW);
-    // "open", not "running": this lists sessions that exist. The workflow label
-    // says whether work is in flight.
-    const bits = [PRVIEW_LIVE.length ? `${PRVIEW_LIVE.join(" + ")} open` : "no session"];
-    if (d) bits.push(d.label);
-    const shown = openSessionKind(PRVIEW);
-    const kinds = PRVIEW_LIVE.map(k =>
-      `<span class="pvkind${k === shown ? " on" : ""}" data-view-kind="${esc(k)}">${esc(k)}</span>`);
-    live.innerHTML = (kinds.length ? `${kinds.join(" + ")} open` : "no session")
-      + (d ? ` · ${esc(d.label)}` : "");
-    // The label is what truncates on a tight row, so the title carries it in full.
-    live.title = bits.join(" · ");
-    live.style.color = d ? `var(--${d.tone})` : PRVIEW_LIVE.length ? "var(--ok)" : "var(--faint)";
-  }
-  // Last, so a render that happens while an action is in flight re-disables the
-  // buttons it just rebuilt.
-  applyPrActionBusy();
+  // Last, so a render that happens while an action is in flight disables the buttons it draws.
+  drawViewButtons();
 }
 
 // One session action at a time per pull request: a second press mid-launch would
@@ -2433,24 +2257,6 @@ const prActionRunning = pr => [...PR_ACTION_BUSY].some(k => k.startsWith(`${pr}:
 /* Actions a refusal offered to let through, keyed "<pr>:<action>". The next
    press carries `force`, anything else clears it. */
 const PR_ACTION_ARMED = new Set();
-
-// Derived from the set on every render, since the view rebuilds its buttons
-// while an action is in flight.
-function applyPrActionBusy() {
-  const busy = prActionRunning(PRVIEW);
-  document.querySelectorAll("[data-pv-act]").forEach(b => {
-    b.disabled = busy;
-    const armed = PR_ACTION_ARMED.has(`${PRVIEW}:${b.dataset.pvAct}`);
-    const spec = prActions().find(a => a.id === b.dataset.pvAct);
-    b.classList.toggle("armed", armed);
-    if (spec) {
-      b.textContent = armed ? `${spec.label} anyway?` : spec.label;
-      b.title = armed
-        ? "Press again to go ahead anyway"
-        : prActionHint(spec, viewPull(PRVIEW));
-    }
-  });
-}
 
 /* The kind of session the PR view has attached, or "". Read off the terminal,
    so it cannot disagree with the screen. */
@@ -2475,7 +2281,7 @@ async function prAction(action, cid, front = true, picks = {}) {
     return false;
   }
   PR_ACTION_BUSY.add(key);
-  applyPrActionBusy();
+  drawViewButtons();
   toast(`${action} on #${pr}…`);
   try {
     const res = await fetch(`${API}session`, {
@@ -2505,8 +2311,7 @@ async function prAction(action, cid, front = true, picks = {}) {
     // so never mount this session under it.
     if (PRVIEW !== pr) return !!ok;
     if (ok) PRVIEW_LIVE_AT = performance.now();
-    // Review replaces its session, so the terminal has to follow it to the new
-    // one rather than stay pointed at a session that no longer exists.
+    // Converge can replace its session, so the terminal follows it to the new one.
     // The reader may have changed tabs while it launched, so bring the session's tab
     // forward or the new session would wait for input unseen.
     if (ok && body.session) {
@@ -2531,6 +2336,6 @@ async function prAction(action, cid, front = true, picks = {}) {
   } finally {
     // Released in `finally`, so a failed request re-enables the buttons.
     PR_ACTION_BUSY.delete(key);
-    applyPrActionBusy();
+    drawViewButtons();
   }
 }

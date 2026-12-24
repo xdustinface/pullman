@@ -973,6 +973,7 @@ async function todoAction(kind, id, confirmed = null) {
       return;
     }
     if (res.ok) noteSessionView(body.session, body);
+    if (res.ok && body.ok && kind === "park") closeCards([id]);
     const undo = body.removed ? () => todoAction("restore", body.removed) : null;
     // A start from the sheet offers the way in rather than taking the reader there.
     const started = res.ok && body.session && kind === "addstart";
@@ -1202,6 +1203,10 @@ async function confirmDismissPR(number) {
   if (pick) dismissPR(key, pick === "both" ? leaving.map(t => t.id) : []);
 }
 
+/* Closes the view of a task card in `ids` when it is the open one, since its session ended. */
+const closeCards = ids =>
+  ((STATE && STATE.todos) || []).filter(t => ids.includes(t.id)).forEach(t => closeView(`work=${t.session}`));
+
 /* `work` holds the ids of task cards whose sessions end with this one. */
 function dismissPR(number, work = []) {
   const key = String(number);
@@ -1213,7 +1218,7 @@ function dismissPR(number, work = []) {
     work,
   });
   work.forEach(id => ENDING_WORK.set(id, null));
-  ((STATE && STATE.todos) || []).filter(t => work.includes(t.id)).forEach(t => closeView(`work=${t.session}`));
+  closeCards(work);
   closeView(`pr=${key}`);
   render();
   const gone = !work.length ? "" : work.length === 1 ? " and its session" : " and its sessions";

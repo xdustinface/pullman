@@ -198,8 +198,8 @@ check_noise_seconds = 5.0
 # ---------------------------------------------------------------------------
 # A gate run records itself as a JSON artifact under `dir` in the worktree. The
 # board calls a worktree gated once every label has a green artifact for its
-# exact tree. Without `run` the PR view draws no Run gate button, and the board
-# still reads the artifacts a gate run elsewhere left.
+# exact tree. Without `run` the PR view offers no gate run, and the board still
+# reads the artifacts a gate run elsewhere left.
 # [gate]
 # The command Run gate starts in the PR's worktree, in a login shell.
 # run = "make test"
@@ -226,8 +226,8 @@ check_noise_seconds = 5.0
 # ---------------------------------------------------------------------------
 # What the PR view's buttons type into the PR's agent session.
 # ---------------------------------------------------------------------------
-# A button with no command is not drawn, so with no section the PR view offers
-# only the plain session button. `{pr}` is the pull request's number, `{base}` the
+# A button with no command is not drawn, so with no section the PR view only
+# starts a plain session. `{pr}` is the pull request's number, `{base}` the
 # branch it targets and `{branch}` its own branch. A preset fills all three, and
 # a key set beside it replaces that one. An empty string removes it. The
 # `pullman` preset types the skills of Pullman's Claude Code plugin, so install
@@ -241,23 +241,22 @@ check_noise_seconds = 5.0
 # rebase   = "/pullman:rebase {base}"
 # merge    = "/pullman:merge {pr}"
 #
-# Buttons of your own, drawn after Rebase. Each press starts a fresh session of
-# the button's own (`<name>-pr-<n>-<id>`) in the main checkout and types the
-# command into it. `id` is 1 to 12 lowercase letters and names that session.
-# `hint` is optional and shows on hover.
+# Buttons of your own, in the PR view's side panel. Each press starts a fresh
+# session of the button's own (`<name>-pr-<n>-<id>`) in the main checkout and
+# types the command into it. `id` is 1 to 12 lowercase letters and names that
+# session. `hint` is optional and shows on hover.
 # [[actions.buttons]]
 # id      = "audit"
 # label   = "PR Audit"
 # command = "/pr-audit {pr}"
 # hint    = "Read-only audit: mixed concerns and test quality"
 #
-# A button with `run` instead of `command` sits beside Merge and opens no
-# session: the board runs the shell command itself in the main checkout and says
-# whether it worked. It may also name `{head}`, the head commit, and `gh` acts
-# on [github] repo. `when` draws it only on a "draft" or a "ready" pull request,
-# or on your own while a step that names it is "waiting" on its author.
-# `confirm` asks first. Write each field bare or in double quotes, never in
-# single quotes.
+# A button with `run` instead of `command` opens no session: the board runs the
+# shell command itself in the main checkout and says whether it worked. It may
+# also name `{head}`, the head commit, and `gh` acts on [github] repo. `when`
+# draws it only on a "draft" or a "ready" pull request, or on your own while a
+# step that names it is "waiting" on its author. `confirm` asks first. Write
+# each field bare or in double quotes, never in single quotes.
 # [[actions.buttons]]
 # id      = "selfreview"
 # label   = "Ready + self-reviewed"
@@ -554,8 +553,8 @@ check_noise_seconds = 5.0
 # ---------------------------------------------------------------------------
 # One lane per thing that can run at once, each with its own status, history
 # and log, written by the runner into `dir`. Only the lanes listed here are
-# drawn and only their devices are read. Leave the section out and the runner,
-# the Run button and the device picker are not drawn.
+# drawn and only their devices are read. Leave the section out and neither the
+# runner nor the Run button is drawn.
 #
 # The runner is started with `--platform <platform>`, `--pr <n>` or `--ref
 # <ref>`, and `--device <id>` when a device was picked, with PULLMAN_RUN_LANE,

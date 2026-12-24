@@ -818,6 +818,8 @@ function showRows(parts, shows, attr) {
     + `<span class="tick">${shows(part) ? "✓" : ""}</span><span>${esc(name)}</span></button>`).join("");
 }
 
+const PARK_TASK_HINT = "Close this session and free its memory. The card stays and opening it resumes the conversation.";
+
 function workMenuHTML() {
   if (WORK_MENU === "show") return showRows(WORK_PARTS, workShows, "data-work-show");
   if (WORK_MENU === "queue") {
@@ -827,7 +829,7 @@ function workMenuHTML() {
   const t = ((STATE && STATE.todos) || []).find(c => c.id === WORK_MENU);
   if (!t) return "";
   const park = t.running && !t.session_unknown ? `<button role="menuitem" data-todo="park" data-id="${esc(t.id)}"`
-    + ` title="Close this session and free its memory. The card stays and opening it resumes the conversation.">`
+    + ` title="${PARK_TASK_HINT}">`
     + `Park<span class="hint">frees its memory</span></button><hr>` : "";
   return park + [["pin", t.pinned ? "Unpin" : "Pin to the top"], ["rename", "Name…"], ["edit", "Edit the prompt…"],
     canAskWhatsLeft(t) && ["whatsleft", "What's left?"], canMoveCard(t) && ["move", "Move to repo…"], ["remove", "Remove"]].filter(Boolean)

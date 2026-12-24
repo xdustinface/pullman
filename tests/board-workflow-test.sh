@@ -1225,6 +1225,21 @@ try:
     server.BoardHandler._open_editor(handler, {'pr': '1611'})
 except server.ActionError as exc:
     print('nobranch', exc)
+
+# A task has no pull request, so its card names the worktree
+opened.clear()
+tasks = Board([], [{'branch': 'feat/theirs', 'path': '/tmp/theirs'}, {'branch': 'feat/task', 'path': '/tmp/task'}], Gh(None))
+tasks.work_cards = lambda: [{'id': 'card'}, {'id': 'other'}]
+handler.server.board = tasks
+handler._work_worktree = lambda *a: server.BoardHandler._work_worktree(handler, *a)
+server.labels.work_branch = lambda card: {'card': 'feat/task'}.get(card['id'], '')
+server.BoardHandler._open_editor(handler, {'work': 'card'})
+print('task', opened)
+for card in ('other', 'gone'):
+    try:
+        server.BoardHandler._open_editor(handler, {'work': card})
+    except server.ActionError as exc:
+        print(card, int(exc.status), exc)
 " 2>&1)
 echo "$out" | contains "^open /tmp/from-open-list 0" \
 	&& pass "an open pull request still resolves from the open list, with no GitHub call" \
@@ -1262,6 +1277,13 @@ echo "$out" | contains -xF "reused [] ['/tmp']" \
 echo "$out" | contains -xF "nobranch #1611 has no branch the board can check out" \
 	&& pass "a pull request with no known branch is refused with a reason" \
 	|| fail "open-in no branch: $out"
+echo "$out" | contains -xF "task ['/tmp/task']" \
+	&& pass "Open in on a task opens the worktree of the branch it works on" \
+	|| fail "open-in task: $out"
+echo "$out" | contains -xF "other 409 that task has no worktree to open" \
+	&& echo "$out" | contains -xF "gone 409 that task has no worktree to open" \
+	&& pass "and refuses a task without one, or one that is gone" \
+	|| fail "open-in task without a worktree: $out"
 echo "$out" | contains -xF "session [PosixPath('/tmp/share-take-in')] ['github']" \
 	&& pass "and converge on a pull opened a moment ago gets its worktree, and reads the open list again" \
 	|| fail "session route: $out"

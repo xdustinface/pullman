@@ -490,7 +490,6 @@ have node "the PR view cannot be driven" || finish
 out=$(page_js - 2>&1 <<'JS'
 STATE = makeFixture(false);
 for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
-el("pv-device").options = [];
 const pr = { number: 1645, state: "OPEN", title: "Another author", author: "bob", branch: "topic",
   base: "main", labels: ["web"], head_sha: "abc", check_list: [{ name: "lint", state: "passed" }] };
 STATE.review_pulls = [pr];
@@ -530,21 +529,18 @@ const checks = () => el("pv-checks-list").innerHTML;
   details.shift()(json({ pull: { ...pr, title: "Updated", labels: ["new"] } }));
   await settle();
   console.log("found", el("pv-title").textContent, checks().includes("lint"), el("pv-count-checks").textContent,
-    el("pv-labels").innerHTML.includes("new"), el("pv-merge").hidden, !prByNumber("1645"));
-  const rebase = Object.assign(document.createElement("button"), { dataset: { pvAct: "rebase" } });
-  const all = document.querySelectorAll;
-  document.querySelectorAll = sel => sel === "[data-pv-act]" ? [rebase] : all(sel);
-  applyPrActionBusy();
-  document.querySelectorAll = all;
+    el("pv-labels").innerHTML.includes("new"), el("pv-acts").innerHTML === "", !prByNumber("1645"));
+  const rebase = actionWords("rebase", viewPull(PRVIEW));
   const finding = { id: 1, file: "src/a.rs", state: "open", title: "x", why: "y" };
   agentOpen = () => true;
   console.log("fields", rebase.title.includes("Types /rebase main") && !rebase.title.includes("{base}"),
     flowFindingHTML({ run: "r", status: "done" }, finding).includes("Show in Files changed"));
-  console.log("card actions", el("pv-park").hidden, el("pv-editor").hidden, el("pv-dismiss").hidden);
+  const side = id => el("pv-facts").innerHTML.includes(`id="pv-${id}"`);
+  console.log("card actions", !side("park"), !side("editor"), !side("dismiss"));
   // The stand-in page draws the start card in use, which holds a new session back.
   el("start-cmd").hidden = true;
   mountTerminal = () => {};
-  const parks = live => { takePRSessions({ 1645: live }, Infinity); return !el("pv-park").hidden; };
+  const parks = live => { takePRSessions({ 1645: live }, Infinity); return side("park"); };
   console.log("park", parks(["review"]), parks([]));
   PRVIEW = "1646";
   renderPRView();

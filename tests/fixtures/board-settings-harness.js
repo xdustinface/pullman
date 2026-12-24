@@ -136,9 +136,11 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   option(1, { isComposing: true });
   option(1, { shiftKey: true });
   el("compose").hidden = false; option(1); el("compose").hidden = true;
-  el("prview").hidden = false; option(1); el("prview").hidden = true;
   keydown(press("1", { metaKey: true }));
-  check("editing, sheets, a PR and repo shortcuts leave the row alone", !clicked.length, clicked);
+  check("editing, sheets and repo shortcuts leave the row alone", !clicked.length, clicked);
+  for (const view of ["prview", "issueview"]) { el(view).hidden = false; option(1); el(view).hidden = true; }
+  check("over an opened pull request or issue the row stays in sight and answers its keys", clicked.join() === "queue,queue", clicked);
+  clicked.length = 0;
   STATE.settings.keys = { repo1: "alt+1" };
   option(1);
   check("an existing repo shortcut keeps its keys", !clicked.length, clicked);

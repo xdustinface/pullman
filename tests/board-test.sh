@@ -3915,6 +3915,10 @@ eq("iPhone|", tab("ios-device"), "a label no other lane shares carries no tag");
 eq("unknown", runLabel("unknown"), "a lane the board does not name is called by its id");
 eq("Only stdout arrives from the phone.", emptyAppLogNote("ios-device"), "an empty app log says what the lane's config says");
 eq("The app has not written anything yet.", emptyAppLogNote("mac"), "and the plain fact where it says nothing");
+DEVICES = { mac: [{ id: "a", name: "A" }], "other-mac": [{ id: "b", name: "B" }], "ios-sim": [{ id: "c", name: "C" }] };
+PRVIEW = "7";
+eq("Mac Simulator", [...runMenuHTML().matchAll(/class="ipop-h">([^<]+)/g)].map(m => m[1]).join(" "),
+  "lanes sharing a label share one group in the menu beside a pull request's Run");
 process.exit(fails ? 1 : 0);
 JS
     ); then
@@ -3932,9 +3936,6 @@ grep -q '^#runner > \.runnerbar > \* { flex-shrink: 0; white-space: nowrap; }' "
 grep -q 'devSel.hidden = (DEVICES\[run.platform\] || \[\]).length <= 1;' "$PAGE" &&
     pass "a lane offering one device or none draws no picker, since there is no choice to make" ||
     fail "a lane with a single target offers a device picker for it"
-grep -q 'groups.set(name, (groups.get(name) || "") + deviceOptions(pl, false));' "$PAGE" &&
-    pass "lanes sharing a label share one group in the pull request view's picker" ||
-    fail "the pull request view's picker draws a heading per lane, so 'Mac' appears twice"
 
 section "a pull request opens on the device its labels point at"
 
@@ -4006,10 +4007,6 @@ JS
         fail "default target: $(echo "$OUT" | grep -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
 fi
-grep -q 'ev.target.dataset.picked = "1";' "$PAGE" &&
-    grep -q 'if (!pvSel.dataset.picked || !offered(pvSel.value)) {' "$PAGE" &&
-    pass "a pick of the reader's own holds over the default until another pull request opens" ||
-    fail "the PR view's default overrides a device the reader picked"
 out=$(PYTHONPATH="$BOARD" python3 -c "
 from pullman import config
 from pathlib import Path
@@ -4504,21 +4501,35 @@ else
   setTimeout = realTimeout;
   fetch = realFetch;
 
-  // The button in the pull request view.
-  const button = el("pv-devrun"), picker = el("pv-device");
-  const shows = () => button.textContent + (button.classList.contains("stop") ? " (stop)" : "");
-  const draw = runs => { STATE = board(runs); paintPRViewRun(); return shows(); };
+  // The button in the pull request view. It runs on the first device until the reader picks another.
+  feature = () => true;
+  const shows = () => {
+    const html = runSplit(viewPull(155));
+    return />(Run|Stop)</.exec(html)[1] + (html.includes('class="pvsplit stop"') ? " (stop)" : "");
+  };
+  const draw = runs => { STATE = board(runs); return shows(); };
+  DEVICES = { board: [{ id: "board", name: "This board" }], phone: [{ id: "pixel", name: "Pixel" }] };
+  prByNumber = () => ({ number: 155 });
   PRVIEW = 155;
-  picker.value = "board";
   eq("Run", draw([run({ pr: "155", phase: "closed", since: 50 })]), "a finished run of the pull request leaves the button as Run");
   eq("Run", draw([run({ pr: "156", phase: "running", live: true, since: 50 })]), "and so does a live run of another pull request");
   eq("Stop (stop)", draw([run({ pr: "155", phase: "running", step: "the board runs #155", live: true, since: 50 })]),
      "a live run of the pull request turns the button into Stop");
-  eq("the board runs #155. Stops the run on This board", button.title, "which says what is running where");
-  picker.value = "pixel";
-  paintPRViewRun();
-  eq("Run", shows(), "a device picked on another lane offers a run there instead");
-  eq("", button.title, "with nothing left over from the stop");
+  eq(true, runSplit(viewPull(155)).includes('title="the board runs #155. Stops the run on This board"'), "which says what is running where");
+  posted.length = 0;
+  pickRun("board");
+  eq("", posted.join(), "picking the device it already runs on starts nothing");
+  pickRun("pixel");
+  await new Promise(done => setTimeout(done, 0));
+  eq('/api/run {"platform":"phone","pr":"155","device":"pixel"}', posted.join(), "a device picked on another lane starts a run there");
+  eq("Run", shows(), "and the button is about that device from then on");
+  eq(true, runMenuHTML().includes('aria-checked="true" data-run-on="pixel"'), "with the menu marking it");
+  PRVIEW = 156;
+  eq("board", runTarget(null).id, "another pull request starts on its own default");
+  PRVIEW = 155;
+  DEVICES.phone = [];
+  eq("board", runTarget(null).id, "as does this one once the picked device is gone");
+  DEVICES.phone = [{ id: "pixel", name: "Pixel" }];
 
   globalThis.Element = class {};
   const target = { closest: sel => (sel === "[data-pv-devrun]" ? target : null) };
@@ -4526,7 +4537,7 @@ else
     (document.listeners.click || []).forEach(fn => fn({ target, stopPropagation() {} }));
     await new Promise(done => setTimeout(done, 0));
   };
-  picker.value = "board";
+  RUN_PICK = { pr: "", id: "" };
   posted.length = 0;
   await click();
   eq('/api/run/stop {"platform":"board"}', posted.join(), "a press on Stop stops the run on that lane and starts nothing");
