@@ -717,8 +717,8 @@ console.log("waiting", show(409));
 console.log("draft", show(407));
 console.log("ready", [409, 403].filter(n => STATE.summary.ready.includes(n)).length);
 const own = (n, extra) => { Object.assign(pull(n), extra); return cardSteps(pull(n)).find(s => s.label === "Self-review"); };
-console.log("failed", own(409, { step_checks: { "PR Hygiene": "failed" } }).word);
-console.log("passed", own(409, { step_checks: { "PR Hygiene": "passed" }, labels: [] }).word);
+console.log("failed", own(409, { step_checks: { "Author checklist": "failed" } }).word);
+console.log("passed", own(409, { step_checks: { "Author checklist": "passed" }, labels: [] }).word);
 console.log("unreported", own(409, { step_checks: {} }).word);
 console.log("labelled done", own(407, { labels: ["ready-for-human"] }).run);
 const card = prCard(pull(403));
@@ -815,19 +815,71 @@ expect "moved gates is now [gate] labels, gate_dir is now [gate] dir" \
 OUT=$(py '
 from pullman.providers.worktrees import WorktreeProvider
 art = {"tree_hash": "h", "exit_code": 0, "command": "pre-commit run --hook-stage pre-push", "gate_tier": "fast"}
-def judge(gate, label):
+def judge(gate, label, **more):
     provider = WorktreeProvider(work / "repo", config.WorktreeConfig(), "main", gate)
-    run = provider._judge_label(str(work / "repo"), label, [art], "h", "head")
+    run = provider._judge_label(str(work / "repo"), label, [{**art, **more}], "h", "head")
     return run.verdict, run.tier
 plain = config.GateConfig(labels=("hooks",))
 print("plain", judge(plain, "hooks"))
 pushy = config.GateConfig(labels=("hooks",), push_subset_label="hooks", run="make gate")
 print("push", judge(pushy, "hooks"), WorktreeProvider(work, config.WorktreeConfig(), "main", pushy)._judge_label(str(work), "hooks", [art], "h", "head").detail.endswith("run `make gate`"))
+print("says whole", judge(pushy, "hooks", partial=False), "says partial", judge(plain, "hooks", command="make lint", partial=True), "says neither", judge(pushy, "hooks", partial=None))
+whole, part = {**art, "partial": False, "end_ts": "2026-01-01T10:00:00Z"}, {**art, "partial": True}
+def picked(*arts, gate=plain):
+    return WorktreeProvider(work, config.WorktreeConfig(), "main", gate)._judge_label(str(work), gate.labels[0], list(arts), "h", "head")
+def pick(*arts, gate=plain):
+    return picked(*arts, gate=gate).verdict
+for when in ("09", "11"):
+    timed = {**part, "end_ts": f"2026-01-01T{when}:00:00Z"}
+    print("both at", when, pick(whole, timed), pick(timed, whole))
+    broke = {**timed, "exit_code": 1}
+    print("partial failure at", when, pick(whole, broke), pick(broke, whole))
+rerun = {**whole, "exit_code": 1, "end_ts": "2026-01-01T12:00:00Z"}
+print("rerun", pick(whole, rerun), pick(rerun, whole))
+red, later = {**whole, "exit_code": 1}, {**whole, "end_ts": "2026-01-01T11:00:00Z"}
+for name, more in (("blocked", {"could_not_run": True, "exit_code": 70}), ("superseded", {"outcome": "superseded", "exit_code": 71}), ("skipped", {"skipped": True})):
+    print("then", name, pick(whole, {**later, **more}), pick(red, {**later, **more}))
+    after = picked(red, {**later, **more, "reason": "the disk was full"})
+    print("after", name, "|", after.detail)
+    print("since", name, "|", after.since)
+print("none settles", pick({**whole, "skipped": True}, {**later, "could_not_run": True}))
 tiered = config.GateConfig(labels=("ios",), tiered_labels=("ios",))
+print("then fast", pick({**whole, "gate_tier": "full"}, later, gate=tiered), pick({**red, "gate_tier": "full"}, later, gate=tiered))
+broke, mended = {**part, "exit_code": 1, "end_ts": "2026-01-01T11:00:00Z"}, {**part, "end_ts": "2026-01-01T12:00:00Z"}
+print("partial mended", pick(broke, mended), pick(whole, broke, mended))
+print("partial not mended", pick(broke, {**mended, "command": "make lint"}), pick(broke, {**mended, "skipped": True}))
+print("partial unnamed", pick(whole, {**broke, "command": None}, {**mended, "command": None}))
+print("fast mended", pick({**red, "gate_tier": "fast"}, later, gate=tiered))
 print("tiered", judge(tiered, "ios"))
 ')
 expect "plain ('verified', None)" "without tier or push keys, a passing artifact is a plain pass"
 expect "push ('unverified', None) True" "a push_subset_label artifact from a push vouches for nothing, and the detail names the run command"
+expect "says whole ('verified', None) says partial ('unverified', None) says neither ('unverified', None)" \
+	"an artifact's own partial field decides for any label, and only without one does its command"
+expect "both at 09 verified verified" "a full pass counts beside an earlier partial record, whichever is listed first"
+expect "both at 11 verified verified" "and beside a later one"
+expect "partial failure at 09 verified verified" "a full pass clears an earlier partial failure"
+expect "partial failure at 11 failed failed" "but not a later one, whichever is listed first"
+expect "rerun failed failed" "of two whole records the newest is judged"
+for name in blocked superseded skipped; do
+	expect "then $name verified failed" "a later $name record hides neither a full pass nor a full failure"
+done
+expect "after blocked | the \`hooks\` gate exited 1. Since then, the \`hooks\` gate could not run: the disk was full. This is not a verdict on the branch, so run it again" \
+	"a later blocked record adds its reason after the older result"
+expect "after superseded | the \`hooks\` gate exited 1. Since then, the \`hooks\` gate was replaced by a newer run: the disk was full. This is not a verdict on the branch" \
+	"and so does a later superseded one"
+expect "after skipped | the \`hooks\` gate exited 1" "but a later skipped one adds nothing"
+expect "since blocked | the \`hooks\` gate could not run: the disk was full. This is not a verdict on the branch, so run it again" \
+	"the later blocked reason is also kept on its own"
+expect "since superseded | the \`hooks\` gate was replaced by a newer run: the disk was full. This is not a verdict on the branch" \
+	"and so is the superseded one"
+expect "since skipped | None" "and a later skipped one leaves none"
+expect "none settles blocked" "when no record settles the matter, the newest is reported"
+expect "then fast verified failed" "a later fast pass that is not enough leaves the full result standing"
+expect "partial mended unverified verified" "a later pass of the same partial run clears its failure, so an older full pass counts again"
+expect "partial not mended failed failed" "but a partial pass of another command does not, nor one with nothing in scope"
+expect "partial unnamed failed" "nor one that names no command, even when the failure names none either"
+expect "fast mended unverified" "a later fast pass clears an earlier fast failure"
 expect "tiered ('unverified', 'fast')" "a fast pass on a tiered label with no tier script is not taken as enough"
 
 section "[claude]: how sessions launch, and the prompts switch"
@@ -1411,7 +1463,7 @@ print("enabled lines", len(re.findall(r"(?m)^#? *enabled *= *true", text)))
 ')
 expect "as shipped accounts check_verdicts github" "as shipped, the example turns on the merge queue, judged by its checks, and nothing else but the accounts every board has"
 expect "uncommented ['check_verdicts'] artifacts" "and every commented section in it is valid config that turns its feature on, the one verdict source it names among them"
-expect "held out ['PR Hygiene']" "and its step kept out of the verdict is valid config under the checks verdict"
+expect "held out ['Author checklist']" "and its step kept out of the verdict is valid config under the checks verdict"
 expect "enabled lines 0" "it never needs enabled = true, since a section turns its feature on"
 
 section "the full config's block offers the buttons, commands and verdicts"
@@ -2080,7 +2132,7 @@ showDeck("queue");
 show("queue");
 showDeck("review");
 show("review");
-console.log("why", el("review-list").innerHTML.includes("<b>alice</b> · approved by manki-review, self-reviewed"),
+console.log("why", el("review-list").innerHTML.includes("<b>alice</b> · approved by kestrel-review, self-reviewed"),
   JSON.stringify(el("review-sum").textContent));
 el("rq").value = "address";
 renderReviewTab();

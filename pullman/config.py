@@ -228,8 +228,8 @@ class GateConfig:
 
     The rest are off when unset. A label in `tiered_labels` may pass on a fast tier, which
     counts only when `tier_script` says the diff asks no more. A push-recorded artifact under
-    `push_subset_label` vouches only for the push hooks. A run exiting `blocked_exit` tested
-    nothing and one exiting `superseded_exit` stood down for a newer revision: neither is a red.
+    `push_subset_label` covers only part of the gate. A run exiting `blocked_exit` tested
+    nothing and one exiting `superseded_exit` was replaced by a newer run: neither is a red.
     """
 
     run: str | None = None
@@ -551,10 +551,14 @@ class ConvergeConfig:
 
     `ready` holds the fix commits locally until the verdict is READY and the gate passed, for a
     repo whose push hooks are too slow to run after every fix.
+
+    `territories` names the top-level directories that hold one deliverable per subdirectory.
+    Converge asks before a fix reaches one the branch does not cover.
     """
 
     push: str = "each-fix"
     model: str | None = None
+    territories: tuple[str, ...] = ()
 
 
 PROMPTS_OFF_MODE = "bypassPermissions"
@@ -1450,7 +1454,11 @@ def _converge(table: object, source: Path | None) -> ConvergeConfig:
     model = settings.work_model(table.get("model"))
     if "model" in table and not model:
         raise ConfigError(f"{source or '<config>'} [converge] model is unknown")
-    return ConvergeConfig(push=push, model=model)
+    where = f"{source or '<config>'} [converge] territories"
+    territories = _strings(table.get("territories", []), where)
+    if any("/" in name for name in territories):
+        raise ConfigError(f"{where} must be top-level directory names, with no slash")
+    return ConvergeConfig(push=push, model=model, territories=territories)
 
 
 def _github(

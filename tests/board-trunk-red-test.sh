@@ -251,6 +251,8 @@ run = stamp(pending=["claimed as ios-a, hooks-ktlint: ios: DEV-RED, exit 73"])
 print("pending", run["trunk_red_claims"])
 run = stamp(pending=["claimed as ios-a: x"], gate={"devRedClaims": ["android-b"]})
 print("gate", run["trunk_red_claims"])
+run = stamp(gate={"trunkRedClaims": ["ios-c"], "devRedClaims": []})
+print("neutral", run["trunk_red_claims"])
 run = stamp(pending=["claim not named: x"])
 print("unnamed", run["trunk_red_claims"])
 print("held", trunkred.held_by({"pr_run": run}, ["z", "y"]))
@@ -260,6 +262,7 @@ PY
 )
 expect "pending ['ios-a', 'hooks-ktlint']" "the claim ids are read from the stop's pending line"
 expect "gate ['android-b']" "and from the gate's own list when the stamp kept it"
+expect "neutral ['ios-c']" "under either of its names"
 expect "unnamed []" "a stop that named none carries none"
 expect "held ['z', 'y']" "and then waits on every open claim rather than on nothing"
 expect "ready [] False" "a run that did not stop base-broken waits on nothing"

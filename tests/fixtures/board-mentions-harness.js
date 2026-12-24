@@ -380,7 +380,10 @@ fetchWithin = async url => {
   const run = more => ({ converge: { stage: "converge", running: false, stale: false, moved: false, budget: 5, ...more } });
   const stands = (pr, wf) => {
     WFLOW = wf ? { 97: wf } : {};
-    const { tone, word, detail } = prStanding({ ...base, ...pr });
+    const pull = { ...base, ...pr };
+    STATE.pulls.push(pull);
+    const { tone, word, detail } = prStanding(pull);
+    STATE.pulls.pop();
     return [tone, word, detail];
   };
   for (const [name, pr, wf, want] of [
@@ -401,6 +404,8 @@ fetchWithin = async url => {
     ["a gate at work", ungated, { review: "ready", gate: "running" }, ["run", "The gate is running", ""]],
     ["a converge that waits for the trunk", ungated, run({ stop: "base-broken", trunk_red_claims: ["unit"] }),
       ["idle", "Waits for main", "Waiting on main (unit), restarts once it is fixed"]],
+    ["a trunk claim with markup in its name", ungated, run({ stop: "base-broken", trunk_red_claims: ["<b>unit</b>"] }),
+      ["idle", "Waits for main", "Waiting on main (&lt;b&gt;unit&lt;/b&gt;), restarts once it is fixed"]],
     ["a conflict", { mergeable: "CONFLICTING" }, passed, ["bad", "Conflicts with main", "It needs a rebase first."]],
     ["a conflict that stopped converge", { ...ungated, mergeable: "CONFLICTING" }, run({ stop: "base-conflict" }),
       ["bad", "Conflicts with main", "Converge stopped. It needs a rebase first."]],
@@ -431,6 +436,8 @@ fetchWithin = async url => {
     ["approvals GitHub did not answer for", { approvals_error: "Could not read <approvals>" }, null,
       ["warn", "Review: unknown", "Could not read &lt;approvals&gt;"]],
     ["nothing has reviewed it", ungated, null, ["idle", "Not reviewed yet", "No converge has run on it."]],
+    ["a blocked gate with markup in its reason", { verdict: "blocked", gates: [{ verdict: "blocked", detail: "the gate could not run: no <b>lane</b> came free" }] },
+      { gate: "blocked" }, ["idle", "Not reviewed yet", "The gate could not run: no &lt;b&gt;lane&lt;/b&gt; came free"]],
     ["a draft nothing has reviewed", { ...ungated, draft: true }, null, ["idle", "Still a draft", "No converge has run on it."]],
     ["reviewed with no gate yet", ungated, { review: "ready" }, ["idle", "Reviewed, gate not run", "no gate has run"]],
     ["a reviewed draft", { draft: true }, passed, ["idle", "Reviewed, still a draft", ""]],

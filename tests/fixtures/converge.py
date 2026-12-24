@@ -525,13 +525,17 @@ def controls():
             raise CommandFailed("git -C root: fatal: bad revision")
         return b"a\r.py\0b\xff.py\0"
 
-    cfg = SimpleNamespace(github=None, gate=None, converge=SimpleNamespace(push="ready"))
+    cfg = SimpleNamespace(
+        github=None, gate=None, converge=SimpleNamespace(push="ready", territories=("apps",))
+    )
     host = converge.Host(parent, root, "41", make, cfg)
     with patch("pullman.converge.run_bytes", side_effect=fake_git):
         host.launch()
         refused(host, {"base": "origin/main"}, "could not read this PR's base")
         host.launch("main")
-        assert host.arguments({"base": "origin/main"})["branchFiles"] == ["a\r.py", "b\udcff.py"]
+        args = host.arguments({"base": "origin/main"})
+        assert args["branchFiles"] == ["a\r.py", "b\udcff.py"]
+        assert args["territories"] == ["apps"]
         host.launch("nope")
         refused(host, {"base": "origin/nope"}, "git diff failed: git -C root: fatal: bad revision")
         host.launch("release@2")

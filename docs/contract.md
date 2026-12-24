@@ -55,7 +55,7 @@ The file is rewritten whole on every update. Write it atomically (to a temporary
 | `needs_input` | list | Questions the run needs a person to answer, each an object with a `title` or `question` |
 | `pending` | list of strings | Work the run left open |
 | `history` | list of strings | One line per thing the run did |
-| `gate` | object or null | The gate's result: `passed`, `summary`, `failures`, and `devRedClaims`, the ids of the broken-trunk claims it hit |
+| `gate` | object or null | The gate's result: `passed`, `summary`, `failures`, and `trunkRedClaims`, the ids of the broken-trunk claims it hit. `devRedClaims` is the older name for the same list. The board reads it when `trunkRedClaims` is absent or empty, and `pullman stamp` writes both |
 | `commits` | list | Commits the run made |
 | `skipped` | list | Findings the run chose not to act on |
 
@@ -112,7 +112,7 @@ A fresh `READY` or `ADDRESS_FIRST` verdict in a finished record stands in for th
 | `gate-blocked` | The coordinator reports a `READY` run whose gate could not run |
 | `base-broken` | The run stopped because the trunk itself is broken. The header band counts it. With a trunk lead, the board restarts the converge once every claim it waits on is fixed |
 
-A `base-broken` record names the claims it waits on in `gate.devRedClaims`, or in `pending` lines that start `claimed as <id>, <id>:`. A record that names none waits on every open claim.
+A `base-broken` record names the claims it waits on in `gate.trunkRedClaims`, or in `pending` lines that start `claimed as <id>, <id>:`. A record that names none waits on every open claim.
 
 The converge run in the plugin also stops with `base-conflict`, `decision-unapplied`, `fix-failed`, `gate-failed` and `verdict-failed`. The board shows them as written. A stamp from the `planning`, `awaiting-approval`, `implementing` or `pushing` phase, or with `stop = pr-opened`, is not written over a record a converge has filled, so a late stamp from before review cannot erase a verdict.
 
@@ -314,18 +314,18 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
   "trunk_red": {"script": null},
   "review_bot": {
     "repo": "you/rocket",
-    "login": "manki-review",
-    "check": "Manki",
+    "login": "kestrel-review",
+    "check": "Kestrel",
     "also": ["coderabbitai"],
     "ci_skip": [],
-    "request": "/manki review"
+    "request": "/kestrel review"
   },
-  "converge": {"model": null, "push": "each-fix"},
+  "converge": {"model": null, "push": "each-fix", "territories": []},
   "sources": ["/home/you/src/rocket/.pullman.toml"]
 }
 ```
 
-`root` is the main checkout. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. `converge.model` is the Converge model picked in Settings, else the one from `[converge] model`, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`, and null when none is set. Inside a session, `state_dir` and the Settings picks come from the board `PULLMAN_STATE_DIR` names, when it is running for this repo and neither `--config` nor `--state-dir` is given. `converge.push` is `each-fix` or `ready`, from `[converge] push`, and `each-fix` without the table. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
+`root` is the main checkout. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. `converge.model` is the Converge model picked in Settings, else the one from `[converge] model`, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`, and null when none is set. Inside a session, `state_dir` and the Settings picks come from the board `PULLMAN_STATE_DIR` names, when it is running for this repo and neither `--config` nor `--state-dir` is given. `converge.push` is `each-fix` or `ready`, from `[converge] push`, and `each-fix` without the table. `converge.territories` is the list from `[converge] territories`, empty when unset. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
 
 | Exit | Meaning |
 |------|---------|
@@ -446,7 +446,7 @@ The `--result` file is the workflow's result object. Every field is optional:
 | `pending`, `history`, `needsInput`, `commits`, `skipped` | `pending`, `history`, `needs_input`, `commits`, `skipped` |
 | `cycles`, `budget` | `cycle`, `budget` |
 | `gateKind` | `gate_kind`, when it is `ci` or `local` |
-| `gate.passed`, `gate.summary`, `gate.failures`, `gate.devRedClaims` | `gate` |
+| `gate.passed`, `gate.summary`, `gate.failures`, `gate.trunkRedClaims` (or its older name `gate.devRedClaims`) | `gate` |
 
 | Exit | Meaning |
 |------|---------|
@@ -568,12 +568,28 @@ A gate run records itself as one JSON file in `[gate] dir` (default `.gate-runs/
 | `exit_code` | Its exit code. `0` or absent passes |
 | `could_not_run` | True when it never got to test anything |
 | `outcome` | `"superseded"` when a newer run replaced it |
+| `reason` | Why it could not run or was replaced, as one short sentence. The board shows it with those two verdicts |
+| `partial` | True when it covers only part of the gate, false when it covers all of it. Absent, the board takes a passing `push_subset_label` record as partial when its `command` contains `--hook-stage pre-push` |
 | `skipped` | True when it had nothing in scope |
 | `skipped_hooks` | Hooks that matched no file |
 | `gate_tier` | `fast` or `full`, for a tiered label. Absent means `full` |
 | `command` | The command it ran |
 
-For each label in `[gate] labels`, the board looks for a record whose `tree_hash` is the clean worktree's hash. With no record for the label at all, the label is unverified. With records, but none for this tree, it is stale. A matching record is judged in this order: `mutated`, `blocked` (`could_not_run`), `superseded`, `failed` (a non-zero `exit_code`), unverified (a push-stage run of `push_subset_label`), `skipped`, unverified (a fast pass the tier script says is not enough), then `verified`. A worktree with any uncommitted or untracked file is unverified.
+For each label in `[gate] labels`, the board looks for a record whose `tree_hash` is the clean worktree's hash. With no record for the label at all, the label is unverified. With records, but none for this tree, it is stale. When several match this tree, the newest by `end_ts` that settles the matter (`mutated`, `failed` or `verified`) is used, and the newest of all when none does. When the newest of all is `blocked` or `superseded`, its `reason` is shown beside the older result. A newer pass of the same partial or fast run, meaning the same `partial`, `gate_tier` and `command`, clears its older `failed` or `mutated` result, unless that pass was `skipped`. A pass without a `command` clears nothing, so such a failure stays until a full run passes. A matching record is judged in this order: `mutated`, `blocked` (`could_not_run`), `superseded`, `failed` (a non-zero `exit_code`), unverified (`partial`), `skipped`, unverified (a fast pass the tier script says is not enough), then `verified`. A worktree with any uncommitted or untracked file is unverified.
+
+#### The tier script
+
+A gate can have a quick run and a complete one, and record which it was in `gate_tier`. For a label in `[gate] tiered_labels`, a passing `fast` record counts only when `[gate] tier_script` says that is enough for the worktree's changes. The board does not take the record's word for it. A `full` pass always counts, and the script is not asked.
+
+The board runs `bash <tier_script> --dir <worktree>` and gives it 30 seconds. It prints one line per tiered label, with a tab between the fields:
+
+```
+<label>	<fast|full>	<reason>
+```
+
+`fast` means a fast pass is enough. `full` means the label needs the full tier, and the board shows the reason with it. Lines with any other tier are ignored. A label the script leaves out, a non-zero exit or a timeout means the tier is unknown, and then a fast pass is unverified.
+
+The board keeps the answer until the worktree's `HEAD` moves, so it must depend only on what is committed.
 
 ### App runs
 

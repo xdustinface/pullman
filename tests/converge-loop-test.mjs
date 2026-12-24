@@ -406,6 +406,7 @@ console.log('\n7. An identical gate failure twice still stops as not-converging'
 // An iOS-only branch, exactly the shape of the run that produced this guard.
 const IOS_BRANCH = {
   ...BASE_ARGS,
+  territories: ['apps'],
   branchFiles: ['apps/ios/Rocket/Map/PinClusterStyle.swift', 'apps/ios/RocketTests/ClusterTests.swift'],
 }
 
@@ -475,17 +476,20 @@ console.log('\n9. A fix that stays inside the branch does not fire')
   check('asked nothing', (result.needsInput || []).length === 0)
 }
 
-console.log('\n10. No branchFiles disarms the guard, loudly')
-{
+console.log('\n10. No branchFiles, or no territories, disarms the guard, loudly')
+for (const [args, why] of [
+  [{ ...BASE_ARGS, territories: ['apps'] }, /unarmed.*no branchFiles/],
+  [{ ...IOS_BRANCH, territories: undefined }, /unarmed.*passed no territories/],
+]) {
   const { result, logs } = await run({
-    args: BASE_ARGS,
+    args,
     answer: oneFixThenReady(
       fixed({ addressed: ['x'], commits: ['abc'], touchedFiles: ['apps/android/app/src/main/java/X.kt'] })
     ),
   })
   check('did not stop', result.stop === 'ready', 'stop=' + result.stop)
   check('reported no baseline', result.branchTerritories === null, String(result.branchTerritories))
-  check('logged that it was unarmed', logs.some((l) => /guard: unarmed|unarmed/i.test(l)), logs.join(' | '))
+  check('logged that it was unarmed, and why', logs.some((l) => why.test(l)), logs.join(' | '))
   check('the summary says so', /guard unarmed/.test(result.summaryBlock), result.summaryBlock)
 }
 

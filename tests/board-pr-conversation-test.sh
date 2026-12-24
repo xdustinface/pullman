@@ -829,7 +829,7 @@ JS
     expect "event faces $(printf 'pvev-t xs 1, %.0s' 1 2 3 4 5 6 7)pvev-t xs 1" "each one-line event has the avatar of who did it before the name"
     expect "review faces pvev 1, pvev 2" "a review has it beside its line, and the card under it does not repeat it"
     expect "desc true D true" "the description stays the first card, opened by its author"
-    expect "reviewers alice,manki-review,carol true true" "the side column lists who reviewed and who is asked, with where each stands"
+    expect "reviewers alice,kestrel-review,carol true true" "the side column lists who reviewed and who is asked, with where each stands"
     expect "count 10" "and the pill still counts them once the tab is open"
     expect "unfolded 0 true" "Show conversation unfolds a resolved thread"
     expect "merged true" "a merge reads as merged with its commit"

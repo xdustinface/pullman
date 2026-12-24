@@ -6,6 +6,7 @@ costs a call per worktree, so it runs off the request thread.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -22,7 +23,11 @@ from . import prruns, run
 # `git status --porcelain` prefixes an untracked path with this.
 UNTRACKED = "??"
 MEMO_LIMIT = 512
+# The verdicts that say what a gate found on a tree. Any other leaves that open.
+SETTLED = ("mutated", "failed", "verified")
 CLEAN_WORKERS = 8
+# Bounds what a gate's own words can put on a card.
+REASON_MAX = 200
 
 
 class WorktreeProvider:
@@ -237,6 +242,17 @@ class WorktreeProvider:
     def _rerun(self) -> str:
         return f"run `{self.gate.run}`" if self.gate.run else "re-run the gate"
 
+    def _partial(self, label: str, art: dict) -> bool:
+        """Whether the artifact covers only part of the gate.
+
+        An artifact without a `partial` field is judged by its command, since a push hook
+        runs only the `pre-push` stage of what `push_subset_label` stands for.
+        """
+        if isinstance(art.get("partial"), bool):
+            return art["partial"]
+        command = str(art.get("command") or "")
+        return label == self.gate.push_subset_label and "--hook-stage pre-push" in command
+
     def judge(self, tree: dict, clean: dict | None) -> Worktree:
         """Returns a `Worktree` for `tree`, with its tree hash and gate verdict."""
         path = tree["path"]
@@ -331,7 +347,32 @@ class WorktreeProvider:
                 behind_commits=distance,
             )
 
-        art = exact[0]
+        # A newer record that settles nothing, such as a push's partial pass or a blocked
+        # rerun, must not hide an older real result. The one exception is an older failure
+        # of the same partial or fast run, which its newer pass clears.
+        exact.sort(key=lambda c: str(c.get("end_ts") or ""), reverse=True)
+        newest_run = None
+        passed = set()
+        for art in exact:
+            judged = self._judge_artifact(path, label, art, tree_hash, head)
+            tier = str(art.get("gate_tier") or "full")
+            covers = (self._partial(label, art), tier, str(art.get("command")))
+            # A `skipped` record checked nothing, and one without a `command` does not say
+            # what it checked, so neither clears anything.
+            if judged.verdict == "unverified" and not judged.skipped and art.get("command"):
+                passed.add(covers)
+            elif judged.verdict in SETTLED and covers not in passed:
+                if newest_run and newest_run.verdict in ("blocked", "superseded"):
+                    detail = f"{judged.detail}. Since then, {newest_run.detail}"
+                    return dataclasses.replace(judged, detail=detail, since=newest_run.detail)
+                return judged
+            newest_run = newest_run or judged
+        return newest_run
+
+    def _judge_artifact(
+        self, path: str, label: str, art: dict, tree_hash: str, head: str | None
+    ) -> GateRun:
+        """Returns the verdict of one artifact recorded for the tree `tree_hash`."""
         hooks = tuple(str(h) for h in art.get("skipped_hooks") or ())
         common = {
             "label": label,
@@ -362,8 +403,8 @@ class WorktreeProvider:
             return GateRun(
                 verdict="blocked",
                 detail=(
-                    f"the `{label}` gate never got a device, so nothing was compiled "
-                    "or tested. Re-run it; this is not a verdict on the branch"
+                    f"the `{label}` gate could not run{_reason(art)}. "
+                    "This is not a verdict on the branch, so run it again"
                 ),
                 **common,
             )
@@ -373,8 +414,8 @@ class WorktreeProvider:
             return GateRun(
                 verdict="superseded",
                 detail=(
-                    f"the `{label}` gate stood down for a newer revision, so nothing was "
-                    "compiled or tested. This is not a verdict on the branch"
+                    f"the `{label}` gate was replaced by a newer run{_reason(art)}. "
+                    "This is not a verdict on the branch"
                 ),
                 **common,
             )
@@ -384,16 +425,12 @@ class WorktreeProvider:
                 detail=f"the `{label}` gate exited {common['exit_code']}",
                 **common,
             )
-        # A push runs only the `pre-push` stage, which leaves out every hook
-        # that compiles, so a push's artifact vouches for the fast subset only.
-        if label == self.gate.push_subset_label and "--hook-stage pre-push" in str(
-            art.get("command") or ""
-        ):
+        if self._partial(label, art):
             return GateRun(
                 verdict="unverified",
                 detail=(
-                    f"the `{label}` artifact was recorded by a push, which skips the compile "
-                    f"and test hooks; {self._rerun()}"
+                    f"the `{label}` artifact covers only part of the gate. "
+                    f"To cover all of it, {self._rerun()}"
                 ),
                 **common,
             )
@@ -438,6 +475,13 @@ class WorktreeProvider:
         return GateRun(
             verdict="verified", detail=f"the `{label}` gate passed on this exact tree", **common
         )
+
+
+def _reason(art: dict) -> str:
+    """Returns the artifact's own `reason` as `: <reason>`, or an empty string without one."""
+    reason = art.get("reason")
+    text = " ".join(reason.split()).rstrip(".") if isinstance(reason, str) else ""
+    return f": {text[:REASON_MAX]}" if text else ""
 
 
 def clean_tree_hash(head: str) -> str:

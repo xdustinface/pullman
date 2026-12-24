@@ -1,15 +1,11 @@
 #!/usr/bin/env bash
-# The tree hash (`tree_hash` in providers/worktrees.py) against stored reference
-# digests, and against the shell implementation when the machine has one.
+# The tree hash (`tree_hash` in providers/worktrees.py) against stored reference digests.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 T="$PULLMAN_TEST_HOME/tree-hash"
 mkdir -p "$T"
-
-# The shell port lives in a Claude toolbox, which CI does not have.
-SHELL_LIB="$_PULLMAN_REAL_HOME/.claude/scripts/lib/tree-hash.sh"
 
 # Fixed dates and identity make every commit, and so every digest, the same on any machine.
 export GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z"
@@ -96,17 +92,5 @@ section "a directory git cannot read"
 mkdir -p "$T/not-a-repo"
 [ "$(py_hash "$T/not-a-repo")" = None ] && pass "a directory outside any repo has no hash" ||
     fail "a directory outside any repo was hashed"
-
-section "the shell implementation"
-if [ -f "$SHELL_LIB" ]; then
-    for name in clean ignored modified staged-and-modified untracked renamed deleted symlinks; do
-        # shellcheck source=/dev/null
-        got=$(source "$SHELL_LIB" && tree_hash "$T/$name")
-        [ "$got" = "$(py_hash "$T/$name")" ] && pass "the shell hashes $name the same" ||
-            fail "the shell hashed $name to $got, Python to $(py_hash "$T/$name")"
-    done
-else
-    echo "  --  no shell tree-hash.sh at $SHELL_LIB, so only the reference digests were checked"
-fi
 
 finish

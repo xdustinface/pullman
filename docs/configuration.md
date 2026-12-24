@@ -157,12 +157,12 @@ Keep branch protections on GitHub too. They apply to everyone, including people 
 
 ### `[github.review_bot]`
 
-A bot that reviews every pull request on GitHub, such as Manki. Converge follows this bot's review instead of running its own: it waits for the bot's check on the pushed head, fixes what holds the pull request up, and gates on CI. `pullman context` prints the table for converge to read.
+A bot that reviews every pull request on GitHub, such as Kestrel. Converge follows this bot's review instead of running its own: it waits for the bot's check on the pushed head, fixes what holds the pull request up, and gates on CI. `pullman context` prints the table for converge to read.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `login` | required | The bot's GitHub login, such as `"manki-review"` |
-| `check` | required | The check run the bot gives its verdict through, such as `"Manki"` |
+| `login` | required | The bot's GitHub login, such as `"kestrel-review"` |
+| `check` | required | The check run the bot gives its verdict through, such as `"Kestrel"` |
 | `also` | `[]` | Bots whose comments are read when they have spoken, but never waited for, such as `["coderabbitai"]` |
 | `ci_skip` | `[]` | Checks the CI gate leaves out besides `check`, such as one that stays pending until a human reviews |
 | `request` | none | The comment that asks the bot to review, posted when it has not reviewed the head on its own, as on a draft |
@@ -189,7 +189,7 @@ Use `in_verdict = false` for a check that stays pending until the author does so
 ```toml
 [[github.steps]]
 name          = "Self-review"
-check         = "PR Hygiene"
+check         = "Author checklist"
 waiting_label = "waiting-self-review"
 done_label    = "ready-for-human"
 buttons       = ["selfreview", "selfreviewed"]
@@ -237,9 +237,9 @@ What the Run gate button runs, and how gate records are read. A gate run records
 | `run` | none | The command Run gate starts in the pull request's worktree, in a login shell. Without it there is no Run gate button, and the board still reads records a gate run elsewhere left |
 | `dir` | `".gate-runs"` | Where a gate run records itself, relative to each worktree |
 | `labels` | `[]` | The labels a worktree needs a passing record for before it counts as gated. Empty means the board never claims anything is verified |
-| `tier_script` | none | A script that answers whether a fast pass is enough for a worktree |
-| `tiered_labels` | `[]` | The labels `tier_script` judges. Every other pass is a plain pass |
-| `push_subset_label` | none | The label a push hook also records. Such a pass ran only part of the gate, so it vouches for nothing until the gate itself runs |
+| `tier_script` | none | A script that answers whether a fast pass is enough for a worktree. A relative path starts at the main checkout. [The tier script](contract.md#the-tier-script) says how it is called and what it prints |
+| `tiered_labels` | `[]` | The labels `tier_script` judges. A fast pass of one counts only when the script says `fast` is enough. Every other pass is a plain pass |
+| `push_subset_label` | none | The label a push hook also records. Such a pass ran only part of the gate, so it vouches for nothing until the gate itself runs. A [gate record](contract.md#gate-artifacts) of any label can say the same with `partial` |
 | `blocked_exit` | none | The exit code (1 to 255) a gate uses to say it was refused before it ran |
 | `superseded_exit` | none | The exit code (1 to 255) a gate uses to say a newer run replaced it |
 
@@ -319,12 +319,13 @@ A task session starts in the main checkout, so a prefix that creates its own wor
 
 ## `[converge]`
 
-How Converge runs on this repo. The board selects the model, and `pullman context` reports the `push` set here and the model Converge would use: the Converge model picked in Settings, else the `model` set here, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`.
+How Converge runs on this repo. The board selects the model, and `pullman context` reports the `push` and `territories` set here and the model Converge would use: the Converge model picked in Settings, else the `model` set here, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `model` | Board default | Model for new Converge sessions, including runs requested by the coordinator. Accepts a Claude model, `codex`, `codex:<model>` or `antigravity:neon`. A Converge model picked in Settings wins over it, and `pullman request converge --model` wins over both for one run |
 | `push` | `"each-fix"` | When converge pushes its fix commits. `"each-fix"` pushes after every fix, so the pull request always shows them. `"ready"` keeps them in the worktree and pushes once, after a `READY` verdict and a passing gate |
+| `territories` | `[]` | Top-level directories that hold one deliverable per subdirectory, such as `["apps"]` for `apps/ios` and `apps/web`. When a fix on a branch of one reaches another, converge asks whether to keep it. Empty means converge never asks |
 
 The board hosts `/converge` and `/pullman:converge` (also spelled with `$`) for Codex and Antigravity. This requires Node.js. The selected model handles each role in a separate conversation. A paired review runs two independent reads on that model. Claude keeps its native workflow and model tiers. A custom command keeps its own behavior and cannot use Antigravity.
 

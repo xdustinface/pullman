@@ -310,6 +310,24 @@ run("a stalled run says it stopped moving, and where",
   delete STATE.panels.pools;
 })();
 
+for (const [gate, bare] of [["blocked", "gate could not run, see its log"], ["superseded", "gate replaced by a newer run"]]) {
+  run(`a ${gate} gate with no artifact says only that`, { gate }, bare);
+  const own = { label: "test", verdict: gate, detail: "the `test` gate said why" };
+  const failed = { label: "lint", verdict: "failed", detail: "the `lint` gate exited 1" };
+  for (const [name, pull] of [
+    ["with one it gives the artifact's reason", { verdict: gate, gates: [own] }],
+    ["even when the verdict comes from the checks", { verdict: "checks_passed", gates: [own] }],
+    ["or from another label with a worse result", { verdict: "failed", verdict_detail: failed.detail, gates: [failed, own] }],
+    ["and when the label keeps an older result", { verdict: "failed", gates: [{ ...failed, since: own.detail }] }],
+  ]) {
+    STATE.pulls = [{ number: 1, ...pull }];
+    run(`a ${gate} gate, ${name}`, { gate }, own.detail);
+  }
+  STATE.pulls = [{ number: 1, verdict: "failed", verdict_detail: failed.detail, gates: [failed] }];
+  run(`a ${gate} gate no label recorded falls back to saying only that`, { gate }, bare);
+  delete STATE.pulls;
+}
+
 // A stale record judged another tree, so it never reads as ready.
 run("a stale verdict beside an open session never reads as ready",
   { converge_session: "idle",

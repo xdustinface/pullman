@@ -373,11 +373,14 @@ def _apply_result(record: dict, result: dict) -> None:
         record["gate_kind"] = result["gateKind"]
     gate = result.get("gate")
     if isinstance(gate, dict):
+        claims = [c for c in prruns.gate_claims(gate) if isinstance(c, str)]
         record["gate"] = {
             "passed": bool(gate.get("passed")),
             "summary": gate.get("summary"),
             "failures": gate.get("failures") or [],
-            "devRedClaims": [c for c in gate.get("devRedClaims") or [] if isinstance(c, str)],
+            "trunkRedClaims": claims,
+            # The older name, which contract version 1 keeps.
+            "devRedClaims": claims,
         }
 
 

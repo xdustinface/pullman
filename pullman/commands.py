@@ -664,6 +664,7 @@ def context(args: argparse.Namespace) -> int:
             or settings.model()
             or cfg.claude.model,
             "push": cfg.converge.push,
+            "territories": list(cfg.converge.territories),
         },
         "sources": [str(path) for path in cfg.sources],
     }

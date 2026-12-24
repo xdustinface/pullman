@@ -329,8 +329,8 @@ const VERDICT_TONE = {
 };
 const VERDICT_WORD = {
   mutated: "gate mutated the tree", failed: "gate failed", stale: "gate stale",
-  skipped: "gate skipped", blocked: "gate never ran — machine busy",
-  superseded: "gate stood down — newer revision",
+  skipped: "gate skipped", blocked: "gate could not run",
+  superseded: "gate replaced by a newer run",
   unverified: "not gated", no_worktree: "no worktree", verified: "gated",
   checks_passed: "checks passing", checks_failed: "checks failing", checks_running: "checks running",
   checks_none: "no checks", checks_waiting: "waiting on its author",

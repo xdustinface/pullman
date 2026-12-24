@@ -535,13 +535,15 @@ function wfDisplay(number) {
     return { tone: "warn", label: [...ticks, "gate stopped by pause — re-run it"].join(" · "), ticks, rank: 4 };
   if (wf.gate === "failed" && !wf.gate_stale)
     return { tone: "bad", label: [...ticks, "gate failed — see its log"].join(" · "), ticks, rank: 2, fromGate: true };
-  // The gate never got a device, so the branch was never judged. Re-run it once
-  // the machine is free.
-  if (wf.gate === "blocked" && !wf.gate_stale)
-    return { tone: "warn", label: [...ticks, "gate never ran — machine busy, re-run it"].join(" · "), ticks, rank: 4 };
-  // A newer revision of the same work arrived, so the gate is owed on that one.
-  if (wf.gate === "superseded" && !wf.gate_stale)
-    return { tone: "warn", label: [...ticks, "gate stood down — a newer revision overtook it"].join(" · "), ticks, rank: 4 };
+  // Neither judged the branch. The run's exit code carries no reason, but its artifact can.
+  if ((wf.gate === "blocked" || wf.gate === "superseded") && !wf.gate_stale) {
+    // Read per label, since the pull request's verdict can come from its checks or a worse label.
+    const gates = (prByNumber(number) || {}).gates || [];
+    const own = gates.find(g => g.verdict === wf.gate), later = gates.find(g => g.since);
+    const why = own ? own.detail : later ? later.since
+      : wf.gate === "blocked" ? "gate could not run, see its log" : "gate replaced by a newer run";
+    return { tone: "warn", label: [...ticks, why].join(" · "), ticks, rank: 4 };
+  }
   if (wf.review_stale)
     return { tone: "warn", label: "review is from an older commit — re-review?", ticks, rank: 4 };
   // A local gate and review cannot stand in for the project's named reviewers.

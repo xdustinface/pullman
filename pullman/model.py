@@ -142,6 +142,8 @@ class GateRun:
     behind_commits: int | None = None
     # `fast` or `full`, or None for a label that runs the same checks in either tier.
     tier: str | None = None
+    # The detail of a newer `blocked` or `superseded` run that left this result standing.
+    since: str | None = None
 
 
 @dataclass(frozen=True)
