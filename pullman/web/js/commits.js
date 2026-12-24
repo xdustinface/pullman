@@ -233,7 +233,7 @@ function commitCard(c, gh, pr, at, shown) {
 }
 
 /* One file of commit `c` with its diff, as the Files changed tab draws one but only to read. */
-function commitFile(c, f, i) {
+function commitFile(c, f, i, budget) {
   const key = commitKey(c.sha, f.path);
   const folded = COMMITS_UI.fold.has(key);
   let body = "";
@@ -243,7 +243,7 @@ function commitFile(c, f, i) {
   } else if (!folded && bigDiff(f) && !COMMITS_UI.shown.has(key)) {
     body = `<div class="pvfnote">A large diff${f.rows.length > FILES_BIG ? ` of ${f.rows.length} lines` : ""}. `
       + `<button class="rbtn tiny" data-cm="show" data-path="${esc(f.path)}">Show it</button></div>`;
-  } else if (!folded) body = diffTable(f, FILES_UI.mode === "split");
+  } else if (!folded) body = diffTable(f, FILES_UI.mode === "split", null, budget);
   const status = { added: `<span class="chip ok">new file</span>`, removed: `<span class="chip bad">deleted</span>` }[f.status] || "";
   return `<section class="pvfile${folded ? " folded" : ""}" data-cm-file="${i}">
     <header class="pvfh"><button class="pvfold" data-cm="fold" data-path="${esc(f.path)}" title="${folded ? "Show" : "Hide"} the diff">${pvIcon(FILE_ICONS.chev)}</button>
@@ -260,7 +260,8 @@ function commitDiffs(c, next, facts) {
   else if (entry.error) body = `<div class="empty">${esc(entry.error)} <button class="rbtn tiny" data-cm="retry">Try again</button></div>`;
   else if (!entry.files.length) body = `<div class="empty">This commit changes no files.</div>`;
   else {
-    body = entry.files.map((f, i) => commitFile(c, f, i)).join("")
+    const budget = { left: WORD_DIFF_BUDGET };
+    body = entry.files.map((f, i) => commitFile(c, f, i, budget)).join("")
       + (c.files > entry.files.length ? `<div class="cmend">The first ${entry.files.length} of ${c.files} files are listed.</div>` : "");
   }
   if (!next) {

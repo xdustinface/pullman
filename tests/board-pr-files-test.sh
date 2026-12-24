@@ -524,8 +524,15 @@ console.log("hash", highlightLine("x = 1  # note", "a.py"));
 console.log("deref", highlightLine("    *entry = Entry::new(now);", "a.rs"));
 console.log("star", [" * Returns the entry.", " */", " *"].map(t => highlightLine(t, "a.c")).join(" | "));
 console.log("life", highlightLine("fn f<'a>(x: &'a str) -> char { '\\'' }", "a.rs"));
+console.log("quotes", ['\\"foo"', '"a \\"b\\" c" d', "<p>don't stop</p>"].map(t => highlightLine(t, "a.js")).join(" | "));
+console.log("crlf", JSON.stringify(["a.js", "a.py"].map((path, i) => highlightLine(`${["//", "#"][i]} note\r`, path))));
 // Each removed and added line with its marked stretches in brackets, as GitHub marked them.
-const words = patch => parsePatch(`@@ -1 +1 @@\n${patch}`).slice(1)
+const markedRows = (patch, budget = { left: WORD_DIFF_BUDGET }) => {
+  const parsed = parsePatch(`@@ -1 +1 @@\n${patch}`);
+  markWords(parsed, budget);
+  return parsed.slice(1);
+};
+const words = (patch, budget) => markedRows(patch, budget)
   .map(r => (r.marks || []).reduceRight((t, [s, e]) => `${t.slice(0, s)}[${t.slice(s, e)}]${t.slice(e)}`, r.text)).join(" / ");
 console.log("words", words("-asgiref >= 3.12.1\n+asgiref >= 3.14"));
 console.log("short", words("-BOOST_CHECK(govman.GetOrphanVoteObjectHashes().empty());\n+BOOST_CHECK_EQUAL(StoredOrphanCount(govman), 0U);"));
@@ -533,10 +540,17 @@ console.log("kept", words('-i2c_bus = of_get_child_by_name(dev->of_node, "i2c");
 console.log("split", words("-sessions on macOS and Windows offer\n+sessions on macOS, Windows, and Linux offer"));
 console.log("spaces", words("-map_doc,       \t/* tp_doc */\n+map_new__doc__,\t/* tp_doc */"));
 console.log("blocks", words("-a x\n-b x\n+a y\n+b y\n c\n-d x\n+d y\n+e y"));
-const long = parsePatch(`@@ -1 +1 @@\n-x ${"a b ".repeat(300)}.\n+x ${"b a ".repeat(300)}.`);
-console.log("long", long.slice(1).map(r => JSON.stringify(r.marks)).join(" "));
+const long = markedRows(`-x ${"a b ".repeat(300)}.\n+x ${"b a ".repeat(300)}.`);
+console.log("long", long.map(r => JSON.stringify(r.marks)).join(" "));
+const ordinary = "-one keep two\n+six keep ten", unlike = `-${"!".repeat(400)}\n+${"?".repeat(400)}\n c\n`.repeat(4);
+const shared = { left: WORD_DIFF_BUDGET };
+console.log("budget", words(ordinary, shared), "|", words(unlike + ordinary).split(" / ").slice(-2).join(" / "));
+console.log("shared", words(unlike, shared).split(" / ")[9] === `[${"!".repeat(400)}]`, words(ordinary, shared));
 console.log("marked", highlightLine('let x = "<b>"; // done', "a.rs", [[9, 12], [15, 20]]));
 console.log("mdmarked", highlightLine("# use `a b` here", "a.md", [[8, 13]]));
+const quotes = `${'\\"'.repeat(HL_MAX_CHARS)} let \`a\``, escaped = quotes.replaceAll('"', "&quot;");
+console.log("longline", ["a.rs", "a.md"].map(path => highlightLine(quotes, path) === escaped
+  && highlightLine(quotes, path, [[0, 2]]) === `<span class="pvword">\\&quot;</span>${escaped.slice(7)}`).join(" "));
 console.log("order", ["b.txt", "src/z.rs", "a/b/c.rs", "a/a.rs"].map(p => ({ path: p })).sort(fileTreeOrder).map(f => f.path).join(" "));
 console.log("cased", ["foo/a", "Foo/b", "foo/c"].map(p => ({ path: p })).sort(fileTreeOrder).map(f => f.path).join(" "));
 PR_FILES = { number: "0" };
@@ -634,11 +648,12 @@ let imgViewed = false;
 let filesDown = false;
 let held = null;
 const patch = "@@ -1,2 +1,2 @@\n-a\n+b\n c";
+const bigPatch = `@@ -0,0 +1,401 @@\n${"+x\n".repeat(401)}`;
 fetch = async (url, opts) => {
   urls.push(url);
   if (url.startsWith("/api/pr-files") && filesDown) return { ok: false, status: 502, json: async () => ({ error: "gh is down" }) };
   if (url.startsWith("/api/pr-files")) return { ok: true, status: 200, json: async () => ({ ok: true, head: "h1", files: [
-    { path: "src/x.rs", status: "modified", additions: 1, deletions: 1, viewed: false, patch },
+    { path: "src/x.rs", status: "added", additions: 401, deletions: 0, viewed: false, patch: bigPatch },
     { path: "docs/a.md", status: "modified", additions: 1, deletions: 1, viewed: true, patch },
     { path: "img.png", status: "added", additions: 0, deletions: 0, viewed: imgViewed, patch: null },
   ] }) };
@@ -663,7 +678,7 @@ fetch = async (url, opts) => {
   imgViewed = true;
   showPRTab("files");
   const html = el("pv-files").innerHTML;
-  console.log("drawn", html.includes("1 of 3 files viewed"), html.includes("binary or too large"), (html.match(/class="pvfile folded"/g) || []).length);
+  console.log("drawn", html.includes("1 of 3 files viewed"), html.includes("binary or too large"), html.includes("A large diff of 402 lines. <button"), (html.match(/class="pvfile folded"/g) || []).length);
   await new Promise(done => setTimeout(done, 10));
   console.log("fresh", urls.includes("/api/pr-files?number=412&fresh=1"), PR_FILES.files.find(f => f.path === "img.png").viewed, FILES_UI.fold.has("img.png"));
   await setFileViewed("docs/a.md", false);
@@ -745,6 +760,34 @@ fetch = async (url, opts) => {
   const before = PR_FILES;
   await refreshPRFiles(pr);
   console.log("kept", PR_FILES === before);
+  // The large `a.txt` holds enough unlike pairs to spend the word budget of a draw before `b.txt`.
+  const twoFiles = () => [["a.txt", unlike.repeat(35)], ["b.txt", ordinary]].map(([path, lines]) => {
+    const text = `@@ -1 +1 @@\n${lines}`;
+    return { path, status: "modified", additions: 1, deletions: 1, patch: text, rows: parsePatch(text) };
+  });
+  const drawWords = (draw, show) => {
+    const drawn = files => {
+      const found = [...draw(files).matchAll(/class="pvword">([^<]*)/g)].map(m => m[1]);
+      return `${found.length} ${found.slice(-4).filter(w => /[a-z]/.test(w)).join()}`;
+    };
+    const files = twoFiles(), hidden = drawn(files);
+    show();
+    return [hidden, drawn(files), drawn(twoFiles())].join(" | ");
+  };
+  console.log("files budget", drawWords(files => {
+    PR_FILES = { ...before, files };
+    renderPRFiles(true);
+    return el("pv-files").innerHTML;
+  }, () => FILES_UI.shown.add("a.txt")));
+  PR_FILES = before;
+  renderPRFiles(true);
+  const commitsBefore = PR_COMMITS;
+  PR_COMMITS = { commits: [], limit: 100 };
+  console.log("commit budget", drawWords(files => {
+    COMMIT_FILES.set("c1", { files });
+    return commitDiffs({ sha: "c1", files: files.length }, null, new Map());
+  }, () => COMMITS_UI.shown.add(commitKey("c1", "a.txt"))));
+  PR_COMMITS = commitsBefore;
   // A commit made in the worktree while the tab shows: a poll says it is not in the diff.
   const pane = el("pv-files");
   const parts = { ".pvdiffs": document.createElement("div"), ".pvftop": document.createElement("div") };
@@ -844,6 +887,9 @@ JS
 		"the inner and closing lines of a block comment are comments"
 	expect 'life <span class="hl-kw">fn</span> f&lt;&#39;a&gt;(x: &amp;&#39;a str) -&gt; char { <span class="hl-str">&#39;\&#39;&#39;</span> }' \
 		"a Rust lifetime is code, and a char literal is still a string"
+	expect 'quotes \&quot;foo&quot; | <span class="hl-str">&quot;a \&quot;b\&quot; c&quot;</span> d | &lt;p&gt;don&#39;t stop&lt;/p&gt;' \
+		"an escaped quote outside a string and a lone apostrophe open none, and one inside a string does not end it"
+	expect 'crlf ["<span class=\"hl-com\">// note\r</span>","<span class=\"hl-com\"># note\r</span>"]' "a comment ending in a carriage return is coloured"
 	expect "words asgiref >= 3.[12.1] / asgiref >= 3.[14]" "changed words are marked whole, never single characters of them"
 	expect "short [BOOST_CHECK(govman.GetOrphanVoteObjectHashes().empty()]); / [BOOST_CHECK_EQUAL(StoredOrphanCount(govman), 0U]);" \
 		"an unchanged stretch of two characters or less between changes is marked too"
@@ -855,10 +901,13 @@ JS
 	expect "blocks a [x] / b [x] / a [y] / b [y] / c / d x / d y / e y" \
 		"lines pair in order where a change removes as many lines as it adds, and nowhere else"
 	expect "long [[2,1201]] [[2,1201]]" "a pair too long to diff is marked between its common start and end"
+	expect "budget [one] keep [two] / [six] keep [ten] | [one keep two] / [six keep ten]" "after many unlike pairs a pair has its whole middle marked"
+	expect "shared true [one keep two] / [six keep ten]" "patches marked together share that limit"
 	expect 'marked <span class="hl-kw">let</span> x = <span class="hl-str">&quot;<span class="pvword">&lt;b&gt;</span>&quot;</span>; <span class="hl-com"><span class="pvword">// do</span>ne</span>' \
 		"marked stretches sit escaped inside the syntax colours"
 	expect 'mdmarked <span class="hl-kw"># use <span class="hl-str">`a<span class="pvword"> b`</span></span><span class="pvword"> h</span>ere</span>' \
 		"a markdown line takes the marks too, split where they cross a colour"
+	expect "longline true true" "a very long line is escaped and marked but not coloured"
 	expect "order a/b/c.rs a/a.rs src/z.rs b.txt" "files list in GitHub's tree order, folders first"
 	expect "cased foo/a foo/c Foo/b" "folders that differ only in case keep their files together"
 	expect "tree 0:.github/workflows 1:ci.yml 0:android/app/src 1:ui 2:B.kt 1:A.kt 0:docs 1:a 2:x.md 1:b 2:y.md 0:top.txt" "folders that hold only one other folder share a row"
@@ -890,8 +939,8 @@ JS
 	expect 'loaded 1220 1220 {"w":800,"h":600} width:min(100%, 747px);aspect-ratio:800/600' "a picture that loads above the reader leaves their place alone"
 	expect "reset 0 0" "another pull request starts with every new version"
 	expect "tips a a/&lt;b&gt;/&quot;c&quot; a/d" "a folder row's tooltip is its full path, escaped"
-	expect "read docs/a.md src/x.rs img.png docs/a.md 3" "a viewed file opens folded, and the tab counts the files"
-	expect "drawn true true 1" "the tab shows the viewed count, folds the viewed file and says when GitHub has no diff"
+	expect "read docs/a.md src/x.rs img.png docs/a.md 3" "a viewed file opens folded, one with a large diff does not, and the tab counts the files"
+	expect "drawn true true true 1" "the tab shows the viewed count, folds the viewed file, offers the large diff and says when GitHub has no diff"
 	expect "fresh true true true" "opening the tab reads the ticks again, so one made on github.com shows and folds"
 	expect 'refused {"pr":"412","path":"docs/a.md","viewed":false} true true [["GitHub did not mark docs/a.md viewed: gh is down",true]]' \
 		"an untick GitHub refuses goes back, and says why"
@@ -908,6 +957,9 @@ expect "again true" "and the files show again once they are read"
 expect "back false false" "the next good read drops the error and keeps a viewed file the reader unfolded open"
 	expect "twice 1,2,false 1,2,false 1,2,true" "two quick ticks of a file are posted one by one, and a refusal goes back to what GitHub last accepted"
 	expect "kept true" "the files are not read again while the head stays"
+	expect "files budget 4 one,two,six,ten | 284 one,two,six,ten | 282 one keep two,six keep ten" \
+		"a large diff spends no word budget until it is shown, and files drawn together share one"
+	expect "commit budget 4 one,two,six,ten | 284 one,two,six,ten | 282 one keep two,six keep ten" "and so do a commit's files"
 	expect "unpushed true true true" "a poll adds the unpushed commit's notice without redrawing the diffs"
 	expect "scroll 30 70" "a full redraw keeps the scroll of the diffs and of the tree"
 	expect "dirclick true true true 30 true" "a folder click closes and opens it, leaves the diffs and their scroll alone, and does nothing under a filter"

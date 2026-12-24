@@ -17,7 +17,7 @@ const tickKey = (number, path) => `${number} ${path}`;
 const FILES_UI = { number: null, mode: "unified", filter: "", tree: true, fold: new Set(), shown: new Set(), closed: new Set(), active: null,
   // The files whose old version shows in the unified view, and those that show their code.
   side: new Map(), code: new Set() };
-// A file with more diff lines than this opens folded, so a big pull request stays quick.
+// The diff of a file with more lines than this waits for a click, so a big pull request stays quick.
 const FILES_BIG = 400;
 // So does one with more text than this, such as a minified file's few very long lines.
 const FILES_BIG_CHARS = 100000;
@@ -118,7 +118,7 @@ async function refreshPRFiles(pr, fresh = false) {
   // reader folded or unfolded by hand stays as it is.
   for (const f of files) {
     const was = prev.get(f.path);
-    if ((f.viewed && !(was && was.viewed)) || (!was && bigDiff(f) && !showsPreview(f))) FILES_UI.fold.add(f.path);
+    if (f.viewed && !(was && was.viewed)) FILES_UI.fold.add(f.path);
     else if (was && was.viewed && !f.viewed) FILES_UI.fold.delete(f.path);
   }
   PR_FILES = { number, base, askedBase: baseSha, baseSha: body.base || baseSha, head: body.head || asked, asked, at: now(), files };
@@ -154,29 +154,35 @@ function parsePatch(patch) {
     else if (c === "-") rows.push({ type: "del", old: o++, new: null, text });
     else rows.push({ type: "ctx", old: o++, new: n++, text });
   }
-  // GitHub marks changed words only where a change removes as many lines as it adds,
-  // pairing them in order.
+  return rows;
+}
+
+/* Sets `marks`, the changed words, on the removed and added lines among `rows`. GitHub marks
+   them only where a change removes as many lines as it adds, pairing them in order. */
+function markWords(rows, budget) {
   for (let i = 0; i < rows.length;) {
     let j = i;
     while (j < rows.length && (rows[j].type === "del" || rows[j].type === "add")) j++;
     const dels = rows.slice(i, j).filter(r => r.type === "del"), adds = rows.slice(i, j).filter(r => r.type === "add");
     if (dels.length && dels.length === adds.length) {
-      dels.forEach((d, k) => { [d.marks, adds[k].marks] = wordDiff(d.text, adds[k].text); });
+      dels.forEach((d, k) => { [d.marks, adds[k].marks] = wordDiff(d.text, adds[k].text, budget); });
     }
     i = Math.max(j, i + 1);
   }
-  return rows;
 }
 
 // Past this many tokens a pair is not diffed and its whole changed middle is marked.
 const WORD_DIFF_MAX = 1000;
+// The diff steps one draw may spend on changed words, about half a second of work.
+// Once they are spent, every later pair has its whole changed middle marked.
+const WORD_DIFF_BUDGET = 1000000;
 
 /* The changed stretches of a removed line `a` and of the added line `b` it pairs with,
    as `[from, to)` offsets, the way GitHub marks them. A run of letters, digits and `_`
    is one token and any other character is a token of its own. The common start and end
    are dropped before a Myers diff, and an unchanged stretch of two characters or less
-   between two changes counts as changed. */
-function wordDiff(a, b) {
+   between two changes counts as changed. Each step is taken from `budget.left`. */
+function wordDiff(a, b, budget) {
   const tok = s => s.match(/[\p{L}\p{N}_]+|[^]/gu) || [];
   const A = tok(a), B = tok(b);
   let p = 0, q = 0;
@@ -186,7 +192,9 @@ function wordDiff(a, b) {
   const keepX = new Array(x.length).fill(false), keepY = new Array(y.length).fill(false);
   if (x.length && y.length && x.length + y.length <= WORD_DIFF_MAX) {
     const trace = [], v = { 1: 0 };
-    for (let d = 0, done = false; !done; d++) {
+    let done = false;
+    for (let d = 0; !done && budget.left > 0; d++) {
+      budget.left -= d + 1;
       for (let k = -d; k <= d && !done; k += 2) {
         let i = k === -d || (k !== d && v[k - 1] < v[k + 1]) ? v[k + 1] : v[k - 1] + 1, j = i - k;
         while (i < x.length && j < y.length && x[i] === y[j]) { i++; j++; }
@@ -195,6 +203,8 @@ function wordDiff(a, b) {
       }
       trace.push({ ...v });
     }
+    // An unfinished diff has no edit path to follow.
+    if (!done) trace.length = 0;
     // Back along the edit path. Each diagonal run is one unchanged stretch, and the
     // middle starts and ends with a change, so every stretch sits between two.
     let i = x.length, j = y.length;
@@ -227,11 +237,14 @@ const HL_WORDS = new Set(("as async await break case catch class const continue 
   + "new nil None not null or pass pub raise return self Self static struct super switch this throw true True False try "
   + "type typeof undefined use var where while with yield").split(" "));
 const HL_HASH = /\.(py|sh|bash|zsh|rb|toml|ya?ml|cfg|conf|ini|pl|r|mk)$|(^|\/)(Makefile|Dockerfile|justfile)$/i;
+// Limits the colouring work and markup of one very long line, such as minified code.
+const HL_MAX_CHARS = 2000;
 
 /* Escaped HTML for one line of `path`, with comments, strings, keywords, numbers and
    type names wrapped in `hl-*` spans, and the changed stretches in `marks` in `pvword`
    spans inside those. Lines are coloured alone, so a block comment or a string
-   spanning lines colours only the lines that show its delimiter. */
+   spanning lines colours only the lines that show its delimiter. A line longer than
+   `HL_MAX_CHARS` keeps its marks but gets no colours. */
 function highlightLine(text, path, marks = []) {
   const piece = (from, to) => {
     let html = "";
@@ -242,6 +255,7 @@ function highlightLine(text, path, marks = []) {
     }
     return html + esc(text.slice(from, to));
   };
+  if (text.length > HL_MAX_CHARS) return piece(0, text.length);
   if (/\.(md|markdown|txt|rst)$/i.test(path)) {
     let html = "", from = 0;
     for (const m of text.matchAll(/`[^`]+`/g)) {
@@ -255,7 +269,9 @@ function highlightLine(text, path, marks = []) {
   const comment = HL_HASH.test(path) ? "#.*$" : "\\/\\/.*$|\\/\\*.*?(?:\\*\\/|$)|^\\s*\\*(?=\\s|\\/|$).*$";
   // In Rust a quote opens only a one-character literal, so a lifetime such as `'a` stays code.
   const quoted = /\.rs$/i.test(path) ? "'(?:\\\\.[^']*|[^'\\\\])'" : "'(?:[^'\\\\]|\\\\.)*'";
-  const re = new RegExp(`(${comment})|("(?:[^"\\\\]|\\\\.)*"|${quoted}|\`[^\`]*\`)|\\b([A-Za-z_][A-Za-z0-9_]*)\\b|\\b(\\d[\\d_.xa-fA-F]*)\\b`, "g");
+  // The last alternative and the `s` flag keep this linear. Without them, each escaped quote outside
+  // a string, or each comment opener before a carriage return, scans the rest of the line in vain.
+  const re = new RegExp(`(${comment})|("(?:[^"\\\\]|\\\\.)*"|${quoted}|\`[^\`]*\`)|\\b([A-Za-z_][A-Za-z0-9_]*)\\b|\\b(\\d[\\d_.xa-fA-F]*)\\b|\\\\["'\`\\\\]`, "gs");
   let out = "", last = 0, m;
   while ((m = re.exec(text))) {
     if (!m[0]) { re.lastIndex++; continue; }
@@ -308,8 +324,13 @@ function fileNotes(f, split) {
 
 /* One file's diff, side by side with `split`. `notes` is what `fileNotes` gave, drawn under its
    rows and at the diff's end, with a `+` on each line to comment there. Without it the diff is
-   only read. */
-function diffTable(f, split, notes = null) {
+   only read. The first draw of a file marks its changed words, and files drawn together share
+   one `budget` for that. */
+function diffTable(f, split, notes = null, budget = { left: WORD_DIFF_BUDGET }) {
+  if (!f.marked) {
+    markWords(f.rows, budget);
+    f.marked = true;
+  }
   const after = (...rows) => (notes ? [...new Set(rows.filter(Boolean))].map(r => notes.get(r) || "").join("") : "");
   const mark = { add: "+", del: "-", ctx: " " };
   const plus = (r, side) => (notes ? `<button class="pvplus" data-pvr="compose" data-path="${esc(f.path)}" data-line="${side === "LEFT" ? r.old : r.new}"
@@ -447,7 +468,7 @@ function filePath(f) {
     + (f.previous ? `<span class="t-faint" title="Renamed from ${esc(f.previous)}">← ${esc(f.previous)}</span>` : "");
 }
 
-function fileCard(f) {
+function fileCard(f, budget) {
   const folded = FILES_UI.fold.has(f.path);
   let body = "";
   if (!folded) {
@@ -457,7 +478,7 @@ function fileCard(f) {
       ? `<div class="pvfnote">${fileNote(f)} ${filesOnGitHub()}</div>${loneComments(PR_FILES.number, f.path)}`
       : bigDiff(f) && !FILES_UI.shown.has(f.path)
         ? `<div class="pvfnote">A large diff${f.rows.length > FILES_BIG ? ` of ${f.rows.length} lines` : ""}. <button class="rbtn tiny" data-pvf="show" data-path="${esc(f.path)}">Show it</button></div>`
-        : diffTable(f, split, fileNotes(f, split));
+        : diffTable(f, split, fileNotes(f, split), budget);
   }
   return `<section class="pvfile${folded ? " folded" : ""}" data-file="${esc(f.path)}"${fileMatches(f) ? "" : " hidden"}>
     <header class="pvfh"><button class="pvfold" data-pvf="fold" data-path="${esc(f.path)}" title="${folded ? "Show" : "Hide"} the diff">${pvIcon(FILE_ICONS.chev)}</button>
@@ -563,6 +584,7 @@ function renderPRFiles(full = false) {
   const keepTree = list ? list.scrollTop : 0;
   const filter = pane.querySelector("[data-pvf-filter]");
   const typing = filter && document.activeElement === filter;
+  const budget = { left: WORD_DIFF_BUDGET };
   keepPreviews(pane, () => writeTexts(pane, `<div class="pvfiles">
     <div class="pvftop">${filesTopHTML(files)}</div>
     <div id="pv-reviewpop">${reviewPopHTML(PR_FILES.number)}</div>
@@ -570,7 +592,7 @@ function renderPRFiles(full = false) {
       ${FILES_UI.tree ? `<nav class="pvtree"><label class="pvfilter">${pvIcon(FILE_ICONS.search)}
         <input data-pvf-filter placeholder="Filter files…" value="${esc(FILES_UI.filter)}"></label>
         <div class="pvtreelist">${fileTreeHTML(files)}</div></nav>` : ""}
-      <div class="pvdiffs">${files.map(fileCard).join("")}${strayComments(files)}</div>
+      <div class="pvdiffs">${files.map(f => fileCard(f, budget)).join("")}${strayComments(files)}</div>
     </div></div>`));
   const fresh = pane.querySelector(".pvdiffs");
   if (fresh) {
