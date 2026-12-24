@@ -63,7 +63,21 @@ for (const [stop, next] of [["ready", "Merge"], ["gate-blocked", "Merge"], ["dec
   show(412, { ...unconverged, ...cv({ stop, verdict: "READY" }) });
   check(`with every check green, a run that stopped ${stop} fills ${next}`, filled() === next, [filled(), words(card())]);
 }
-show(412, unconverged);
+const { check_list, verdict, bucket } = pull(412);
+Object.assign(STATE.features, { gate_verdicts: false, check_verdicts: true });
+for (const [name, more, flow, word, next] of [
+  ["a gate that could not run leaves one without checks unverified", {}, {}, "Reviewed, the gate could not run", "nothing"],
+  ["and so does a CI that could not run", { gate_kind: "ci" }, {}, "Reviewed, CI could not run", "nothing"],
+  ["also with a gate that passed on an older commit", {}, { gate: "passed", gate_stale: true }, "Reviewed, the gate could not run", "nothing"],
+  ["until a gate passes on its head", {}, { gate: "passed" }, "Ready to merge", "Merge"],
+]) {
+  const pr = show(412, { ...unconverged, ...cv({ stop: "gate-blocked", verdict: "READY", ...more }), ...flow },
+    { check_list: [], verdict: "checks_none", bucket: "active" });
+  check(name, prStanding(pr).word === word && filled() === next && words(head()).includes("Ready to merge") === (next === "Merge"),
+    [prStanding(pr), filled(), words(head())]);
+}
+Object.assign(STATE.features, { gate_verdicts: true, check_verdicts: false });
+show(412, unconverged, { check_list, verdict, bucket });
 check("one without a worktree or a run of its own has no card", convergeState({ ...pull(412), worktree: null }) === null, null);
 STATE.features.converge = false;
 check("nor has a board without converge", convergeState(pull(412)) === null, null);
