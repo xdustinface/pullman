@@ -26,6 +26,16 @@ const canMoveCard = t => moveTargets().length > 0 && !((WORK_CARDS[t.id] || {}).
 /* The repo a removed card was moved to. */
 const movedTo = t => (HOSTED ? repoLabel(t.moved_to) : t.moved_to);
 
+/* `text` with the card's `issues` named in full, since a bare number means another issue in the repo
+   the card moves to. `<number>` is what the prompt for several issues writes in its commands. */
+function qualifyIssues(text, issues) {
+  const { repo } = STATE.project;
+  if (!repo || !(issues || []).length) return text;
+  const number = `(${[...issues, "<number>"].join("|")})(?!\\d)`;
+  return text.replace(new RegExp(`gh issue view ${number}(?! --repo)`, "g"), `gh issue view $1 --repo ${repo}`)
+    .replace(new RegExp(`(^|[^\\w/])#${number}`, "g"), `$1${repo}#$2`);
+}
+
 function openMoveSheet(id) {
   const item = ((STATE && STATE.todos) || []).find(t => t.id === id), [target] = moveTargets();
   if (!item) { toast("that card is not on the board any more", null, true); return; }
@@ -35,7 +45,8 @@ function openMoveSheet(id) {
   renderModels(item.model || "");
   setComposePicks(item.model, item.effort);
   // Without a work prefix every card runs as written, so its text can start with a command of its own.
-  const [cmd, text] = composeSplit(workPrefixCommand() ? item : { ...item, plain: true });
+  const [cmd, own] = composeSplit(workPrefixCommand() ? item : { ...item, plain: true });
+  const text = qualifyIssues(own, item.issues);
   TODO_EDITING = id;
   // The other repo's prefix must not go before a command the board never listed, which stays in the
   // text, or before a card saved to run as written.

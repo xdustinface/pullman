@@ -332,6 +332,16 @@ const go = async (id, kind, failing = {}) => {
   await todoAction("add");
   console.log("rewritten", sent.last.add.prompt.split("\n")[0], JSON.stringify([sent.last.add.title, sent.last.add.name]));
 
+  const both = "- #12 One\n- #7 Two\nnot #123, `gh issue view 123` or a/b#12\n`gh issue view <number> --comments`, `Closes #<number>`";
+  STATE.todos.push({ id: "one", prompt: issuePrompt([12], () => "Fix the cart"), issues: [12], plain: false },
+    { id: "two", prompt: both, issues: [12, 7], plain: false }, { id: "none", prompt: both, issues: [], plain: false });
+  for (const id of ["one", "two", "none"]) {
+    await todoAction("move", id);
+    console.log("issues", id, JSON.stringify(el("todo-prompt").value).replace(/`/g, "~"));
+  }
+  await go("one", "add");
+  console.log("issues sent", sent.last.add.prompt.includes("Closes mintkite/rocket#12"));
+
   sent.length = 0;
   await todoAction("move", "run");
   await Promise.all([todoAction("addstart"), todoAction("addstart")]);
@@ -402,6 +412,13 @@ expect "stayed handover@/ add@/b/shop/ remove@/ remove@/b/shop/ n1 Not moved: re
 expect "both handover@/ add@/b/shop/ remove@/ remove@/b/shop/ Not moved: restarting. A copy of the card is still in shop" "and a new card that stays is named and not started"
 expect "unstarted handover@/ add@/b/shop/ remove@/ start@/b/shop/ Moved to shop, but not started: no backend" "a start that is refused says the card did move"
 expect 'rewritten build the other thing [null,"Mine"]' "a prompt rewritten in the sheet drops the automatic title and keeps the typed name"
+expect 'issues one "Work on issue mintkite/rocket#12: Fix the cart\n\nRead it with its comments first (~gh issue view 12 --repo mintkite/rocket --comments~). The pull request that resolves it says ~Closes mintkite/rocket#12~."' \
+    "a card made from an issue names it in full in the sheet"
+expect 'issues two "- mintkite/rocket#12 One\n- mintkite/rocket#7 Two\nnot #123, ~gh issue view 123~ or a/b#12\n~gh issue view <number> --repo mintkite/rocket --comments~, ~Closes mintkite/rocket#<number>~"' \
+    "so does one made from several, and other numbers stay as they are"
+expect 'issues none "- #12 One\n- #7 Two\nnot #123, ~gh issue view 123~ or a/b#12\n~gh issue view <number> --comments~, ~Closes #<number>~"' \
+    "a card made from no issue keeps its text"
+expect "issues sent true" "and the new card gets the full name"
 expect "twice handover@/ add@/b/shop/ remove@/ start@/b/shop/" "a second press while a move runs does nothing"
 expect "trash moved to shop,moved to shop" "Recently deleted says where a card went"
 expect "asked 1 -" "putting back one that had a session asks first"
