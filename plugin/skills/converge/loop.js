@@ -2538,8 +2538,10 @@ while (cycle < budget) {
       }
       for (const waited of items) {
         const j = byKey.get(waited.key)
-        // Somebody can comment between the wait's read and the judge's, so the judge's read counts.
-        const it = j ? { ...waited, lastSource: j.lastSource, lastAuthor: j.lastAuthor, lastId: j.lastId } : waited
+        // Somebody can comment between the wait's read and the judge's, so the judge's read counts. It
+        // never clears a commenter the wait saw, since the judge reads text anyone can write.
+        const spoke = j && saidByBot(j) && !saidByBot(waited) ? waited : j
+        const it = j ? { ...waited, lastSource: spoke.lastSource, lastAuthor: spoke.lastAuthor, lastId: j.lastId } : waited
         const held = caseTitle(it)
         const isNew = !!j && j.newCase === true && it.lastId !== botHanded.get(it.key)
         if (botDecided.has(held)) {

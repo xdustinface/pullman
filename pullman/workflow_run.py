@@ -596,14 +596,19 @@ class Converge:
             # The judge reads the thread after the wait did, so its word on who spoke last counts.
             # Runs recorded before it gave one go by the wait's.
             spoke = {k: item[k] for k in ("lastSource", "lastAuthor", "lastId") if k in item}
-            origin = {**raised.get(item.get("key"), {}), **spoke}
+            waited = raised.get(item.get("key"), {})
+            strangers = ("maintainer", "other")
+            # It never clears a commenter the wait saw, since the judge reads text anyone can write.
+            if waited.get("lastSource") in strangers and spoke.get("lastSource") not in strangers:
+                spoke = {k: v for k, v in spoke.items() if k == "lastId"}
+            origin = {**waited, **spoke}
             # A comment a fixer was already handed is no new case, whatever the judge says. Runs
             # recorded before `lastId` existed go by the judge alone.
             last = origin.get("lastId")
             new = item.get("newCase") is True and (last is None or last != self._handed_at.get(key))
             source, author = origin.get("source"), origin.get("author")
             # Runs recorded before `lastSource` existed name only who started the thread.
-            stranger = origin.get("lastSource") in ("maintainer", "other")
+            stranger = origin.get("lastSource") in strangers
             if "lastSource" in origin and new:
                 source, author = origin["lastSource"], origin.get("lastAuthor")
             case = self._cases.get(key, 1)

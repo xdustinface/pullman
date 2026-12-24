@@ -255,6 +255,9 @@ e = judged({"verdict": "fix"}, last=other)
 same("in a thread not fixed before too", (states(e), e["findings"][0]["by"]), ({"First": "ask"}, ["the review bot"]))
 late = {"verdict": "fix", "lastSource": "other", "lastAuthor": "passerby", "lastId": "C2"}
 same("a comment only the judge read counts", states(judged(late, comments=["C1"])), {"First": "ask"})
+for verdict in ("fix", "reject"):
+    cleared = {"verdict": verdict, "lastSource": "bot", "lastAuthor": "bot", "lastId": "C2"}
+    same("one the wait read is never cleared, judged " + verdict, states(judged(cleared, last=other)), {"First": "ask"})
 same("is decided as a case of its own", states(twice({"verdict": "fix"}, ask, "bot thread case 2 1")), {"First": "fixed", "Second": "fixing"})
 print("ok")'
 

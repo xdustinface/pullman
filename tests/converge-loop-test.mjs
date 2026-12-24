@@ -1918,7 +1918,13 @@ for (const order of [['fix', 'reject'], ['reject', 'fix'], ['ask', 'fix'], ['fix
 
 console.log('\n74b. A bot thread somebody else spoke in is a question on the first cycle too')
 const PASSERBY = { lastSource: 'other', lastAuthor: 'passerby' }
-for (const [verdict, waited, judged] of ['fix', 'reject'].flatMap((v) => [[v, PASSERBY, {}], [v, {}, { ...PASSERBY, lastId: 'C2' }]])) {
+const CLEARED = { lastSource: 'bot', lastAuthor: 'manki-review' }
+const READS = [
+  ['', PASSERBY, {}],
+  [' after a comment the wait missed', {}, { ...PASSERBY, lastId: 'C2' }],
+  [' by a judge that took the comment for the bot', PASSERBY, CLEARED],
+]
+for (const [verdict, when, waited, judged] of ['fix', 'reject'].flatMap((v) => READS.map((r) => [v, ...r]))) {
   const { result, labels } = await run({
     args: BOT_ARGS,
     answer: botAnswer([{ state: 'changes', head: 'abc', draft: false, items: [{ ...THREAD_BOT, ...waited }] }], {
@@ -1926,7 +1932,7 @@ for (const [verdict, waited, judged] of ['fix', 'reject'].flatMap((v) => [[v, PA
     }),
   })
   const q = result.needsInput[0] || {}
-  check('judged ' + verdict + (judged.lastId ? ' after a comment the wait missed' : '') + ', it reaches no fixer and gets no reply', result.stop === 'needs-input' && labels.join() === 'bot:wait:1,bot:judge:1', result.stop + ' ' + labels.join())
+  check('judged ' + verdict + when + ', it reaches no fixer and gets no reply', result.stop === 'needs-input' && labels.join() === 'bot:wait:1,bot:judge:1', result.stop + ' ' + labels.join())
   check('and the question keeps the request apart from who spoke', q.finding === 'manki-review thread T1' && q.question.startsWith("manki-review's thread asks: drop the lock. passerby also commented there."), JSON.stringify(q))
 }
 
