@@ -265,7 +265,9 @@ function prStanding(pr) {
   const left = [gate, ...own].find(s => s && s.tone !== "ok" && !s.heldOut);
   if (left) return says(left.tone, `Reviewed, ${left.label.toLowerCase()} ${left.word}`, esc(left.detail), cv.at);
   // Converge judged the branch ready without its gate, so something else has to verify this commit.
-  const verified = pr.bucket === "green" || (wf.gate === "passed" && !wf.gate_stale);
+  // With the verdict `none`, the green bucket says nothing about checks or a gate.
+  const verified = (wf.gate === "passed" && !wf.gate_stale)
+    || (pr.verdict === "none" ? checks.tone === "ok" : pr.bucket === "green");
   if (cv.stop === "gate-blocked" && !cv.stale && !verified)
     return says("warn", `Reviewed, ${cv.gate_kind === "ci" ? "CI" : "the gate"} could not run`, "Nothing has verified this commit yet.", cv.at);
   if (pr.draft) return says("idle", "Reviewed, still a draft", "", cv.at);

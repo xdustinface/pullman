@@ -108,6 +108,16 @@ for (const [name, more, flow, word, next] of [
   check(name, prStanding(pr).word === word && filled() === next && words(head()).includes("Ready to merge") === (next === "Merge"),
     [prStanding(pr), filled(), words(head())]);
 }
+Object.assign(STATE.features, { gate_verdicts: false, check_verdicts: false });
+for (const [name, list, flow, word, next] of [
+  ["without a verdict source, a green bucket does not stand in for the gate", [], {}, "Reviewed, the gate could not run", "nothing"],
+  ["but passed checks do", check_list, {}, "Ready to merge", "Merge"],
+  ["and so does a gate that passed on its head", [], { gate: "passed" }, "Ready to merge", "Merge"],
+]) {
+  const pr = show(412, { ...unconverged, gate: null, ...cv({ stop: "gate-blocked", verdict: "READY" }), ...flow },
+    { check_list: list, verdict: "none", bucket: "green" });
+  check(name, prStanding(pr).word === word && filled() === next, [prStanding(pr), filled()]);
+}
 Object.assign(STATE.features, { gate_verdicts: true, check_verdicts: false });
 show(412, unconverged, { check_list, verdict, bucket });
 check("one without a worktree or a run of its own has no card", convergeState({ ...pull(412), worktree: null }) === null, null);
