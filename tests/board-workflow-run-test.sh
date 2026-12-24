@@ -219,12 +219,18 @@ same("decided by its question", states(answered(fixed("abcdef1 fix: both"), deci
 same("another item decided", states(answered(None, decisions={"ann review 33": "Fix it"}))["Rename it"], "ask")
 thread = {"key": "thread:1", "rationale": "Right.", "file": "a.rs", "line": 3}
 seen = {"state": "changes", "items": [{"key": "thread:1", "source": "bot", "author": "bot", "lastSource": "bot", "lastAuthor": "bot"}]}
-def judged(*answers, decided=(), last=seen):
-    """Runs one cycle over one thread per answer, the last reading `last` and still being fixed."""
+def judged(*answers, decided=(), last=seen, comments=()):
+    """Runs one cycle over one thread per answer, the last reading `last` and still being fixed.
+
+    `comments` are the ids of the last comment in the thread, one per cycle, for a run that records them.
+    """
     agents = []
     for n, (summary, answer) in enumerate(zip(("First", "Second", "Third"), answers), 1):
         ends = n == len(answers)
-        agents += [(f"bot:wait:{n}", last if ends else seen), (f"bot:judge:{n}", {"items": [{**thread, "summary": summary, **answer}]}),
+        read = last if ends else seen
+        if comments:
+            read = {**read, "items": [{**read["items"][0], "lastId": comments[n - 1]}]}
+        agents += [(f"bot:wait:{n}", read), (f"bot:judge:{n}", {"items": [{**thread, "summary": summary, **answer}]}),
                    (f"fix:review:{n}", None if ends else fixed("abcdef1 fix: it"))]
     return run(*agents, args={"reviewBot": {"login": "bot"}, "decisions": dict.fromkeys(decided, "Do it")})
 twice = lambda first, second, *decided, last=seen: judged(first, second, decided=decided, last=last)
@@ -233,6 +239,8 @@ e = twice(ask, {"verdict": "fix", "newCase": False}, "bot thread 1")
 same("a decided thread judged again", (states(e), [r[2] for r in results(e) if r[:2] == (2, "Verify")]), ({"First": "fixed"}, ["Nothing to check"]))
 same("a new case is asked", states(twice(ask, new, "bot thread 1")), {"First": "fixed", "Second": "ask"})
 same("and once decided the fixer has it", states(twice(ask, new, "bot thread 1", "bot thread case 2 1")), {"First": "fixed", "Second": "fixing"})
+for comment, want in (("C1", {"First": "fixed"}), ("C2", {"First": "fixed", "Second": "ask"})):
+    same("a new case only in a comment no fixer had, " + comment, states(judged(ask, new, decided=["bot thread 1"], comments=["C1", comment])), want)
 same("a question about a fixed thread", states(twice({"verdict": "fix"}, ask, "bot thread 1")), {"First": "fixed", "Second": "ask"})
 same("a new case from the bot is fixed", states(twice({"verdict": "fix"}, {"verdict": "fix", "newCase": True})), {"First": "fixed", "Second": "fixing"})
 same("and numbered as a case of its own", states(judged({"verdict": "fix"}, {"verdict": "fix", "newCase": True}, ask, decided=["bot thread case 3 1"])), {"First": "fixed", "Second": "fixed", "Third": "fixing"})

@@ -1805,10 +1805,10 @@ const BOT_ARGS = {
   depth: undefined,
   reviewBot: { repo: 'o/r', pr: 7, login: 'manki-review', check: 'Manki', also: ['coderabbitai'], ci_skip: ['PR Hygiene'], request: '/manki review' },
 }
-const THREAD_BOT = { key: 'thread:T1', source: 'bot', author: 'manki-review', lastSource: 'bot', lastAuthor: 'manki-review', kind: 'thread' }
-const THREAD_ALSO = { key: 'thread:T2', source: 'also', author: 'coderabbitai', lastSource: 'also', lastAuthor: 'coderabbitai', kind: 'thread' }
-const THREAD_THIRD = { key: 'thread:T3', source: 'bot', author: 'manki-review', lastSource: 'bot', lastAuthor: 'manki-review', kind: 'thread' }
-const REVIEW_MAINT = { key: 'review:99', source: 'maintainer', author: 'zoco', lastSource: 'maintainer', lastAuthor: 'zoco', kind: 'review' }
+const THREAD_BOT = { key: 'thread:T1', source: 'bot', author: 'manki-review', lastSource: 'bot', lastAuthor: 'manki-review', lastId: 'C1', kind: 'thread' }
+const THREAD_ALSO = { key: 'thread:T2', source: 'also', author: 'coderabbitai', lastSource: 'also', lastAuthor: 'coderabbitai', lastId: 'C20', kind: 'thread' }
+const THREAD_THIRD = { key: 'thread:T3', source: 'bot', author: 'manki-review', lastSource: 'bot', lastAuthor: 'manki-review', lastId: 'C30', kind: 'thread' }
+const REVIEW_MAINT = { key: 'review:99', source: 'maintainer', author: 'zoco', lastSource: 'maintainer', lastAuthor: 'zoco', lastId: '99', kind: 'review' }
 
 // Each label answered by `table`, the bot wait by the next entry of `waits`.
 const botAnswer = (waits, table) => {
@@ -2049,19 +2049,20 @@ console.log('\n79. After a fix the run waits for the new review, and a thread ba
 console.log('\n79b. A new case raised in a thread already fixed is fixed too, and the same complaint still stops')
 {
   const item = (key, summary, newCase) => ({ key, verdict: 'fix', summary, rationale: 'r', file: 'src/a.rs', ...(newCase === undefined ? {} : { newCase }) })
-  const thrice = (second, last, others = [], again = {}, decisions = {}) => {
+  const pushed = fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true })
+  const thrice = (second, last, others = [], again = {}, decisions = {}, fixer = pushed) => {
     let n = 0
     return run({
       args: { ...BOT_ARGS, decisions },
       answer: botAnswer(
         [
           { state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] },
-          { state: 'approved', head: 'a2', draft: false, items: [{ ...THREAD_BOT, ...again }, THREAD_ALSO, ...others] },
+          { state: 'approved', head: 'a2', draft: false, items: [{ ...THREAD_BOT, lastId: 'C2', ...again }, THREAD_ALSO, ...others] },
           last,
         ],
         {
           'bot:judge:': () => ({ items: n++ ? second : [item('thread:T1', 'tab then pop-out')] }),
-          'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
+          'fix:review:': fixer,
           'gate:': GREEN,
         }
       ),
@@ -2075,6 +2076,9 @@ console.log('\n79b. A new case raised in a thread already fixed is fixed too, an
   const settledFix = promptAt(settled.calls, 'fix:review:2')
   check('an answer about the first case reaches its fixer', /manki-review thread T1 => Leave it/.test(promptAt(settled.calls, 'fix:review:1')))
   check('and never the fixer of the new case', settledFix.includes('manki-review thread case 2 T1') && !/Leave it/.test(settledFix), settledFix)
+  const skips = (prompt) => (/case 2/.test(prompt) ? fixed({ skipped: [{ title: 'manki-review thread case 2 T1', reason: 'not here' }] }) : pushed)
+  const skipped = await thrice([item('thread:T1', 'pop-out then tab', true)], { state: 'approved', head: 'a2', draft: false, items: [{ ...THREAD_BOT, lastId: 'C2' }] }, [], {}, {}, skips)
+  check('a new case the fixer skipped is not new again', skipped.result.stop === 'not-converging' && skipped.labels.includes('fix:review:2') && !skipped.labels.includes('fix:review:3'), skipped.result.stop + ' ' + skipped.labels.join())
   const strangers = [
     [{ lastSource: 'other', lastAuthor: 'passerby' }, 'passerby asks'],
     [{ lastSource: 'maintainer', lastAuthor: 'zoco' }, 'zoco, a maintainer, asks'],
@@ -2130,14 +2134,14 @@ console.log('\n79c. In a thread the user decided, only a new case is work, and i
 {
   const FIRST = 'manki-review thread T1'
   const SECOND = 'manki-review thread case 2 T1'
-  const decidedThread = (second, decisions = {}, thread = THREAD_BOT, first = FIRST) => {
+  const decidedThread = (second, decisions = {}, thread = THREAD_BOT, first = FIRST, lastId = 'C2') => {
     let n = 0
     return run({
       args: { ...BOT_ARGS, decisions: { [first]: 'Keep the order', ...decisions } },
       answer: botAnswer(
         [
           { state: 'changes', head: 'a1', draft: false, items: [thread] },
-          { state: 'approved', head: 'a2', draft: false, items: [thread] },
+          { state: 'approved', head: 'a2', draft: false, items: [{ ...thread, lastId }] },
           { state: 'approved', head: 'a3', draft: false, items: [] },
         ],
         {
@@ -2161,6 +2165,9 @@ console.log('\n79c. In a thread the user decided, only a new case is work, and i
   check('reaches no second fixer', !same.labels.includes('fix:review:2'), same.labels.join())
   check('and stays owed a reply', owed(same), JSON.stringify(same.result.pending))
   check('the judge is told what the user decided', /already decided these[^\n]*\n- thread:T1: tab then pop-out/.test(promptAt(same.calls, 'bot:judge:2')))
+
+  const unchanged = await decidedThread({ verdict: 'fix', summary: 'pop-out then tab', newCase: true }, {}, THREAD_BOT, FIRST, 'C1')
+  check('nor does the comment the fixer already had, called new', owed(unchanged) && !unchanged.labels.includes('fix:review:2'), unchanged.result.stop + ' ' + unchanged.labels.join())
 
   const asks = { verdict: 'ask', summary: 'pop-out then tab', newCase: true }
   const asked = await decidedThread(asks)
@@ -2228,7 +2235,7 @@ console.log('\n82. A reviewBot missing a field refuses to start')
 }
 
 // An earlier head's review, open when the run starts. A rebase or a new head answers none of it.
-const REVIEW_BOT_EARLIER = { key: 'review:41', source: 'bot', author: 'manki-review', lastSource: 'bot', lastAuthor: 'manki-review', kind: 'review' }
+const REVIEW_BOT_EARLIER = { key: 'review:41', source: 'bot', author: 'manki-review', lastSource: 'bot', lastAuthor: 'manki-review', lastId: '41', kind: 'review' }
 
 console.log('\n83. Items open before the bot reviewed the head are fixed first, and the push asks for the review')
 {

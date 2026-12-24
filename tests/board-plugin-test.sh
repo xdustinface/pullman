@@ -336,6 +336,8 @@ replies = {
     "hidden": [passerby, rabbit],
     "settled": [passerby, me, bot],
 }
+for name, said in replies.items():
+    said[-1] = {**said[-1], "id": "C-" + name}
 threads = [
     {"id": name, "isResolved": False, "isOutdated": False, "comments": {"nodes": [bot, *said]}}
     for name, said in replies.items()
@@ -350,8 +352,8 @@ with open(sys.argv[1], "w") as out:
 PY
 OUT=$(PATH="$H/bot:$PATH" python3 "$SCRIPTS/converge-bot-review" --repo o/r --pr 7 --bot manki --check Manki --also rabbit |
     python3 -c 'import json, sys
-print(*(":".join((i["key"], i["source"], i["lastSource"], i["lastAuthor"])) for i in json.load(sys.stdin)["items"]))')
-[ "$OUT" = "thread:bot:bot:bot:manki thread:also:bot:also:rabbit thread:maintainer:bot:maintainer:ann thread:other:bot:other:passerby thread:deleted:bot:other: thread:hidden:bot:other:passerby thread:settled:bot:bot:manki review:9:bot:bot:manki" ] &&
+print(*(":".join((i["key"], i["source"], i["lastSource"], i["lastAuthor"], i["lastId"])) for i in json.load(sys.stdin)["items"]))')
+[ "$OUT" = "thread:bot:bot:bot:manki:C-bot thread:also:bot:also:rabbit:C-also thread:maintainer:bot:maintainer:ann:C-maintainer thread:other:bot:other:passerby:C-other thread:deleted:bot:other::C-deleted thread:hidden:bot:other:passerby:C-hidden thread:settled:bot:bot:manki:C-settled review:9:bot:bot:manki:9" ] &&
     pass "each open review item says who spoke in it last, and a review bot never hides anyone else" || fail "review items: $OUT"
 
 section "a converge result is stamped and published only for its own run"

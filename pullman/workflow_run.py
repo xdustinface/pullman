@@ -428,6 +428,8 @@ class Converge:
         self._cases: dict[str, int] = {}
         # Whether the person had decided it, for each item and case handed to a fixer.
         self._handed: dict[tuple[str, int], bool] = {}
+        # The last comment each of those items had when a fixer was handed it, by key.
+        self._handed_at: dict[str, object] = {}
         self.last = max((a["cycle"] for a in agents), default=1)
         for cycle in sorted({a["cycle"] for a in agents}):
             mine = [a for a in agents if a["cycle"] == cycle]
@@ -592,7 +594,10 @@ class Converge:
             verdict = item["verdict"]
             key = str(item.get("key") or "")
             origin = raised.get(item.get("key"), {})
-            new = item.get("newCase") is True
+            # A comment a fixer was already handed is no new case, whatever the judge says. Runs
+            # recorded before `lastId` existed go by the judge alone.
+            last = origin.get("lastId")
+            new = item.get("newCase") is True and (last is None or last != self._handed_at.get(key))
             source, author = origin.get("source"), origin.get("author")
             # Runs recorded before `lastSource` existed name only who started the thread.
             stranger = origin.get("lastSource") in ("maintainer", "other")
@@ -620,6 +625,7 @@ class Converge:
                 verdict = "fix"
             if verdict == "fix":
                 self._handed[key, case] = decided
+                self._handed_at[key] = last
             tally[verdict] += 1
             state = states[verdict]
             if state == "ask" and cycle < self.last:

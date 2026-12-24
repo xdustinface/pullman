@@ -1624,13 +1624,14 @@ const BOT_WAIT_REPEATS = 28
 
 const BOT_ITEM = {
   type: 'object',
-  required: ['key', 'source', 'author', 'lastSource', 'lastAuthor', 'kind'],
+  required: ['key', 'source', 'author', 'lastSource', 'lastAuthor', 'lastId', 'kind'],
   properties: {
     key: { type: 'string' },
     source: { enum: ['bot', 'also', 'maintainer'] },
     author: { type: 'string' },
     lastSource: { enum: ['bot', 'also', 'maintainer', 'other'] },
     lastAuthor: { type: 'string' },
+    lastId: { type: 'string' },
     kind: { enum: ['thread', 'review'] },
   },
 }
@@ -1704,7 +1705,7 @@ Exit 1 means GitHub could not be read. Run it again, and after three failures in
 \`state: "error"\`, \`head: ""\`, \`draft: false\` and no items.
 
 Report \`state\`, \`head\` and \`draft\` from the last call, and for every entry of its \`items\` array its
-\`key\`, \`source\`, \`author\`, \`lastSource\`, \`lastAuthor\` and \`kind\`, copied exactly. Copy nothing else.
+\`key\`, \`source\`, \`author\`, \`lastSource\`, \`lastAuthor\`, \`lastId\` and \`kind\`, copied exactly. Copy nothing else.
 
 Run nothing else. Do not read code, do not edit, do not commit, do not push, do not comment.`
 
@@ -1843,9 +1844,9 @@ const saidByBot = (it) => it.lastSource === 'bot' || it.lastSource === 'also'
 
 // The question an `ask` item puts to the user. The judge's own question when it wrote one, and a
 // plain fix, answer or leave choice otherwise, as for a maintainer's item it was told to assess.
-const botQuestion = (it, j, title) => {
+const botQuestion = (it, j, title, isNew) => {
   // A new case, or a word from anyone but a review bot, can come from someone else than the thread's author.
-  const [who, source] = j.newCase === true || !saidByBot(it) ? [it.lastAuthor || 'someone', it.lastSource] : [it.author, it.source]
+  const [who, source] = isNew || !saidByBot(it) ? [it.lastAuthor || 'someone', it.lastSource] : [it.author, it.source]
   return {
     title: j.summary,
     finding: title,
@@ -2440,6 +2441,9 @@ const nextCaseTitle = (it) => {
 let botOwed = []
 // Titles of the review items already handed to a fixer.
 const botFixed = new Set()
+// The last comment each item had when a fixer was handed it, by item key. The judge can call that same
+// comment a new case again, as when the fixer skipped it and so posted no reply.
+const botHanded = new Map()
 
 while (cycle < budget) {
   cycle++
@@ -2526,8 +2530,9 @@ while (cycle < budget) {
       for (const it of items) {
         let title = caseTitle(it)
         const j = byKey.get(it.key)
+        const isNew = !!j && j.newCase === true && it.lastId !== botHanded.get(it.key)
         if (botDecided.has(title)) {
-          if (!j || j.newCase !== true) continue // still owed its reply
+          if (!isNew) continue // still owed its reply
           botOwed = botOwed.filter((t) => t !== title)
           title = nextCaseTitle(it)
         }
@@ -2538,7 +2543,7 @@ while (cycle < budget) {
         // A maintainer's item is never acted on without the user's answer, whatever the judge said.
         // Neither is a thread anyone but a review bot spoke in, since anyone can comment there.
         const asking = it.source === 'maintainer' || j.verdict === 'ask' || !saidByBot(it)
-        if ((asking || j.newCase === true) && botFixed.has(title)) title = nextCaseTitle(it)
+        if ((asking || isNew) && botFixed.has(title)) title = nextCaseTitle(it)
         const f = {
           severity: j.severity || 'warning',
           category: j.category || 'correctness',
@@ -2551,11 +2556,12 @@ while (cycle < budget) {
           recommendation: j.recommendation,
           thread: it.kind === 'thread' ? it.key.replace(/^thread:/, '') : null,
           source: it.source,
+          item: it,
         }
         const call = asking ? (answeredDecisionFor(title) ? 'fix' : 'ask') : j.verdict
         f.decided = asking && call === 'fix'
         if (call === 'fix') fixes.push(f)
-        else if (call === 'ask') asks.push(botQuestion(it, j, title))
+        else if (call === 'ask') asks.push(botQuestion(it, j, title, isNew))
         else if (f.thread && j.reply) rejects.push({ title, thread: f.thread, reply: j.reply })
         else log('  left alone: ' + title + ' — ' + j.summary)
       }
@@ -2575,7 +2581,10 @@ while (cycle < budget) {
         log('Cycle ' + cycle + ': not converging, ' + repeats.length + ' review item(s) came back after a fix')
         break
       }
-      fixes.forEach((f) => botFixed.add(f.title))
+      fixes.forEach((f) => {
+        botFixed.add(f.title)
+        botHanded.set(f.item.key, f.item.lastId)
+      })
       outstanding = fixes.map((f) => f.title + ' — ' + f.rationale)
 
       phase('Fix')
