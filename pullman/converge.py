@@ -7,7 +7,6 @@ mode. Only the board talks to the JS host. A role can supply data, never code.
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import hashlib
 import json
@@ -598,23 +597,16 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         return dispatch(worker, {**command, "request": key})
 
     def stamp(self, phase, cycle=None, result=None):
-        args = self.flow.args
-        opts = argparse.Namespace(
-            root=str(self.root),
-            phase=phase,
-            stage="converge",
-            cycle=cycle,
-            budget=args["cycleCap"] + args.get("approvedCycles", 0),
-            gate_kind="ci" if args["gate"] == "ci" else "local",
+        if stamp.write_converge(
+            self.flow.args,
+            self.root,
+            phase,
             pid=self.proc.pid,
+            cycle=cycle,
             scope=self.scope,
             areas=self.areas,
-            clear=False,
-            stop=result and result["stop"],
-            result=None,
-        )
-        # `stamp.run` also stamps a task card, which adopts the board the environment names.
-        if stamp.write_record(opts, self.root, stamp.checked_out(self.root), result=result):
+            result=result,
+        ):
             self.notice("Could not write the run record.")
 
     def draw(self):

@@ -26,7 +26,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from . import agents, config, conversations, efforts, restart, settings, todos
+from . import agents, config, conversations, efforts, restart, settings, stamp, todos
 from .agent_driver import (
     DECISIONS,
     LIMIT_WINDOWS,
@@ -64,7 +64,7 @@ from .agent_driver import (
     start_child,
     unified_diff,
 )
-from .workflow_run import STOPPED_BY_USER, WorkflowRun
+from .workflow_run import CONVERGE, STOPPED_BY_USER, WorkflowRun
 
 CLAUDE_ARGV = ("claude",)
 # The longest line that goes over the host's socket. The host shortens what is longer.
@@ -1111,6 +1111,8 @@ class ClaudeSession(Emitter):
         run.take(listed)
         if ended:
             run.finish(message.get("status"), time.time())
+            if run.status == "stopped" and run.outcome == STOPPED_BY_USER and run.name == CONVERGE:
+                self._close_converge(run)
         if listed or ended or run.owes():
             self._draw_workflow(run)
         calls = message.get("workflow_agent_tool_calls")
@@ -1119,6 +1121,28 @@ class ClaudeSession(Emitter):
             if text and text != self._doing.get(run.item):
                 self._doing[run.item] = text
                 self._emit("workflow.now", turn=run.turn, item=run.item, run=run.key, text=text)
+
+    def _close_converge(self, run: WorkflowRun) -> None:
+        """Writes the stop of a converge the user stopped into its branch's run record.
+
+        Claude itself writes it only once its next turn gets to it. Without a stop the board
+        takes the run for a live one.
+        """
+        root = run.args.get("cwd")
+        if not isinstance(root, str) or not root:
+            return
+        try:
+            failed = stamp.write_converge(
+                run.args,
+                Path(root),
+                "done",
+                pid=run.args.get("ownerPid"),
+                result={"stop": "stopped"},
+            )
+        except (OSError, ValueError):
+            failed = 1
+        if failed:
+            self._emit("notice", level="error", text="Converge: Could not write the run record.")
 
     def _draw_workflow(self, run: WorkflowRun) -> None:
         fields = run.event()

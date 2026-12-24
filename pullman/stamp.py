@@ -174,6 +174,40 @@ def write_record(
     return 0
 
 
+def write_converge(
+    run_args: dict,
+    root: Path,
+    phase: str,
+    *,
+    pid: object,
+    cycle: int | None = None,
+    scope: str | None = None,
+    areas: str | None = None,
+    result: dict | None = None,
+) -> int:
+    """Writes the run record of a converge the board follows, and returns the exit code.
+
+    `run_args` are the arguments its workflow was started with. Unlike `run`, this stamps no task
+    card, since that adopts the board the environment names.
+    """
+    cap = _int(run_args.get("cycleCap"))
+    opts = argparse.Namespace(
+        root=str(root),
+        phase=phase,
+        stage="converge",
+        cycle=cycle,
+        budget=None if cap is None else cap + (_int(run_args.get("approvedCycles")) or 0),
+        gate_kind="ci" if run_args.get("gate") == "ci" else "local",
+        pid=_int(pid),
+        scope=scope,
+        areas=areas,
+        clear=False,
+        stop=result and result["stop"],
+        result=None,
+    )
+    return write_record(opts, root, checked_out(root), result=result)
+
+
 def _stamp_card(args: argparse.Namespace, branch: str | None) -> bool:
     """Records the phase on the task card whose session this runs in. Returns whether it has one."""
     board, state_dir = os.environ.get("PULLMAN_BOARD"), os.environ.get("PULLMAN_STATE_DIR")

@@ -113,12 +113,13 @@ const run = { item: "w1", run: "wf_1", name: "converge", status: "running", star
 const sent = [];
 agentCommand = c => sent.push(c);
 const session = prSessionName(409, "converge");
+const mountRun = agent => mountAgentView(el("pv-term"), { session, agent, model: "m1", models: [["m1", "One"]],
+  events: [{ seq: ++SEQ, at: 1000, session, type: "state", state: "working" }, { seq: ++SEQ, at: 1001, session, type: "workflow", turn: "a", ...run }] });
 for (const [agent, name] of [["claude", "Claude"], ["codex", "Codex"], ["antigravity", "Antigravity"]]) {
   sent.length = 0;
   AGENT_SESSIONS = { [session]: { view: "agent", agent } };
   show(409, { ...cv({ running: true, cycle: 1, budget: 5 }), converge_session: "running" }, plain);
-  mountAgentView(el("pv-term"), { session, agent, model: "m1", models: [["m1", "One"]],
-    events: [{ seq: ++SEQ, at: 1000, session, type: "state", state: "working" }, { seq: ++SEQ, at: 1001, session, type: "workflow", turn: "a", ...run }] });
+  mountRun(agent);
   const press = html => {
     const [, attrs] = /<button class="(?:rbtn tiny stop|pvtool)" (data-agact="flowstop"[^>]*)>/.exec(html);
     const dataset = Object.fromEntries([...attrs.matchAll(/data-([a-z]+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
@@ -133,7 +134,13 @@ for (const [agent, name] of [["claude", "Claude"], ["codex", "Codex"], ["antigra
   drawFacts();
   check(`a host of ${name} that cannot stop a run offers no Stop`, card().includes("Converge is working") && !card().includes("flowstop"), words(card()));
   delete AGENT_SESSIONS[session].commands;
+  WFLOW["409"] = { ...cv({ stop: "stopped", cycle: 1 }), converge_session: "idle" };
+  agentEvents([{ seq: ++SEQ, at: 1600, session, type: "workflow", turn: "a", ...run, status: "stopped", outcome: "user", ended: 1600 }]);
+  drawFacts();
+  check(`a stopped run of ${name} says so and offers Converge again`, words(card()).startsWith("Converge stopped, check the worktree")
+    && card().includes("pv-act-converge") && !card().includes("flowstop"), words(card()));
 }
+mountRun("antigravity");
 WFLOW["409"] = {};
 drawFacts();
 check("the card follows the run the session shows, before the board reports it",

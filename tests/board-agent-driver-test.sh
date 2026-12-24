@@ -1817,6 +1817,54 @@ if (end["status"], end["outcome"], end["item"]) != ("stopped", "user", item) or 
 if [c["task_id"] for c in controls("stop_task")] != ["whpu10b91"]:
     raise SystemExit("asked " + repr(controls("stop_task")))
 driver.stop()
+
+from pullman import stamp
+from pullman.providers import prruns
+from pullman.providers.worktrees import tree_hash
+def stopped(session, name, args):
+    """Stops the recorded workflow as one called `name` that was started with `args`."""
+    steps = [json.loads(line) for line in (CLAUDE / "workflow-stop.ndjson").read_text().splitlines()]
+    for msg in (step["msg"] for step in steps):
+        if isinstance(msg.get("tool_use_result"), dict):
+            msg["tool_use_result"]["workflowName"] = name
+        for block in (msg.get("message") or {}).get("content") or ():
+            if isinstance(block, dict) and block.get("name") == "Workflow":
+                block["input"]["args"] = args
+    script = home / (session + ".ndjson")
+    script.write_text("".join(json.dumps(step) + "\n" for step in steps))
+    claude = fake("workflow-stop")
+    claude["claude"][2] = str(script)
+    driver = ClaudeDriver(session, **claude)
+    driver.open(WORK)
+    driver.send("Run it.")
+    item = wait_for(driver, "an agent at work", lambda e: e["type"] == "workflow" and e["steps"])["item"]
+    wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+    driver.stop_workflow(item)
+    wait_for(driver, "the stopped run", lambda e: e["type"] == "workflow" and e["status"] == "stopped")
+    errors = [e["text"] for e in of(driver, "notice") if e["level"] == "error"]
+    driver.stop()
+    return errors
+tree = home / "stopped-wt"
+subprocess.run(["git", "init", "-q", "-b", "feat/x", str(tree)], check=True)
+subprocess.run(["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one"], check=True)
+args = {"cwd": str(tree), "ownerPid": os.getpid(), "cycleCap": 5, "gate": "none"}
+def record():
+    run = prruns.load(str(tree), "feat/x", tree_hash(tree))
+    return [run[key] for key in ("stage", "phase", "cycle", "budget", "stop", "running", "stale")]
+stamp.write_converge(args, tree, "fix", pid=os.getpid(), cycle=2)
+live = ["converge", "fix", 2, 5, None, True, False]
+if (told := stopped("rocket-wf-4", "probe", args)) or record() != live:
+    raise SystemExit("a stopped workflow that is no converge left " + repr((told, record())))
+if (told := stopped("rocket-wf-5", "converge", args)) or record() != ["converge", "done", 2, 5, "stopped", False, False]:
+    raise SystemExit("a stopped converge left " + repr((told, record())))
+stamp.write_converge(args, tree, "fix", pid=os.getpid(), cycle=2)
+if record() != live:
+    raise SystemExit("a resumed run cannot stamp over the stop: " + repr(record()))
+linked = home / "linked-wt"
+linked.mkdir()
+(linked / ".pr-runs").symlink_to(tree)
+if stopped("rocket-wf-6", "converge", {**args, "cwd": str(linked)}) != ["Converge: Could not write the run record."]:
+    raise SystemExit("a record that cannot be written went unsaid")
 try:
     CodexDriver("rocket-wf-3", **argvs("turn")).stop_workflow("x")
 except AgentError:
