@@ -361,7 +361,8 @@ const go = async (id, kind, failing = {}) => {
   const last = text => JSON.stringify(text.split("\n\n").slice(1).join(" / ")).replace(/`/g, "~");
   for (const [name, id, typed, queued, note] of [["plain", "new", "", "next"], ["card", "check", "", "next"], ["skill", "command", "", "next"],
     ["queued", "new", "", "fix PR-#15"], ["typed", "check", " like #15 and #15", "next"], ["only typed", "new", " like #15", "next"],
-    ["handover", "new", "", "next", "It worked on `fix/15-cart`."]]) {
+    ["handover", "new", "", "next", "It worked on `fix/15-cart`."],
+    ["typed beside", "new", " like #15", "next", "It worked on `fix/15-cart`."]]) {
     along = { note, queue: [queued] };
     await todoAction("move", id);
     el("todo-prompt").value += typed;
@@ -375,6 +376,11 @@ const go = async (id, kind, failing = {}) => {
   el("todo-prompt").value += " or #20";
   await todoAction("add");
   console.log("number again:", last(sent.last.add.prompt));
+  STATE.todos.push({ id: "handed", prompt: "do it\n\nThis task was moved here from the rocket board.\n- It is saved in /2026/12/24/4.jsonl.", plain: true });
+  await todoAction("move", "handed");
+  el("todo-prompt").value += " Like #4";
+  await todoAction("add");
+  console.log("number handed:", last(sent.last.add.prompt).split(" / ").pop());
   STATE.project.repo = "mintkite/rocket";
   along = {};
 
@@ -469,6 +475,8 @@ expect 'number queued: "" "An issue or pull request number without a repo in thi
 expect 'number typed: "Apart from #15, an issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise." ""' "a number typed in the sheet can mean the other repo"
 expect 'number only typed: "" ""' "so one typed into a prompt without any needs no note"
 expect 'number handover: "It worked on ~fix/15-cart~. / An issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise." ""' "the numbers in the note on the old session count too"
+expect 'number typed beside: "It worked on ~fix/15-cart~. / Apart from #15, an issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise." ""' "but do not hide one typed in the sheet"
+expect 'number handed: Apart from #4, an issue or pull request number without a repo in this message means one of ~mintkite/shop~, unless I say otherwise."' "nor do those in the note of an earlier move"
 expect 'number again: "Apart from #15, an issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise. or #20 / This message was then moved on from ~mintkite/shop~. Apart from #20, an issue or pull request number without a repo that is left out above or was added there means one of ~mintkite/shop~."' \
     "a card moved again keeps its note, and the numbers it leaves out belong to the repo it leaves now"
 expect "twice handover@/ add@/b/shop/ remove@/ start@/b/shop/" "a second press while a move runs does nothing"

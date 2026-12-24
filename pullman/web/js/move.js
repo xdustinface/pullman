@@ -39,13 +39,20 @@ function qualifyIssues(text, issues) {
 /* What each note on issue numbers says, which also tells whether an earlier move left one. */
 const NUMBER_NOTE = "issue or pull request number without a repo";
 
-/* A sentence saying that the issue numbers in `text` belong to this repo, or "" when `before`, the
-   text ahead of any edits in the sheet, has no digit. It covers every number instead of looking for
-   those of issues, which can be written in too many ways. A number typed in the sheet can mean the
-   repo the card moves to, so it is left out. */
-function numberNote(text, before = text) {
-  const { repo } = STATE.project, numbers = from => from.match(/\d+/g) || [], old = numbers(before);
-  if (!repo || !old.length) return "";
+/* How the board's note on an earlier session starts, a paragraph of its own. */
+const HANDOVER_NOTE = "This task was moved here from the ";
+
+/* A sentence saying that the issue numbers in `text` belong to this repo, or "" when neither
+   `before`, the text ahead of any edits in the sheet, nor the `handover` note has a digit. It covers
+   every number instead of looking for those of issues, which can be written in too many ways. A
+   number typed in the sheet can mean the repo the card moves to, so it is left out. */
+function numberNote(text, before = text, handover = "") {
+  const { repo } = STATE.project;
+  if (!repo || !/\d/.test(before + handover)) return "";
+  // The paths in an earlier handover note are full of digits, which say nothing about a typed number.
+  const earlier = before.split("\n\n").filter(part => part.startsWith(HANDOVER_NOTE));
+  const numbers = from => earlier.reduce((rest, part) => rest.replace(part, ""), from).match(/\d+/g) || [];
+  const old = numbers(before);
   const typed = [...new Set(numbers(text))].filter(n => !old.includes(n)).map(n => `#${n}`).join(", ");
   const start = typed ? `Apart from ${typed}, an` : "An";
   return before.includes(NUMBER_NOTE)
@@ -140,8 +147,8 @@ async function moveCard(card, start) {
     if (!res.ok) { failed("Not moved", { res, body: along }); return; }
     unanswered = `${there} did not answer, so the task stays here. Look there before you move it again`;
     const queue = (along.queue || []).map(p => qualifyIssues(p, item.issues)).map(p => joined(p, numberNote(p)));
-    const queued = queue.length, text = joined(card.prompt, along.note);
-    const prompt = joined(text, numberNote(text, joined(opened, along.note)));
+    const queued = queue.length;
+    const prompt = joined(card.prompt, along.note, numberNote(card.prompt, opened, along.note));
     const added = await postTodo({ ...card, action: "add", prompt, title, name: item.title, queue, held: along.held }, repo);
     if (!added.res.ok) { failed(`Not moved, ${there}`, added); return; }
     // A board still on older code takes the card but drops its queue and its typed name without an
