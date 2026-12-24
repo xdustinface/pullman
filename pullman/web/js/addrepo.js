@@ -87,7 +87,8 @@ async function askAdding(repo) {
   } catch (err) {
     toast(err.message, null, true);
   }
-  poll();
+  // `poll` reads only the board on screen.
+  if (one.by) { await readRepo(one.by); drawSysbar(); } else poll();
 }
 
 /* ---- the dialog ---- */

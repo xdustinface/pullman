@@ -6656,12 +6656,17 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
     "acme/probe ~/GIT/handbook": { ok: false, error: "~/GIT/handbook is a checkout of something else" },
     " ~/GIT/handbook/docs": { ok: true, repo: "acme/handbook", path: "~/GIT/handbook", new: false },
   };
+  const armed = step => ({ adding: [{ repo: "acme/armed", path: "~/GIT/armed", step, name: "armed", runs: [{ name: "gate.run", note: "make <b>" }] }] });
+  const shop = { state: armed("asking"), workflow: {} };
   let sent = "";
   fetch = async (url, { body } = {}) => {
-    if (!body) return { ok: true, json: async () => offer };
+    const [, part] = url.match(/^\/b\/shop\/api\/(state|workflow)/) || [];
+    if (!body) return { ok: true, status: 200, headers: { get: () => null }, json: async () => (part ? shop[part] : offer) };
     const { op, repo = "", path } = JSON.parse(body);
     sent = `${url} ${body}`;
     if (op === "refresh") offer = { ...offer, github: { state: "loading" } };
+    if (op === "start") shop.state = armed("starting");
+    if (op === "drop") shop.state = { adding: [] };
     const answer = op === "place" ? places[`${repo} ${path}`] : { ok: true };
     return { ok: answer.ok, status: answer.ok ? 200 : 409, json: async () => answer };
   };
@@ -6695,17 +6700,23 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
   console.log("added", sent, el("addrepo").hidden);
 
   // The board of shop checked this one out, and it waits for its answer.
-  REPO_READS.set("shop", { state: { adding: [{ repo: "acme/armed", path: "~/GIT/armed", step: "asking", name: "armed", runs: [{ name: "gate.run", note: "make <b>" }] }] } });
-  const tab = addingTabs().match(/data-add-ask="(.*?)"/)[1], answers = [];
+  REPO_READS.set("shop", { ...shop, tags: {} });
+  const tab = addingTabs().match(/data-add-ask="(.*?)"/)[1], answers = [], bar = [];
+  let drawn;
+  drawSysbar = () => { drawn = (addingTabs().match(/class="sw">([^<]*)/) || [])[1] || "gone"; };
   for (const pick of [null, "start", "drop"]) {
     sent = "";
+    drawn = "as it was";
+    REPO_READS.get("shop").state = armed("asking");
     const asked = askAdding(tab);
     if (!pick) console.log("question", el("ask-text").textContent, el("ask-list").innerHTML.replace(/<[^>]*>/g, " ").replace(/ +/g, " "));
     askClose(Boolean(pick), pick);
     await asked;
     answers.push(sent || "none");
+    bar.push(drawn);
   }
   console.log("answers", answers.join(" | "));
+  console.log("bar", bar.join(" | "));
 
   offer = { ...offer, github: { state: "error", error: "offline" } };
   due = {};
@@ -6732,6 +6743,7 @@ expect_bar "folder ~/GIT/handbook | Already here, and stays as it is | " "a past
 expect_bar 'added /b/rocket/api/repos {"op":"add","repo":"acme/handbook","path":"~/GIT/handbook","on_bar":false} true' "Add sends the pick and closes the dialog"
 expect_bar "question acme/armed brings its own settings in ~/GIT/armed/.pullman.toml. Once its board starts, these settings can run commands as you or change how its sessions start, some of them without a click.  gate.run make &lt;b&gt; " "a repo that waits shows the settings it brings"
 expect_bar 'answers none | /b/shop/api/repos {"op":"start","repo":"acme/armed"} | /b/shop/api/repos {"op":"drop","repo":"acme/armed"}' "the answer goes to the board that checked it out, and Later sends none"
+expect_bar "bar as it was | starting… | gone" "whose tab follows at once"
 expect_bar "problem GitHub's repos could not be listed: offline false" "a failed list says why"
 expect_bar "again true true" "and Try again takes that away and waits for the new one"
 expect_bar "settled false" "until it is there"
