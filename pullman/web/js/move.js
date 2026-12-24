@@ -32,12 +32,13 @@ function qualifyIssues(text, issues) {
   const { repo } = STATE.project;
   if (!repo || !(issues || []).length) return text;
   const number = `(${[...issues, "<number>"].join("|")})(?!\\d)`;
-  return text.replace(new RegExp(`gh issue ([a-z]+) ${number}(?! --repo)`, "g"), `gh issue $1 $2 --repo ${repo}`)
+  return text.replace(new RegExp(`gh issue ([a-z]+) ${number}(?! (?:--repo|-R))`, "g"), `gh issue $1 $2 --repo ${repo}`)
     .replace(new RegExp(`(^|[^\\w/])#${number}`, "g"), `$1${repo}#$2`);
 }
 
-/* A `gh` command that names its repo, so its numbers need no note. */
-const NAMED_REPO_RE = /\bgh (?:issue|pr) (?:(?!gh )[^\n`;&|,])*?--repo[ =]\S+(?: \d+)*/gi;
+/* A `gh` command that names its repo, so its numbers need no note. Case matters, since `-r` adds a
+   reviewer. */
+const NAMED_REPO_RE = /\bgh (?:issue|pr) (?:(?!gh )[^\n`;&|,])*?(?:--repo[ =]|-R[ =]?(?=[\w.-]+\/))\S+(?: \d+)*/g;
 
 /* A number that names no repo. It can be a plain count too, which only adds a harmless note. A `#`
    counts after anything but a name, as in `a/b#15`, and covers a range or list like `#12/13`. A

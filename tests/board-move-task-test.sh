@@ -350,6 +350,9 @@ const go = async (id, kind, failing = {}) => {
   along = { queue: ["then comment on #12, not #123, and run gh issue close 12"] };
   await go("one", "add");
   console.log("issues sent", sent.last.add.prompt.includes("Closes mintkite/rocket#12"), JSON.stringify(sent.last.add.queue).replace(/`/g, "~"));
+  along = { queue: ["gh issue view 12 -R a/b"] };
+  await go("one", "add");
+  console.log("issues elsewhere", JSON.stringify(sent.last.add.queue));
   STATE.todos.push({ id: "check", prompt: "- #12 One", plain: true },
     { id: "again", prompt: "- #12 One, then #15\n\nIssue and pull request numbers from `a/b` in this message, unless I say otherwise: #12.", plain: true },
     { id: "command", prompt: "/converge 42", plain: true });
@@ -366,6 +369,7 @@ const go = async (id, kind, failing = {}) => {
     ["new", "", "--pr=15"], ["new", "", "fix issues 12 and 15"], ["new", "", "#12/#13"], ["new", "", "gh issue close 12 13"],
     ["new", "", "**#15** or **16**"], ["new", "", "_#15_"], ["new", "", "#14-#15"], ["new", "", "#14-15"], ["new", "", "#12/13"],
     ["new", "", "Closes:#15"], ["new", "", "|#15|#16|"], ["new", "", "PR-15"], ["new", "", "a/b#14-15"],
+    ["new", "", "gh issue view 15 -R a/b"], ["new", "", "gh pr edit 15 -r org/team"],
     ["new", "", "bump v1.2.3 to 1.3 by 2026-12-24 at 12:30"], ["command", "", "next"]]) {
     along = { note: "", queue: [queued] };
     await todoAction("move", id);
@@ -459,6 +463,7 @@ expect 'issues none "- #12 One\n- #7 Two\nnot #123, ~gh issue view 123~ or a/b#1
     "a card made from no issue keeps its text"
 expect 'issues sent true ["then comment on mintkite/rocket#12, not #123, and run gh issue close 12 --repo mintkite/rocket\n\nIssue and pull request numbers from ~mintkite/rocket~ in this message, unless I say otherwise: #123."]' \
     "and the new card gets the full name, in its queued prompts and any command on the issue too"
+expect 'issues elsewhere ["gh issue view 12 -R a/b"]' "but a command that names another repo stays as it is"
 expect "bare number check, next: mintkite/rocket #12 | -" "a card with a bare number is told which repo it belongs to, also one that never started"
 expect "bare number new, then do #15: - | mintkite/rocket #15" "a queued prompt with one is told so itself, not in the card's prompt"
 expect "bare number new, gh pr view 15: - | mintkite/rocket #15" "also with one in a command"
@@ -489,6 +494,8 @@ expect "bare number new, Closes:#15: - | mintkite/rocket #15" "so is a number af
 expect "bare number new, |#15|#16|: - | mintkite/rocket #15, #16" "or in a table"
 expect "bare number new, PR-15: - | mintkite/rocket #15" "or joined to its word by a dash"
 expect "bare number new, a/b#14-15: - | -" "but not a range that names its repo"
+expect "bare number new, gh issue view 15 -R a/b: - | -" "nor one in a command that names its repo in short"
+expect "bare number new, gh pr edit 15 -r org/team: - | mintkite/rocket #15" "while the flag for a reviewer names no repo"
 expect "bare number new, bump v1.2.3 to 1.3 by 2026-12-24 at 12:30: - | -" "but no part of a version, a date or a time"
 expect "bare number command /converge 42" "a card that runs a skill on a number opens with the skill split off"
 expect "bare number command, next: mintkite/rocket #42 | -" "and its number is still named"
