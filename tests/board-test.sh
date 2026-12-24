@@ -4572,6 +4572,13 @@ else
   posted.length = 0;
   await click();
   eq('/api/run {"platform":"board","pr":"155","device":"board"}', posted.join(), "and a press on Run starts one on the picked device");
+  RUN_PICK = { pr: "", id: "" };
+  STATE = board([run({ platform: "phone", device: "pixel", pr: "155", phase: "running", live: true, since: 60 })]);
+  eq("Stop (stop)", shows(), "a run on another lane than the default shows Stop with nothing picked");
+  eq(true, runMenuHTML().includes('aria-checked="true" data-run-on="pixel"'), "and the menu marks the phone it is on");
+  posted.length = 0;
+  await click();
+  eq('/api/run/stop {"platform":"phone"}', posted.join(), "and a press stops it there and starts nothing");
   process.exit(fails ? 1 : 0);
 })();
 JS

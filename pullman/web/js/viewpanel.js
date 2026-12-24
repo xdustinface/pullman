@@ -77,27 +77,39 @@ function mergeWord(pr) {
 // The device the reader picked for a pull request. Opening another one forgets it.
 let RUN_PICK = { pr: "", id: "" };
 
-/* Where a run of the open pull request goes: the reader's pick while it is offered, else where
-   its labels point. */
-function runTarget(pr) {
-  const offered = deviceLanes().flatMap(lane => DEVICES[lane] || []);
-  const find = id => offered.find(d => d.id === id);
-  return (RUN_PICK.pr === String(PRVIEW) && find(RUN_PICK.id)) || find(defaultRunTarget(pr && pr.labels)) || offered[0] || null;
+const offeredDevices = () => deviceLanes().flatMap(lane => DEVICES[lane] || []);
+const offeredDevice = id => offeredDevices().find(d => d.id === id);
+
+/* The device the reader picked for the open pull request while it is offered, or undefined. */
+const pickedDevice = () => (RUN_PICK.pr === String(PRVIEW) ? offeredDevice(RUN_PICK.id) : undefined);
+
+/* The device a pull request's labels point to, else the first one offered, or null. */
+function defaultDevice(pr) {
+  return offeredDevice(defaultRunTarget(pr && pr.labels)) || offeredDevices()[0] || null;
 }
 
-/* The live run of the open pull request on the lane its next run would take, or null. */
+/* Where a run of the open pull request goes: the reader's pick, else where it runs already, else
+   where its labels point. */
+function runTarget(pr) {
+  const picked = pickedDevice(), run = picked ? null : prViewRun();
+  return picked || (run && (offeredDevice(runDevice(run)) || laneTarget(run.platform))) || defaultDevice(pr);
+}
+
+/* The live run of the open pull request the button stops, or null. After a pick only a run on that
+   lane counts. Without one any lane does, the default lane first. */
 function prViewRun() {
-  const target = PRVIEW && runTarget(viewPull(PRVIEW));
-  if (!target) return null;
-  const lane = deviceLane(target.id);
-  return appRuns().find(r => r.live && r.platform === lane && String(r.pr) === String(PRVIEW)) || null;
+  if (!PRVIEW) return null;
+  const live = appRuns().filter(r => r.live && String(r.pr) === String(PRVIEW));
+  const picked = pickedDevice(), target = picked || defaultDevice(viewPull(PRVIEW));
+  const lane = target && deviceLane(target.id);
+  return live.find(r => r.platform === lane) || (!picked && live[0]) || null;
 }
 
 function runSplit(pr) {
   if (!prByNumber(PRVIEW) || !feature("app_run")) return "";
   const target = runTarget(pr), run = prViewRun();
   const title = run ? `${run.step || run.phase}. Stops the run on ${runLabel(run.platform)}` : target ? `Runs it on ${target.name}` : "";
-  const several = deviceLanes().flatMap(lane => DEVICES[lane] || []).length > 1;
+  const several = offeredDevices().length > 1;
   return splitButton(`id="pv-devrun" data-pv-devrun`, run ? "Stop" : "Run", several ? "run" : "",
     { cls: run ? "stop" : "", icon: run ? VIEW_ICONS.stop : VIEW_ICONS.play, title });
 }
