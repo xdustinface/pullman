@@ -444,6 +444,26 @@ def session_ended(name: str, engine: object, drivers) -> bool:
     return not driven and (not engine.exists(name) or engine.exited(name))
 
 
+def _resume_folder(
+    name: str,
+    spec: dict,
+    wanted_cid: str | None,
+    restore: Callable[..., Path | None] | None,
+    engine: object,
+    drivers,
+) -> Path | None:
+    """Returns what `restore` answers for the conversation the action resumes, or None.
+
+    A running session is only attached to, so it needs no folder. An earlier conversation
+    replaces it.
+    """
+    if restore is None or spec["fresh"]:
+        return None
+    if not wanted_cid and not session_ended(name, engine, drivers):
+        return None
+    return restore(spec["kind"], cid=wanted_cid)
+
+
 def _not_resumable(pr: str, kind: str, wanted_cid: str | None) -> ActionError:
     """Returns the refusal for a conversation that cannot be brought back."""
     # A waiting Codex launch is newer than the recorded conversation.
@@ -468,6 +488,7 @@ def session_action(
     actions: ActionsConfig | None = None,
     drivers=None,
     prompt: str | None = None,
+    restore: Callable[..., Path | None] | None = None,
 ) -> ActionResult:
     """Opens a pull request's Claude session, or types a command into it.
 
@@ -477,6 +498,10 @@ def session_action(
     one starts in the view Settings chose: a terminal, or a driver of `drivers`.
     `prompt` is sent when the action types no command of its own. A first message goes to
     the session either way. The picked model and mode only start one.
+
+    `restore` takes the session's kind and an earlier conversation's `cid`, and returns the
+    folder that conversation resumes in, or None to use `cwd`. It refuses a folder that no longer
+    belongs to the pull request, so a caller that can resume a conversation has to pass it.
     """
     pr = pr_number(payload.get("pr"))
     action = str(payload.get("action", "open")).strip()
@@ -503,6 +528,12 @@ def session_action(
         chosen = merge_host_kind(pr, str(payload.get("in_kind", "")).strip(), engine, drivers)
         if chosen:
             spec = {"kind": chosen, "fresh": False}
+    # Checks the named superseded conversation when one is given, not the current id.
+    wanted_cid = str(payload.get("cid") or "") or None
+    if wanted_cid and wanted_cid not in workflow.superseded_ids(pr, spec["kind"]):
+        raise ActionError("that conversation is not one this session replaced", 409)
+    name = sessions.session_name(pr, spec["kind"])
+    cwd = _resume_folder(name, spec, wanted_cid, restore, engine, drivers) or cwd
     at_home = spec.get("home") == "repo"
     where = home if at_home or not (cwd and cwd.is_dir()) else cwd
     # A second session in the same worktree would be a second writer. `merge`
@@ -530,11 +561,6 @@ def session_action(
             409,
         )
 
-    # Checks the named superseded conversation when one is given, not the current id.
-    wanted_cid = str(payload.get("cid") or "") or None
-    if wanted_cid and wanted_cid not in workflow.superseded_ids(pr, spec["kind"]):
-        raise ActionError("that conversation is not one this session replaced", 409)
-    name = sessions.session_name(pr, spec["kind"])
     must_resume = action in REOPEN_ACTIONS or (
         action == "open"
         and not spec["fresh"]
@@ -631,6 +657,7 @@ def ask_converge_again(
     pulls: list[dict] | None = None,
     actions: ActionsConfig | None = None,
     drivers=None,
+    restore: Callable[..., Path | None] | None = None,
 ) -> ActionResult:
     """Has a pull request's converge session ask again the question its run stopped on.
 
@@ -663,6 +690,7 @@ def ask_converge_again(
             actions=actions,
             drivers=drivers,
             prompt=text,
+            restore=restore,
         )
         # The poll then leaves this stop alone, as it does one a restart asked again.
         with contextlib.suppress(UnreadableState):
@@ -842,8 +870,9 @@ def switch_view(
     busy session is refused unless `force` is set, and so is a move into a worktree another
     session of the pull request works in, before anything is ended.
 
-    `restore` brings back the worktree of the conversation. It is called when nothing runs the
-    session or its folder is gone, so a session that still has its folder moves without it.
+    `restore` brings back the worktree of the conversation, and refuses one that no longer belongs
+    to the pull request. It is called when no agent runs the session or its folder is gone, so a
+    running session that still has its folder moves without it.
     Refused when something else started the session meanwhile.
     """
     if view not in settings.SESSION_VIEWS:
@@ -869,7 +898,7 @@ def switch_view(
         had_terminal = engine.exists(name)
         if restore is not None:
             where = _ran_in(name, engine, drivers)
-            if (driver is None and not in_terminal) or (where is not None and not where.is_dir()):
+            if session_ended(name, engine, drivers) or (where is not None and not where.is_dir()):
                 restore()
         # `restore` can take minutes, so it runs outside this lock, which every start takes.
         with _launch_lock(name):

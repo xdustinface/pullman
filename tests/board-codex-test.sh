@@ -346,7 +346,7 @@ probe "a reply after merge resumes the saved agent in an isolated worktree until
 import contextlib, shutil, threading
 from types import SimpleNamespace
 from unittest.mock import patch
-from pullman import agent_driver, server
+from pullman import agent_driver, config, server
 from pullman.actions import pr_sessions
 from pullman.actions.common import ActionError, ActionResult
 from pullman.providers.worktrees import WorktreeProvider
@@ -379,7 +379,9 @@ def unreachable(n):
     raise RuntimeError("GitHub cannot be reached")
 # The PR was looked up while closed, and `lookup` keeps that answer.
 github = SimpleNamespace(view=view, lookup=lambda n: {"state": "CLOSED"}, commits=lambda n: [])
-board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree, actions=None), snapshot=dict, github=github,
+toolbox = config.ActionsConfig(commands={"fix": "/fix", "rebase": "/rebase"})
+snapshot = {"pulls": [{"number": 42, "pr_run": {"stop": "needs-input", "at": 1.0}}]}
+board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree, actions=toolbox), snapshot=lambda: snapshot, github=github,
     pull=lambda n: pull, forget_sessions=lambda: None, cache=SimpleNamespace(expire=lambda key: None))
 launched, sent = [], []
 drivers = server.drivers.Drivers()
@@ -402,17 +404,26 @@ def send():
 def remove():
     handler._dismiss({"pr": number})
     workflow.set_merged_removed(number, False)
+class Started(Exception): pass
 def started_in(**fields):
-    result = SimpleNamespace(command=[name])
-    with patch.object(server, "session_action", return_value=result) as start:
+    # `worktree_holders` gets the folder the session starts in, which is `tree` for a PR without its own.
+    with patch.object(pr_sessions, "worktree_holders", side_effect=Started) as holders, \
+            contextlib.suppress(Started):
         handler._session({"pr": number, "action": "reopen-converge", **fields})
-    return start.call_args.kwargs["cwd"]
+    where = holders.call_args.args[3]
+    return None if where == tree else where
 def reopen_refused():
     try:
         handler._session({"pr": number, "action": "reopen-converge"})
     except ActionError as exc:
         return str(exc)
     raise SystemExit("reopened a conversation without its worktree")
+def taken(act):
+    try:
+        act()
+    except ActionError as exc:
+        return str(exc)
+    raise SystemExit("went on in the worktree of another branch")
 def refused():
     before = len(sent), len(launched)
     try:
@@ -486,7 +497,8 @@ for agent in ("antigravity", "codex", "claude"):
     handler._agent_command(move)
     assert (launched[-1].conversation, launched[-1].cwd) == (cid, old)
     assert git(old, "rev-parse", "HEAD") == merged, "a move rebuilds the missing worktree"
-    terminal = SimpleNamespace(live=lambda: [], exists=lambda n: True, launched=lambda n: (old, None))
+    terminal = SimpleNamespace(live=lambda: [], exists=lambda n: True, exited=lambda n: False,
+        launched=lambda n: (old, None))
     before = len(launched)
     with patch.object(server.backends, "current", lambda: terminal), \
             patch.object(server.merged_worktrees, "for_reply") as restore:
@@ -522,10 +534,27 @@ for state in ("OPEN", "CLOSED"):
     git(old, "branch", "-m", "elsewhere")
     assert "Another worktree" in reopen_refused() and "Another worktree" in refused()
     assert started_in(cid=first) is None, "Antigravity starts in the current worktree of the PR"
+    # Every action that resumes a conversation is refused there, as is asking a Converge question
+    # again and moving a session whose terminal ended. Opening the main session starts a new one.
+    before = len(launched)
+    resuming = [action for action, spec in pr_sessions.SESSION_ACTIONS.items() if not spec["fresh"]]
+    assert {"open", "fix", "rebase", "reopen-review", "reopen-converge"} <= set(resuming)
+    for action in resuming:
+        kind = pr_sessions.SESSION_ACTIONS[action]["kind"]
+        workflow.set_claude_id(number, kind, workflow.claude_id(number, "converge"))
+        why = taken(lambda: handler._session({"pr": number, "action": action, "resume": True}))
+        assert "Another worktree" in why, (action, why)
+    assert "Another worktree" in taken(lambda: handler._ask_again({"pr": number}))
+    ended = SimpleNamespace(live=lambda: [], exists=lambda n: True, exited=lambda n: True,
+        launched=lambda n: (old, None))
+    with patch.object(server.backends, "current", lambda: ended):
+        assert "Another worktree" in taken(lambda: handler._agent_command({**move, "force": True}))
+    assert len(launched) == before and git(old, "branch", "--show-current") == "elsewhere"
+    assert started_in(action="open") is None, "opening the main session resumes in the taken folder"
     with patch.object(github, "commits", lambda n: [merged]):
-        assert started_in() is None, "a worktree moved to a follow-up branch is still the one of the PR"
+        assert started_in() is started_in(action="rebase") is None, "a worktree moved to a follow-up branch is still the one of the PR"
     git(old, "branch", "-m", "topic")
-    assert started_in() == old
+    assert started_in() == started_in(action="fix") == started_in(action="rebase") == old
 pull["state"] = "MERGED"
 git(tree, "worktree", "remove", str(old))
 git(tree, "branch", "-D", "topic")
@@ -539,7 +568,8 @@ assert "warning" not in responses[-1], "Remove says it kept a folder that is gon
 assert str(old) not in git(tree, "worktree", "list"), "Remove leaves a deleted folder registered"
 earlier = workflow.claude_id(number, "converge")
 workflow.set_claude_id(number, "converge", str(uuid.uuid4()))
-assert started_in() is None and started_in(cid=str(uuid.uuid4())) is None
+assert started_in() is None
+assert "not one this session replaced" in taken(lambda: started_in(cid=str(uuid.uuid4())))
 assert not old.exists()
 assert started_in(cid=earlier) == old, "an earlier conversation gets its worktree back"
 assert git(old, "rev-parse", "HEAD") == merged
@@ -692,7 +722,11 @@ pull.update(branch="topic", state="MERGED")
 # written under the shown conversation is refused instead.
 def opened(**fields):
     result = ActionResult(ok=True, exit_code=0, message="open on #42", command=[name])
-    with patch.object(server, "session_action", return_value=result) as start, \
+    def starting(root, payload, restore=None, **options):
+        if not payload.get("new"):
+            restore("main", cid=payload.get("cid"))
+        return result
+    with patch.object(server, "session_action", side_effect=starting) as start, \
             patch.object(handler, "_reply") as reply:
         handler._session({"pr": number, "action": "open", **fields})
     return bool(start.call_args.args[1].get("new")), "this is a new one" in reply.call_args.args[0].message

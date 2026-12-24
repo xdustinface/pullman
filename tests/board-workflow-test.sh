@@ -1093,7 +1093,7 @@ class Drivers:
     def running(self, nm): return self.driver
 
 sent, nested = [], []
-def opened(root, payload, cwd=None, engine=None, pulls=None, actions=None, drivers=None, prompt=None):
+def opened(root, payload, cwd=None, engine=None, pulls=None, actions=None, drivers=None, prompt=None, restore=None):
     sent.append((payload['action'], prompt == account_mover.REASK_PROMPT))
     if nested == ['armed']:
         nested[0] = ask(Engine(), Drivers('idle'))
@@ -1469,7 +1469,13 @@ workflow.remember_dismissed('542', 'a merged fix', ['converge'], 'fix/duplicate-
 print('existing', actions.claude.conversation_cwd(cid), actions.claude.conversation_cwd(cid, existing_only=False) == gone)
 
 opened = []
-def fake_session_action(root, payload, cwd=None, **_):
+def resumed_in(payload, cwd, restore):
+    # Asks for the folder as the real one does when no agent runs the session.
+    if payload.get('new'):
+        return cwd
+    return restore(actions.pr_sessions.SESSION_ACTIONS[payload['action']]['kind'], cid=None) or cwd
+def fake_session_action(root, payload, cwd=None, restore=None, **_):
+    cwd = resumed_in(payload, cwd, restore)
     # converge refuses exactly as the real one does without a worktree
     if not (cwd and cwd.is_dir()):
         raise actions.common.ActionError('converge needs the branch' + chr(39) + 's worktree and this pull request has none')
@@ -1544,7 +1550,10 @@ server.dismiss_sessions(Engine(), '601', 'swept fix', 'fix/swept', held=[swept])
 server.BoardHandler._dismiss(handler, {'pr': '601', 'title': 'swept fix'})
 print('swept', [(e['kinds'], e['branch']) for e in workflow.recently_dismissed() if e['pr'] == '601'])
 opened.clear()
-server.session_action = lambda root, payload, cwd=None, **_: opened.append(payload['action'])
+def fake_reopen(root, payload, cwd=None, restore=None, **_):
+    resumed_in(payload, cwd, restore)
+    opened.append(payload['action'])
+server.session_action = fake_reopen
 server.BoardHandler._restore_pr(handler, {'pr': '601'})
 print('reopened', opened)
 
@@ -1572,7 +1581,10 @@ print('sibling', opened, workflow.merged_cards()[1], [e['pr'] for e in workflow.
 workflow.set_claude_id('603', 'converge', cid3)
 workflow.remember_dismissed('603', 'old merge beside the repo', ['converge'], '')
 opened.clear()
-server.session_action = lambda root, payload, cwd=None, **_: opened.append((payload['action'], payload.get('new')))
+def fake_start(root, payload, cwd=None, restore=None, **_):
+    resumed_in(payload, cwd, restore)
+    opened.append((payload['action'], payload.get('new')))
+server.session_action = fake_start
 def removed(number='603'): return [e['pr'] for e in workflow.recently_dismissed() if e['pr'] == number]
 # Without an answer from GitHub a retry may still help, so the entry stays.
 answering = Board.github
@@ -1588,7 +1600,7 @@ print('unlisted sibling', opened, removed(), 'converge (Cannot reopen' in replie
 # Claude deletes old transcripts, so a saved conversation can be gone for good.
 def reopening(root, payload, **options):
     if payload['action'] == 'open':
-        return opened.append((payload['action'], payload.get('new')))
+        return fake_start(root, payload, **options)
     return real_session_action(root, payload, **options)
 server.session_action = reopening
 for kind in ('converge', 'review'):

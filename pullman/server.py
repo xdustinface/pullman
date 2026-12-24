@@ -92,8 +92,6 @@ from .actions.desktop import (
 from .actions.gate import start_gate
 from .actions.pr_sessions import (
     RESUMABLE_KINDS,
-    SESSION_ACTIONS,
-    STARTS,
     ask_converge_again,
     dismiss_sessions,
     keep_settings,
@@ -1172,34 +1170,22 @@ in <code>{path}</code>.</p></main>
         # These can type into the main session, which starts a turn the wait must not send into.
         if payload.get("action") in ("rebase", "merge"):
             self.server.autosend.cancel(f"pr-{number}")
-        action = str(payload.get("action", "open")).strip()
-        lost = False
-        if action in STARTS and not payload.get("new"):
-            kind = SESSION_ACTIONS[action]["kind"]
-            name = sessions.session_name(number, kind)
-            engine = backends.current()
-            cid = str(payload.get("cid") or "") or None
-            ended = session_ended(name, engine, drivers)
-            # A running session is only attached to, so it needs no worktree. An earlier
-            # conversation replaces it.
-            if cid or ended:
-                try:
-                    where = merged_worktrees.for_reply(board, number, kind, starting=True, cid=cid)
-                    tree = where or tree
-                except PermanentRefusal:
-                    if action != "open" or cid or payload.get("resume"):
-                        raise
-                    payload = {**payload, "new": True}
-                    lost = True
-        result = session_action(
+        start = partial(
+            session_action,
             board.cfg.repo_root,
-            payload,
             cwd=tree,
             pulls=pulls,
             actions=board.cfg.actions,
             drivers=drivers,
+            restore=partial(merged_worktrees.for_reply, board, number, starting=True),
         )
-        if lost:
+        try:
+            result = start(payload)
+        except PermanentRefusal:
+            action = str(payload.get("action", "open")).strip()
+            if action != "open" or payload.get("cid") or payload.get("resume"):
+                raise
+            result = start({**payload, "new": True})
             told = "Its last conversation could not continue, so this is a new one"
             result = replace(result, message=f"{result.message}. {told}")
         cfg = board.cfg
@@ -1237,6 +1223,7 @@ in <code>{path}</code>.</p></main>
             pulls=snap.get("pulls") or [],
             actions=board.cfg.actions,
             drivers=drivers,
+            restore=partial(merged_worktrees.for_reply, board, number, starting=True),
         )
         board.forget_sessions()
         name = result.command[0]
@@ -1623,20 +1610,19 @@ in <code>{path}</code>.</p></main>
             return
         tree = self._pull_worktree(board, number, str(entry.get("branch") or "").strip())
 
+        start = partial(
+            session_action,
+            board.cfg.repo_root,
+            cwd=tree,
+            drivers=self.server.drivers,
+            restore=partial(merged_worktrees.for_reply, board, number, starting=True, rebuild=True),
+        )
         opened, refused = [], []
         permanent = True
-        for kind in entry.get("kinds") or ["main"]:
-            action = self._RESTORE_ACTIONS.get(kind)
-            if action is None:
-                continue
+        kinds = [kind for kind in entry.get("kinds") or [] if kind in self._RESTORE_ACTIONS]
+        for kind in kinds or ["main"]:
             try:
-                where = merged_worktrees.for_reply(board, number, kind, starting=True, rebuild=True)
-                session_action(
-                    board.cfg.repo_root,
-                    {"pr": number, "action": action},
-                    cwd=where or tree,
-                    drivers=self.server.drivers,
-                )
+                start({"pr": number, "action": self._RESTORE_ACTIONS[kind]})
                 opened.append(kind)
             except ActionError as err:
                 refused.append(f"{kind} ({err})")
@@ -1644,15 +1630,7 @@ in <code>{path}</code>.</p></main>
         # Either something reopens or the entry is kept, so the undo is never spent
         # on a card that stays gone.
         if not opened:
-            if not refused:
-                session_action(
-                    board.cfg.repo_root,
-                    {"pr": number, "action": "open"},
-                    cwd=tree,
-                    drivers=self.server.drivers,
-                )
-                opened.append("main")
-            elif board.listed_merged(number):
+            if board.listed_merged(number):
                 show_card(f". Its sessions did not reopen: {'; '.join(refused)}")
                 return
             elif permanent and not session_ended(
@@ -1662,12 +1640,7 @@ in <code>{path}</code>.</p></main>
                 opened.append("main (already running)")
             elif permanent:
                 # No retry brings the old sessions back, and an unlisted card needs one to show.
-                session_action(
-                    board.cfg.repo_root,
-                    {"pr": number, "action": "open", "new": True},
-                    cwd=tree,
-                    drivers=self.server.drivers,
-                )
+                start({"pr": number, "action": "open", "new": True})
                 opened.append("main (new conversation)")
             else:
                 raise ActionError(f"#{number} could not be put back: {'; '.join(refused)}", 409)
