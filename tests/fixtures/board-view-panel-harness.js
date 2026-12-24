@@ -162,6 +162,10 @@ for (const [agent, name] of [["claude", "Claude"], ["codex", "Codex"], ["antigra
   drawFacts();
   check(`a stopped run of ${name} says so and offers Converge again`, words(card()).startsWith("Converge stopped, check the worktree")
     && card().includes("pv-act-converge") && !card().includes("flowstop"), words(card()));
+  WFLOW["409"].converge_session = "running";
+  drawFacts();
+  check(`also while the session of ${name} goes on with another turn`, words(card()).startsWith("Converge stopped, check the worktree")
+    && card().includes("pv-act-converge"), words(card()));
 }
 mountRun("antigravity");
 WFLOW["409"] = {};

@@ -240,8 +240,9 @@ function convergeState(pr) {
   if (err && err.session === "converge") return says("warn", "Converge stopped on an API error", esc(capitalised(apiRetryWhen(err))), err.at);
   if (live) return says("run", "Converge is working", esc(flowHead(live, AGENT_VIEW.m)[0]), null, { note: flowCount(live) });
   if (shown && shown.word === "stalled") return says("warn", "Converge has stopped moving", "Its session waits at its prompt.", cv.at);
-  // A session working after its question closed is acting on the answer.
-  const settled = cv.stop && cv.stop !== "needs-input" && !cv.running && cv.verdict && !cv.stale;
+  // A session working after its question closed is acting on the answer. A run the user stopped has
+  // no verdict, but its session can go on with something else.
+  const settled = cv.stop && cv.stop !== "needs-input" && !cv.running && !cv.stale && (cv.verdict || cv.stop === "stopped");
   if ((cv.running && cv.stage === "converge") || (session === "running" && !settled)) {
     const { cycle, doing } = runProgress(cv.running ? cv : null, pr.number);
     return says("run", "Converge is working", esc(capitalised(doing)), null, { note: cycle });
