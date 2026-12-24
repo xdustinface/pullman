@@ -287,7 +287,7 @@ class RepoSetup:
                 raise RuntimeError(
                     f"{shown(held)} already sets up another repo named like this one"
                 )
-            root = state.last_root(cfg.name)
+            root = state.last_root(cfg.state_dir)
             # A checkout that was moved keeps its board.
             if root and os.path.isdir(root) and not _same_folder(root, path):
                 raise RuntimeError(f"the board {cfg.name} already serves {shown(root)}")
@@ -455,7 +455,8 @@ class RepoAdder(RepoSetup):
         None when the repo has no config of its own, or when its board ran from this checkout.
         """
         own = path / config.DEFAULT_FILENAME
-        root = None if one.new else state.last_root(one.name)
+        # Never the `[state] dir` of the repo's own config, which could point at a made-up lock.
+        root = None if one.new else state.last_root(state.default_dir(one.name))
         if not own.is_file() or (root and _same_folder(root, path)):
             return None
         return config.named_commands(own)
@@ -596,7 +597,7 @@ def _free_name(repo: str, path: Path, taken: set[str]) -> str:
     owner, name = repo.split("/")
     for wanted in (name, f"{owner}-{name}", *(f"{name}-{n}" for n in range(2, 100))):
         found = commands.board_name(wanted)
-        root = state.last_root(found)
+        root = state.last_root(state.default_dir(found))
         if found not in taken and found != WELCOME and root in (None, str(path)):
             return found
     raise RuntimeError(f"no board name is free for {repo}")

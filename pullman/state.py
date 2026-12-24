@@ -364,10 +364,10 @@ def last_record(state_dir: Path) -> dict:
     return held if isinstance(held, dict) else {}
 
 
-def last_root(name: str) -> str | None:
-    """Returns the main checkout the board called `name` last ran for, or None when unknown."""
+def last_root(state_dir: Path) -> str | None:
+    """Returns the main checkout a board last ran for in `state_dir`, or None when unknown."""
     try:
-        root = last_record(default_dir(name)).get("root")
+        root = last_record(Path(state_dir).expanduser()).get("root")
     except (OSError, ValueError):
         return None
     return root if isinstance(root, str) else None

@@ -580,6 +580,14 @@ repos '{"op":"add","repo":"acme/rocket","path":"~/spare/rocket"}' >/dev/null
 [ "$(added acme/rocket)" = "failed  False the board rocket already serves ~/GIT/rocket" ] && [ ! -s "$T/told" ] &&
     pass "a second checkout that would share a board's state is refused, and the bar stays as it is" ||
     fail "$(added acme/rocket), the host: $(cat "$T/told")"
+make_checkout "$HOME/GIT/depot" "https://github.com/acme/depot.git"
+make_checkout "$HOME/spare/depot" "https://github.com/acme/depot.git"
+printf 'name = "depot"\n[github]\nrepo = "acme/depot"\n[state]\ndir = "~/depot-state"\n' >"$HOME/.config/pullman/depot.toml"
+repos '{"op":"add","repo":"acme/depot","path":"~/GIT/depot"}' >/dev/null
+[ "$(added acme/depot)" = "ready depot False" ] && (cd "$HOME/GIT/depot" && python3 "$BOARD" stop >/dev/null) || fail "no board of depot ran: $(added acme/depot)"
+repos '{"op":"add","repo":"acme/depot","path":"~/spare/depot"}' >/dev/null
+[ "$(added acme/depot)" = "failed  False the board depot already serves ~/GIT/depot" ] &&
+    pass "also when the board is stopped and its config keeps the state elsewhere" || fail "$(added acme/depot)"
 mkdir -p "$HOME/moved" && mv "$HOME/GIT/handbook" "$HOME/moved/handbook"
 repos '{"op":"add","repo":"acme/handbook","path":"~/moved/handbook"}' >/dev/null
 [ "$(added acme/handbook)" = "ready handbook False" ] && pass "but one that was moved keeps its board" || fail "$(added acme/handbook)"
