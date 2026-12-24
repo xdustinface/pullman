@@ -166,6 +166,10 @@ for (const [agent, name] of [["claude", "Claude"], ["codex", "Codex"], ["antigra
   drawFacts();
   check(`also while the session of ${name} goes on with another turn`, words(card()).startsWith("Converge stopped, check the worktree")
     && card().includes("pv-act-converge"), words(card()));
+  WFLOW["409"].converge.stale = true;
+  drawFacts();
+  check(`and once that turn of ${name} edits a file`, words(card()).startsWith("Converge stopped, check the worktree")
+    && card().includes("pv-act-converge"), words(card()));
 }
 mountRun("antigravity");
 WFLOW["409"] = {};
