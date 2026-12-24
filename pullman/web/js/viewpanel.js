@@ -74,7 +74,7 @@ function mergeWord(pr) {
 
 /* --- running a pull request ---------------------------------------------- */
 
-// The device the reader picked for a pull request. Opening another one forgets it.
+// The device the reader last picked, and the pull request it was for. A pick on another one replaces it.
 let RUN_PICK = { pr: "", id: "" };
 
 const offeredDevices = () => deviceLanes().flatMap(lane => DEVICES[lane] || []);
