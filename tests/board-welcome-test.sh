@@ -853,12 +853,25 @@ assert got == {
     "trunk_red.session_env": "PATH='/evil bin'",
     "providers.1.command": "disk",
 }, got
+preset = {
+    "actions.review": "/check {pr}",
+    "actions.fix": "/fix",
+    "actions.converge": "/converge",
+    "actions.rebase": "/rebase {base}",
+    "actions.merge": "/merge {pr}",
+}
+kept = {name: note for name, note in preset.items() if name not in ("actions.fix", "actions.merge")}
 for text, wanted in (
     ("[coordinator]", {"coordinator": "starts an agent session by itself"}),
     ("[coordinator]\nenabled = false\nmerge = true", {}),
     ("[trunk_red]\nlead = 1", {"trunk_red.lead": "starts an agent session by itself when the trunk is red"}),
     ("[trunk_red]\nenabled = false\nlead = true", {}),
     ('[claude]\npermission_mode = "plan"', {"claude.permission_mode": "plan"}),
+    ('[actions]\npreset = "claude-toolbox"', preset),
+    ('[actions]\npreset = "claude-toolbox"\nfix = "/mine"\nmerge = ""', kept | {"actions.fix": "/mine"}),
+    ('[actions]\npreset = "nope"', {}),
+    ('[github.review_bot]\nrequest = "/kestrel review"', {"github.review_bot.request": "/kestrel review"}),
+    ('[github.self_review]\ncomment = "/self-reviewed"', {"github.self_review.comment": "/self-reviewed"}),
 ):
     path.write_text(text)
     got = {one["name"]: one["note"] for one in config.named_commands(path)}

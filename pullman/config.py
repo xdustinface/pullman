@@ -2090,10 +2090,11 @@ def _interactive_apps(entries: object) -> tuple[InteractiveApp, ...]:
     return tuple(apps)
 
 
-# The keys that hold what Pullman runs or types into a session, or how it sets a session up.
+# The keys that hold what Pullman runs, types into a session or posts on GitHub, or how it sets a
+# session up.
 RUN_KEYS = frozenset(
-    ("brief_dir", "command", "control", "permission_mode", "prefix", "run", "runner", "script")
-    + ("session_env", "terminal", "tier_script")
+    ("brief_dir", "command", "comment", "control", "permission_mode", "prefix", "request", "run")
+    + ("runner", "script", "session_env", "terminal", "tier_script")
     + ACTION_KEYS
 )
 
@@ -2104,7 +2105,17 @@ def named_commands(path: Path) -> list[dict[str, str]]:
     Each entry has the key's `name` and a `note`.
     """
     table = _decode(path.read_bytes(), path)
-    return [*_commands_in(table, "", ""), *_own_sessions(table)]
+    return [*_commands_in(table, "", ""), *_preset_commands(table), *_own_sessions(table)]
+
+
+def _preset_commands(table: dict) -> Iterator[dict[str, str]]:
+    """Yields the commands of `[actions] preset`, without those the table sets itself."""
+    actions = table.get("actions")
+    if not isinstance(actions, dict):
+        return
+    for key, command in ACTION_PRESETS.get(actions.get("preset"), {}).items():
+        if key not in actions:
+            yield {"name": f"actions.{key}", "note": command}
 
 
 def _own_sessions(table: dict) -> Iterator[dict[str, str]]:
