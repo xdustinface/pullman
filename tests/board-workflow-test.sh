@@ -718,6 +718,13 @@ print('no-worktree-opens-in', fake.ensured_in)
 audit = config.ActionsConfig({'audit': '/pr-audit {pr}'}, (config.ActionButton('audit', 'PR Audit'),))
 print('button-beside-main', act(Fake(kinds=['main'], dirs={'rocket-pr-9': '/checkout'}), 'audit', cwd=None, acts=audit))
 print('main-beside-button', act(Fake(kinds=['audit'], dirs={'rocket-pr-9-audit': '/checkout'}), 'open', cwd=None, acts=audit))
+# A review session from an older version can still run in the worktree.
+print('converge-on-review', parked(Fake(kinds=['review'])))
+print('converge-on-busy-review', parked(Fake(kinds=['review'], screen=working)))
+print('open-on-review', act(Fake(kinds=['review']), 'open'))
+print('review-unknown', act(Fake(kinds=['review'], dirs={'rocket-pr-9-review': ''}), 'open'))
+own = config.ActionsConfig({'review': '/look {pr}'}, (config.ActionButton('review', 'Review'),))
+print('main-beside-review-button', act(Fake(kinds=['review'], dirs={'rocket-pr-9-review': '/checkout'}), 'open', cwd=None, acts=own))
 ")
 echo "$out" | contains -x "converge-on-main ok:rocket-pr-9-converge:killed=rocket-pr-9:restarted=converge" \
 	&& pass "converge parks an idle session in its worktree and starts" || fail "park: $out"
@@ -762,6 +769,16 @@ echo "$out" | contains "^button-beside-main ok:rocket-pr-9-audit" \
 	&& pass "a configured button opens beside the pull request's session in the main checkout" || fail "button: $out"
 echo "$out" | contains "^main-beside-button ok:rocket-pr-9$" \
 	&& pass "and a live button session does not hold the main checkout against it" || fail "beside button: $out"
+echo "$out" | contains -x "converge-on-review ok:rocket-pr-9-converge:killed=rocket-pr-9-review:restarted=converge" \
+	&& pass "converge parks an idle review session an older version left in the worktree" || fail "leftover review: $out"
+echo "$out" | contains "^converge-on-busy-review refused:#9's review session is busy.*retry=True:killed=:restarted=$" \
+	&& pass "and leaves a busy one alone until a second press" || fail "busy leftover review: $out"
+echo "$out" | contains "^open-on-review refused:#9's review session is already.*retry=False" \
+	&& pass "which opening another session beside is refused too" || fail "open beside leftover review: $out"
+echo "$out" | contains "^review-unknown ok:rocket-pr-9$" \
+	&& pass "but one whose directory cannot be read holds nothing, since it can be a button's" || fail "unknown review: $out"
+echo "$out" | contains "^main-beside-review-button ok:rocket-pr-9$" \
+	&& pass "and neither does a configured review button in the main checkout" || fail "review button: $out"
 
 echo
 echo "== replacing a busy session is refused, and can be insisted past =="

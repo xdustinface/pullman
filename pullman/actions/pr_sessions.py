@@ -64,6 +64,10 @@ SESSION_ACTIONS = {
 BUILTIN_KINDS = frozenset(spec["kind"] for spec in SESSION_ACTIONS.values())
 
 
+# No action opens this kind, but one from an older version can still run in a PR's worktree.
+LEFTOVER_KIND = "review"
+
+
 # Refuses when there is nothing to reopen, rather than open an empty session.
 REOPEN_ACTIONS = ("reopen-converge",)
 
@@ -143,10 +147,11 @@ def live_sessions(engine: object, drivers=None) -> list[sessions.Session]:
 def live_kinds(pr: str, engine: object, drivers=None) -> set[str]:
     """Returns the session kinds live for this pull request, task sessions excluded.
 
-    Refuses while the board has yet to rejoin a built-in session of the pull request.
+    Refuses while the board has yet to rejoin a built-in or leftover session of the pull request.
     """
     # Checked first, so a session rejoined between the two reads counts as live.
-    refuse_rejoining(lambda s: s.pr == pr and s.kind in BUILTIN_KINDS, drivers)
+    kinds = {*BUILTIN_KINDS, LEFTOVER_KIND}
+    refuse_rejoining(lambda s: s.pr == pr and s.kind in kinds, drivers)
     return {
         s.kind
         for s in live_sessions(engine, drivers)
@@ -162,20 +167,26 @@ def worktree_holders(pr: str, kind: str, engine: object, where: Path, drivers=No
     worktree nor is refused by one, because it opens in the main checkout, which
     every pull request's button sessions share anyway. A session whose directory
     cannot be read counts as in `where`, since a second writer is the worse mistake.
-    Refuses while the board has yet to rejoin a built-in session of the pull request.
+    One of `LEFTOVER_KIND` counts only when it is known to run in a worktree, since
+    a configured button can have that id.
+    Refuses while the board has yet to rejoin a built-in or leftover session of the pull request.
     """
     if kind not in BUILTIN_KINDS:
         return []
     target = where.resolve()
     held = []
     for other in sorted(live_kinds(pr, engine, drivers)):
-        if other == kind or other not in BUILTIN_KINDS:
+        if other == kind or other not in {*BUILTIN_KINDS, LEFTOVER_KIND}:
             continue
         name = sessions.session_name(pr, other)
         if drivers is not None and drivers.running(name) is not None:
             launched = drivers.launched(name)
         else:
             launched, _ = engine.launched(name)
+        if other == LEFTOVER_KIND and (
+            launched is None or todos.main_checkout(target).resolve() == target
+        ):
+            continue
         if launched is None or launched.resolve() == target:
             held.append(other)
     return held
