@@ -59,6 +59,9 @@ async function askRequest(action, data = {}) {
   return body;
 }
 
+// The question last read or asked, which the Chat tab opens again.
+let ASK_LAST = "";
+
 // Reading history never launches a driver. Only a sent message needs one.
 async function openAsk(fresh, hash = "", requested = "") {
   const opening = ++BOARD_OPEN;
@@ -66,7 +69,8 @@ async function openAsk(fresh, hash = "", requested = "") {
   try {
     const { questions } = await askRequest("list");
     if (!wanted()) return;
-    const session = requested || (!fresh && questions.find(q => q.session !== sessionNames().ask)?.session) || askNew();
+    const last = [askNew(), ...questions.map(q => q.session)].find(s => s === ASK_LAST);
+    const session = requested || (!fresh && (last || questions.find(q => q.session !== sessionNames().ask)?.session)) || askNew();
     openWorkSession(questions.some(q => q.session === session) ? session : askNew(), questions);
   } catch (err) {
     toast(err.message, null, true);
@@ -187,6 +191,8 @@ class AskPane {
     this.key = key;
     this.session = key === askNew() ? "" : key;
     this.archive = key === sessionNames().ask;
+    // Quick chat always starts on a new question, which must not replace the one read last.
+    if (!this.quick || this.session) ASK_LAST = key;
     this.error = "";
     this.events = [];
     this.model = null;
@@ -351,6 +357,7 @@ class AskPane {
         files: [...this.field.querySelectorAll("[data-file]")].map(n => n.dataset.file).filter(Boolean),
       });
       if (ASK_DRAFTS.get(key)?.text.trim() === text) ASK_DRAFTS.delete(key);
+      if (this.quick || ASK_LAST === key) ASK_LAST = session;
       if (!this.mounted || this.key !== key) return;
       if (this.quick && !this.session) this.show(session, questions);
       else if (!this.session) openWorkSession(session, questions);

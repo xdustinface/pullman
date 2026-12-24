@@ -951,6 +951,21 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   ASK_TAB.show(sessionNames().ask, []);
   check("the old shared conversation opens read only", ASK_TAB.archive && log.querySelector(".askbox").hidden);
   ASK_TAB.show(ask, [question]);
+  const newer = { ...question, session: sessionNames().ask + "-cdcdcdcdcdcd" };
+  const chatOpens = async questions => {
+    const shown = [], mounted = ASK_LAST;
+    openWorkSession = name => shown.push(name);
+    answer = { ok: true, status: 200, body: { ok: true, questions } };
+    await openAsk(false);
+    openWorkSession = openReal;
+    ASK_LAST = mounted;
+    return shown.join();
+  };
+  check("Chat opens the question read last again", await chatOpens([newer, question]) === ask, ASK_LAST);
+  check("or the newest once that one is gone", await chatOpens([newer]) === newer.session, ASK_LAST);
+  ASK_TAB.show(askNew(), [question]);
+  check("and a question not sent yet", await chatOpens([newer, question]) === askNew(), ASK_LAST);
+  ASK_TAB.show(ask, [question]);
   const before = posts.length;
   await ASK_TAB.act("work", { question: "My question", answer: "My answer" });
   check("the handoff only opens an editable new task prompt", !el("compose").hidden
