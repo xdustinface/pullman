@@ -384,6 +384,7 @@ for (const agent of Object.keys(AGENT_SPECS)) {
   step("a message sent while it works takes no place at the end", "Thinking 3m", E("message", { turn: "w", item: "uw2", role: "user", text: "Also", at: ago(170) }));
   step("a report does not end the turn", "Thinking 2m", said("w", "r1", "One.\n\nTwo.", ago(120)));
   step("nor does a notice", "Thinking 2m", E("notice", { level: "warning", text: "Something to know.", at: ago(110) }));
+  step("a message read back from history does not turn its time back", "Thinking 2m", said("w", "r0", "One.\n\nTwo.", ago(300), { backfill: true }));
   step("a reply streams in", "Writing 50s", E("message.delta", { turn: "w", item: "m1", text: "So ", at: ago(50) }));
   agentEvents([said("w", "m1", "So it goes.\n\nOn.", ago(45))]);
   for (const words of ["Claude is retrying: unknown", "Reconnecting... 2/5", "Falling back from WebSockets to HTTPS transport. request timed out"]) {

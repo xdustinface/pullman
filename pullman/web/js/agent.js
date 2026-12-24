@@ -164,7 +164,8 @@ function agentFold(events, sent) {
   for (const ev of events) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
     if (m.held.length && ev.turn != null && !ev.backfill) claim(t);
-    if (t && agentBeats(ev, t, m)) { drop(t); Object.assign(t, { beat: ev.at, retry: null }); }
+    // An event read back from history can be dated before one already logged.
+    if (t && agentBeats(ev, t, m)) { drop(t); Object.assign(t, { beat: Math.max(t.beat, ev.at), retry: null }); }
     if (ev.type === "state") {
       // Notices still held when another start begins came from a start that served no turn.
       if (ev.state === "starting" && m.held.length) { (t ? t.items : m.notes).push(...m.held); m.held = []; }
