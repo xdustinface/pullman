@@ -382,7 +382,7 @@ github = SimpleNamespace(view=view, lookup=lambda n: {"state": "CLOSED"}, commit
 toolbox = config.ActionsConfig(commands={"fix": "/fix", "rebase": "/rebase"})
 snapshot = {"pulls": [{"number": 42, "pr_run": {"stop": "needs-input", "at": 1.0}}]}
 board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree, actions=toolbox), snapshot=lambda: snapshot, github=github,
-    pull=lambda n: pull, forget_sessions=lambda: None, drivers=None, cache=SimpleNamespace(expire=lambda key: None))
+    pull=lambda n: pull, listed_merged=lambda n: False, forget_sessions=lambda: None, drivers=None, cache=SimpleNamespace(expire=lambda key: None))
 launched, sent = [], []
 drivers = server.drivers.Drivers()
 drivers.launched = lambda s: old
@@ -472,6 +472,14 @@ for agent in ("antigravity", "codex", "claude"):
             pull.update(state=state, fork=fork)
             assert restored_in() == second and not old.exists(), "Restore left the current worktree"
         pull.update(state="OPEN", fork=False)
+        # One Google no longer has is gone for good, so Restore opens a new main session.
+        held = agent_driver.load_meta(name)
+        agent_driver.save_meta(name, {**held, "missing": cid})
+        with patch.object(pr_sessions, "worktree_holders", side_effect=[[], Started]) as holders, \
+                contextlib.suppress(Started):
+            handler._restore_pr({"pr": number})
+        assert holders.call_args.args[1] == "main" and holders.call_args.args[3] == second
+        agent_driver.save_meta(name, held)
     del pull["worktree"]
     assert started_in() is None, "an open PR without its worktree starts normally"
     assert gone in reopen_refused()

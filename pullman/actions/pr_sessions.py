@@ -470,7 +470,8 @@ def _not_resumable(pr: str, kind: str, wanted_cid: str | None) -> ActionError:
     waiting = not wanted_cid and workflow.codex_launch(pr, kind)
     cid = None if waiting else wanted_cid or workflow.claude_id(pr, kind)
     ran_in = recorded_cwd(pr, kind, cid) if cid else None
-    if ran_in and not ran_in.is_dir():
+    # Google keeps an Antigravity conversation, so its folder does not decide.
+    if ran_in and not ran_in.is_dir() and agents.of_conversation(cid) != agents.ANTIGRAVITY:
         return ActionError(
             f"the worktree of #{pr}'s conversation is gone, so it cannot continue. "
             "Start a new session from its card",
