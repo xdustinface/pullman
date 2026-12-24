@@ -1,6 +1,6 @@
 //! The host's routes: every board's page under `/b/<name>/`, and the boards' list.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -48,8 +48,6 @@ pub(crate) struct Host {
     pub(crate) started: Mutex<HashMap<String, Instant>>,
     /// The hidden repo that has a tab for now. Only in memory, so a new host starts without one.
     pub(crate) peek: Mutex<Option<Peek>>,
-    /// The boards that add repos to Pullman. Only in memory, like `peek`.
-    pub(crate) adding: Mutex<BTreeSet<String>>,
     pub(crate) machine: Arc<Machine>,
     pub(crate) accounts: Arc<Accounts>,
 }
@@ -129,7 +127,6 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
             &json!({
                 "boards": boards::scan(&host.state_root),
                 "peek": *peek(host),
-                "adding": *adding(host),
             }),
         ),
         (&Method::GET, "/host/api/machine") => machine_route(host).await,
@@ -138,7 +135,6 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
         (&Method::POST, "/host/api/start") => start_route(req, host).await,
         (&Method::POST, "/host/api/hidden") => hidden_route(req, host).await,
         (&Method::POST, "/host/api/peek") => peek_route(req, host).await,
-        (&Method::POST, "/host/api/adding") => adding_route(req, host).await,
         (&Method::POST, "/host/api/order") => order_route(req, host).await,
         (&Method::POST, "/host/api/lanes") => lanes_route(req, host).await,
         (&Method::POST, "/host/api/reprioritize") => reprioritize_route(req, host).await,
@@ -462,37 +458,6 @@ async fn peek_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
         );
     }
     *peek(host) = wanted;
-    json_response(StatusCode::OK, &json!({ "ok": true }))
-}
-
-#[derive(Deserialize)]
-struct AddingRequest {
-    name: String,
-    adding: bool,
-}
-
-fn adding(host: &Host) -> MutexGuard<'_, BTreeSet<String>> {
-    host.adding.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Notes whether a board adds repos. The pages read such a board even when it is off the bar.
-async fn adding_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
-    let AddingRequest { name, adding: on } =
-        match json_body(req, "{\"name\": \"<board>\", \"adding\": true}").await {
-            Ok(body) => body,
-            Err(res) => return res,
-        };
-    if on && find(host, &name).is_none() {
-        return error(
-            StatusCode::NOT_FOUND,
-            &format!("no board called {name} has run on this machine"),
-        );
-    }
-    if on {
-        adding(host).insert(name);
-    } else {
-        adding(host).remove(&name);
-    }
     json_response(StatusCode::OK, &json!({ "ok": true }))
 }
 

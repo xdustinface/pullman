@@ -34,11 +34,6 @@ let HOST_PEEK = null;
 let SEGS_DRAWN = "";
 // Each other running repo's last answers through the host: `{ state, workflow, tags }`.
 const REPO_READS = new Map();
-// The boards that add repos, as the host keeps them for every window.
-let HOST_ADDING = [];
-// The last answers of each board off the bar that adds repos, in the shape of `REPO_READS`. Only
-// `repoAdds` uses them, so what else such a repo asks stays out of Needs you.
-const ADD_READS = new Map();
 // Whether a round of reads of the other repos is still running.
 let REPOS_READING = false;
 // Each other repo's Needs you, each item with its row drawn while that repo's answers were in place.
@@ -299,7 +294,6 @@ async function readBoards() {
       const read = await res.json();
       HOST_BOARDS = read.boards || [];
       HOST_PEEK = read.peek || null;
-      HOST_ADDING = read.adding || [];
     } catch { return; }
   }
   if (PAUSE_READY && pauseTargets().some(name => !PAUSES.has(name))) readPauses();
@@ -312,12 +306,9 @@ async function readBoards() {
     if (slug && label) label.textContent = `Opening ${slug}`;
   }
   if (document.hidden) return;
-  // A repo off the bar is read only for the repos it adds, so its asks leave Needs you and the counts.
+  // A repo off the bar is not read at all, so its asks leave Needs you and the counts with it.
   const others = barOrder().filter(b => b.running && b.name !== HOSTED.name).map(b => b.name);
-  const adders = HOST_BOARDS.filter(b => b.running && b.name !== HOSTED.name && !others.includes(b.name)
-    && (HOST_ADDING.includes(b.name) || ADD_READS.has(b.name))).map(b => b.name);
-  keepReads(REPO_READS, others, ADD_READS, adders);
-  keepReads(ADD_READS, adders, REPO_READS, others);
+  for (const name of REPO_READS.keys()) if (!others.includes(name)) REPO_READS.delete(name);
   if (FIXTURE) {
     for (const [name, read] of Object.entries((FIXTURE_STATE && FIXTURE_STATE.host_repos) || {})) {
       if (others.includes(name)) REPO_READS.set(name, read);
@@ -328,7 +319,6 @@ async function readBoards() {
     REPOS_READING = true;
     try {
       for (const name of others) await readRepo(name);
-      for (const name of adders) await readRepo(name, ADD_READS);
     } finally {
       REPOS_READING = false;
     }
@@ -336,39 +326,12 @@ async function readBoards() {
   takeRepoNeeds();
   if (shellWindows()) await readShellPopped();
   drawSysbar();
-  dropAdders();
   if (STATE) { renderMergeQueue(); renderSettings(); }
 }
 
-/* Leaves only the boards called `names` in `reads`. One that belongs to `others` now keeps its
-   answers there, so a repo it adds never drops out until the next read. */
-function keepReads(reads, names, others, theirs) {
-  for (const [name, read] of reads) {
-    if (names.includes(name)) continue;
-    reads.delete(name);
-    if (theirs.includes(name)) others.set(name, read);
-  }
-}
-
-/* Notes with the host whether board `name` adds repos. */
-async function noteAdder(name, adding) {
-  await postJson(`${HOSTED.root}host/api/adding`, { name, adding }, "the tab of the added repo could not be kept", true);
-}
-
-/* Stops reading a board off the bar once it adds nothing more. It runs after a draw, which has
-   said by then how each repo ended. */
-function dropAdders() {
-  for (const [name, { state }] of ADD_READS) {
-    if ((state.adding || []).some(underWay)) continue;
-    ADD_READS.delete(name);
-    if (HOST_ADDING.includes(name)) noteAdder(name, false);
-  }
-}
-
-/* Reads another repo's snapshot and workflow into `reads` through the host, each answered 304
-   while unchanged. */
-async function readRepo(name, reads = REPO_READS) {
-  const read = reads.get(name) || { tags: {} };
+/* Reads another repo's snapshot and workflow through the host, each answered 304 while unchanged. */
+async function readRepo(name) {
+  const read = REPO_READS.get(name) || { tags: {} };
   try {
     for (const part of ["state", "workflow"]) {
       const headers = read.tags[part] ? { "If-None-Match": read.tags[part] } : {};
@@ -381,7 +344,7 @@ async function readRepo(name, reads = REPO_READS) {
       if (part === "state") read.at = Date.now() / 1000;
     }
   } catch { return; }
-  if (read.state && read.workflow) reads.set(name, read);
+  if (read.state && read.workflow) REPO_READS.set(name, read);
 }
 
 /* Works out what goes on in each other repo from its last answers. It waits for this page's own
@@ -573,35 +536,21 @@ function mountTabOrder() {
   });
 }
 
-/* The button in `box` with every `data-` value of `wanted`. */
-const buttonLike = (box, wanted) => [...box.querySelectorAll("button")]
-  .find(b => Object.keys(wanted).every(k => b.dataset[k] === wanted[k]));
-
 /* Draws the tabs, and gives the focus back to the control that had it, or to its tab once that
    control is gone. */
 function writeTabs(html) {
   const segs = el("repo-segs"), had = document.activeElement, { dismissed } = TAB_CARD;
   const tab = segs.contains(had) ? [...segs.children].find(t => t.contains(had)) : null;
   segs.innerHTML = SEGS_DRAWN = html;
-  // The open repo's tab has neither value. One that waits for an answer has only `data-add-answer`.
-  const now = tab && [...segs.children]
-    .find(t => t.dataset.repo === tab.dataset.repo && t.dataset.addAnswer === tab.dataset.addAnswer);
+  // The open repo's tab is the one without `data-repo`.
+  const now = tab && [...segs.children].find(t => t.dataset.repo === tab.dataset.repo);
   if (!now) return;
-  const same = had !== tab && buttonLike(now, had.dataset);
+  const same = had !== tab && [...now.querySelectorAll("button")]
+    .find(b => Object.keys(had.dataset).every(k => b.dataset[k] === had.dataset[k]));
   // Losing and taking the focus both forget a dismissed card, which would open it again.
   TAB_CARD.dismissed = dismissed;
   (same || now).focus({ preventScroll: true });
   TAB_CARD.dismissed = dismissed;
-}
-
-/* Draws the open repo menu again, and keeps the focus on the same repo's button when its row
-   moves. Without that button the focus goes to the one that opens the menu. */
-function redrawRepoMenu() {
-  const menu = el("repo-menu"), had = document.activeElement;
-  // A copy, because the patch can turn the focused button into another repo's.
-  const wanted = menu.contains(had) ? { ...had.dataset } : null;
-  patchHTML(menu, repoMenuHTML());
-  if (wanted) (buttonLike(menu, wanted) || el("repos-btn")).focus({ preventScroll: true });
 }
 
 function drawSysbar() {
@@ -613,7 +562,7 @@ function drawSysbar() {
   el("repos-hidden").textContent = hidden ? `+${hidden}` : "";
   el("repos-hidden").hidden = !hidden;
   el("repos-btn").title = `Open or add a repo${hidden ? ` (${hidden} not on the bar)` : ""}`;
-  if (!el("repo-menu").hidden) redrawRepoMenu();
+  if (!el("repo-menu").hidden) patchHTML(el("repo-menu"), repoMenuHTML());
   drawNeedsScope();
   const popped = poppedRepos();
   const html = tabs.map(tab => segment(tab, popped)).join("") + addingTabs();

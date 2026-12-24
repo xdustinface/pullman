@@ -15,7 +15,6 @@ import tempfile
 import threading
 import time
 import tomllib
-import traceback
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -57,8 +56,8 @@ class Setup:
     """One repo being set up. `step` is `CLONING`, `ASKING`, `STARTING`, `READY` or `FAILED`.
 
     A repo with a checkout at `path` already is `CLONING` too while its config is written, and
-    is not `new`. `name` is its board's name, once it has one. While it is `ASKING`, `runs`
-    holds what `config.named_commands` lists for its own config, and its board starts only
+    is not `new`. `name` is its board's name, once it has one. `at` is when it was asked for.
+    While it is `ASKING`, `settings` holds what its own config sets, and its board starts only
     once the user agrees.
     """
 
@@ -69,7 +68,8 @@ class Setup:
     error: str = ""
     name: str = ""
     on_bar: bool = True
-    runs: list[dict[str, str]] = field(default_factory=list)
+    settings: list[dict[str, str]] = field(default_factory=list)
+    at: float = field(default_factory=time.time)
 
 
 def shown(path: Path | str) -> str:
@@ -283,17 +283,18 @@ class RepoSetup:
         held = commands.config_read(path)
         if held is not None:
             cfg = config.load(None, path)
+            # A fork's config can name the repo it was forked from.
+            repos = {name.lower() for name in (repo, *checkouts.repos_of(path))}
             if cfg.repo_root.resolve() != path.resolve() or (
-                cfg.github is not None and cfg.github.repo.lower() != repo.lower()
+                cfg.github is not None and cfg.github.repo.lower() not in repos
             ):
                 raise RuntimeError(
                     f"{shown(held)} already sets up another repo named like this one"
                 )
-            # Sessions go by the board's name alone, wherever its state is kept.
-            for root in (state.last_root(cfg.state_dir), *_last_roots(cfg.name)):
-                # A checkout that was moved keeps its board.
-                if root and os.path.isdir(root) and not _same_folder(root, path):
-                    raise RuntimeError(f"the board {cfg.name} already serves {shown(root)}")
+            root = state.last_root(cfg.name)
+            # A checkout that was moved keeps its board.
+            if root and os.path.isdir(root) and not _same_folder(root, path):
+                raise RuntimeError(f"the board {cfg.name} already serves {shown(root)}")
             return cfg.name
         target = Path(os.path.expanduser(config.USER_CONFIG_DIR)) / f"{path.name}.toml"
         taken = {one.name for one in self._setups.values() if one.name}
@@ -326,20 +327,9 @@ class RepoSetup:
             raise ActionError("that repo is not set up yet", 409)
         return one, Path(one.path)
 
-    def running(self, one: Setup, seconds: float = 0.0) -> dict | None:
-        """Returns the lock of the repo's board, or None when none runs after `seconds`.
-
-        Raises `ActionError` when the board of that name serves another checkout.
-        """
-        held = await_board(Path(one.path), seconds)
-        root = held.get("root") if held else None
-        if root and not _same_folder(root, one.path):
-            raise ActionError(f"the board {held.get('name')} already serves {shown(root)}", 409)
-        return held
-
     def start_board(self, one: Setup) -> dict:
         """Starts the repo's board in a process of its own, if none runs, and returns its lock."""
-        held = self.running(one)
+        held = await_board(Path(one.path), 0.0)
         if held is None:
             subprocess.Popen(  # noqa: S603 - this Pullman, on an argv list
                 [*launcher(), "--no-open"],
@@ -349,7 +339,7 @@ class RepoSetup:
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
-            held = self.running(one, START_SECONDS)
+            held = await_board(Path(one.path), START_SECONDS)
         if held is None:
             raise ActionError(f"the board of {one.repo} did not start. Run `pullman` there", 409)
         return held
@@ -392,9 +382,6 @@ class RepoAdder(RepoSetup):
         if payload.get("repo"):
             return super().place(payload)
         folder = _folder(payload.get("path"))
-        # `main_of` also takes a folder that is gone, which here is a typo below a checkout.
-        if not os.path.isdir(folder):
-            raise ActionError(f"{shown(folder)} is not a folder", 409)
         main = checkouts.main_of(folder)
         repos = checkouts.repos_of(main) if main else ()
         if main is None or not repos:
@@ -403,9 +390,6 @@ class RepoAdder(RepoSetup):
 
     def add(self, payload: dict) -> ActionResult:
         """Starts adding a repo, which `on_bar` says gets a tab that stays."""
-        if os.environ.get(config.CONFIG_ENV):
-            why = f"${config.CONFIG_ENV} names one config for every repo. Start Pullman without it"
-            raise ActionError(why, 409)
         repo = _repo(payload.get("repo"))
         path, new = _placed(repo, _folder(payload.get("path")))
         on_bar = payload.get("on_bar") is not False
@@ -422,6 +406,10 @@ class RepoAdder(RepoSetup):
         """Starts the board of a repo whose settings the user has read."""
         with self._lock:
             one = self._asking(payload)
+            now = config.settings_in(Path(one.path) / config.DEFAULT_FILENAME)
+            if now != one.settings:
+                one.settings = now
+                raise ActionError(f"the settings of {one.repo} changed. Look at them again", 409)
             one.step = STARTING
         background(lambda: self._start_one(one))
         return done(f"starting the board of {one.repo}")
@@ -442,13 +430,12 @@ class RepoAdder(RepoSetup):
     def _add_one(self, one: Setup, path: Path) -> None:
         try:
             self._prepare(one, path)
-            _check_listed(path)
-            runs = self._unread(one, path)
+            unread = self._unread(one, path)
         except Exception as exc:  # noqa: BLE001 - see `_fail`
             _fail(one, exc)
             return
-        if runs is not None:
-            one.runs = runs
+        if unread is not None:
+            one.settings = unread
             one.step = ASKING
             return
         one.step = STARTING
@@ -460,11 +447,10 @@ class RepoAdder(RepoSetup):
         None when the repo has no config of its own, or when its board ran from this checkout.
         """
         own = path / config.DEFAULT_FILENAME
-        # Never the `[state] dir` of the repo's own config, which could point at a made-up lock.
-        root = None if one.new else state.last_root(state.default_dir(one.name))
+        root = None if one.new else state.last_root(one.name)
         if not own.is_file() or (root and _same_folder(root, path)):
             return None
-        return config.named_commands(own)
+        return config.settings_in(own)
 
     def _start_one(self, one: Setup) -> None:
         try:
@@ -498,32 +484,9 @@ def background(work: Callable[[], object]) -> None:
 
 
 def _fail(one: Setup, exc: Exception) -> None:
-    """Records why `one` could not be set up.
-
-    It takes any exception, since a repo left under way is refused until Pullman restarts.
-    """
-    one.error = str(exc)
-    if not isinstance(exc, ActionError | RuntimeError | OSError | config.ConfigError):
-        traceback.print_exception(exc)
-        one.error = f"{type(exc).__name__}: {exc}"
+    """Records why `one` failed. A repo left under way could not be tried again."""
+    one.error = str(exc) or type(exc).__name__
     one.step = FAILED
-
-
-def _check_listed(path: Path) -> None:
-    """Raises `RuntimeError` when a host runs but could not find the board of the repo at `path`.
-
-    The host finds boards only in the folders directly under the state root, and skips a folder
-    whose name starts with a dot.
-    """
-    if hosting.host_url() is None:
-        return
-    cfg = config.load(None, path)
-    outside = cfg.state_dir.parent.resolve() != state.state_root().resolve()
-    if outside or cfg.state_dir.name.startswith("."):
-        raise RuntimeError(
-            f"{cfg.name} keeps its state in {shown(cfg.state_dir)}, set by [state] dir, where "
-            f"the host cannot find it. Run `pullman` in {shown(path)} instead"
-        )
 
 
 def _same_folder(one: Path | str, other: Path | str) -> bool:
@@ -554,21 +517,18 @@ def _placed(repo: str, path: Path) -> tuple[Path, bool]:
     A folder that holds other things gets the checkout in a folder of its own inside.
     """
     inside = path / repo.split("/")[1]
-    try:
-        for folder in (path, inside):
-            if (folder / ".git").exists():
-                main = checkouts.main_of(folder)
-                if main is None or repo.lower() not in map(str.lower, checkouts.repos_of(main)):
-                    raise ActionError(f"{shown(folder)} is a checkout of something else", 409)
-                return main.resolve(), False
-            if not folder.exists():
-                return folder, True
-            if not folder.is_dir():
-                raise ActionError(f"{shown(folder)} is not a folder", 409)
-            if not any(folder.iterdir()):
-                return folder, True
-    except OSError as exc:
-        raise ActionError(f"{shown(path)} cannot be read: {exc.strerror}", 409) from exc
+    for folder in (path, inside):
+        if (folder / ".git").exists():
+            main = checkouts.main_of(folder)
+            if main is None or repo.lower() not in map(str.lower, checkouts.repos_of(main)):
+                raise ActionError(f"{shown(folder)} is a checkout of something else", 409)
+            return main.resolve(), False
+        if not folder.exists():
+            return folder, True
+        if not folder.is_dir():
+            raise ActionError(f"{shown(folder)} is not a folder", 409)
+        if not any(folder.iterdir()):
+            return folder, True
     raise ActionError(f"{shown(inside)} already holds something else", 409)
 
 
@@ -581,23 +541,12 @@ def _clone(repo: str, path: Path) -> None:
     path = path.resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     # Nobody can answer a question in the background, so git must fail instead of asking.
-    env = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
-    ssh = os.environ.get("GIT_SSH_COMMAND", "").strip()
+    env = {"GIT_TERMINAL_PROMPT": "0"}
+    if not os.environ.get("GIT_SSH_COMMAND"):
+        env["GIT_SSH_COMMAND"] = "ssh -oBatchMode=yes"
     with tempfile.TemporaryDirectory(
         dir=path.parent, prefix=f".{path.name}.", ignore_cleanup_errors=True
     ) as tmp:
-        if not ssh:
-            # Git ignores its own setting once the variable is set. It is read from an empty repo
-            # beside the clone, since an `includeIf "gitdir:"` section counts only inside a repo.
-            scratch = str(Path(tmp) / f"{path.name}.config")
-            run(["git", "init", "--quiet", scratch])
-            key = ["config", "--default", "", "--get", "core.sshCommand"]
-            ssh = run(["git", "-C", scratch, *key]).strip()
-        if not ssh and not os.environ.get("GIT_SSH"):
-            ssh = "ssh"
-        # Only OpenSSH knows the option.
-        if ssh and Path(ssh.split()[0]).name == "ssh":
-            env["GIT_SSH_COMMAND"] = f"{ssh} -oBatchMode=yes"
         made = Path(tmp) / path.name
         argv = ["gh", "repo", "clone", repo, str(made), "--", "--quiet"]
         try:
@@ -623,22 +572,13 @@ def _configured_names(folder: Path) -> set[str]:
     return names
 
 
-def _last_roots(name: str) -> tuple[str | None, str | None]:
-    """Returns the checkouts the board called `name` last ran for.
-
-    `board.lock` names one when the state is in the default folder, `pool.lock` wherever it is.
-    """
-    folder = state.default_dir(name)
-    return state.last_root(folder), state.last_root(folder, state.POOL_LOCK_FILE)
-
-
 def _free_name(repo: str, path: Path, taken: set[str]) -> str:
     """Returns a board name no other repo's board has, since boards of one name share a state."""
     owner, name = repo.split("/")
     for wanted in (name, f"{owner}-{name}", *(f"{name}-{n}" for n in range(2, 100))):
         found = commands.board_name(wanted)
-        free = set(_last_roots(found)) <= {None, str(path)}
-        if found not in taken and found != WELCOME and free:
+        root = state.last_root(found)
+        if found not in taken and found != WELCOME and root in (None, str(path)):
             return found
     raise RuntimeError(f"no board name is free for {repo}")
 

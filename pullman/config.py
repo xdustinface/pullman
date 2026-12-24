@@ -2090,63 +2090,22 @@ def _interactive_apps(entries: object) -> tuple[InteractiveApp, ...]:
     return tuple(apps)
 
 
-# The keys that hold what Pullman runs, types into a session or posts on GitHub, or how it sets a
-# session up.
-RUN_KEYS = frozenset(
-    ("brief_dir", "command", "comment", "control", "permission_mode", "prefix", "request", "run")
-    + ("runner", "script", "session_env", "terminal", "tier_script")
-    + ACTION_KEYS
-)
+def settings_in(path: Path) -> list[dict[str, str]]:
+    """Returns every setting in the file at `path`, each with its `name` and value as `note`."""
 
-
-def named_commands(path: Path) -> list[dict[str, str]]:
-    """Returns what the config at `path` runs, and what it changes about agent sessions.
-
-    Each entry has the key's `name` and a `note`.
-    """
-    table = _decode(path.read_bytes(), path)
-    return [*_commands_in(table, "", ""), *_preset_commands(table), *_own_sessions(table)]
-
-
-def _preset_commands(table: dict) -> Iterator[dict[str, str]]:
-    """Yields the commands of `[actions] preset`, without those the table sets itself."""
-    actions = table.get("actions")
-    if not isinstance(actions, dict):
-        return
-    for key, command in ACTION_PRESETS.get(actions.get("preset"), {}).items():
-        if key not in actions:
-            yield {"name": f"actions.{key}", "note": command}
-
-
-def _own_sessions(table: dict) -> Iterator[dict[str, str]]:
-    """Yields the sections that have the board start an agent session without a click."""
-    coordinator, trunk_red = table.get("coordinator"), table.get("trunk_red")
-    if isinstance(coordinator, dict) and coordinator.get("enabled") is not False:
-        merges = ", which may merge pull requests" if coordinator.get("merge") else ""
-        yield {"name": "coordinator", "note": f"starts an agent session by itself{merges}"}
-    on = isinstance(trunk_red, dict) and trunk_red.get("enabled") is not False
-    # `_trunk_red` takes any value that counts as true for a lead.
-    if on and trunk_red.get("lead"):
-        note = "starts an agent session by itself when the trunk is red"
-        yield {"name": "trunk_red.lead", "note": note}
-
-
-def _commands_in(value: object, where: str, key: str) -> Iterator[dict[str, str]]:
-    if isinstance(value, dict) and key != "session_env":
-        for name, inner in value.items():
-            yield from _commands_in(inner, f"{where}.{name}" if where else name, name)
-    elif isinstance(value, list) and any(isinstance(entry, dict) for entry in value):
-        for n, entry in enumerate(value, 1):
-            called = (entry.get("id") or entry.get("name")) if isinstance(entry, dict) else None
-            yield from _commands_in(entry, f"{where}.{called or n}", key)
-    elif key in RUN_KEYS and value and not isinstance(value, bool):
+    def rows(value: object, where: str) -> Iterator[dict[str, str]]:
+        entries: list = []
         if isinstance(value, dict):
-            value = " ".join(f"{name}={shlex.quote(str(v))}" for name, v in value.items())
-        elif isinstance(value, list):
-            value = shlex.join(map(str, value))
-        elif key == "permission_mode" and value == PROMPTS_OFF_MODE:
-            value = f"{value}, so sessions run commands without asking you"
-        yield {"name": where, "note": str(value)}
+            entries = list(value.items())
+        elif isinstance(value, list) and any(isinstance(entry, dict) for entry in value):
+            entries = list(enumerate(value, 1))
+        for name, inner in entries:
+            yield from rows(inner, f"{where}.{name}" if where else str(name))
+        if not entries:
+            # JSON spells out line breaks and invisible characters, which could hide a command.
+            yield {"name": where, "note": json.dumps(value, default=str)}
+
+    return list(rows(_decode(path.read_bytes(), path), ""))
 
 
 def _command(table: dict, where: str) -> tuple[str, ...]:

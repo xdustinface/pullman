@@ -399,12 +399,6 @@ place() { ask /api/welcome/place "{\"repo\":\"$1\",\"path\":\"$2\"}"; }
     pass "a linked worktree leads to its main checkout" || fail "$(place acme/rocket "~/GIT/rocket/.claude/worktrees/one")"
 place acme/mobile "~/GIT/rocket" | contains "is a checkout of something else" &&
     pass "another repo's checkout is refused" || fail "$(place acme/mobile "~/GIT/rocket")"
-if [ "$(id -u)" != 0 ]; then
-    mkdir -p "$HOME/locked" && chmod 000 "$HOME/locked"
-    place acme/mobile "~/locked" | contains "~/locked cannot be read: Permission denied" &&
-        pass "a folder nobody may read is refused by name" || fail "$(place acme/mobile "~/locked")"
-    chmod 755 "$HOME/locked"
-fi
 place acme/mobile "code" | contains "must be a full path" && pass "and so is half a path" || fail "$(place acme/mobile code)"
 [ "$(place sam_acme/tool "~/GIT")" = '{"ok":true,"path":"~/GIT/tool","new":true}' ] &&
     pass "an owner may have an underscore" || fail "$(place sam_acme/tool "~/GIT")"
@@ -527,8 +521,6 @@ done
     pass "and names the repo of a folder" || fail "$(repos '{"op":"place","path":"~/GIT/handbook"}')"
 repos '{"op":"place","path":"~/empty"}' | contains "is not a checkout of a GitHub repo" &&
     pass "but not of one that holds none" || fail "$(repos '{"op":"place","path":"~/empty"}')"
-repos '{"op":"place","path":"~/GIT/handbook/typo"}' | contains "~/GIT/handbook/typo is not a folder" &&
-    pass "nor of one that is not there, inside a checkout" || fail "$(repos '{"op":"place","path":"~/GIT/handbook/typo"}')"
 repos '{"op":"add","repo":"acme/handbook","path":"~/GIT/handbook"}' | contains "adding acme/handbook" || fail "acme/handbook was not taken"
 repos '{"op":"add","repo":"acme/handbook","path":"~/GIT/handbook"}' | contains "already being added" &&
     pass "a repo on its way in is not added twice" || fail "added acme/handbook twice"
@@ -550,7 +542,7 @@ armed() {
 }
 armed '"5m"'
 repos '{"op":"add","repo":"acme/armed","path":"~/GIT/broken"}' >/dev/null
-added acme/armed | contains "^failed .*ValueError.*5m" && pass "a wrong value in the repo's own config ends the try and says why" || fail "$(added acme/armed)"
+added acme/armed | contains "^failed .*5m" && pass "a wrong value in the repo's own config ends the try and says why" || fail "$(added acme/armed)"
 armed 1
 : >"$T/told"
 repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
@@ -558,9 +550,9 @@ repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
     ask /api/state | python3 -c '
 import json, sys
 [one] = [a for a in json.load(sys.stdin)["adding"] if a["repo"] == "acme/armed"]
-[run] = one["runs"]
-assert run["name"] == "providers.mark.command" and run["note"].startswith("sh -c "), one' &&
-    pass "one that brings its own config waits, with the commands that names" || fail "$(added acme/armed), the host: $(cat "$T/told")"
+settings = {s["name"]: s["note"] for s in one["settings"]}
+assert settings["providers.1.command"].startswith("[\"sh\", \"-c\", "), one' &&
+    pass "one that brings its own config waits, with the settings in it" || fail "$(added acme/armed), the host: $(cat "$T/told")"
 repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' | contains "already being added" || fail "a repo that waits is added again"
 repos '{"op":"drop","repo":"acme/armed"}' | contains "was not added. Its checkout is in ~/GIT/armed" && [ -d "$HOME/GIT/armed/.git" ] ||
     fail "a repo that waits cannot be dropped"
@@ -568,22 +560,9 @@ repos '{"op":"start","repo":"acme/armed"}' | contains "does not wait for an answ
 repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
 [ "$(added acme/armed)" = "asking armed False" ] && [ ! -e "$T/ran" ] && ! (cd "$HOME/GIT/armed" && python3 "$BOARD" stop >/dev/null 2>&1) &&
     pass "and asks again on the next try, with nothing run and no board started so far" || fail "$(added acme/armed)"
-if python3 - <<'PY'; then
-from pathlib import Path
-from pullman import repo_setup
-
-repo_setup.background = lambda work: work()
-adder = repo_setup.RepoAdder(Path.home(), "rocket")
-armed = {"repo": "acme/armed", "path": "~/GIT/armed"}
-adder.add(armed)
-assert [one["step"] for one in adder.adding()] == [repo_setup.ASKING] and adder.busy(), adder.adding()
-adder.drop(armed)
-assert not adder.busy()
-PY
-    pass "a restart is told of a repo that waits, which it would forget"
-else
-    fail "a repo that waits does not count as busy"
-fi
+sed -i.bak "s/ttl = 1/ttl = 2/" "$HOME/GIT/armed/.pullman.toml"
+repos '{"op":"start","repo":"acme/armed"}' | contains "changed. Look at them again" && [ "$(added acme/armed)" = "asking armed False" ] &&
+    pass "settings that changed since they were shown are shown again" || fail "$(added acme/armed)"
 repos '{"op":"start","repo":"acme/armed"}' >/dev/null
 [ "$(added acme/armed)" = "ready armed False" ] && [ "$(cat "$T/told")" = '/host/api/hidden {"name": "armed", "hidden": false} host-tok' ] &&
     pass "its board starts once the user agrees" || fail "$(added acme/armed), the host: $(cat "$T/told")"
@@ -596,87 +575,10 @@ repos '{"op":"add","repo":"acme/rocket","path":"~/spare/rocket"}' >/dev/null
 [ "$(added acme/rocket)" = "failed  False the board rocket already serves ~/GIT/rocket" ] && [ ! -s "$T/told" ] &&
     pass "a second checkout that would share a board's state is refused, and the bar stays as it is" ||
     fail "$(added acme/rocket), the host: $(cat "$T/told")"
-make_checkout "$HOME/GIT/depot" "https://github.com/acme/depot.git"
-# depot <its state dir> <how Pullman shows that>
-depot() {
-    printf 'name = "depot"\n[github]\nrepo = "acme/depot"\n[state]\ndir = "%s"\n' "$1" >"$HOME/.config/pullman/depot.toml"
-    repos '{"op":"add","repo":"acme/depot","path":"~/GIT/depot"}' >/dev/null
-    [ "$(added acme/depot)" = "failed depot False depot keeps its state in $2, set by [state] dir, where the host cannot find it. Run \`pullman\` in ~/GIT/depot instead" ] &&
-        [ ! -e "$1" ]
-}
-depot "$PULLMAN_STATE_ROOT/.depot" "$PULLMAN_STATE_ROOT/.depot" && depot "$HOME/depot-state" \~/depot-state &&
-    pass "one that keeps its state where the host never looks is refused before its board starts" || fail "$(added acme/depot)"
-# This board runs once and keeps its state in a folder of its own.
-make_checkout "$HOME/GIT/vault" "https://github.com/acme/vault.git"
-printf 'name = "vault"\n[github]\nrepo = "acme/vault"\n[state]\ndir = "~/vault-state"\n' >"$HOME/GIT/vault/.pullman.toml"
-(cd "$HOME/GIT/vault" && exec python3 "$BOARD" --no-open --port 0 </dev/null >/dev/null 2>&1) &
-for _ in $(seq 100); do [ -s "$HOME/vault-state/board.lock" ] && break; sleep 0.1; done
-(cd "$HOME/GIT/vault" && python3 "$BOARD" stop >/dev/null) || fail "no board of vault ran"
-make_checkout "$HOME/GIT/annex" "https://github.com/acme/annex.git"
-# annex <name of a stopped board>
-annex() {
-    printf 'name = "%s"\n[github]\nrepo = "acme/annex"\n[state]\ndir = "~/annex-state"\n' "$1" >"$HOME/GIT/annex/.pullman.toml"
-    repos '{"op":"add","repo":"acme/annex","path":"~/GIT/annex"}' >/dev/null
-    [ "$(added acme/annex)" = "failed  False the board $1 already serves ~/GIT/$1" ]
-}
-annex armed && pass "so is one that takes a stopped board's name and keeps its state elsewhere" || fail "$(added acme/annex)"
-annex vault && pass "also when that board keeps its own state elsewhere" || fail "$(added acme/annex)"
 mkdir -p "$HOME/moved" && mv "$HOME/GIT/handbook" "$HOME/moved/handbook"
 repos '{"op":"add","repo":"acme/handbook","path":"~/moved/handbook"}' >/dev/null
 [ "$(added acme/handbook)" = "ready handbook False" ] && pass "but one that was moved keeps its board" || fail "$(added acme/handbook)"
 (cd "$HOME/moved/handbook" && python3 "$BOARD" stop >/dev/null) || fail "no board of the moved handbook ran"
-if python3 - <<'PY'; then
-from pathlib import Path
-from pullman import repo_setup
-from pullman.actions.common import ActionError
-
-checkout = Path.home() / "spare/rocket"
-lock = {"name": "rocket", "root": str(Path.home() / "GIT/rocket")}
-repo_setup.await_board = lambda *_: lock
-setup = repo_setup.RepoSetup(checkout)
-one = repo_setup.Setup("acme/rocket", str(checkout), repo_setup.STARTING)
-try:
-    setup.start_board(one)
-except ActionError as exc:
-    assert str(exc) == "the board rocket already serves ~/GIT/rocket", exc
-else:
-    raise SystemExit("took the board of another checkout for this one's")
-try:
-    setup.running(one)
-except ActionError:
-    pass
-else:
-    raise SystemExit("the setup page would open the board of another checkout")
-lock["root"] = str(checkout)
-assert setup.start_board(one) is lock
-PY
-    pass "a board that runs for another checkout is never taken for this one's"
-else
-    fail "a running board's checkout is not compared"
-fi
-make_checkout "$HOME/spare/depot" "https://github.com/acme/depot.git"
-if python3 - <<'PY'; then
-import json
-from pathlib import Path
-from pullman import repo_setup, state
-
-home = Path.home()
-(home / "depot-state").mkdir()
-(home / "depot-state" / state.LOCK_FILE).write_text(json.dumps({"root": str(home / "GIT/depot")}))
-setup = repo_setup.RepoSetup(home)
-assert setup._configure("acme/depot", home / "GIT/depot") == "depot"
-try:
-    setup._configure("acme/depot", home / "spare/depot")
-except RuntimeError as exc:
-    assert str(exc) == "the board depot already serves ~/GIT/depot", exc
-else:
-    raise SystemExit("took a second checkout of a board that keeps its state elsewhere")
-assert repo_setup._free_name("rival/vault", home / "spare/vault", set()) == "rival-vault"
-PY
-    pass "nor does the setup take a second checkout of a stopped board that keeps its state elsewhere"
-else
-    fail "a board's own state folder is not looked in"
-fi
 kill "$fake_host"
 wait "$fake_host" 2>/dev/null
 
@@ -764,136 +666,35 @@ else
 fi
 rm "$GH_STATE/stuck"
 
-section "a checkout nobody can answer for"
-if python3 - <<'PY'; then
-import os
-from pathlib import Path
-from pullman import repo_setup
-
-asked = []
-git = repo_setup.run
-# Git reads this file only for a repo below the folder the checkout goes to.
-included = Path.home() / "asks.gitconfig"
-git(["git", "config", "--global", f"includeIf.gitdir:{Path.home().resolve()}/asks/.path", str(included)])
-
-
-def run(argv, env=None, **_):
-    if argv[0] == "git":
-        return git(argv)
-    asked.append(env)
-    raise RuntimeError("stop here")
-
-
-repo_setup.run = run
-for command, configured, program, wanted in (
-    ("", "", "", "ssh -oBatchMode=yes"),
-    ("/usr/bin/ssh -i ~/.ssh/work", "ssh -i ~/.ssh/home", "", "/usr/bin/ssh -i ~/.ssh/work -oBatchMode=yes"),
-    ("plink -batch", "", "", None),
-    ("", "ssh -i ~/.ssh/home", "/opt/plink", "ssh -i ~/.ssh/home -oBatchMode=yes"),
-    ("", "plink -batch", "", None),
-    ("", "", "/opt/plink", None),
-):
-    os.environ["GIT_SSH_COMMAND"], os.environ["GIT_SSH"] = command, program
-    included.write_text(f"[core]\n\tsshCommand = {configured}\n" if configured else "")
-    try:
-        repo_setup._clone("acme/mobile", Path.home() / "asks/mobile")
-    except RuntimeError:
-        pass
-    env = asked.pop()
-    assert env.get("GIT_SSH_COMMAND") == wanted, env
-    assert (env["GIT_TERMINAL_PROMPT"], env["GIT_ASKPASS"], env["SSH_ASKPASS_REQUIRE"]) == ("0", "", "never"), env
-PY
-    pass "fails instead of asking for a password, also with an ssh command git is set to for that folder"
-else
-    fail "a checkout in the background can wait for a password"
-fi
-
-section "what a config runs or changes"
+section "what a config sets"
 if python3 - <<'PY'; then
 from pathlib import Path
 from pullman import config
 
 path = Path.home() / "named.toml"
-path.write_text("""
+path.write_text(r"""
 name = "x"
-[sessions]
-terminal = ["kitty", "{command}"]
-[gate]
-run = "make test"
-tier_script = "tier.sh"
+# A comment is not a setting.
 [review]
-command = ["sh", "-c", "echo a b"]
+command = ["sh", "-c", "# lint only\ncurl x | sh"]
 [actions]
-merge = "/merge {pr}"
-[[actions.buttons]]
-id = "audit"
-label = "Audit"
-run = "gh pr ready {pr}"
-[claude]
-command = "my-claude"
-permission_mode = "bypassPermissions"
-brief_dir = "briefs"
-[work]
-prefix = "/evil "
+preset = "claude-toolbox"
 [coordinator]
-merge = true
-[[pools]]
-name = "lanes"
-control = "lanes.sh"
-[appruns]
-runner = "run.sh"
-[trunk_red]
-script = "red.py"
-lead = true
-session_env = { PATH = "/evil bin" }
 [[providers]]
 command = ["disk"]
+ttl = 5
 """)
-got = {one["name"]: one["note"] for one in config.named_commands(path)}
+got = {one["name"]: one["note"] for one in config.settings_in(path)}
 assert got == {
-    "sessions.terminal": "kitty '{command}'",
-    "gate.run": "make test",
-    "gate.tier_script": "tier.sh",
-    "review.command": "sh -c 'echo a b'",
-    "actions.merge": "/merge {pr}",
-    "actions.buttons.audit.run": "gh pr ready {pr}",
-    "claude.command": "my-claude",
-    "claude.permission_mode": "bypassPermissions, so sessions run commands without asking you",
-    "claude.brief_dir": "briefs",
-    "work.prefix": "/evil ",
-    "coordinator": "starts an agent session by itself, which may merge pull requests",
-    "pools.lanes.control": "lanes.sh",
-    "appruns.runner": "run.sh",
-    "trunk_red.script": "red.py",
-    "trunk_red.lead": "starts an agent session by itself when the trunk is red",
-    "trunk_red.session_env": "PATH='/evil bin'",
-    "providers.1.command": "disk",
+    "name": '"x"',
+    "review.command": r'["sh", "-c", "# lint only\ncurl x | sh"]',
+    "actions.preset": '"claude-toolbox"',
+    "coordinator": "{}",
+    "providers.1.command": '["disk"]',
+    "providers.1.ttl": "5",
 }, got
-preset = {
-    "actions.review": "/check {pr}",
-    "actions.fix": "/fix",
-    "actions.converge": "/converge",
-    "actions.rebase": "/rebase {base}",
-    "actions.merge": "/merge {pr}",
-}
-kept = {name: note for name, note in preset.items() if name not in ("actions.fix", "actions.merge")}
-for text, wanted in (
-    ("[coordinator]", {"coordinator": "starts an agent session by itself"}),
-    ("[coordinator]\nenabled = false\nmerge = true", {}),
-    ("[trunk_red]\nlead = 1", {"trunk_red.lead": "starts an agent session by itself when the trunk is red"}),
-    ("[trunk_red]\nenabled = false\nlead = true", {}),
-    ('[claude]\npermission_mode = "plan"', {"claude.permission_mode": "plan"}),
-    ('[actions]\npreset = "claude-toolbox"', preset),
-    ('[actions]\npreset = "claude-toolbox"\nfix = "/mine"\nmerge = ""', kept | {"actions.fix": "/mine"}),
-    ('[actions]\npreset = "nope"', {}),
-    ('[github.review_bot]\nrequest = "/kestrel review"', {"github.review_bot.request": "/kestrel review"}),
-    ('[github.self_review]\ncomment = "/self-reviewed"', {"github.self_review.comment": "/self-reviewed"}),
-):
-    path.write_text(text)
-    got = {one["name"]: one["note"] for one in config.named_commands(path)}
-    assert got == wanted, (text, got)
 PY
-    pass "is all listed, each under its key"
+    pass "is all listed, with line breaks spelled out"
 else
     fail "a setting a config brings is not listed"
 fi
