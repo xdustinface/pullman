@@ -365,6 +365,11 @@ def _last_words(turn: dict | None) -> str | None:
     return said[-1] if said and said[-1] else None
 
 
+def _item_ms(item: dict) -> float | None:
+    """Returns when an item started, or else when it ended, in milliseconds. None if undated."""
+    return next((item[k] for k in ("startedAtMs", "completedAtMs") if is_number(item.get(k))), None)
+
+
 def _sent_after(item: dict, turn: dict | None) -> bool:
     """Whether `item` is a message to a subagent that was sent after `turn` ended.
 
@@ -372,7 +377,7 @@ def _sent_after(item: dict, turn: dict | None) -> bool:
     """
     if item.get("type") != "subAgentActivity" or item.get("kind") != "interacted":
         return False
-    sent = next((item[k] for k in ("startedAtMs", "completedAtMs") if is_number(item.get(k))), None)
+    sent = _item_ms(item)
     ended = (turn or {}).get("completedAt")
     return sent is not None and is_number(ended) and ended < sent // 1000
 
@@ -383,16 +388,24 @@ def _activities(turns: list[dict]) -> list[dict]:
     return [item for item in items if item.get("type") == "subAgentActivity"]
 
 
-def _listed_before(activities: list[dict], child: str, call: str, live: bool = False) -> set[str]:
-    """Returns the ids of the `activities` of `child` from before the item its `call` stands for.
+def _listed_before(
+    activities: list[dict], child: str, item: dict, live: bool = False
+) -> set[str | None]:
+    """Returns the ids of the `activities` of `child` from before `item`, which its call stands for.
 
-    They tell of an earlier call of that subagent. A `live` one is newer than all of them when it
-    is not listed.
+    They tell of an earlier call of that subagent. A message from another thread is not listed. It
+    is then newer than all of them when `live`, and else newer than those dated before it.
     """
-    listed = [item.get("id") for item in activities if item.get("agentThreadId") == child]
-    if call in listed:
-        return set(listed[: listed.index(call)])
-    return set(listed) if live else set()
+    own = [a for a in activities if a.get("agentThreadId") == child]
+    listed = [a.get("id") for a in own]
+    if item.get("id") in listed:
+        return set(listed[: listed.index(item.get("id"))])
+    if live:
+        return set(listed)
+    sent = _item_ms(item) if item.get("kind") == "interacted" else None
+    if sent is None:
+        return set()
+    return {a.get("id") for a in own if (at := _item_ms(a)) is not None and at < sent}
 
 
 def _next_messages(activities: list[dict]) -> dict[str, dict]:
@@ -2272,14 +2285,14 @@ class CodexDriver(Emitter):
         elif kind in AGENT_ENDS:
             found.pop(child, None)
 
-    def _adopt_recorded(self, activities: list[dict], adopted: dict[str, dict]) -> set[str]:
+    def _adopt_recorded(self, activities: list[dict], adopted: dict[str, dict]) -> set[str | None]:
         """Follows the subagents of the meta's record under their calls, and adds them to `adopted`.
 
         They are known before the missed turns, so a completion among those ends its call. Returns
         the ids of the `activities` from before the message a call stands for. They tell of an
         earlier call of that subagent, and one heard live is newer than every missed turn.
         """
-        earlier: set[str] = set()
+        earlier: set[str | None] = set()
         with self._meta_lock:
             recorded = dict(self._running)
         for child, held in recorded.items():
@@ -2288,7 +2301,7 @@ class CodexDriver(Emitter):
                 self._children[child] = (item.get("id"), held.get("turn"))
                 adopted[child] = item
             if item.get("kind") == "interacted":
-                earlier |= _listed_before(activities, child, item.get("id"), live)
+                earlier |= _listed_before(activities, child, item, live)
         return earlier
 
     def _read_end(
@@ -2355,8 +2368,12 @@ class CodexDriver(Emitter):
         skipped = logged | self._agents_ended
         activities = _activities(turns)
         messages = _next_messages(activities)
+        with self._meta_lock:
+            recorded = {child: held["item"] for child, held in self._running.items()}
         for inner, (own, _) in list(self._children.items()):
-            skipped |= _listed_before(activities, inner, own)
+            item = recorded.get(inner, {})
+            known = item if item.get("id") == own else {"id": own}
+            skipped |= _listed_before(activities, inner, known)
         found: dict[str, dict] = {}
         read: dict[str, dict | None] = {}
         for done in [i for t in reversed(turns) for i in t.get("items") or ()]:

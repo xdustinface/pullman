@@ -3452,7 +3452,14 @@ for session, listing, replies, call_ended, want in (
     driver.stop()
 # A message that gave the finished subagent no work is no call, whether it was missed or heard live.
 SENT = 1796738010
-mere = dict(acts[2], startedAtMs=SENT * 1000, completedAtMs=SENT * 1000)
+
+def dated(item, at):
+    return dict(item, startedAtMs=at * 1000, completedAtMs=at * 1000)
+
+def said(*items):
+    return [tells(item) for item in items]
+
+mere = dated(acts[2], SENT)
 unheard = json.loads(lines[missed])
 unheard["msg"]["result"]["data"].insert(0, dict(again, items=[mere]))
 
@@ -3464,18 +3471,21 @@ def going_on(*items):
 
 # `took` is when the last turn of the subagent ended, counted from the message.
 for session, listing, story, held, took, reads, want in (
-    ("rocket-pr-41", json.dumps(unheard), acts[:2], [], -2, 1, []),
-    ("rocket-pr-42", lines[missed], [*acts[:2], mere], [mere["id"]], -2, 1, []),
+    ("rocket-pr-41", json.dumps(unheard), said(*acts[:2]), [], -2, 1, []),
+    ("rocket-pr-42", lines[missed], said(*acts[:2], mere), [mere["id"]], -2, 1, []),
     # The third messages it before its first call ended, and the log shows that call as failed since an `exited`.
-    ("rocket-pr-43", lines[missed], [acts[0], mere], [CALL], -2, 1, [(CALL, None, "completed", "finished"), step]),
+    ("rocket-pr-43", lines[missed], said(acts[0], mere), [CALL], -2, 1, [(CALL, None, "completed", "finished"), step]),
     # In the others the main turn goes on, so its history repeats what was heard live.
-    ("rocket-pr-45", going_on(*acts[:2], mere), [*acts[:2], mere], [mere["id"]], -2, 1, []),
-    ("rocket-pr-46", going_on(*acts[:2], mere, acts[3]), [*acts[:2], mere], [mere["id"]], 2, 1,
+    ("rocket-pr-45", going_on(*acts[:2], mere), said(*acts[:2], mere), [mere["id"]], -2, 1, []),
+    ("rocket-pr-46", going_on(*acts[:2], mere, acts[3]), said(*acts[:2], mere), [mere["id"]], 2, 1,
      [(mere["id"], None, "completed", "finished"), (STEP, mere["id"], "completed", "hi\n")]),
     # Its end and the message were both missed, and the answer is that of the first call.
-    ("rocket-pr-47", going_on(*acts[:2], mere), acts[:1], [CALL], -2, 2, [(CALL, None, "completed", "finished"), step]),
+    ("rocket-pr-47", going_on(*acts[:2], mere), said(acts[0]), [CALL], -2, 2, [(CALL, None, "completed", "finished"), step]),
+    # Another subagent sent the message, so the main history only repeats the end from before it.
+    ("rocket-pr-54", going_on(*[dated(item, SENT - 5) for item in acts[:2]]),
+     [*said(*acts[:2], nested[0]), tells(mere, CH2), *said(nested[1])], [mere["id"]], -2, 1, []),
 ):
-    seen = spawn_and_leave(session, [tells(item) for item in story])
+    seen = spawn_and_leave(session, story)
     recorded = [record["item"]["id"] for record in agent_driver.load_meta(session)["subagents"].values()]
     if recorded != held:
         raise SystemExit(session + " recorded " + repr(recorded))
@@ -3498,7 +3508,8 @@ for session, listing, story, held, took, reads, want in (
     driver.stop()
 # A subagent messages its own finished subagent again, which still runs when the board is back.
 NEXT = "subagent-interacted-3"
-followup = dict(nested[1], id=NEXT, kind="interacted")
+nested[1] = dated(nested[1], SENT - 5)
+followup = dated(dict(nested[1], id=NEXT, kind="interacted"), SENT)
 ran = {"type": "commandExecution", "id": "exec-nested", "command": "make", "status": "completed"}
 busy = {"id": "0b9e6a52-9010-7010-8a00-000000000010", "status": "inProgress", "items": [ran]}
 
@@ -3506,25 +3517,28 @@ def begins(item, *thread):
     return tells(item, *thread).replace("item/completed", "item/started")
 
 heard = [begins(acts[0]), begins(nested[0], CH1), tells(nested[1], CH1), tells(followup, CH1), tells(ran, CH2)]
+listed_all = [*nested, followup]
 followed = [*answered_with(50, [busy]), json.dumps({"dir": "out", "msg": {"id": 51, "method": "thread/resume"}}),
             json.dumps({"dir": "in", "msg": {"id": 51, "result": {}}}), *answered_with(52, [busy])]
 answers = arrives(64, tells({"type": "agentMessage", "id": "msg-nested", "text": "built"}, CH2), tells(dict(nested[1], id="subagent-completed-4"), CH1))
 ended, stepped = ("tool.end", CALL, None, "finished"), ("tool.end", STEP, CALL, "hi\n")
 began = [("tool.start", NEXT, CALL, None), ("tool.end", "exec-nested", NEXT, None)]
-# The first two heard the message, the third missed it, and the others missed the end before it too.
-for session, story, backwards, reads, want in (
-    ("rocket-pr-48", heard, False, [], [ended, stepped]),
-    ("rocket-pr-49", heard, True, [], [ended, stepped]),
-    ("rocket-pr-50", heard[:3], False, [], [ended, stepped, *began]),
-    ("rocket-pr-51", heard[:2], False, answered_with(49, [busy]), [ended, ("tool.end", NESTED, CALL, None), stepped, *began]),
-    ("rocket-pr-52", heard[:2], True, answered_with(49, [busy]), [ended, ("tool.end", NESTED, CALL, None), stepped, *began]),
+# The first two heard the message, the third missed it, and the next two missed the end before it too.
+for session, story, listing, backwards, reads, want in (
+    ("rocket-pr-48", heard, listed_all, False, [], [ended, stepped]),
+    ("rocket-pr-49", heard, listed_all, True, [], [ended, stepped]),
+    ("rocket-pr-50", heard[:3], listed_all, False, [], [ended, stepped, *began]),
+    ("rocket-pr-51", heard[:2], listed_all, False, answered_with(49, [busy]), [ended, ("tool.end", NESTED, CALL, None), stepped, *began]),
+    ("rocket-pr-52", heard[:2], listed_all, True, answered_with(49, [busy]), [ended, ("tool.end", NESTED, CALL, None), stepped, *began]),
+    # The main agent sent the message, so the history of the parent does not list it.
+    ("rocket-pr-53", [*heard[:3], tells(followup), heard[4]], nested, False, [], [ended, stepped]),
 ):
     seen = spawn_and_leave(session, story)
     meta = agent_driver.load_meta(session)
     if backwards:
         meta["subagents"] = dict(reversed(meta["subagents"].items()))
         agent_driver.save_meta(session, meta)
-    told_again = dict(turn, items=[*nested, followup, *turn["items"]])
+    told_again = dict(turn, items=[*listing, *turn["items"]])
     script.write_text("\n".join(lines[:listed] + answered_with(4, [told_again]) + reads + followed + lines[limits : limits + 2] + answers) + "\n")
     driver = CodexDriver.reattach(session, **argvs(script))
     calls = [(e["type"], e["item"], e.get("parent"), e.get("output")) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
