@@ -73,7 +73,8 @@ print("codex", str(rollout) in said, "branch" in said, "files it saved" in said)
 google = agents.ANTIGRAVITY_PREFIX + str(uuid.uuid4())
 print("google bare", repr(note(started("google task", google))))
 said = note(started("google task", google, "feat/g"))
-print("google branch", "conversation" in said, "`feat/g`" in said)
+print("google branch", "conversation" in said, "`feat/g`" in said,
+      "has that branch and it is not the trunk here, continue on it" in said)
 
 answers = []
 asked = types.SimpleNamespace(
@@ -143,7 +144,7 @@ expect "claude True True True True" "a Claude card names its conversation, its b
 expect "deleted True False True" "a transcript deleted since it was last looked up is not named"
 expect "codex True False False" "a Codex card names its rollout, and leaves out what it has not got"
 expect "google bare ''" "a Gemini card has no conversation to read, so it says nothing"
-expect "google branch False True" "but still names its branch"
+expect "google branch False True True" "but still names its branch, to continue on unless it is the other repo's trunk"
 expect "trunk [False, False, True, False]" "a card on the trunk or a trunk pattern names no branch to continue on"
 expect "queue ['then the docs', 'then the site'] True" "the queued prompts come along in order, held as they were"
 expect "unknown no saved prompt with that id" "a card that is gone is refused"
@@ -174,6 +175,7 @@ STATE.todos = [
   { id: "rel", prompt: "ship it", plain: false, session: "rocket-work-rel" },
   { id: "cmd", prompt: "/review the cart", plain: false },
   { id: "raw", prompt: "/deploy the cart", plain: false },
+  { id: "dot", prompt: "/speckit.specify the cart", plain: false },
   { id: "path", prompt: "/etc/hosts is wrong", plain: false },
   { id: "bare", prompt: "just look", plain: true, session: "rocket-work-bare" },
   { id: "lost", prompt: "look again", plain: true, session: "rocket-work-lost" },
@@ -258,11 +260,13 @@ const go = async (id, kind, failing = {}) => {
     await todoAction("move", id);
     console.log("unprefixed", el("todo-cmd-name").textContent, el("todo-prompt").value);
   }
-  await todoAction("move", "raw");
-  console.log("unlisted", el("todo-cmd").hidden, el("todo-prompt").value);
   along = { note: "" };
-  await go("raw", "add");
-  console.log("unlisted add", sent.last.add.prompt, sent.last.add.plain);
+  for (const id of ["raw", "dot", "bare"]) {
+    await todoAction("move", id);
+    console.log("unlisted", el("todo-cmd").hidden, el("todo-prompt").value);
+    await go(id, "add");
+    console.log("unlisted add", sent.last.add.prompt, sent.last.add.plain);
+  }
   along = {};
   STATE.project.work_prefix = prefix;
   const picks = () => `${COMPOSE_REPO} ${el("todo-model").value} ${el("todo-effort").value} ${/value="codex:gpt-6"[^>]*disabled/.test(el("todo-model").innerHTML)}`;
@@ -359,6 +363,10 @@ expect "unprefixed /create do it" "and one without a command takes the other rep
 expect "unprefixed /create /etc/hosts is wrong" "a path at its start is no command"
 expect "unlisted true /deploy the cart" "a command the board never listed gets no prefix in front"
 expect "unlisted add /deploy the cart true" "and the new card runs it as written"
+expect "unlisted true /speckit.specify the cart" "nor does one with a dot in its name"
+expect "unlisted add /speckit.specify the cart true" "which runs as written too"
+expect "unlisted true just look" "nor does a plain card without a command"
+expect "unlisted add just look true" "which stays plain"
 expect "picks shop codex:gpt-6 high false" "a card keeps the model and effort picked for it"
 expect "picks cursors codex:gpt-6 high true" "also in a repo that does not list the model, which says it is not available"
 expect 'no picks ["",""]' "a card without picks follows the defaults of the other repo"

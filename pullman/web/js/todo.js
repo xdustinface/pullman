@@ -581,7 +581,7 @@ function composeSkills(agent = composeAgent(), state = composeState()) {
 }
 
 // A prompt's first word written as a command, which a path such as /etc/hosts is not.
-const COMMAND_WORD_RE = /^[/$]([\w:-]+)(?:\s+|$)/;
+const COMMAND_WORD_RE = /^[/$]([\w.:-]+)(?:\s+|$)/;
 
 /* A saved card's command and the text after it. A plain card starts with a command only
    when its first word is one the agent listed, so a path is never read as one. */

@@ -207,8 +207,8 @@ def handover(card_id: str, board: str, trunk: str = "main", patterns: tuple[str,
 
     `note` goes after the prompt and points a new session at the earlier conversation, its branch
     and its saved files. It is empty for a card with none of them, such as one never started.
-    It leaves out a branch that is `trunk` or matches one of `patterns`, so the new session never
-    commits to the trunk of its repo.
+    It leaves out a branch that is `trunk` or matches one of `patterns`. This board does not know
+    the trunk of the other repo, so the note tells the new session not to continue on that one.
     `queue` holds the prompts still queued behind the session, and `held` whether they wait.
     """
     card = next((i for i in todos.load() if i["id"] == card_id), None)
@@ -238,8 +238,9 @@ def _handover_note(card: dict, board: str, trunk: str, patterns: tuple[str, ...]
     branch = labels.work_branch(card)
     if branch and not on_trunk(branch, trunk, patterns):
         lines.append(
-            f"- It worked on the branch `{branch}`. If this repository has that branch, continue "
-            "on it, in its worktree if there is one. Otherwise its code is only a reference."
+            f"- It worked on the branch `{branch}`. If this repository has that branch and it "
+            "is not the trunk here, continue on it, in its worktree if there is one. Otherwise its "
+            "code is only a reference."
         )
     saved = session_outputs.outputs(session)
     if saved:

@@ -37,8 +37,9 @@ function openMoveSheet(id) {
   // Without a work prefix every card runs as written, so its text can start with a command of its own.
   const [cmd, text] = composeSplit(workPrefixCommand() ? item : { ...item, plain: true });
   TODO_EDITING = id;
-  // A command the board never listed stays in the text, and the other repo's prefix must not go before it.
-  const follows = cmd === workPrefixCommand() && (cmd || !COMMAND_WORD_RE.test(text));
+  // The other repo's prefix must not go before a command the board never listed, which stays in the
+  // text, or before a card saved to run as written.
+  const follows = cmd === workPrefixCommand() && (cmd || (!item.plain && !COMMAND_WORD_RE.test(text)));
   TODO_MOVING = { cmd: follows ? null : cmd, model: item.model, effort: item.effort };
   el("compose-head").textContent = "Move to repo";
   el("todo-prompt").value = text;
