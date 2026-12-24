@@ -387,7 +387,8 @@ class Host:
             named = f"the gate is {named} and comes from the board"
         self.parent.send(f"""Run Pullman Converge for PR #{self.pr} in this worktree.
 Read {SKILL}. This is the board's dedicated converge session. Follow the prologue through
-step 6, but skip step 2: the board has read the gate, the review bot and the push mode.
+step 6, but skip step 2: the board has read the gate, the review bot, the push mode and the
+territories.
 The push mode is {push}.
 In step 6, say that {named}.
 Respect the repository instructions. Never merge. Stop and ask if blocked.
