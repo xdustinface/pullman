@@ -873,8 +873,16 @@ function agentTurnBody(t, m, spec, prev) {
     if (to != null) end = to;
     return gap + html;
   }).join("");
-  // Without a body the turn's line stands alone and says it.
-  return body && body + agentNowRow(t, m);
+  // Without a body the turn's line stands alone and says it. Under the cards of the turn's workflows
+  // the row follows them instead.
+  return body && body + (flowsUnder(t, m).length ? "" : agentNowRow(t, m));
+}
+
+/* The card of turn `t` with what its workflows leave under it. The row that ends a running turn comes
+   after those. Without any, the card holds it. */
+function agentTurnFlows(t, v) {
+  const flows = flowsAfter(t, v);
+  return agentTurnHTML(t, v.m, v.spec, t === agentCurrent(v.m)) + (flows && flows + agentNowRow(t, v.m));
 }
 
 /* What a turn cost, or how much of the plan's shortest limit it used, for the turn's line. */
@@ -1087,8 +1095,7 @@ function agentNews(t, m) {
 function agentFoldHTML(turns, key, v) {
   if (!turns.length) return "";
   const { m, spec } = v;
-  const cur = agentCurrent(m);
-  const one = t => agentTurnHTML(t, m, spec, t === cur) + flowsAfter(t, v);
+  const one = t => agentTurnFlows(t, v);
   const kept = turns.filter(t => agentInSight(t, m));
   const list = html => (html ? `<div class="aglines">${html}</div>` : "");
   if (kept.length === turns.length) return agentAside("", list(turns.map(one).join("")));
@@ -1194,8 +1201,8 @@ function agentOutcomeHTML(t, said, v, full) {
     : meta || card ? agentAside("", (meta ? `<div class="agmeta">${meta}</div>` : "") + card) : "";
   const errors = open ? [] : agentErrors([t]);
   const flows = flowsAfter(t, v);
-  // An open card ends with the row itself.
-  return html + errors.map(note => agentAside("", note)).join("") + (flows ? agentAside("", flows) : "") + (open ? "" : agentNowRow(t, m));
+  // An open card ends with the row itself, unless a workflow's card follows it.
+  return html + errors.map(note => agentAside("", note)).join("") + (flows ? agentAside("", flows) : "") + (open && !flows ? "" : agentNowRow(t, m));
 }
 
 /* A turn the reader wrote in: each of their messages on the rail, then the answer to it, the last
@@ -1973,7 +1980,6 @@ function agentDraw(v) {
   const pinned = flowPinHTML(v);
   el("agv-flow").hidden = !pinned;
   patchHTML(el("agv-flow"), pinned);
-  const cur = agentCurrent(m);
   const yours = m.turns.filter(t => agentMine(t).length);
   const stretches = agentStretches(m, spec);
   // A history without a message of the reader's or a run has no rail to hang its cards beside.
@@ -1988,7 +1994,7 @@ function agentDraw(v) {
       from = chunks.length;
       chunks.push(agentExchangeHTML(t, v, yours.indexOf(t) >= yours.length - 2));
     } else if (agentApart(t, spec)) chunks.push(agentRunHTML(s, v, !yours.length || yours.at(-1).n < t.n));
-    else chunks.push(beside(agentTurnHTML(t, m, spec, t === cur) + flowsAfter(t, v)));
+    else chunks.push(beside(agentTurnFlows(t, v)));
   }
   if (!yours.length) from = Math.max(0, chunks.length - 1);
   // The notes from before the first turn come first.
