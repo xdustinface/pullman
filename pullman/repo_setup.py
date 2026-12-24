@@ -272,6 +272,7 @@ class RepoSetup:
     def _prepare(self, one: Setup, path: Path) -> None:
         if one.new:
             _clone(one.repo, path)
+            _forget_boards(path)
         one.name = self._configure(one.repo, path)
 
     def _configure(self, repo: str, path: Path) -> str:
@@ -448,10 +449,6 @@ class RepoAdder(RepoSetup):
     def _add_one(self, one: Setup, path: Path) -> None:
         try:
             self._prepare(one, path)
-            folder = state.default_dir(one.name)
-            if one.new and state.holder(folder) is None:
-                # An earlier checkout ran its board here. Its lock would let this one start unread.
-                (folder / state.LOCK_FILE).unlink(missing_ok=True)
             unread = self._unread(one, path)
         except Exception as exc:  # noqa: BLE001 - see `_fail`
             _fail(one, exc)
@@ -588,6 +585,17 @@ def _clone(repo: str, path: Path) -> None:
             key = "credential.https://github.com.helper"
             run(["git", "-C", str(made), "config", "--add", key, "!gh auth git-credential"])
         made.rename(path)
+
+
+def _forget_boards(path: Path) -> None:
+    """Removes the lock of every stopped board that ran for an earlier checkout at `path`.
+
+    Such a lock would let the new checkout start before the user has read its settings.
+    """
+    for lock in state.state_root().glob(f"*/{state.LOCK_FILE}"):
+        root = state.last_root(lock.parent.name)
+        if root and _same_folder(root, path) and state.holder(lock.parent) is None:
+            lock.unlink(missing_ok=True)
 
 
 def _configured_names(folder: Path) -> set[str]:

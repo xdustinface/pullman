@@ -544,8 +544,9 @@ repos '{"op":"add","repo":"acme/gone","path":"~/GIT/gone"}' >/dev/null
 added acme/gone | contains "^failed" && [ ! -e "$HOME/GIT/gone" ] && pass "a checkout that fails says why and leaves nothing" || fail "$(added acme/gone)"
 # A repo with a config of its own, whose provider leaves a file behind once it runs.
 make_checkout "$GH_STATE/remotes/acme/armed" "unused"
+# armed <ttl> [<board name>]: commits that config
 armed() {
-    printf 'name = "armed"\n[github]\nrepo = "acme/armed"\n[[providers]]\nname = "mark"\nttl = %s\ncommand = ["sh", "-c", "touch %s; echo {}"]\n' "$1" "$T/ran" \
+    printf 'name = "%s"\n[github]\nrepo = "acme/armed"\n[[providers]]\nname = "mark"\nttl = %s\ncommand = ["sh", "-c", "touch %s; echo {}"]\n' "${2:-armed}" "$1" "$T/ran" \
         >"$GH_STATE/remotes/acme/armed/.pullman.toml"
     git -C "$GH_STATE/remotes/acme/armed" add .pullman.toml && git -C "$GH_STATE/remotes/acme/armed" commit -qm config
 }
@@ -589,6 +590,29 @@ for new in True False; do
 done
 [ ! -e "$PULLMAN_STATE_ROOT/armed/board.lock" ] && pass "a new checkout in the folder of an old one is asked about until the user agrees" ||
     fail "the old board can still start the new checkout"
+# ran_and_gone <board name>: runs the board of the checkout once, then moves its folder away
+ran_and_gone() {
+    repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
+    [ "$(added acme/armed)" = "asking $1 False" ] || fail "before the board $1 ran: $(added acme/armed)"
+    agree acme/armed "$(settings_of acme/armed)" >/dev/null
+    [ "$(added acme/armed)" = "ready $1 False" ] || fail "the board $1 did not start: $(added acme/armed)"
+    (cd "$HOME/GIT/armed" && python3 "$BOARD" stop >/dev/null) || fail "no board $1 ran"
+    mv "$HOME/GIT/armed" "$HOME/gone-$1"
+}
+ran_and_gone armed
+armed 1 armoured
+repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
+[ "$(added acme/armed)" = "asking armoured True" ] && [ ! -e "$PULLMAN_STATE_ROOT/armed/board.lock" ] &&
+    pass "also when its config names another board" || fail "the old board can still start the renamed checkout: $(added acme/armed)"
+repos '{"op":"drop","repo":"acme/armed"}' >/dev/null
+ran_and_gone armoured
+armed '"5m"' armoured
+repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
+added acme/armed | contains "^failed .*5m" || fail "a wrong value was taken: $(added acme/armed)"
+sed -i.bak 's/"5m"/1/' "$HOME/GIT/armed/.pullman.toml"
+repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
+[ "$(added acme/armed)" = "asking armoured False" ] && pass "and when its first try failed" || fail "a second try starts unread: $(added acme/armed)"
+repos '{"op":"drop","repo":"acme/armed"}' >/dev/null
 if python3 -c '
 import os
 from pathlib import Path
