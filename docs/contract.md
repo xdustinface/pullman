@@ -443,6 +443,7 @@ The `--result` file is the workflow's result object. Every field is optional:
 | Field | Goes to |
 |-------|---------|
 | `verdict.verdict`, `verdict.summary`, `verdict.whatThisDoes`, `verdict.versions`, `verdict.whatToTest` | `verdict`, `summary`, `what_this_does`, `versions`, `what_to_test` |
+| `verdict.head` | The commit the verdict covered. When it is not the worktree's `HEAD`, a `ready` or `gate-blocked` stop records it as `head_sha`, with that commit's `tree_hash`. For any other stop, a `READY` in `verdict` becomes null |
 | `decisionsUnapplied` | Not recorded. When it is not empty, a `READY` in `verdict` becomes null |
 | `verdict.blockers` | `blockers`. A blocker may be an object `{"summary", "file", "line"}` (`title` stands in for `summary`) or a string, whose leading `path:line` becomes `file` and `line` |
 | `reviewScope` | `review_scope` |
