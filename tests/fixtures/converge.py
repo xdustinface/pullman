@@ -548,16 +548,23 @@ def controls():
         assert host.arguments({"base": "origin/release/2"})["base"] == "origin/release/2"
         # The board supplies what step 2 reads, so a session without a `pullman` command converges.
         bot = SimpleNamespace(review_bot=object())
-        for github, push, mode in (
-            (None, "ready", "ready"),
-            (None, "each-fix", "each-fix"),
-            (bot, "ready", "each-fix"),
+        run = SimpleNamespace(run="make test")
+        ungated = "the branch will not be gated, so `READY` is the reviewers' word alone"
+        gated = "the gate is `make test` and comes from the board"
+        ci = "the gate is the pull request's CI and comes from the board"
+        for github, gate, push, mode, said in (
+            (None, None, "ready", "ready", ungated),
+            (None, SimpleNamespace(run=None), "ready", "ready", ungated),
+            (None, run, "each-fix", "each-fix", gated),
+            (bot, None, "ready", "each-fix", ci),
+            (bot, run, "ready", "each-fix", ci),
         ):
-            cfg.github, cfg.converge.push = github, push
+            cfg.github, cfg.gate, cfg.converge.push = github, gate, push
             host.launch("main")
             assert "skip step 2" in parent.sent[-1]
             assert "pullman context" not in parent.sent[-1]
             assert f"The push mode is `{mode}`" in parent.sent[-1]
+            assert f"In step 6, say that {said}.\n" in parent.sent[-1]
 
 
 controls()

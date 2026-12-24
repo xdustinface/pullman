@@ -360,6 +360,12 @@ class Host:
             if request.startswith("flow-"):
                 self.parent._emit("approval.resolved", request=request, decision=None)
 
+    def gate(self):
+        """Returns `ci` with a review bot, else the `[gate] run` command, else `none`."""
+        if self.cfg.github and self.cfg.github.review_bot:
+            return "ci"
+        return (self.cfg.gate and self.cfg.gate.run) or "none"
+
     def launch(self, base=None):
         """Sends the prologue. `base` is the PR's base branch as the board read it, when it has."""
         if base:
@@ -373,11 +379,17 @@ class Host:
             push = "`ready`, so step 3 leaves a coherent continuation for the run's one push"
         else:
             push = "`each-fix`, so step 3 pushes a coherent continuation"
+        gate = self.gate()
+        if gate == "none":
+            named = "the branch will not be gated, so `READY` is the reviewers' word alone"
+        else:
+            named = "the pull request's CI" if gate == "ci" else f"`{gate}`"
+            named = f"the gate is {named} and comes from the board"
         self.parent.send(f"""Run Pullman Converge for PR #{self.pr} in this worktree.
 Read {SKILL}. This is the board's dedicated converge session. Follow the prologue through
-step 6, but skip step 2: the board supplies the gate, the review bot and the push mode.
+step 6, but skip step 2: the board has read the gate, the review bot and the push mode.
 The push mode is {push}.
-In step 6, say that the board supplies the gate.
+In step 6, say that {named}.
 Respect the repository instructions. Never merge. Stop and ask if blocked.
 The model names in the skill describe Claude tiers. Each role here runs on {self.label}.
 Do not follow the Claude-specific launch, resume or reporting protocol.
@@ -478,11 +490,10 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             "cycleCap": CONVERGE_BUDGET,
             "push": self.cfg.converge.push,
             "territories": list(self.cfg.converge.territories),
-            "gate": (self.cfg.gate and self.cfg.gate.run) or "none",
+            "gate": self.gate(),
         }
         if bot:
             args.update(
-                gate="ci",
                 reviewBot={
                     "repo": self.cfg.github.repo,
                     "pr": int(self.pr),
