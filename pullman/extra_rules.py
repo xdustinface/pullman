@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import config
+from . import config, todos
 
 SKILLS = ("check", "converge", "fix", "merge", "pr", "rebase")
 BRIEFS = ("ask", "coordinator", "pr-session", "task", "trunk-red-lead")
 NAMES = (*SKILLS, *BRIEFS)
 
 REPO_DIR = Path(".pullman") / "rules"
-USER_DIR = "rules"
 
 INTRO = (
     "# Extra rules for {name}\n\n"
@@ -28,11 +27,11 @@ INTRO = (
 def folders(root: Path, board: str) -> tuple[Path, ...]:
     """Returns the folders that can hold rules, the one that wins last.
 
-    `root` is the main checkout, so a pull request cannot change the rules it is reviewed by.
-    The order matches the config's, where the personal file for a board wins over the repo's.
+    The repo's are read from the main checkout of `root`, so a pull request cannot change the
+    rules it is reviewed by.
     """
-    user = config.user_dir() / USER_DIR
-    return user, root / REPO_DIR, user / board
+    user = config.user_dir() / "rules"
+    return user, todos.main_checkout(root) / REPO_DIR, user / board
 
 
 def text(name: str, root: Path, board: str) -> str:

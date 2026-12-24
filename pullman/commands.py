@@ -621,7 +621,7 @@ def _converge_check(cfg: config.BoardConfig) -> dict:
 
 def _rules_check(cfg: config.BoardConfig) -> dict:
     """The doctor's line for the extra-rules files, broken by one that no skill or brief reads."""
-    used, unknown = extra_rules.found(todos.main_checkout(cfg.repo_root), cfg.name)
+    used, unknown = extra_rules.found(cfg.repo_root, cfg.name)
     if unknown:
         names = ", ".join(extra_rules.NAMES)
         detail = f"{', '.join(map(str, unknown))} names no skill or brief. Known names: {names}"
@@ -684,7 +684,7 @@ def tokens(args: argparse.Namespace) -> int:
 
 def _print_rules(name: str, root: Path, board: str) -> int:
     try:
-        rules = extra_rules.text(name, todos.main_checkout(root), board)
+        rules = extra_rules.text(name, root, board)
     except (OSError, UnicodeDecodeError) as exc:
         _say(f"the extra rules could not be read: {exc}")
         return 2
