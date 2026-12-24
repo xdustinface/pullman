@@ -63,6 +63,25 @@ for (const [stop, next] of [["ready", "Merge"], ["gate-blocked", "Merge"], ["dec
   show(412, { ...unconverged, ...cv({ stop, verdict: "READY" }) });
   check(`with every check green, a run that stopped ${stop} fills ${next}`, filled() === next, [filled(), words(card())]);
 }
+const STACKED = { ...plain, base: pull(415).branch };
+for (const [name, flow, word, offered] of [
+  ["one stacked on another open one waits for it", {}, "Converge waits for #415", false],
+  ["also after a push", cv({ stop: "ready", verdict: "READY", stale: true, moved: true }), "Converge waits for #415", false],
+  ["a finding left on it offers no run either", cv({ stop: "max-cycles", verdict: "ADDRESS" }), "Converge left findings", false],
+  ["a run going on keeps its own state", { ...cv({ running: true, cycle: 2 }), converge_session: "running" }, "Converge is working", false],
+  ["a base no open pull request holds keeps Converge", {}, "Not converged yet", true],
+]) {
+  const pr = show(409, flow, { ...STACKED, ...(offered ? { base: "feat/gone" } : {}) });
+  const button = card().includes("pv-act-converge"), next = filled();
+  RELATED_FOLDED = true;
+  drawFacts();
+  const tile = facts().includes('data-pv-act="converge"');
+  RELATED_FOLDED = false;
+  drawFacts();
+  check(name, convergeState(pr).word === word && button === offered && tile === offered && next === (offered ? "Converge" : "nothing"),
+    [convergeState(pr), button, tile, next]);
+}
+pull(409).base = "main";
 const { check_list, verdict, bucket } = pull(412);
 Object.assign(STATE.features, { gate_verdicts: false, check_verdicts: true });
 for (const [name, more, flow, word, next] of [

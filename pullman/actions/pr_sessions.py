@@ -350,7 +350,10 @@ def refuse_replace(
 
 
 def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
-    """Returns the open pull request whose branch is this one's base, or None."""
+    """Returns the open pull request whose branch is this one's base, or None.
+
+    A fork's branch belongs to another repo, so its name says nothing about the base.
+    """
     mine = find_pull(pulls, pr)
     base = (mine or {}).get("base")
     if not base:
@@ -360,6 +363,7 @@ def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
             p
             for p in pulls
             if p.get("branch") == base
+            and not p.get("fork")
             and str(p.get("number")) != pr
             and str(p.get("state") or "OPEN") == "OPEN"
         ),

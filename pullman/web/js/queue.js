@@ -442,6 +442,10 @@ function stackPulls(pull) {
   return [...byNumber.values()].filter(p => p.branch && !finishedPull(p));
 }
 
+/* The open pull request on whose branch `pr` is based, or undefined. The board refuses to converge
+   `pr` until that one merges. */
+const stackedOn = pr => stackPulls().find(p => p.branch === pr.base && p.number !== pr.number && !p.fork);
+
 /* The whole stack a pull request belongs to, as a tree from the bottom. Rooted at
    the pull that lands on the trunk, so siblings based on the same branch are shown:
    they decide merge order. Built from `base` and `branch` alone, so a base that is

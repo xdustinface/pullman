@@ -709,6 +709,7 @@ print('stacked-converge', act_in(stack, 'converge'))
 print('stacked-open', act_in(stack, 'open'))
 print('retargeted', act_in([{'number': 9, 'branch': 'feat/top', 'base': 'dev'}, stack[1]], 'converge'))
 print('below-merged', act_in([stack[0], dict(stack[1], state='MERGED')], 'converge'))
+print('below-fork', act_in([stack[0], dict(stack[1], fork=True)], 'converge'))
 # With no worktree, a session opens in the main checkout, never the board's own tree.
 todos.main_checkout = lambda root: Path('/checkout')
 fake = Fake()
@@ -762,6 +763,8 @@ echo "$out" | contains "^retargeted ok:rocket-pr-9-converge" \
 	&& pass "once it targets the trunk it converges as usual" || fail "retargeted: $out"
 echo "$out" | contains "^below-merged ok:rocket-pr-9-converge" \
 	&& pass "and a base whose pull request is no longer open is not a stack" || fail "merged below: $out"
+echo "$out" | contains "^below-fork ok:rocket-pr-9-converge" \
+	&& pass "nor is a fork's branch of the same name" || fail "fork below: $out"
 echo "$out" | contains -x "no-worktree-opens-in /checkout" \
 	&& pass "a pull request with no worktree opens its session in the main checkout, not the board's own tree" \
 	|| fail "fallback: $out"
