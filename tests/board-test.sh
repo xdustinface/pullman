@@ -4508,6 +4508,7 @@ else
   };
   const draw = runs => { STATE = board(runs); return shows(); };
   DEVICES = { board: [{ id: "board", name: "This board" }], phone: [{ id: "pixel", name: "Pixel" }] };
+  RUN_DEVICE = { board: "board", phone: "pixel" };
   prByNumber = () => ({ number: 155 });
   PRVIEW = 155;
   eq("Run", draw([run({ pr: "155", phase: "closed", since: 50 })]), "a finished run of the pull request leaves the button as Run");
@@ -4528,7 +4529,20 @@ else
   PRVIEW = 155;
   DEVICES.phone = [];
   eq("board", runTarget(null).id, "as does this one once the picked device is gone");
+  DEVICES.phone = [{ id: "pixel", name: "Pixel" }, { id: "fold", name: "Fold" }];
+  for (const [device, id, want, what] of [
+    ["pixel", "pixel", "", "picking the phone it already runs on starts nothing"],
+    ["pixel", "fold", '/api/run {"platform":"phone","pr":"155","device":"fold"}', "another phone of the same lane starts it there, though it still runs on the first"],
+    ["Fold 7", "fold", "", "a run recorded under another name counts as on the phone last picked"],
+  ]) {
+    STATE = board([run({ platform: "phone", device, pr: "155", phase: "running", live: true, since: 60 })]);
+    posted.length = 0;
+    pickRun(id);
+    await new Promise(done => setTimeout(done, 0));
+    eq(want, posted.join(), what);
+  }
   DEVICES.phone = [{ id: "pixel", name: "Pixel" }];
+  STATE = served;
 
   globalThis.Element = class {};
   const target = { closest: sel => (sel === "[data-pv-devrun]" ? target : null) };

@@ -102,11 +102,8 @@ function runSplit(pr) {
     { cls: run ? "stop" : "", icon: run ? VIEW_ICONS.stop : VIEW_ICONS.play, title });
 }
 
-/* Runs the open pull request on the device the button names, or stops its run there. */
-function pressRun() {
-  const running = prViewRun(), target = runTarget(viewPull(PRVIEW));
-  if (running) { stopRun(running.platform); return; }
-  if (!target) { toast("no device is available to run on", null, true); return; }
+/* Runs the open pull request on `target`, a device. */
+function runOn(target) {
   const lane = deviceLane(target.id);
   RUN_DEVICE[lane] = target.id;
   RUNNER_DEV = lane;
@@ -114,10 +111,26 @@ function pressRun() {
   choosePR(PRVIEW);
 }
 
+/* Runs the open pull request on the device the button names, or stops its run there. */
+function pressRun() {
+  const running = prViewRun(), target = runTarget(viewPull(PRVIEW));
+  if (running) { stopRun(running.platform); return; }
+  if (!target) { toast("no device is available to run on", null, true); return; }
+  runOn(target);
+}
+
+/* The id of the device a live run is on. A runner may record something other than an offered id,
+   and then it is the device last picked for the lane. */
+function runDevice(run) {
+  const offered = (DEVICES[run.platform] || []).some(d => d.id === run.device);
+  return offered ? run.device : RUN_DEVICE[run.platform];
+}
+
 /* Picks where the open pull request runs, and runs it there unless it already does. */
 function pickRun(id) {
   RUN_PICK = { pr: String(PRVIEW), id };
-  if (!prViewRun()) pressRun();
+  const run = prViewRun(), target = runTarget(viewPull(PRVIEW));
+  if (target && !(run && runDevice(run) === target.id)) runOn(target);
   drawViewButtons();
 }
 
