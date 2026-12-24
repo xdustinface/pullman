@@ -138,6 +138,20 @@ PRVIEW_LIVE = [];
 show(409, {});
 check("none offers to start one", row("Session") === "None open Start", row("Session"));
 
+// --- the trunk-red lead --------------------------------------------------------
+const trunkRed = STATE.panels.trunk_red, trunkData = trunkRed.data, byId = document.getElementById;
+trunkRed.data = { ...trunkData, lead_session: "rocket-trunk-red" };
+PRVIEW = "work:rocket-trunk-red";
+renderPRView();
+const leadTitle = el("pv-title").textContent;
+trunkRed.data = null;
+document.getElementById = id => (id === "pv-park" ? null : byId(id));
+let threw = "";
+try { renderPRView(); } catch (err) { threw = String(err); }
+check("the lead's open view redraws once its panel has no data", leadTitle === "main-red lead" && !threw, [leadTitle, threw]);
+document.getElementById = byId;
+trunkRed.data = trunkData;
+
 // --- a task --------------------------------------------------------------------
 const task = STATE.todos.find(t => t.id === "2b3c4d5e6f70");
 PRVIEW = "work:" + task.session;

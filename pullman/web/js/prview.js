@@ -2168,6 +2168,8 @@ function renderWorkView(work, item, coord, lead) {
   issueWrite(el("pv-pill"), `<span class="pvwork s-${status.tone}"${status.why ? ` title="${esc(status.why)}"` : ""}><i></i>${status.word}</span>`);
   labelBacklogToggle();
   const park = el("pv-park");
+  // The trunk-red lead's view has none, and stays open when the panel loses its data.
+  if (!park) return;
   park.hidden = !item || !item.running || !!item.session_unknown;
   if (item) park.dataset.id = item.id;
 }
