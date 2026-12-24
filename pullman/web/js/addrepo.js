@@ -16,6 +16,7 @@ let ADD_OFFER = null;
 let ADD_ERROR = "";
 // The picked repo and its folder, as `{ repo, path, new }`, or null. Once the board has answered
 // for `path`, it also has `lands`, the folder the repo really uses, or `error`, why it cannot.
+// It is `guessed` when the board had not looked through this computer yet, and cannot be added.
 let ADD_PICK = null;
 let ADD_TIMER = 0;
 let PLACE_TIMER = 0;
@@ -128,6 +129,7 @@ async function readOffer() {
     }
   }
   if (el("addrepo").hidden) return;
+  if (ADD_PICK && ADD_PICK.guessed && ADD_OFFER && ADD_OFFER.looked) pickRepo(ADD_PICK.repo);
   drawAddRepo();
   if (!ADD_ERROR && offerWaits()) ADD_TIMER = setTimeout(readOffer, OFFER_POLL_MS);
 }
@@ -185,7 +187,7 @@ function drawAddRepo() {
   el("addrepo-why").textContent = problem;
   el("addrepo-where").hidden = el("addrepo-keep").hidden = !pick;
   el("addrepo-hint").hidden = Boolean(pick);
-  el("addrepo-go").disabled = !pick;
+  el("addrepo-go").disabled = !pick || Boolean(pick.guessed);
   if (pick) sayWhere(pick);
 }
 
@@ -207,7 +209,7 @@ function takePick(pick) {
 async function pickRepo(repo) {
   const row = ADD_OFFER && ADD_OFFER.repos.list.find(r => sameName(r.repo, repo));
   const at = row && row.at[0];
-  const pick = { repo, path: at || `${(ADD_OFFER && ADD_OFFER.base) || "~"}/${repo.split("/")[1]}`, new: !at };
+  const pick = { repo, path: at || `${(ADD_OFFER && ADD_OFFER.base) || "~"}/${repo.split("/")[1]}`, new: !at, guessed: !(ADD_OFFER && ADD_OFFER.looked) };
   takePick(pick);
   if (!at && await placePick(pick) && pick.lands) takePick({ ...pick, path: pick.lands });
 }
@@ -246,7 +248,8 @@ function placeSoon() {
   clearTimeout(PLACE_TIMER);
   const pick = ADD_PICK;
   if (!pick) return;
-  Object.assign(pick, { path: el("addrepo-path").value.trim(), lands: "", error: "" });
+  Object.assign(pick, { path: el("addrepo-path").value.trim(), lands: "", error: "", guessed: false });
+  el("addrepo-go").disabled = false;
   sayWhere(pick);
   PLACE_TIMER = setTimeout(() => placePick(pick), PLACE_DELAY_MS);
 }

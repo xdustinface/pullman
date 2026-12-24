@@ -6622,6 +6622,7 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
   // What the board answers for each folder asked about.
   const places = {
     "acme/probe ~/GIT/probe": { ok: true, path: "~/GIT/probe/probe", new: true },
+    "acme/handbook ~/handbook": { ok: true, path: "~/handbook", new: true },
     "acme/probe ~/GIT": { ok: true, path: "~/GIT/probe", new: true },
     "acme/probe ~/GIT/handbook": { ok: false, error: "~/GIT/handbook is a checkout of something else" },
     " ~/GIT/handbook/docs": { ok: true, repo: "acme/handbook", path: "~/GIT/handbook", new: false },
@@ -6665,6 +6666,22 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
   await addPicked();
   console.log("added", sent, el("addrepo").hidden);
 
+  // A repo picked before the board has looked through this computer.
+  const looked = offer, off = () => el("addrepo-go").disabled;
+  offer = { ...offer, looked: false, base: "~", repos: { state: "ready", list: [row("acme/handbook")] } };
+  openAddRepo();
+  await tick();
+  pickRepo("acme/handbook");
+  await tick();
+  console.log("guess", where(), off());
+  type("~/code/handbook");
+  console.log("own folder", off());
+  pickRepo("acme/handbook");
+  await tick();
+  offer = looked;
+  await due[OFFER_POLL_MS]();
+  console.log("looked", where(), off());
+
   // The board of shop checked this one out, and it waits for its answer.
   REPO_READS.set("shop", { ...shop, tags: {} });
   const tab = addingTabs().match(/data-add-answer="(.*?)"/)[1], answers = [];
@@ -6702,6 +6719,9 @@ expect_bar "typed ~/GIT | Gets checked out to ~/GIT/probe | lands" "and gets its
 expect_bar "refused ~/GIT/handbook | ~/GIT/handbook is a checkout of something else | bad" "a refused folder says why, also once the list is drawn again"
 expect_bar "folder ~/GIT/handbook | Already here, and stays as it is | " "a pasted folder picks the repo checked out there"
 expect_bar 'added /b/rocket/api/repos {"op":"add","repo":"acme/handbook","path":"~/GIT/handbook","on_bar":false} true' "Add sends the pick and closes the dialog"
+expect_bar "guess ~/handbook | Gets checked out to |  true" "a repo picked before the board looked through this computer cannot be added yet"
+expect_bar "own folder false" "unless its folder was typed"
+expect_bar "looked ~/GIT/handbook | Already here, and stays as it is |  false" "and is picked again once its checkout was found"
 expect_bar "question acme/armed brings its own settings in ~/GIT/armed/.pullman.toml. Once its board starts, they can run commands as you or change how its sessions start, some of them without a click.  gate.run make &lt;b&gt; " "a repo that waits shows the settings it brings"
 expect_bar 'answers none | /b/shop/api/repos {"op":"start","repo":"acme/armed","settings":[{"name":"gate.run","note":"make <b>"}]} | /b/shop/api/repos {"op":"drop","repo":"acme/armed"}' "the answer goes to the board that checked it out, a start with the settings shown, and Later sends none"
 expect_bar "problem GitHub's repos could not be listed: offline false" "a failed list says why"
