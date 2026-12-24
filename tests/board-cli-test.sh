@@ -686,6 +686,12 @@ rc=$?
 [ "$rc" = 2 ] && printf '%s' "$out" | contains -F '[converge] push must be "each-fix" or "ready"' &&
     pass "an unknown converge push is refused" || fail "context with push = never exited $rc: $out"
 
+printf 'name = "bare"\n[converge]\nterritories = ["apps/"]\n' >"$CTX/.pullman.toml"
+out="$(cd "$CTX" && pullman context 2>&1)"
+rc=$?
+[ "$rc" = 2 ] && printf '%s' "$out" | contains -F '[converge] territories must be top-level directory names, with no slash' &&
+    pass "a converge territory with a slash is refused" || fail "context with territories = apps/ exited $rc: $out"
+
 printf 'name = "Not A Name"\n' >"$CTX/.pullman.toml"
 out="$(cd "$CTX" && pullman context 2>&1)"
 rc=$?
