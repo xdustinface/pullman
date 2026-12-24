@@ -454,6 +454,8 @@ class RepoAdder(RepoSetup):
 
     def _start_one(self, one: Setup) -> None:
         try:
+            # Another checkout's board can have taken the name while this repo waited.
+            one.name = self._configure(one.repo, Path(one.path))
             self.start_board(one)
             self._show(one.name, one.on_bar)
         except Exception as exc:  # noqa: BLE001 - see `_fail`
@@ -584,9 +586,16 @@ def _free_name(repo: str, path: Path, taken: set[str]) -> str:
 
 
 def await_board(path: Path, seconds: float) -> dict | None:
-    """Returns the lock of the board serving the repo at `path`, or None after `seconds`."""
+    """Returns the lock of the board serving the repo at `path`, or None after `seconds`.
+
+    Raises `ActionError` when the board of that name serves another checkout.
+    """
     cfg = config.load(None, path)
-    return commands.await_board(cfg.state_dir, time.monotonic() + seconds)
+    held = commands.await_board(cfg.state_dir, time.monotonic() + seconds)
+    root = held.get("root") if held else None
+    if root and not _same_folder(root, path):
+        raise ActionError(f"the board {cfg.name} already serves {shown(root)}", 409)
+    return held
 
 
 def launcher() -> list[str]:

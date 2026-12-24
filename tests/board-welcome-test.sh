@@ -593,6 +593,22 @@ printf 'name = "forked"\n[github]\nrepo = "acme/forked"\n' >"$HOME/GIT/fork/.pul
 repos '{"op":"add","repo":"sam/fork","path":"~/GIT/fork"}' >/dev/null
 [ "$(added sam/fork)" = "asking forked False" ] && pass "a fork is taken with a config that names the repo it was forked from" || fail "$(added sam/fork)"
 repos '{"op":"drop","repo":"sam/fork"}' >/dev/null
+# Checkouts whose own configs all name the same board.
+for repo in one two three; do
+    make_checkout "$HOME/twins/$repo" "https://github.com/acme/$repo.git"
+    printf 'name = "twin"\n[github]\nrepo = "acme/%s"\n' "$repo" >"$HOME/twins/$repo/.pullman.toml"
+    repos "{\"op\":\"add\",\"repo\":\"acme/$repo\",\"path\":\"~/twins/$repo\"}" >/dev/null
+    [ "$(added "acme/$repo")" = "asking twin False" ] || fail "$(added "acme/$repo")"
+done
+agree acme/one "$(settings_of acme/one)" >/dev/null
+[ "$(added acme/one)" = "ready twin False" ] || fail "$(added acme/one)"
+agree acme/two "$(settings_of acme/two)" >/dev/null
+[ "$(added acme/two)" = "failed twin False the board twin already serves ~/twins/one" ] &&
+    pass "a repo that waits does not take another checkout's board of the same name for its own" || fail "$(added acme/two)"
+(cd "$HOME/twins/one" && python3 "$BOARD" stop >/dev/null) || fail "no board of the first twin ran"
+agree acme/three "$(settings_of acme/three)" >/dev/null
+[ "$(added acme/three)" = "failed twin False the board twin already serves ~/twins/one" ] &&
+    pass "nor its state once that board has stopped" || fail "$(added acme/three)"
 mkdir -p "$HOME/moved" && mv "$HOME/GIT/handbook" "$HOME/moved/handbook"
 repos '{"op":"add","repo":"acme/handbook","path":"~/moved/handbook"}' >/dev/null
 [ "$(added acme/handbook)" = "ready handbook False" ] && pass "but one that was moved keeps its board" || fail "$(added acme/handbook)"
@@ -612,6 +628,17 @@ ask /api/welcome/open '{"repo":"acme/rocket"}' | contains '"url":"http://127.0.0
     [ "$(ask /api/healthz)" = '{"ok":true,"project":null}' ] &&
     pass "a repo whose board already runs leads to that board, and the setup stays" ||
     fail "opening a running board ended the setup: $(cat "$BOARD_LOG")"
+for repo in one two; do sed -i.bak 's/"twin"/"pair"/' "$HOME/twins/$repo/.pullman.toml"; done
+setup '{"repos":[{"repo":"acme/one","path":"~/twins/one"},{"repo":"acme/two","path":"~/twins/two"}]}' >/dev/null
+until_is '[(s["step"], s["name"]) for s in d["setups"]]' "[('ready', 'pair'), ('ready', 'pair')]"
+(cd "$HOME/twins/one" && exec python3 "$BOARD" --no-open --port 0 </dev/null 2>"$T/pair") &
+PAIR_PID=$!
+on_exit 'kill $PAIR_PID 2>/dev/null'
+served "$T/pair" || fail "the first of the pair did not start: $(cat "$T/pair")"
+ask /api/welcome/open '{"repo":"acme/two"}' | contains "the board pair already serves ~/twins/one" &&
+    pass "and one that runs for another checkout of the same name is not opened" || fail "opened the board of another checkout"
+kill "$PAIR_PID"
+wait "$PAIR_PID" 2>/dev/null
 kill "$running"
 wait "$running" 2>/dev/null
 make_checkout "$GH_STATE/remotes/rival/mobile" "unused"
