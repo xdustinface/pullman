@@ -12,7 +12,7 @@ mod proxy;
 mod server;
 mod settings;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Seek, Write};
@@ -102,6 +102,7 @@ pub async fn claim(
         logs: dir,
         started: Mutex::new(HashMap::new()),
         peek: Mutex::new(None),
+        adding: Mutex::new(BTreeSet::new()),
     });
     Ok(Claim::Serving(Started {
         url,

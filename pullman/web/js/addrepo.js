@@ -33,7 +33,7 @@ const underWay = one => ["cloning", "asking", "starting"].includes(one.step);
    A board lists an old failure until it restarts, so a try under way or one that worked counts first. */
 function repoAdds() {
   const rank = one => (underWay(one) ? 0 : one.step === "ready" ? 1 : 2), adds = new Map();
-  for (const [by, state] of [["", STATE], ...[...REPO_READS].map(([name, read]) => [name, read.state])]) {
+  for (const [by, state] of [["", STATE], ...[...REPO_READS, ...ADD_READS].map(([name, read]) => [name, read.state])]) {
     for (const one of (state && state.adding) || []) {
       const key = one.repo.toLowerCase(), held = adds.get(key);
       if (!held || rank(one) < rank(held)) adds.set(key, { ...one, by });
@@ -90,7 +90,7 @@ async function askAdding(repo) {
     toast(err.message, null, true);
   }
   // `poll` reads only the board on screen.
-  if (one.by) { await readRepo(one.by); drawSysbar(); } else poll();
+  if (one.by) { await readRepo(one.by, ADD_READS.has(one.by) ? ADD_READS : REPO_READS); drawSysbar(); } else poll();
 }
 
 /* ---- the dialog ---- */
@@ -272,6 +272,7 @@ async function addPicked() {
     await askRepos({ op: "add", repo: pick.repo, path: pick.path, on_bar: el("addrepo-bar").checked });
     ADDING_SEEN.add(pick.repo.toLowerCase());
     closeAddRepo();
+    noteAdder(HOSTED.name, true);
     poll();
   } catch (err) {
     toast(err.message, null, true);

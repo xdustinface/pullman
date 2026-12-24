@@ -218,6 +218,11 @@ peek({"name": "asleep"}, headers={"Origin": base})
 print("peek closed", peek(None, headers={"Origin": base}), peeked(),
       json.loads((state.state_root() / ".host" / "hidden.json").read_text()))
 
+adding = lambda name, on=True, **kw: call("POST", "/host/api/adding", json.dumps({"name": name, "adding": on}).encode(), **kw)[0]
+adds = lambda: body("/host/api/boards")[1]["adding"]
+print("adding refused", adding("rocket", headers={"Origin": "http://evil.example"}), adding("nope"), adds())
+print("adding", adding("rocket"), adding("asleep"), adds(), adding("rocket", False), adds())
+
 order = lambda names, **kw: call("POST", "/host/api/order", json.dumps({"order": names}).encode(), **kw)[0]
 names = lambda: [b["name"] for b in body("/host/api/boards")[1]["boards"]]
 print("order refused", order(["rocket"], headers={"Origin": "http://evil.example"}),
@@ -307,6 +312,8 @@ expect "peek replaced 200 {'name': 'older', 'from': None}" "and the next one tak
 expect "peek kept {'name': 'older', 'from': None}" "putting another repo on the bar leaves it alone"
 expect "peek pinned None" "and putting it on the bar itself ends it"
 expect "peek closed 200 None {'hidden': ['asleep']}" "closing its tab leaves the repo hidden"
+expect "adding refused 403 404 []" "only the host's page notes that a board adds repos, and only one that ran here"
+expect "adding 200 200 ['asleep', 'rocket'] 200 ['asleep']" "the host lists the boards that add repos, until each is done"
 expect "order refused 403 415" "the bar's order is set only by a JSON POST from the host's page"
 expect "order 200 ['stopped', 'rocket', 'asleep', 'older']" "the repos come in the order kept for the bar, any other after them by name"
 expect "order file {'order': ['stopped', 'rocket']}" "which the host keeps in a file of its own"

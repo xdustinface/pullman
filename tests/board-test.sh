@@ -6649,6 +6649,66 @@ expect_bar "said acme/probe brings its own settings. Look at them before its boa
 expect_bar "asked 2" "and says so again for one that was not added and is tried again"
 
 OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+(async () => {
+  setInterval = () => 0;
+  renderMergeQueue = renderSettings = () => {};
+  askChoice = async () => "start";
+  const said = [];
+  toast = text => said.push(text);
+  const { now, host_repos } = makeFixture(false);
+  STATE = { pulls: [], todos: [], project: { trunk: "main" }, features: {}, now };
+  const boards = [{ name: "rocket", running: true }, { name: "attic", running: true, hidden: true }, { name: "cellar", running: true, hidden: true }];
+  let peek = { name: "attic", from: "rocket" }, adding = ["attic"], step = "cloning", reads = [];
+  // What `/b/<name>/api/<part>` answers. Only the board of attic adds a repo.
+  const answers = (name, part) => {
+    if (part === "repos") { step = "starting"; return { ok: true, message: "" }; }
+    reads.push(name);
+    if (part === "workflow") return host_repos.shop.workflow;
+    const one = { repo: "acme/probe", path: "~/GIT/probe", step, new: true, error: "", name: "probe", runs: [] };
+    return { ...host_repos.shop.state, adding: name === "attic" ? [one] : [] };
+  };
+  fetch = async (url, { body } = {}) => {
+    const [, name, part] = url.match(/^\/b\/(\w+)\/api\/(\w+)/) || [];
+    let answer = { boards, peek, adding };
+    if (name) answer = answers(name, part);
+    else if (url === "/host/api/adding") {
+      const note = JSON.parse(body);
+      adding = adding.filter(n => n !== note.name).concat(note.adding ? note.name : []);
+      answer = { ok: true };
+    }
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => answer };
+  };
+  const look = label => console.log(label, (el("repo-segs").innerHTML.match(/class="seg adding".*?acme\/<.*?class="sw">([^<]*)/) || [])[1] || "-",
+    [...REPO_NEEDS.keys()].join());
+  await readBoards();
+  look("peeked");
+  peek = { name: "cellar", from: "rocket" };
+  await readBoards();
+  look("replaced");
+  step = "asking";
+  await readBoards();
+  look("asks");
+  await askAdding("acme/probe");
+  look("answered");
+  step = "ready";
+  await readBoards();
+  await new Promise(r => setTimeout(r, 20));
+  look("done");
+  console.log("said", said.join(" | "));
+  reads = [];
+  await readBoards();
+  console.log("left", adding.length, [...new Set(reads)].join());
+})();
+JS
+)
+expect_bar "peeked checking out… attic" "a hidden repo with a tab for now shows what it adds, and its own asks count"
+expect_bar "replaced checking out… cellar" "once another hidden repo takes that tab, its add keeps one and its asks stop counting"
+expect_bar "asks waits for you cellar" "that add can still wait for an answer"
+expect_bar "answered starting… cellar" "and goes on once it has one"
+expect_bar "said acme/probe brings its own settings. Look at them before its board starts | acme/probe is ready" "its question and its end are both said"
+expect_bar "left 0 cellar" "and the board that added it is no longer read after that"
+
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
 {
   const segs = el("repo-segs"), told = [];
   const tab = (name, dataset) => Object.assign(document.createElement("span"), { dataset, focus: () => told.push(name) });
@@ -6685,8 +6745,9 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
   };
   const armed = step => ({ adding: [{ repo: "acme/armed", path: "~/GIT/armed", step, name: "armed", runs: [{ name: "gate.run", note: "make <b>" }] }] });
   const shop = { state: armed("asking"), workflow: {} };
-  let sent = "";
+  let sent = "", noted = "";
   fetch = async (url, { body } = {}) => {
+    if (url === "/host/api/adding") { noted = body; return { ok: true, json: async () => ({ ok: true }) }; }
     const [, part] = url.match(/^\/b\/shop\/api\/(state|workflow)/) || [];
     if (!body) return { ok: true, status: 200, headers: { get: () => null }, json: async () => (part ? shop[part] : offer) };
     const { op, repo = "", path } = JSON.parse(body);
@@ -6725,6 +6786,7 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
   el("addrepo-bar").checked = false;
   await addPicked();
   console.log("added", sent, el("addrepo").hidden);
+  console.log("noted", noted);
 
   // The board of shop checked this one out, and it waits for its answer.
   REPO_READS.set("shop", { ...shop, tags: {} });
@@ -6768,6 +6830,7 @@ expect_bar "typed ~/GIT | Gets checked out to ~/GIT/probe | lands" "and gets its
 expect_bar "refused ~/GIT/handbook | ~/GIT/handbook is a checkout of something else | bad" "a refused folder says why, also once the list is drawn again"
 expect_bar "folder ~/GIT/handbook | Already here, and stays as it is | " "a pasted folder picks the repo checked out there"
 expect_bar 'added /b/rocket/api/repos {"op":"add","repo":"acme/handbook","path":"~/GIT/handbook","on_bar":false} true' "Add sends the pick and closes the dialog"
+expect_bar 'noted {"name":"rocket","adding":true}' "and the host is told which board adds it, so every window reads that board"
 expect_bar "question acme/armed brings its own settings in ~/GIT/armed/.pullman.toml. Once its board starts, these settings can run commands as you or change how its sessions start, some of them without a click.  gate.run make &lt;b&gt; " "a repo that waits shows the settings it brings"
 expect_bar 'answers none | /b/shop/api/repos {"op":"start","repo":"acme/armed"} | /b/shop/api/repos {"op":"drop","repo":"acme/armed"}' "the answer goes to the board that checked it out, and Later sends none"
 expect_bar "bar as it was | starting… | gone" "whose tab follows at once"
