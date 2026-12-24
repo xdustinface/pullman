@@ -70,14 +70,14 @@ function noteAdding() {
   }
 }
 
-/* Shows the commands a repo's own config names, and starts its board only once the user agrees. */
+/* Shows what a repo's own config runs or changes, and starts its board only once the user agrees. */
 async function askAdding(repo) {
   const one = repoAdds().find(add => add.step === "asking" && sameName(add.repo, repo));
   if (!one) return;
   const file = `${one.path}/.pullman.toml`;
   const op = await askChoice(one.runs.length
-    ? `${one.repo} brings its own settings in ${file}. Once its board starts, these commands can run as you, some of them without a click.`
-    : `${one.repo} brings its own settings in ${file}. They name no commands.`,
+    ? `${one.repo} brings its own settings in ${file}. Once its board starts, these settings can run commands as you or change how its sessions start, some of them without a click.`
+    : `${one.repo} brings its own settings in ${file}. They name nothing that runs.`,
   [{ label: "Don't add it", value: "drop" }, { label: "Start its board", value: "start" }], { cancel: "Later", list: one.runs });
   if (!op) return;
   if (FIXTURE) { toast("Fixture, so nothing ran."); return; }

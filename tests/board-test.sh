@@ -6730,7 +6730,7 @@ expect_bar "typed ~/GIT | Gets checked out to ~/GIT/probe | lands" "and gets its
 expect_bar "refused ~/GIT/handbook | ~/GIT/handbook is a checkout of something else | bad" "a refused folder says why, also once the list is drawn again"
 expect_bar "folder ~/GIT/handbook | Already here, and stays as it is | " "a pasted folder picks the repo checked out there"
 expect_bar 'added /b/rocket/api/repos {"op":"add","repo":"acme/handbook","path":"~/GIT/handbook","on_bar":false} true' "Add sends the pick and closes the dialog"
-expect_bar "question acme/armed brings its own settings in ~/GIT/armed/.pullman.toml. Once its board starts, these commands can run as you, some of them without a click.  gate.run make &lt;b&gt; " "a repo that waits shows the commands it brings"
+expect_bar "question acme/armed brings its own settings in ~/GIT/armed/.pullman.toml. Once its board starts, these settings can run commands as you or change how its sessions start, some of them without a click.  gate.run make &lt;b&gt; " "a repo that waits shows the settings it brings"
 expect_bar 'answers none | /b/shop/api/repos {"op":"start","repo":"acme/armed"} | /b/shop/api/repos {"op":"drop","repo":"acme/armed"}' "the answer goes to the board that checked it out, and Later sends none"
 expect_bar "problem GitHub's repos could not be listed: offline false" "a failed list says why"
 expect_bar "again true true" "and Try again takes that away and waits for the new one"

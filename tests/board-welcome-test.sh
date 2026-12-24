@@ -742,7 +742,7 @@ else
     fail "a checkout in the background can wait for a password"
 fi
 
-section "the commands a config names"
+section "what a config runs or changes"
 if python3 - <<'PY'; then
 from pathlib import Path
 from pullman import config
@@ -765,6 +765,10 @@ label = "Audit"
 run = "gh pr ready {pr}"
 [claude]
 command = "my-claude"
+permission_mode = "bypassPermissions"
+brief_dir = "briefs"
+[work]
+prefix = "/evil "
 [coordinator]
 merge = true
 [[pools]]
@@ -774,6 +778,7 @@ control = "lanes.sh"
 runner = "run.sh"
 [trunk_red]
 script = "red.py"
+lead = true
 session_env = { PATH = "/evil bin" }
 [[providers]]
 command = ["disk"]
@@ -787,16 +792,31 @@ assert got == {
     "actions.merge": "/merge {pr}",
     "actions.buttons.audit.run": "gh pr ready {pr}",
     "claude.command": "my-claude",
+    "claude.permission_mode": "bypassPermissions, so sessions run commands without asking you",
+    "claude.brief_dir": "briefs",
+    "work.prefix": "/evil ",
+    "coordinator": "starts an agent session by itself, which may merge pull requests",
     "pools.lanes.control": "lanes.sh",
     "appruns.runner": "run.sh",
     "trunk_red.script": "red.py",
+    "trunk_red.lead": "starts an agent session by itself when the trunk is red",
     "trunk_red.session_env": "PATH='/evil bin'",
     "providers.1.command": "disk",
 }, got
+for text, wanted in (
+    ("[coordinator]", {"coordinator": "starts an agent session by itself"}),
+    ("[coordinator]\nenabled = false\nmerge = true", {}),
+    ("[trunk_red]\nlead = 1", {"trunk_red.lead": "starts an agent session by itself when the trunk is red"}),
+    ("[trunk_red]\nenabled = false\nlead = true", {}),
+    ('[claude]\npermission_mode = "plan"', {"claude.permission_mode": "plan"}),
+):
+    path.write_text(text)
+    got = {one["name"]: one["note"] for one in config.named_commands(path)}
+    assert got == wanted, (text, got)
 PY
-    pass "are all listed, each under its key"
+    pass "is all listed, each under its key"
 else
-    fail "a command a config names is not listed"
+    fail "a setting a config brings is not listed"
 fi
 
 section "asking GitHub again"

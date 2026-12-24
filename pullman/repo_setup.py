@@ -57,7 +57,8 @@ class Setup:
 
     A repo with a checkout at `path` already is `CLONING` too while its config is written, and
     is not `new`. `name` is its board's name, once it has one. While it is `ASKING`, `runs`
-    holds the commands its own config names, and its board starts only once the user agrees.
+    holds what `config.named_commands` lists for its own config, and its board starts only
+    once the user agrees.
     """
 
     repo: str
@@ -415,7 +416,7 @@ class RepoAdder(RepoSetup):
         return done(f"adding {repo}")
 
     def start(self, payload: dict) -> ActionResult:
-        """Starts the board of a repo whose commands the user has read."""
+        """Starts the board of a repo whose settings the user has read."""
         with self._lock:
             one = self._asking(payload)
             one.step = STARTING
@@ -423,7 +424,7 @@ class RepoAdder(RepoSetup):
         return done(f"starting the board of {one.repo}")
 
     def drop(self, payload: dict) -> ActionResult:
-        """Stops adding a repo whose commands the user does not want. Its checkout stays."""
+        """Stops adding a repo whose settings the user does not want. Its checkout stays."""
         with self._lock:
             one = self._asking(payload)
             del self._setups[one.repo]
@@ -450,7 +451,7 @@ class RepoAdder(RepoSetup):
         self._start_one(one)
 
     def _unread(self, one: Setup, path: Path) -> list[dict[str, str]] | None:
-        """Returns the commands the user has to read before the board of `one` starts.
+        """Returns the settings the user has to read before the board of `one` starts.
 
         None when the repo has no config of its own, or when its board ran from this checkout.
         """

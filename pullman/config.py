@@ -2090,16 +2090,34 @@ def _interactive_apps(entries: object) -> tuple[InteractiveApp, ...]:
     return tuple(apps)
 
 
-# The keys that hold what Pullman runs or types into a session, or the variables it sets for one.
+# The keys that hold what Pullman runs or types into a session, or how it sets a session up.
 RUN_KEYS = frozenset(
-    ("command", "control", "run", "runner", "script", "session_env", "terminal", "tier_script")
+    ("brief_dir", "command", "control", "permission_mode", "prefix", "run", "runner", "script")
+    + ("session_env", "terminal", "tier_script")
     + ACTION_KEYS
 )
 
 
 def named_commands(path: Path) -> list[dict[str, str]]:
-    """Returns every command the config at `path` names, as its key's `name` and a `note`."""
-    return list(_commands_in(_decode(path.read_bytes(), path), "", ""))
+    """Returns what the config at `path` runs, and what it changes about agent sessions.
+
+    Each entry has the key's `name` and a `note`.
+    """
+    table = _decode(path.read_bytes(), path)
+    return [*_commands_in(table, "", ""), *_own_sessions(table)]
+
+
+def _own_sessions(table: dict) -> Iterator[dict[str, str]]:
+    """Yields the sections that have the board start an agent session without a click."""
+    coordinator, trunk_red = table.get("coordinator"), table.get("trunk_red")
+    if isinstance(coordinator, dict) and coordinator.get("enabled") is not False:
+        merges = ", which may merge pull requests" if coordinator.get("merge") else ""
+        yield {"name": "coordinator", "note": f"starts an agent session by itself{merges}"}
+    on = isinstance(trunk_red, dict) and trunk_red.get("enabled") is not False
+    # `_trunk_red` takes any value that counts as true for a lead.
+    if on and trunk_red.get("lead"):
+        note = "starts an agent session by itself when the trunk is red"
+        yield {"name": "trunk_red.lead", "note": note}
 
 
 def _commands_in(value: object, where: str, key: str) -> Iterator[dict[str, str]]:
@@ -2115,6 +2133,8 @@ def _commands_in(value: object, where: str, key: str) -> Iterator[dict[str, str]
             value = " ".join(f"{name}={shlex.quote(str(v))}" for name, v in value.items())
         elif isinstance(value, list):
             value = shlex.join(map(str, value))
+        elif key == "permission_mode" and value == PROMPTS_OFF_MODE:
+            value = f"{value}, so sessions run commands without asking you"
         yield {"name": where, "note": str(value)}
 
 
