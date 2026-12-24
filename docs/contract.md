@@ -247,7 +247,7 @@ zmx lists every board's sessions, so each name starts with the board's name:
 
 - `<name>` is the board's name: 1 to 32 lowercase letters, digits or hyphens, starting with a letter or digit.
 - `<n>` is the pull request's number.
-- `<kind>` is 1 to 12 lowercase letters. The board's own kinds are `review`, `converge` and `merge`. Any other kind is the `id` of a configured button. `main`, `work` and the fixed names above are never a kind.
+- `<kind>` is 1 to 12 lowercase letters. The board's own kinds are `converge` and `merge`. Any other kind is the `id` of a configured button. `main`, `work` and the fixed names above are never a kind.
 - `<id>` is 4 to 32 lowercase letters or digits.
 
 A board touches only sessions whose names it parses as its own. A tool should not start a session with a name of this shape, since the board treats it as its own.

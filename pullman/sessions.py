@@ -1,7 +1,7 @@
 """Session naming for the board's pull requests, and what a drawn prompt looks like.
 
-A pull request keeps one long-lived session across tabs and board restarts, so a review and the
-fix that follows it share one conversation. zmx holds the sessions (`backends.ZmxBackend`).
+A pull request keeps one long-lived session across tabs and board restarts, so its conversation
+goes on where it stopped. zmx holds the sessions (`backends.ZmxBackend`).
 """
 
 from __future__ import annotations
