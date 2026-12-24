@@ -59,7 +59,9 @@ function nextActions(pr) {
   return conflicts(pr) ? acts.reverse() : acts;
 }
 
-const readyToMerge = pr => canAct(pr) && !conflicts(pr) && prStanding(pr).tone === "ok";
+/* Whether nothing is left to do but merge. A converge that died can leave work behind in the
+   worktree, which GitHub's approval of the pull request does not show. */
+const readyToMerge = pr => canAct(pr) && !conflicts(pr) && prStanding(pr).tone === "ok" && (convergeState(pr) || {}).tone !== "bad";
 
 /* What stands out about merging the pull request, or "". */
 function mergeWord(pr) {

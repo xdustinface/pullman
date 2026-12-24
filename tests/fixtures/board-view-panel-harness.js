@@ -63,6 +63,14 @@ for (const [stop, next] of [["ready", "Merge"], ["gate-blocked", "Merge"], ["dec
   show(412, { ...unconverged, ...cv({ stop, verdict: "READY" }) });
   check(`with every check green, a run that stopped ${stop} fills ${next}`, filled() === next, [filled(), words(card())]);
 }
+for (const [name, flow] of [
+  ["a run that died and left a dirty tree", cv({ dead: true, stale: true })],
+  ["a run that died with its session open again", { ...cv({ dead: true }), converge_session: "idle" }],
+]) {
+  show(412, { ...unconverged, ...flow });
+  check(`${name} keeps an approved pull request from ready`, card().includes("Converge died mid-run") && filled() === "nothing"
+    && !words(head()).includes("Ready to merge"), [filled(), words(head()), words(card())]);
+}
 const STACKED = { ...plain, base: pull(415).branch };
 for (const [name, flow, word, offered] of [
   ["one stacked on another open one waits for it", {}, "Converge waits for #415", false],
