@@ -504,6 +504,39 @@ def codex_rollout(cid: str | None) -> Path | None:
         return None
 
 
+def codex_subagent_rollouts(cid: str | None, since: float) -> list[Path]:
+    """Returns the files of the subagents a Codex conversation started, written after `since`."""
+    thread = codex_id(cid)
+    if thread is None:
+        return []
+    try:
+        paths = list(_sessions_dir().glob("*/*/*/rollout-*.jsonl"))
+    except OSError:
+        return []
+    return [p for p in paths if _written_since(p, since) and _started_by(p, thread)]
+
+
+def _written_since(path: Path, since: float) -> bool:
+    try:
+        return path.stat().st_mtime > since
+    except OSError:
+        return False
+
+
+def _started_by(path: Path, thread: str) -> bool:
+    """Whether the Codex conversation in the file `path` is a subagent `thread` started."""
+    try:
+        # Only the first record, since a subagent's file can repeat its parent's after its own.
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            entry = json.loads(handle.readline())
+    except (OSError, ValueError):
+        return False
+    meta = entry.get("payload") if isinstance(entry, dict) else None
+    if not isinstance(meta, dict) or meta.get("id") == thread:
+        return False
+    return thread in (meta.get("session_id"), meta.get("parent_thread_id"))
+
+
 # Records read looking for the first prompt. Codex files its own context messages first.
 ROLLOUT_SCAN = 32
 

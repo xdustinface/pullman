@@ -799,7 +799,6 @@ assert (old / "local.env").read_text() == "mine"
 send()
 assert at() == pull["head_sha"]
 # Bringing an earlier conversation back must not move the files under a session mid-turn.
-pull["head_sha"] = commit(origin, "during a turn")
 def recorded(argv, **options):
     if "fetch" in argv:
         state.append(fetched)
@@ -808,14 +807,21 @@ def recorded(argv, **options):
     return git_run(argv, **options)
 @contextlib.contextmanager
 def beside_session(run):
-    # The session is in the last state of `state`, and `steps` gets its end.
+    # The session is in the last state of `state`, and `steps` gets its end. `behind` is one at
+    # rest that left a command running.
+    agent = SimpleNamespace(agent="claude", state=lambda: "idle" if state[-1] == "behind" else state[-1])
     with patch.object(board, "drivers", drivers), \
-            patch.object(drivers, "running", return_value=SimpleNamespace(state=lambda: state[-1])), \
+            patch.object(drivers, "running", return_value=agent), \
+            patch.object(drivers, "runs_background", lambda s: state[-1] == "behind"), \
+            patch.object(drivers, "outdated", return_value=False), \
             patch.object(drivers, "end", lambda s, hand_over: steps.append((s, hand_over))), \
             patch.object(server.merged_worktrees, "run", run):
         yield
-# The second one gets a message during the fetch.
-for before, fetched, moved in (("working", "working", False), ("idle", "working", False), ("idle", "idle", True)):
+# Some get a message or start a command during the fetch.
+for before, fetched, moved in (("working", "working", False), ("behind", "behind", False), ("idle", "working", False),
+                               ("idle", "behind", False), ("idle", "idle", True)):
+    # Only a commit the repo does not have yet is fetched.
+    pull["head_sha"] = commit(origin, f"{before} then {fetched}")
     state, steps = [before], []
     with beside_session(recorded):
         assert started_in(cid=first) == old
@@ -1177,6 +1183,48 @@ if got != [("user", "the first ask"), ("agent", "the **first** answer"), ("user"
 for bad in (agents.CODEX_PREFIX + str(uuid.uuid4()), "codex:../../etc/passwd", "codex:"):
     if conversations.transcript_text(bad) != "":
         raise SystemExit("rendered " + repr(bad))
+print("ok")'
+
+probe "a Codex conversation is read for the subagents that wrote their transcript lately" '
+import os, types
+from pullman import account_mover
+from pullman.actions import pr_sessions
+cid = rollout(tree, "split this up")
+thread = agents.codex_id(cid)
+workflow.set_claude_id("7", "main", cid)
+name = sessions.session_name("7", "main")
+def sub(quiet, **meta):
+    """Writes a transcript of its own named by `meta`, last written `quiet` seconds ago."""
+    path = agents.codex_rollout(rollout(tree, "a part"))
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    # The parent record a forked subagent repeats after its own.
+    lines.insert(1, {"type": "session_meta", "payload": {"id": thread, "session_id": thread}})
+    lines[0]["payload"].update(meta)
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    os.utime(path, (time.time() - quiet,) * 2)
+    return path
+sub(1, session_id=str(uuid.uuid4()))
+(agents.codex_rollout(cid).parent / "rollout-broken.jsonl").write_text("[]\n")
+(agents.codex_rollout(cid).parent / "rollout-odd.jsonl").write_text(json.dumps({"payload": "x"}) + "\n")
+sub(conversations.WORK_QUIET_SECONDS + 60, session_id=thread)
+if conversations.subagents_written(cid) is not None or pr_sessions.subagents_wrote(name):
+    raise SystemExit("no subagent of it wrote lately, but one is read")
+# In a terminal, its own transcript is quiet and no command runs under it.
+os.utime(agents.codex_rollout(cid), (time.time() - conversations.WORK_QUIET_SECONDS - 60,) * 2)
+server = types.SimpleNamespace(drivers=types.SimpleNamespace(running=lambda name: None))
+engine = types.SimpleNamespace(launched=lambda name: (tree, 10))
+table = [{"pid": 10, "ppid": 1, "command": "bash"}, {"pid": 11, "ppid": 10, "command": "codex"}]
+def unseen():
+    return account_mover.runs_unseen(server, engine, live("7", "main"), {}, table, time.time())
+if unseen():
+    raise SystemExit("a terminal session with nothing running reads as working")
+for key in ("session_id", "parent_thread_id"):
+    path = sub(5, **{key: thread})
+    if not pr_sessions.subagents_wrote(name):
+        raise SystemExit("a subagent named by " + key + " went unnoticed")
+    if not unseen():
+        raise SystemExit("a terminal session with a subagent named by " + key + " reads as at rest")
+    path.unlink()
 print("ok")'
 
 probe "a Codex conversation from a terminal reads back as turns of its messages, after the ones the log holds" "$CODEX_RECORDS"'

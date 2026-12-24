@@ -12,7 +12,8 @@ from pathlib import Path
 
 from .. import agents
 from ..agent_driver import JsonLines, Pipe, is_number
-from ..providers import write_json
+from ..providers import UnreadableState, write_json
+from . import store
 from .base import (
     BrowserSignIn,
     Limit,
@@ -226,6 +227,37 @@ def _state(home: Path | None) -> dict:
     except (OSError, ValueError):
         return {}
     return state if isinstance(state, dict) else {}
+
+
+def runs_mcp_server(command: str) -> bool:
+    """Whether `command`, a line of the process table, starts an MCP server Claude is set up with.
+
+    Only an exact match counts, so a server whose arguments use variables is not recognised.
+    """
+    states = [_state(None)]
+    # A session on an added account keeps its servers in that account's folder.
+    with contextlib.suppress(UnreadableState):
+        states += [_state(a.home) for a in store.added() if a.provider == agents.CLAUDE]
+    projects = [(state.get("projects") or {}).items() for state in states]
+    entries = [entry for held in projects for entry in held]
+    configs = [*states, *(entry for _, entry in entries)]
+    for folder in {folder for folder, _ in entries}:
+        # A pull request can bring this file.
+        data = agents.config_bytes(Path(folder) / ".mcp.json")
+        with contextlib.suppress(ValueError, RecursionError):
+            configs.append(json.loads(data or b"null"))
+    held = [c.get("mcpServers") for c in configs if isinstance(c, dict)]
+    servers = [s for named in held if isinstance(named, dict) for s in named.values()]
+    return any(_starts(server, command) for server in servers)
+
+
+def _starts(server: object, command: str) -> bool:
+    if not isinstance(server, dict) or not server.get("command"):
+        return False
+    args = server.get("args")
+    line = [Path(str(server["command"])).name, *(args if isinstance(args, list) else [])]
+    program, *rest = command.split() or [""]
+    return " ".join(map(str, line)).split() == [Path(program).name, *rest]
 
 
 def _share_state(home: Path) -> None:

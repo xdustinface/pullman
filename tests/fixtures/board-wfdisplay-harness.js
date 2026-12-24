@@ -365,6 +365,30 @@ run("once every named claim is fixed it reads as restarting, not waiting",
   { converge: { stage: "converge", running: false, stop: "base-broken", stale: false,
                 trunk_red_claims: ["ios-a", "hooks-ktlint"] } },
   "dev is fixed, converge restarts shortly");
+
+for (const [pr, end, label] of [
+  ["1", "", "dev is fixed, but converge could not restart yet: #1's converge session is busy. The board tries again shortly"],
+  ["1", ".", "dev is fixed, but converge could not restart yet: #1's converge session is busy. The board tries again shortly"],
+  ["2", "", "dev is fixed, converge restarts shortly"],
+]) {
+  TRUNKRED = trunkRedOpen([]);
+  TRUNKRED.data.supervisor = { cards: { refused: { [pr]: `#${pr}'s converge session is busy${end}` } } };
+  run(`a restart the board refused on #${pr} is told on its own card only`,
+    { converge: { stage: "converge", running: false, stop: "base-broken", stale: false,
+                  trunk_red_claims: ["ios-a"] } },
+    label);
+}
+for (const [name, wf, refused, strip] of [
+  ["a refusal's reason", { stop: "base-broken" }, "stacked on <b>x</b> & y",
+    "t-idle\">dev is fixed, but converge could not restart yet: stacked on &lt;b&gt;x&lt;/b&gt; &amp; y. The board tries again shortly"],
+  ["a stage's name", { stage: "a <b> & c", dead: true }, "", "t-bad\">a &lt;b&gt; &amp; c died mid-run — worktree state unknown"],
+]) {
+  TRUNKRED.data.supervisor = { cards: { refused: { 1: refused } } };
+  WFLOW = { "1": { converge: { running: false, stale: false, ...wf } } };
+  const got = wfStrip(1);
+  if (got === `<div class="wfstrip ${strip}</div>`) console.log(`  ok  ${name} is escaped once on the strip`);
+  else { fails++; console.log(`  FAIL ${name} is escaped once on the strip`); console.log("      got:      " + got); }
+}
 TRUNKRED = { present: false };
 
 console.log(fails ? "\n" + fails + " failed" : "\nall workflow-strip checks passed");

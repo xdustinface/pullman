@@ -184,7 +184,7 @@ def clear_roles(session, root, worker, force=False):
         why = ", ".join(dict.fromkeys(str(reason).rstrip(".") for reason in reasons))
         raise RolesLeft(
             f"An agent of the last Converge could not be stopped ({why}) and may still be editing "
-            "the worktree. Press again to start a new one anyway."
+            "the worktree."
         )
 
 

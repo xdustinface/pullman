@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import agents, attention, conversations, sessions, todos
+from .accounts import claude
 from .agent_driver import BUSY_STATES, is_number, last_turn, newest_held
 from .providers import write_json
 from .providers.processes import subtree_pids
@@ -622,7 +623,8 @@ def stuck(
 
     `asked_at` is when it was last seen waiting on an answer. That wait is the user's, and an
     approved command can write nothing until it ends, so the time counts from there. A session
-    that delegated to subagents writes nothing itself, so their transcripts count too.
+    that delegated to subagents writes nothing itself, so the transcripts of Claude's count too.
+    Codex keeps those elsewhere, so the caller checks them.
     """
     if name not in record.get("login_owed", []) or transcript is None:
         return False
@@ -687,7 +689,9 @@ def process_table() -> list[dict] | None:
 
 # Claude runs every command, foreground or background, through the user's shell. Its
 # other children (MCP servers, language servers, `caffeinate`) are its own, live as long as
-# it does and come back with a restart, so only a shell child counts as work.
+# it does and come back with a restart, so only a shell child counts as work. A shell without
+# `-c` runs a script file, as an MCP server's launcher does. A server launched with `-c` is
+# told apart by Claude's config.
 SHELLS = frozenset({"bash", "dash", "fish", "ksh", "sh", "zsh"})
 # How the command of Claude's own git file watcher ends. Claude starts it through a shell, and it
 # lives as long as the session.
@@ -704,7 +708,9 @@ def _is_work(command: str, agent: str) -> bool:
     if agent == agents.CODEX:
         # Codex's `zsh -lc <command>` replaces itself with the command, so no shell is left to see.
         return not agents.codex_helper(command)
-    return _program(command) in SHELLS and not command.endswith(GIT_WATCHER)
+    if _program(command) not in SHELLS or command.split()[1:2] != ["-c"]:
+        return False
+    return not command.endswith(GIT_WATCHER) and not claude.runs_mcp_server(command)
 
 
 def started_before(rows: list[dict], roots: dict[str, int | None], at: float) -> list[str]:

@@ -199,7 +199,7 @@ def sweep_converges(board: object, open_ids: list[str], woken: dict) -> dict:
             )
         except common.ActionError as exc:
             # Nothing was restarted, so trying again next sweep is not a loop.
-            refused[pr] = str(exc)
+            refused[pr] = exc.reason
             continue
         woken[pr] = stamp
         restarted.append(pr)

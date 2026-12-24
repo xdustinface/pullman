@@ -14,7 +14,7 @@ from ..providers import CommandFailed, run
 from ..providers.worktrees import list_worktrees, local_branch
 from .claude import launched_conversation, recorded_cwd
 from .common import ActionError, PermanentRefusal
-from .pr_sessions import busy_reason, end_and_wait, session_ended, worktree_holders
+from .pr_sessions import end_and_wait, ending_reason, session_ended, worktree_holders
 
 # Two simultaneous replies must not both try to create the same checkout. The lock is
 # per path because a fetch and a checkout can take minutes.
@@ -149,17 +149,17 @@ def _movable(board, number: str, kind: str, path: Path, engine: object) -> bool:
     if worktree_holders(number, kind, engine, path, board.drivers):
         return False
     name = sessions.session_name(number, kind)
-    driver = board.drivers.running(name) if board.drivers is not None else None
     # An exited terminal keeps its last screen, which can read as busy.
     ended = session_ended(name, engine, board.drivers)
-    return ended or not busy_reason(number, kind, engine, driver)
+    return ended or ending_reason(number, kind, engine, board.drivers) is None
 
 
 def _catch_up(board, number: str, kind: str, home: Path, path: Path, tree: dict) -> None:
     """Moves a rebuilt worktree to the open PR's current head, so no agent resumes on old code.
 
     One that holds work, is on a branch or has another session of the PR in it stays as it is.
-    So does one whose own session is busy, which an earlier conversation can be asked to replace.
+    So does one whose own session is busy or still runs something in the background, which an
+    earlier conversation can be asked to replace.
     An idle session is ended before the move, so no agent runs on files of both commits.
     """
     marker = _marker(path, number)

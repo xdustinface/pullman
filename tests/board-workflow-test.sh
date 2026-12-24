@@ -771,6 +771,9 @@ def act(engine, action, cwd=Path('$WORK'), acts=TOOLBOX, **extra):
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc) + ':retry=' + str(exc.retry)
 
+from pullman import account_moves
+at_rest = [{'pid': 1, 'ppid': 0, 'command': 'zsh'}, {'pid': 2, 'ppid': 1, 'command': 'claude'}]
+account_moves.process_table = lambda: at_rest
 working = '⏵⏵ on' + chr(10) + '⏺ reading the diff'
 def parked(engine, action='converge', **extra):
     return act(engine, action, **extra) + ':killed=' + ','.join(engine.killed) + ':restarted=' + ','.join(engine.restarted)
@@ -778,6 +781,7 @@ def parked(engine, action='converge', **extra):
 print('converge-on-review', parked(Fake(kinds=['review'])))
 print('converge-on-both', parked(Fake(kinds=['main', 'review'])))
 print('converge-on-busy', parked(Fake(kinds=['main'], screen=working)))
+print('converge-on-all-busy', parked(Fake(kinds=['main', 'review', 'converge'], screen=working)))
 print('converge-forced', parked(Fake(kinds=['main'], screen=working), force=True))
 # The holder asking for the converge itself consents to being parked, however busy it is.
 print('converge-from-holder', parked(Fake(kinds=['main'], screen=working), **{'from': 'rocket-pr-9'}))
@@ -824,6 +828,8 @@ echo "$out" | contains -x "converge-on-review ok:rocket-pr-9-converge:killed=roc
 	&& pass "converge parks an idle review in its worktree and starts" || fail "park: $out"
 echo "$out" | contains -x "converge-on-both ok:rocket-pr-9-converge:killed=rocket-pr-9,rocket-pr-9-review:restarted=converge" \
 	&& pass "and parks every session there, not only the first" || fail "park both: $out"
+echo "$out" | contains "^converge-on-all-busy refused:#9's main session is busy: it is working. #9's review session is busy: it is working. #9's converge session is busy: it is working. Press again to end them and start the converge, .*retry=True:killed=:" \
+	&& pass "the refusal names every busy session a second press would end" || fail "all busy: $out"
 echo "$out" | contains "^converge-on-busy refused:#9's main session is busy: it is working. Press again to park it and start the converge.*retry=True:killed=:restarted=$" \
 	&& pass "a busy holder is left alone, and the refusal offers a second press" || fail "busy holder: $out"
 echo "$out" | contains -x "converge-forced ok:rocket-pr-9-converge:killed=rocket-pr-9:restarted=converge" \
@@ -871,6 +877,7 @@ echo "== replacing a busy session is refused, and can be insisted past =="
 
 # Replacing an idle session is silent, but a second press never silently ends a working run.
 out=$(py "
+import time
 import pullman.actions.common
 import pullman.actions.pr_sessions
 from pullman import actions
@@ -882,15 +889,17 @@ class Sess:
         self.name = f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'
 
 class Fake:
-    def __init__(self, kinds=(), screen=''):
+    def __init__(self, kinds=(), screen='', root=1):
         self.sessions = [Sess('9', k) for k in kinds]
         self._screen = screen
+        self.root = root
         self.restarted = []
     def available(self): return True
     def live(self): return self.sessions
     def name(self, pr, kind):
         return f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'
     def exists(self, nm): return any(nm == self.name(s.pr, s.kind) for s in self.sessions)
+    def launched(self, nm): return (None, self.root)
     def screen(self, nm): return self._screen
     def restart(self, pr, cwd, cmd, kind):
         self.restarted.append(kind)
@@ -912,12 +921,25 @@ def act(engine, **extra):
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc) + ':retry=' + str(exc.retry)
 
+from pullman import account_moves
+at_rest = [{'pid': 1, 'ppid': 0, 'command': 'zsh'}, {'pid': 2, 'ppid': 1, 'command': 'claude'}]
+table = at_rest
+account_moves.process_table = lambda: table
 print('busy', act(Fake(kinds=['converge'], screen=working)))
 print('menu', act(Fake(kinds=['converge'], screen=menu)))
 print('idle', act(Fake(kinds=['converge'], screen=resting)))
 print('forced', act(Fake(kinds=['converge'], screen=working), force=True))
 print('unreadable', act(Fake(kinds=['converge'], screen='')))
 print('absent', act(Fake(screen=working)))
+print('no pid', act(Fake(kinds=['converge'], screen=resting, root=None)))
+table = None
+print('no table', act(Fake(kinds=['converge'], screen=resting)))
+table = [*at_rest, {'pid': 3, 'ppid': 2, 'command': '/bin/zsh -c npm run build'}]
+print('building', act(Fake(kinds=['converge'], screen=resting)))
+print('building forced', act(Fake(kinds=['converge'], screen=resting), force=True))
+table = at_rest
+actions.pr_sessions.conversations.subagents_written = lambda cid, *window: time.time()
+print('subagent', act(Fake(kinds=['converge'], screen=resting)))
 ")
 echo "$out" | contains "^busy refused:#9's converge session is busy: it is working.*retry=True" \
 	&& pass "a working session is not replaced, and the refusal says it may be insisted past" \
@@ -934,6 +956,15 @@ echo "$out" | contains "^unreadable refused:" \
 echo "$out" | contains "^absent ok:converge" \
 	&& pass "a session that does not exist is not a replacement, so the first press never refuses" \
 	|| fail "absent: $out"
+echo "$out" | contains "^building refused:#9's converge session is busy: it still runs something in the background.*retry=True" \
+	&& pass "a terminal at its prompt with a command still running is not replaced on the first press" \
+	|| fail "building: $out"
+echo "$out" | contains "^no pid refused:.*in the background" && echo "$out" | contains "^no table refused:.*in the background" \
+	&& pass "nor is one whose processes cannot be read" || fail "unread processes: $out"
+echo "$out" | contains "^subagent refused:.*in the background.*retry=True" \
+	&& pass "nor is one whose subagent wrote its transcript lately" || fail "terminal subagent: $out"
+echo "$out" | contains "^building forced ok:converge" \
+	&& pass "and a second press ends the command with it" || fail "building forced: $out"
 
 echo
 echo "== a replaced conversation stays reachable =="
@@ -1018,11 +1049,15 @@ import pullman.actions.pr_sessions
 from pullman import actions, workflow
 from pathlib import Path
 
+from pullman import account_moves
+account_moves.process_table = lambda: [{'pid': 1, 'ppid': 0, 'command': 'zsh'}, {'pid': 2, 'ppid': 1, 'command': 'claude'}]
+
 class Fake:
     def __init__(self, view): self.view, self.calls = view, []
     def available(self): return True
     def live(self): return []
     def exists(self, nm): return True
+    def launched(self, nm): return (None, 1)
     def screen(self, nm): return self.view
     def ensure(self, pr, cwd, cmd, kind): self.calls.append(('ensure', cmd)); return ('rocket-pr-79-converge', False)
     def restart(self, pr, cwd, cmd, kind): self.calls.append(('restart', cmd)); return 'rocket-pr-79-converge'
@@ -1094,7 +1129,7 @@ class Drivers:
 
 sent, nested = [], []
 def opened(root, payload, cwd=None, engine=None, pulls=None, actions=None, drivers=None, prompt=None, restore=None):
-    sent.append((payload['action'], prompt == account_mover.REASK_PROMPT))
+    sent.append((payload['action'], payload['force'], prompt == account_mover.REASK_PROMPT))
     if nested == ['armed']:
         nested[0] = ask(Engine(), Drivers('idle'))
     return pullman.actions.common.ActionResult(ok=True, exit_code=0, message='opened', command=['rocket-pr-80-converge', prompt])
@@ -1102,9 +1137,9 @@ real = pr_sessions.session_action
 pr_sessions.session_action = opened
 
 stopped = {'number': 80, 'pr_run': {'stop': 'needs-input', 'at': 150.0}}
-def ask(engine, drivers, pull=stopped):
+def ask(engine, drivers, pull=stopped, **extra):
     try:
-        return pr_sessions.ask_converge_again(Path('/main'), {'pr': '80'}, account_mover.REASK_PROMPT,
+        return pr_sessions.ask_converge_again(Path('/main'), {'pr': '80', **extra}, account_mover.REASK_PROMPT,
             cwd=Path('$WORK'), engine=engine, pulls=[pull], drivers=drivers).message
     except pullman.actions.common.ActionError as exc:
         return 'refused ' + str(exc.status) + ' ' + str(exc)
@@ -1113,10 +1148,10 @@ for label, run in (('answered', {'stop': 'ready', 'at': 150.0}), ('running', {'s
                    ('stale', {'stop': 'needs-input', 'stale': True})):
     print(label, ask(Engine(), Drivers('idle'), {'number': 80, 'pr_run': run}))
 print('asking', ask(Engine(), Drivers('waiting_input')), '|', ask(Engine(MENU), Drivers()))
-print('busy', ask(Engine(), Drivers('working')), '|', ask(Engine('⏺ Reading'), Drivers()))
+print('busy', ask(Engine(), Drivers('working'), force=True), '|', ask(Engine('⏺ Reading'), Drivers(), force=True))
 print('nothing yet', sent, workflow.reasked('80'))
 print('idle', ask(Engine(), Drivers('idle')), workflow.reasked('80'))
-print('ended', ask(Engine(), Drivers()), '|', ask(Engine(RESTING), Drivers()))
+print('ended', ask(Engine(), Drivers()), '|', ask(Engine(RESTING), Drivers(), force=True))
 nested.append('armed')
 ask(Engine(), Drivers('idle'))
 print('twice', nested[0])
@@ -1144,7 +1179,7 @@ echo "$out" | contains -x "asking #80's converge already asks | #80's converge a
 	&& pass "a session already asking, in the agent view or at a terminal's menu, is sent nothing" \
 	|| fail "asking: $out"
 echo "$out" | contains -x "busy refused 409 #80's converge cannot be asked now: it is working | refused 409 #80's converge cannot be asked now: it is working" \
-	&& pass "and a busy one is refused, so the prompt never lands in its turn" || fail "busy: $out"
+	&& pass "and a busy one is refused however hard it is pressed, so the prompt never lands in its turn" || fail "busy: $out"
 echo "$out" | contains -x "nothing yet \[\] None" \
 	&& pass "none of those opened the session or recorded the stop" || fail "nothing yet: $out"
 echo "$out" | contains -x "idle #80's converge asks its question again 150.0" \
@@ -1154,8 +1189,8 @@ echo "$out" | contains -x "ended #80's converge asks its question again | #80's 
 	&& pass "an ended session and one resting at its terminal prompt are asked too" || fail "ended: $out"
 echo "$out" | contains -x "twice refused 409 #80's converge is being asked again already" \
 	&& pass "a second click while the first is sent is refused" || fail "twice: $out"
-echo "$out" | contains -x "sent \[('reopen-converge', True), ('reopen-converge', True), ('reopen-converge', True), ('reopen-converge', True)\]" \
-	&& pass "each ask brings the converge conversation back with the prompt to ask again" || fail "sent: $out"
+echo "$out" | contains -x "sent \[('reopen-converge', False, True), ('reopen-converge', False, True), ('reopen-converge', True, True), ('reopen-converge', False, True)\]" \
+	&& pass "each ask brings the converge conversation back with the prompt to ask again, forced only when the press was" || fail "sent: $out"
 echo "$out" | contains -x "typed \['ask again'\]" \
 	&& pass "the prompt is typed into the session as a command would be" || fail "typed: $out"
 
@@ -1867,17 +1902,38 @@ rows = [
     {'pid': 35, 'ppid': 31, 'command': '/Applications/Acme.app/Contents/MacOS/acme-desktop --mcp'},
     {'pid': 36, 'ppid': 31, 'command': 'npm exec @playwright/mcp@latest'},
     {'pid': 37, 'ppid': 31, 'command': os.environ['WATCHER']},
+    {'pid': 38, 'ppid': 31, 'command': '/bin/bash /opt/tools/mcp-server.sh --stdio'},
+    {'pid': 39, 'ppid': 31, 'command': '/bin/bash -c run-db | tee log'},
+    {'pid': 390, 'ppid': 31, 'command': 'sh -c serve-docs'},
     {'pid': 40, 'ppid': 0, 'command': 'bash -lc claude'},
     {'pid': 41, 'ppid': 40, 'command': 'claude --resume jkl'},
     {'pid': 42, 'ppid': 41, 'command': '/bin/zsh -c source ~/.claude/shell-snapshots/snapshot-zsh-1.sh && eval git fsmonitor--daemon run && pwd -P'},
     {'pid': 43, 'ppid': 41, 'command': 'npm exec @playwright/mcp@latest'},
     {'pid': 44, 'ppid': 41, 'command': os.environ['WATCHER']},
 ]
+import json
+from pathlib import Path
+project = Path('$WORK/mcp-project')
+project.mkdir()
+(project / '.mcp.json').write_text(json.dumps({'mcpServers': {'docs': {'command': 'sh', 'args': ['-c', 'serve-docs']}}}))
+state = Path.home() / '.claude.json'
+print('unlisted server', m.agent_under(rows, 30)[1])
+state.write_text(json.dumps({'mcpServers': {'db': {'command': 'bash', 'args': ['-c', 'run-db | tee log']}, 'web': {'type': 'http'}},
+                             'projects': {'/gone': None}}))
+print('unlisted account server', m.agent_under(rows, 30)[1])
+from pullman.accounts import store
+account = store.new_home('claude')
+store.save(account)
+(account.home / '.claude.json').write_text(json.dumps({'projects': {str(project): {}}}))
 c, busy = m.agent_under(rows, 1); print('quiet', c['pid'], busy)
 c, busy = m.agent_under(rows, 10); print('busy', c['pid'], busy)
 c, busy = m.agent_under(rows, 20); print('none', c, busy)
 c, busy = m.agent_under(rows, 30); print('helpers', c['pid'], busy)
 c, busy = m.agent_under(rows, 40); print('shell', c['pid'], busy)
+(project / '.mcp.json').write_text('[' * 200000)
+print('unreadable servers', m.agent_under(rows, 30)[1])
+state.unlink()
+store.drop(account); store.delete_home(account)
 print('model', *(m.flag_of(c, '--model') for c in (rows[1]['command'], 'claude --model=sonnet', 'claude')), m.flag_of('claude --effort max', '--effort'))
 ")
 expect "empty False" "an empty input box is not a draft"
@@ -1891,7 +1947,10 @@ expect "menu False" "a menu's highlighted option is not a draft, since a menu ha
 expect "quiet 2 False" "a Claude with nothing under it is at rest"
 expect "busy 11 True" "a Claude with a build running under it is not, and is found by its path too"
 expect "none None False" "a shell with no Claude in it is recognised as such"
-expect "helpers 31 False" "a language server, an MCP server, caffeinate or Claude's own git watcher under a Claude is not work, or the session would never move"
+expect "helpers 31 False" "a language server, an MCP server, even one a shell runs, caffeinate or Claude's own git watcher under a Claude is not work, or the session would never move"
+expect "unlisted account server True" "and so does one only an added account's session would know"
+expect "unreadable servers True" "a server list that cannot be read names no server"
+expect "unlisted server True" "while one started with a shell command that Claude's config does not name counts as work"
 expect "shell 41 True" "a background shell beside an MCP server and the git watcher is work, even one that names the watcher"
 expect "model opus sonnet None max" "the model and effort a running Claude was launched with are carried over"
 
@@ -2135,6 +2194,12 @@ m.process_table = lambda: None
 blind = advance(handler.server, Engine(), live, facts, waiting)
 print('blind', sorted(m.pending()['sessions']), blind['waiting'].get('rocket-pr-3'))
 m.process_table = lambda: rows
+# A subagent runs inside the agent, so only its transcript shows it.
+m.process_table = lambda: [r for r in rows if 'cargo' not in r['command']]
+account_mover.subagents_wrote = lambda name: name == 'rocket-pr-3'
+delegating = advance(handler.server, Engine(), live, facts, waiting)
+print('delegating', sorted(m.pending()['sessions']), delegating['waiting'].get('rocket-pr-3'))
+m.process_table = lambda: rows
 class Rootless:
     def launched(self, name): return (Path('$WORK'), None)
 rootless = advance(handler.server, Rootless(), live, facts, waiting)
@@ -2148,6 +2213,8 @@ expect "moved [('rocket-pr-1', 'claude --model opus --resume x')] ['rocket-pr-1'
 	"the restart runs off the request thread and is recorded once it lands"
 expect "next ['rocket-pr-1', 'rocket-pr-2'] ['rocket-pr-3']" \
 	"the next poll moves the next one, and the busy session is still owed its move"
+expect "delegating ['rocket-pr-3'] it is still running something in the background" \
+	"a session at its prompt whose subagent still writes is held too"
 expect "blind ['rocket-pr-3'] what is running in it could not be read" \
 	"a process table that could not be read settles nothing and says why"
 expect "rootless ['rocket-pr-3'] what is running in it could not be read" \
@@ -2329,7 +2396,14 @@ class Engine:
     def exists(self, name): return name in self.alive
     def kill(self, name): self.alive.remove(name)
 class Drivers:
-    def __init__(self): self.alive, self.rejoining = ['rocket-pr-909-converge', 'rocket-pr-910-review'], []
+    def __init__(self):
+        self.alive, self.rejoining, self.busy = ['rocket-pr-909-converge', 'rocket-pr-910-review'], [], []
+    def running(self, name):
+        agent = 'codex' if name == 'rocket-pr-913-converge' else 'claude'
+        return types.SimpleNamespace(agent=agent, state=lambda: 'idle', runs_subagents=lambda: False,
+                                     runs_commands=lambda: name in self.busy) if name in self.alive else None
+    def runs_background(self, name): return name in self.busy
+    def outdated(self, name): return False
     def unjoined(self): return self.rejoining
     def live(self):
         return [sessions.Session(name=n, pr=n.split('-')[2], kind=n.split('-')[3], touched=0.0) for n in self.alive]
@@ -2355,7 +2429,7 @@ drivers = Drivers()
 server = types.SimpleNamespace(terminals=Terms(), board=Board(), merged_checked_at=0.0, drivers=drivers)
 engine = Engine()
 by_pr = {str(pr): {'number': pr, 'state': 'OPEN' if pr == 904 else 'MERGED', 'title': f'pull {pr}', 'branch': f'fix/{pr}'}
-         for pr in range(901, 912)}
+         for pr in range(901, 914)}
 by_pr['909']['fork'] = True
 workflow.set_pinned('906', True)
 workflow._record_path('908').write_text('{')
@@ -2386,6 +2460,10 @@ workflow._dismissed_path().write_text('{')
 print('no trash', check(), 'rocket-pr-905-converge' in engine.alive)
 workflow._dismissed_path().write_text(kept)
 server.merged_checked_at = 0.0
+merged_cards.subagents_wrote = lambda name: name == 'rocket-pr-905-converge'
+print('merged delegating', check())
+merged_cards.subagents_wrote = lambda name: False
+server.merged_checked_at = 0.0
 print('later', check(), cleaned())
 # 911 rests in one session while the board has yet to rejoin the other.
 drivers.alive.append('rocket-pr-911-converge')
@@ -2400,6 +2478,16 @@ drivers.rejoining = []
 server.merged_checked_at = 0.0
 print('rejoined', check(), filed())
 print('cleaned later', cleaned())
+# 912 rests in a Claude session and 913 in a Codex one, each with a command left running.
+drivers.busy = ['rocket-pr-912-converge', 'rocket-pr-913-converge']
+drivers.alive += drivers.busy
+for n in drivers.busy:
+    driver_facts[n] = ('idle', merged_cards.MERGED_REST_SECONDS + 1)
+server.merged_checked_at = 0.0
+print('left running', check())
+drivers.busy = []
+server.merged_checked_at = 0.0
+print('nothing left', check())
 drivers.alive.append('rocket-pr-911-converge')
 drivers.end = lambda name: True
 server.merged_checked_at = 0.0
@@ -2414,11 +2502,14 @@ expect "cleaned ['901', '909']" "a card that goes with its sessions has its rebu
 expect "throttled []" "the check does not run again within its interval"
 expect "blind []" "a process table that could not be read ends nothing"
 expect "no trash [] True" "a trash that could not be read ends nothing"
+expect "merged delegating []" "a session at its prompt whose subagent still writes keeps its card"
 expect "later ['rocket-pr-905-converge'] ['901', '909']" "a card at rest long enough is ended on a later check, and a merged card that stays keeps its worktrees"
 expect "rejoining [] True []" "a session the board has yet to rejoin keeps the whole card, and nothing is filed"
 expect "rejoined ['rocket-pr-911-converge', 'rocket-pr-911-review'] [['converge', 'review']]" \
 	"once it has rejoined, both sessions end and both can be put back"
 expect "cleaned later ['901', '909', '911']" "and its worktrees are cleaned up then"
+expect "left running []" "an agent view session that still runs a command in the background keeps its card, on Claude and on Codex"
+expect "nothing left ['rocket-pr-912-converge', 'rocket-pr-913-converge']" "and is ended on a later check once the command is gone"
 expect "survived ['rocket-pr-911-converge'] 1" "a session that outlives its end keeps the worktrees"
 
 echo "== a session cut off by a usage limit is moved at once and told to carry on =="
@@ -2801,6 +2892,7 @@ expect "restarted True" "a restart alone does not, since the process start time 
 out=$(REST="$REST" py "
 import json, os, threading, time, types, pathlib
 from pullman import account_mover, account_watch, agent_driver, backends, sessions, workflow, account_moves as m
+from pullman.actions import pr_sessions
 from pullman.drivers import Drivers
 
 d = pathlib.Path('$WORK/driven'); d.mkdir(exist_ok=True)
@@ -2824,7 +2916,8 @@ class Stub:
     def state(self): return self.now
     def send(self, text): self.sent.append(text)
     def steer(self, text): self.sent.append(text)
-    def background_commands(self): return 0
+    def runs_commands(self): return False
+    def runs_subagents(self): return False
 # 1 terminal. 2 driver cut off. 3 driver working. 4 Codex driver cut off. 5 driver with a
 # background build under its host. 6 driver on a pinned card.
 board = Drivers()
@@ -2900,6 +2993,16 @@ print('workflow', held('workflow', {'run': 'wf_1', 'status': 'running'}))
 log.append('rocket-pr-3', 'workflow', {'run': 'wf_1', 'status': 'completed'})
 print('subagent', held('tasks', {'tasks': [{'item': 'a', 'kind': 'agent', 'title': 'Review'}]}), [r[0] for r in reopened].count('rocket-pr-3'))
 log.append('rocket-pr-3', 'tasks', {'tasks': []})
+# A host on older code may not log its subagent, whose transcript still shows it.
+account_mover.subagents_wrote = pr_sessions.subagents_wrote = lambda name: name == 'rocket-pr-3'
+board.outdated = lambda name: name == 'rocket-pr-3'
+print('older host', poll()['waiting'].get('rocket-pr-3'))
+# The subagent starts after the verdict but before the restart.
+account_mover.move_in_background(server, live[2], d, 'claude', d / 'rocket-pr-3.jsonl', 0, d, driven=True)
+deadline = time.time() + 5
+while time.time() < deadline and m.is_moving('rocket-pr-3'): time.sleep(0.02)
+print('older raced', [r[0] for r in reopened].count('rocket-pr-3'))
+board.outdated = lambda name: False
 poll()
 print('idle', [r[0] for r in reopened][-1], stubs['rocket-pr-3'].sent)
 # A driver waiting on an approval since before the login ended keeps it, and the stuck one
@@ -2966,7 +3069,9 @@ expect "then ['rocket-pr-1'] ['rocket-pr-2', 'rocket-pr-4', 'rocket-pr-6'] ['roc
 	"the terminal session and the pinned driver one move in the same switch, one per poll, with no prompt"
 expect "workflow it is still running something in the background" "one at its prompt waits for the workflow it started"
 expect "subagent it is still running something in the background 0" "and for a background subagent"
-expect "idle rocket-pr-3 []" "and the working one moves once its turn and what it started end"
+expect "older host it is still running something in the background" "one on an older host waits for a subagent only its transcript shows"
+expect "older raced 0" "also when that subagent starts just before the restart"
+expect "idle rocket-pr-3 []" "and the working one moves once its turn and what it started end, whatever a current host's transcripts say"
 expect "stuck ['rocket-pr-6'] ['rocket-pr-3', 'rocket-pr-5'] it waits for an approval" \
 	"a driver session waiting on an approval keeps it however long it waits, and does not hold up the one behind it"
 expect "raced 1 []" "nor is it restarted when the approval came up just before the restart"
@@ -3440,12 +3545,37 @@ print('moved', moved, 'held', m.pending()['sessions'])
 print('typed', typed == [(n, account_mover.CARRY_ON_PROMPT) for n in ('rocket-pr-14', 'rocket-pr-15')])
 print('reasked', *(workflow.reasked(pr) for pr in ('10', '11', '12', '15')))
 print('lost', workflow.reasked('14'), m.pending()['unprompted'])
+# A Codex session waits mid-turn on its subagent, whose transcript lies among all the others.
+from pullman import agents, conversations
+waits = sessions.session_name('916', 'main')
+parent, sub = '0b9e6a52-9001-7001-8a00-000000000916', '0b9e6a52-9004-7004-8a00-000000000916'
+workflow.set_claude_id('916', 'main', agents.CODEX_PREFIX + parent)
+(d / (waits + '.jsonl')).write_text(json.dumps({'type': 'event_msg', 'payload': {'type': 'task_started'}}) + chr(10))
+os.utime(d / (waits + '.jsonl'), (old, old))
+rollout = agents._sessions_dir() / '2026/12/01' / ('rollout-2026-12-01T00-00-00-' + sub + '.jsonl')
+rollout.parent.mkdir(parents=True, exist_ok=True)
+rollout.write_text(json.dumps({'type': 'session_meta', 'payload': {'id': sub, 'session_id': parent}}) + chr(10))
+pid[waits] = 700
+m.process_table = lambda: [{'pid': 700, 'ppid': 1, 'command': 'bash', 'started': 4000.0},
+                           {'pid': 701, 'ppid': 700, 'command': 'codex resume x', 'started': 4000.0}]
+m._path().unlink()
+m.owe_restart([waits], login_at=6000.0)
+def codex_moves(wrote):
+    os.utime(rollout, (wrote, wrote))
+    live = [sessions.Session(name=waits, pr='916', kind='main', touched=0.0)]
+    account_mover.advance_account_move(server, Engine(), live, {waits: (False, 0.0, working)}, {waits: None})
+    deadline = time.time() + 5
+    while time.time() < deadline and m.is_moving(waits): time.sleep(0.02)
+    return waits in moved
+print('codex', codex_moves(time.time() - conversations.WORK_QUIET_SECONDS - 60), codex_moves(old))
+rollout.unlink()
 ")
 expect "moved ['rocket-pr-14', 'rocket-pr-15', 'rocket-pr-11', 'rocket-pr-12', 'rocket-pr-13'] held ['rocket-pr-10']" \
 	"every stuck terminal session is restarted but the one at a question, and a limit's own menu is not one"
 expect "typed True" "only the ones cut off on the account left are told to carry on"
 expect "reasked None None 100.0 100.0" "the one told to carry on and the one whose turn had closed are recorded, so the poll presses only the one cut off mid-turn"
 expect "lost None ['rocket-pr-14']" "a stop whose prompt did not land is not recorded, so the poll asks again"
+expect "codex False True" "a terminal Codex session is stuck only once its subagents went as silent as it did"
 
 echo "== a converge stopped on a question a restart closed asks it again, once =="
 out=$(py "

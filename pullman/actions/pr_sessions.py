@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -14,6 +15,7 @@ from .. import (
     attention,
     backends,
     converge,
+    conversations,
     efforts,
     sessions,
     settings,
@@ -202,6 +204,82 @@ def busy_reason(pr: str, kind: str, engine: object, driver) -> str | None:
     return None if ok else why
 
 
+def left_running(driver) -> bool:
+    """Whether a Codex driver session at rest left commands or subagents running, which a move
+    would end.
+
+    Also when Codex does not say, since a build would be lost without a word.
+    """
+    if driver.state() in BUSY_STATES:
+        return False
+    try:
+        return driver.runs_commands() or driver.runs_subagents()
+    except AgentError:
+        return True
+
+
+def runs_under(root: int | None, agent: str) -> bool:
+    """Whether a command runs under the `agent` process below `root`, or that cannot be read."""
+    rows = account_moves.process_table()
+    return rows is None or root is None or account_moves.agent_under(rows, root, agent)[1]
+
+
+def subagents_wrote(name: str, window: float = conversations.WORK_QUIET_SECONDS) -> bool:
+    """Whether a subagent of the session `name` wrote its transcript in the last `window` seconds,
+    or that cannot be read."""
+    try:
+        cid = workflow.claude_id(*sessions.parse_name(name))
+        written = conversations.subagents_written(cid, window)
+    except UnreadableState:
+        return True
+    return written is not None and time.time() - written < window
+
+
+def runs_behind(name: str, driver, drivers) -> bool:
+    """Whether the driver session `name`, at rest, may still run something in the background."""
+    if driver.agent == agents.CODEX:
+        return left_running(driver)
+    if drivers.runs_background(name):
+        return True
+    # A Claude host on older code may not log what it runs in the background. Its processes show
+    # the commands, and the subagents inside it show only by the transcripts they write.
+    # A current host's log is enough, and an MCP server started with `sh -c` would read as work.
+    if driver.agent != agents.CLAUDE or not drivers.outdated(name):
+        return False
+    return subagents_wrote(name) or runs_under(drivers.root(name), driver.agent)
+
+
+def ending_reason(
+    pr: str, kind: str, engine: object, drivers=None, timers: bool = False
+) -> str | None:
+    """Returns why this session should not end without a word, or None when it may.
+
+    A session at rest may still run something in the background, which ends with its process.
+    With `timers`, a driver session that set itself a timer counts too. That is not the default,
+    since a timer that already fired still counts.
+    """
+    name = sessions.session_name(pr, kind)
+    driver = drivers.running(name) if drivers is not None else None
+    why = busy_reason(pr, kind, engine, driver)
+    if why is None:
+        if driver is not None:
+            behind = runs_behind(name, driver, drivers)
+        else:
+            behind = engine.exists(name) and (
+                subagents_wrote(name)
+                or runs_under(engine.launched(name)[1], session_agent(pr, kind))
+            )
+        if behind:
+            why = "it still runs something in the background, which would stop"
+        elif timers and driver is not None and drivers.keeps_timer(name):
+            why = "it set itself a timer, which would be lost"
+    if why is None:
+        return None
+    called = "chat" if kind == sessions.ASK_KIND else kind
+    who = f"the {called} session" if kind in sessions.FIXED else f"#{pr}'s {kind} session"
+    return f"{who} is busy: {why}"
+
+
 def refuse_busy_replace(
     pr: str,
     kind: str,
@@ -209,24 +287,45 @@ def refuse_busy_replace(
     force: bool,
     ending: str = "replace it",
     drivers=None,
+    timers: bool = False,
 ) -> None:
-    """Refuses to end this session while it is busy, unless `force` is set.
+    """Refuses to end this session while `ending_reason` names one, unless `force` is set.
 
-    An idle session is ended silently. `ending` names what a second press does to it.
+    `ending` names what a second press does to it.
     """
-    if force:
+    reason = None if force else ending_reason(pr, kind, engine, drivers, timers)
+    if reason is None:
         return
-    name = sessions.session_name(pr, kind)
-    driver = drivers.running(name) if drivers is not None else None
-    why = busy_reason(pr, kind, engine, driver)
-    if why is None:
-        return
-    called = "chat" if kind == sessions.ASK_KIND else kind
-    who = f"the {called} session" if kind in sessions.FIXED else f"#{pr}'s {kind} session"
     raise ActionError(
-        f"{who} is busy: {why}. Press again to {ending}, or open it to see what it is doing.",
+        f"{reason}. Press again to {ending}, or open it to see what it is doing.",
         409,
         retry=True,
+        reason=reason,
+    )
+
+
+def refuse_busy_holders(
+    pr: str, holders: list[str], replaces: bool, engine: object, drivers=None
+) -> None:
+    """Refuses a Converge that would park a busy session of `holders`.
+
+    A second press ends every session in the way, so the refusal names each busy one. With
+    `replaces`, that includes the converge session itself.
+    """
+    reasons = [r for kind in holders if (r := ending_reason(pr, kind, engine, drivers))]
+    if not reasons:
+        return
+    own = ending_reason(pr, "converge", engine, drivers) if replaces else None
+    reasons += [own] if own else []
+    ending, look = "park it", "it to see what it is"
+    if len(reasons) > 1:
+        ending, look = "end them", "them to see what they are"
+    reason = ". ".join(reasons)
+    raise ActionError(
+        f"{reason}. Press again to {ending} and start the converge, or open {look} doing.",
+        409,
+        retry=True,
+        reason=reason,
     )
 
 
@@ -546,15 +645,10 @@ def session_action(
         # A converge parks the sessions in its way, since it is the next step
         # for that branch. A holder's own request is its consent to end.
         asker = str(payload.get("from") or "")
-        for holder in holders:
-            refuse_busy_replace(
-                pr,
-                holder,
-                engine,
-                bool(payload.get("force")) or asker == sessions.session_name(pr, holder),
-                ending="park it and start the converge",
-                drivers=drivers,
-            )
+        if not payload.get("force"):
+            asked = [h for h in holders if asker != sessions.session_name(pr, h)]
+            replaces = spec["fresh"] or bool(payload.get("cid"))
+            refuse_busy_holders(pr, asked, replaces, engine, drivers)
     elif holders:
         raise ActionError(
             f"#{pr}'s {holders[0]} session is already in that worktree. Open it rather than "
@@ -633,7 +727,8 @@ def session_action(
         except sessions.SessionError as exc:
             raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
         except converge.RolesLeft as exc:
-            raise ActionError(str(exc), 409, retry=True) from exc
+            press = f"{exc} Press again to start a new one anyway."
+            raise ActionError(press, 409, retry=True, reason=str(exc)) from exc
         except AgentError as exc:
             raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
 
@@ -664,7 +759,8 @@ def ask_converge_again(
 
     Sends `text` to the session, bringing its conversation back first when it ended. Sends
     nothing to a session already asking, and refuses one that is busy, so a second click
-    or another window never types `text` twice.
+    or another window never types `text` twice. `force` in `payload` ends busy sessions in
+    the way of the converge, never the converge itself.
     """
     pr = pr_number(payload.get("pr"))
     run = (find_pull(pulls or [], pr) or {}).get("pr_run") or {}
@@ -684,7 +780,7 @@ def ask_converge_again(
             )
         result = session_action(
             repo_root,
-            {"pr": pr, "action": "reopen-converge"},
+            {"pr": pr, "action": "reopen-converge", "force": bool(payload.get("force"))},
             cwd=cwd,
             engine=engine,
             pulls=pulls,
@@ -895,7 +991,7 @@ def switch_view(
         if view == "terminal":
             refuse_without_terminals(engine)
         ending = "restart it" if restart else "move it"
-        refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers)
+        refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers, timers=True)
         had_terminal = engine.exists(name)
         if restore is not None:
             where = _ran_in(name, engine, drivers)
@@ -906,7 +1002,9 @@ def switch_view(
             started = driver is None and drivers.running(name) is not None
             if started or (not had_terminal and engine.exists(name)):
                 raise ActionError("the session was started meanwhile, try again", 409)
-            refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers)
+            refuse_busy_replace(
+                pr, kind, engine, force, ending=ending, drivers=drivers, timers=True
+            )
             launch = resume_launch(repo_root, pr, kind, engine, drivers)
             holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)
             if holders:

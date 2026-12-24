@@ -10,6 +10,7 @@ import contextlib
 import json
 import re
 import subprocess
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -27,6 +28,10 @@ SETTINGS_FILE = Path.home() / ".claude" / "settings.json"
 
 # How long Claude keeps an unused transcript when its settings do not say.
 DEFAULT_CLEANUP_DAYS = 30
+
+# How long a session and its subagents may write nothing before it counts as resting. A
+# subagent writes nothing while it composes a reply, which can take over a minute.
+WORK_QUIET_SECONDS = 180.0
 
 # A runaway bound on the rendered transcript, keeping the newest end.
 TRANSCRIPT_TEXT_MAX = 8 * 1024 * 1024
@@ -295,6 +300,17 @@ def last_written(cid: str | None) -> float | None:
     A session that delegated to background agents sits silent while they work.
     """
     return last_write(transcript_files(cid))
+
+
+def subagents_written(cid: str | None, window: float = WORK_QUIET_SECONDS) -> float | None:
+    """Returns when a subagent of this conversation last wrote its transcript, or None.
+
+    A Codex subagent counts only when that was within the last `window` seconds.
+    """
+    if agents.of_conversation(cid) == agents.CODEX:
+        since = time.time() - window
+        return last_write(agents.codex_subagent_rollouts(cid, since))
+    return last_write(transcript_files(cid)[1:])
 
 
 def last_write(files: list[Path]) -> float | None:

@@ -468,7 +468,7 @@ document.addEventListener("click", ev => {
   const ask = ev.target.closest("[data-need-pr]");
   if (ask) {
     const { needPr, needSession, reask } = ask.dataset;
-    if (reask) askAgain(API, reask).then(() => openPRView(needPr, needSession));
+    if (reask) askAgain(API, reask).then(opens => opens && openPRView(needPr, needSession));
     else openPRView(needPr, needSession);
     return;
   }
@@ -478,10 +478,11 @@ document.addEventListener("click", ev => {
     openCoordinator(false);
     return;
   }
-  // Another repo's row opens that repo, and a question is asked again there through the host.
+  // Another repo's question is asked again there through the host, then its row opens that repo.
   const elsewhere = ev.target.closest("[data-other-repo][data-reask]");
   if (elsewhere) {
-    askAgain(repoUrl(elsewhere.dataset.otherRepo, "api/"), elsewhere.dataset.reask);
+    const { otherRepo, otherView, reask } = elsewhere.dataset;
+    askInRepo(otherRepo, otherView, reask);
     return;
   }
   // The card is the affordance, but a link inside it still means that link, and

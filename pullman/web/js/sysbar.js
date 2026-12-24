@@ -198,11 +198,11 @@ function startSysbar() {
     const pick = ev.target.closest("[data-needs-scope]");
     if (pick) setNeedsScope(pick.dataset.needsScope);
   });
-  // Another repo's ask opens that repo, on the view that asks.
+  // Another repo's ask opens that repo, on the view that asks. One to ask again first opens later.
   for (const list of [el("b-needs"), el("tabcard")]) {
     list.addEventListener("click", ev => {
       const row = ev.target.closest("[data-other-repo]");
-      if (row) openRepo(row.dataset.otherRepo, row.dataset.otherView);
+      if (row && !row.dataset.reask) openRepo(row.dataset.otherRepo, row.dataset.otherView);
     });
   }
   drawSysbar();
@@ -721,7 +721,9 @@ function watchTabCard() {
   card.addEventListener("click", ev => {
     const pop = ev.target.closest("[data-pop]");
     if (pop) popOut(pop.dataset.pop);
-    if (pop || ev.target.closest("button")) hideTabCard();
+    // A question to ask again keeps its row until `askInRepo` opens the repo, as it may need a second press.
+    const button = ev.target.closest("button");
+    if (pop || (button && !button.dataset.reask)) hideTabCard();
   });
 }
 
@@ -791,6 +793,8 @@ async function startRepo(name) {
 
 // A later tab choice supersedes a slow start, even if that start finishes last.
 let OPENING_REPO = null;
+// The question `askInRepo` is having asked again. A tab choice drops it too.
+let ASKING_REPO = null;
 let REPO_NAVIGATION = null;
 let PICK_IN_OPENER = null;
 
@@ -864,7 +868,7 @@ function cancelRepoSwitch(cancelMain = false) {
     }
   }
   clearNavigation(true);
-  OPENING_REPO = null;
+  OPENING_REPO = ASKING_REPO = null;
   el("switching").hidden = true;
 }
 
@@ -881,6 +885,23 @@ function drawRepoWait(name) {
   const board = HOST_BOARDS.find(b => b.name === name);
   drawLaunch(box, (board && repoSlug(board)) || name);
   box.hidden = false;
+}
+
+/* Has repo `name` ask pull request `pr`'s question again, then opens the repo on `hash`. The loader
+   covers the wait, since an ended session can take half a minute to start. The repo stays closed
+   when the reader opened something else meanwhile. */
+async function askInRepo(name, hash, pr) {
+  if (ASKING_REPO && ASKING_REPO.name === name && ASKING_REPO.pr === pr) return;
+  cancelRepoSwitch();
+  const asked = { name, pr }, at = location.hash;
+  ASKING_REPO = asked;
+  setTimeout(() => { if (ASKING_REPO === asked) drawRepoWait(name); }, 150);
+  const opens = await askAgain(repoUrl(name, "api/"), pr);
+  if (ASKING_REPO !== asked) return;
+  cancelRepoSwitch();
+  if (!opens || location.hash !== at) return;
+  hideTabCard();
+  openRepo(name, hash);
 }
 
 /* The shell numbers choices across all windows before any asynchronous start.

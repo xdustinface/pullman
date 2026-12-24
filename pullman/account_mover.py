@@ -27,17 +27,23 @@ from .actions.accounts import (
 )
 from .actions.claude import CLAUDE_BOOT_TIMEOUT, session_agent
 from .actions.common import ActionError
-from .actions.pr_sessions import awaits_rejoin, reopen, resume_launch, send_to_driver
+from .actions.pr_sessions import (
+    awaits_rejoin,
+    left_running,
+    reopen,
+    resume_launch,
+    runs_behind,
+    send_to_driver,
+    subagents_wrote,
+)
 from .agent_driver import BUSY_STATES, AgentError, log_path
+from .conversations import WORK_QUIET_SECONDS
 from .providers import UnreadableState
 
 # A login ends rarely, so the process table is not read for it on every poll.
 LOGIN_CHECK_SECONDS = 30.0
 # Polls follow each other at once, so transcripts are checked for a usage limit less often.
 LIMIT_CHECK_SECONDS = 10.0
-# How long a session and its subagents may write nothing before it counts as resting. A
-# subagent writes nothing while it composes a reply, which can take over a minute.
-WORK_QUIET_SECONDS = 180.0
 ESCAPE = "\x1b"
 
 CARRY_ON = (
@@ -133,8 +139,12 @@ def advance_account_move(
                 command = running and running["command"]
             # Claude's subagents and workflows run inside its process. A usage limit stops those
             # of a session it cut off.
-            if driver is not None and name not in cut_off:
-                busy_below = busy_below or server.drivers.runs_background(name)
+            if not ended and name not in cut_off:
+                if driver is not None:
+                    busy_below = busy_below or server.drivers.runs_background(name)
+                # Neither a terminal nor a Claude host on older code logs its subagents.
+                if driver is None or server.drivers.outdated(name):
+                    busy_below = busy_below or subagents_wrote(name)
             term = server.terminals.get(name)
             try:
                 found = launched_in and move_conversation(sess, launched_in, repo_root)
@@ -150,12 +160,7 @@ def advance_account_move(
                 )
             if asking:
                 server.account_watch.asked_at[name] = time.time()
-            stuck = account_moves.stuck(
-                record,
-                name,
-                transcript or None,
-                asked_at=server.account_watch.asked_at.get(name, 0.0),
-            )
+            stuck = _stuck(server, record, name, transcript or None, agent, name in cut_off)
             open_turn = (
                 account_moves.turn_open(transcript, agent) if transcript and not driver else None
             )
@@ -463,7 +468,7 @@ def move_in_background(
                     return
                 if state in BUSY_STATES and not stuck:
                     return
-                if not (stuck or carry_on) and server.drivers.runs_background(sess.name):
+                if not (stuck or carry_on) and runs_behind(sess.name, driver, server.drivers):
                     return
                 at_rest = state not in BUSY_STATES
                 launch = resume_launch(repo_root, sess.pr, sess.kind, engine, server.drivers)
@@ -542,6 +547,20 @@ def _agent(sess, driver) -> str:
     return driver.agent if driver is not None else session_agent(sess.pr, sess.kind)
 
 
+def _stuck(
+    server, record: dict, name: str, transcript: Path | None, agent: str, cut_off: bool
+) -> bool:
+    """Whether a session owed a restart for an ended login, and its subagents, stopped for good."""
+    asked_at = server.account_watch.asked_at.get(name, 0.0)
+    if not account_moves.stuck(record, name, transcript, asked_at=asked_at):
+        return False
+    # `account_moves.stuck` finds only Claude's subagents beside the transcript. A usage limit
+    # stops those of a session it cut off.
+    if agent != agents.CODEX or cut_off:
+        return True
+    return not subagents_wrote(name, account_moves.LOGIN_STUCK_SECONDS)
+
+
 def _codex(driver) -> bool:
     return driver is not None and driver.agent == agents.CODEX
 
@@ -550,19 +569,6 @@ def _home(server, name: str) -> Path | None:
     """Returns the account folder a Codex driver session runs on, None for Codex's own login."""
     home = server.drivers.account(name)[0]
     return home and Path(home)
-
-
-def left_running(driver) -> bool:
-    """Whether a Codex driver session at rest left commands running, which a move would end.
-
-    Also when Codex does not say, since a build would be lost without a word.
-    """
-    if driver.state() in BUSY_STATES:
-        return False
-    try:
-        return driver.background_commands() > 0
-    except AgentError:
-        return True
 
 
 def runs_unseen(
@@ -581,10 +587,14 @@ def runs_unseen(
     agent = running_agent(sess, server.drivers)
     # Claude's subagents run inside its process, so only their transcripts show all they do.
     try:
-        written = conversations.last_written(workflow.claude_id(sess.pr, sess.kind))
+        cid = workflow.claude_id(sess.pr, sess.kind)
+        stamps = [conversations.last_written(cid)]
+        if name not in driver_facts:
+            # `last_written` leaves out the subagents of a Codex conversation.
+            stamps.append(conversations.subagents_written(cid))
     except UnreadableState:
         return True
-    if written is not None and now - written < WORK_QUIET_SECONDS:
+    if any(written is not None and now - written < WORK_QUIET_SECONDS for written in stamps):
         return True
     if name in driver_facts:
         # A Codex subagent's steps show only in the driver's log.
