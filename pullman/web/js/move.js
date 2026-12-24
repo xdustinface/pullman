@@ -116,7 +116,7 @@ async function moveCard(card, start) {
     if (!res.ok) { failed("Not moved", { res, body: along }); return; }
     unanswered = `${there} did not answer, so the task stays here. Look there before you move it again`;
     const added = await postTodo({ ...card, action: "add", prompt: [card.prompt, along.note].filter(Boolean).join("\n\n"),
-      title, name: item.title, queue: along.queue, held: along.held }, repo);
+      title, name: item.title, queue: (along.queue || []).map(p => qualifyIssues(p, item.issues)), held: along.held }, repo);
     if (!added.res.ok) { failed(`Not moved, ${there}`, added); return; }
     const queued = (along.queue || []).length;
     // A board still on older code takes the card but drops its queue and its typed name without an

@@ -339,8 +339,10 @@ const go = async (id, kind, failing = {}) => {
     await todoAction("move", id);
     console.log("issues", id, JSON.stringify(el("todo-prompt").value).replace(/`/g, "~"));
   }
+  along = { queue: ["then comment on #12, not #123"] };
   await go("one", "add");
-  console.log("issues sent", sent.last.add.prompt.includes("Closes mintkite/rocket#12"));
+  console.log("issues sent", sent.last.add.prompt.includes("Closes mintkite/rocket#12"), JSON.stringify(sent.last.add.queue));
+  along = {};
 
   sent.length = 0;
   await todoAction("move", "run");
@@ -418,7 +420,7 @@ expect 'issues two "- mintkite/rocket#12 One\n- mintkite/rocket#7 Two\nnot #123,
     "so does one made from several, and other numbers stay as they are"
 expect 'issues none "- #12 One\n- #7 Two\nnot #123, ~gh issue view 123~ or a/b#12\n~gh issue view <number> --comments~, ~Closes #<number>~"' \
     "a card made from no issue keeps its text"
-expect "issues sent true" "and the new card gets the full name"
+expect 'issues sent true ["then comment on mintkite/rocket#12, not #123"]' "and the new card gets the full name, in its queued prompts too"
 expect "twice handover@/ add@/b/shop/ remove@/ start@/b/shop/" "a second press while a move runs does nothing"
 expect "trash moved to shop,moved to shop" "Recently deleted says where a card went"
 expect "asked 1 -" "putting back one that had a session asks first"
