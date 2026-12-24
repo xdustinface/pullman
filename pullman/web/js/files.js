@@ -109,7 +109,8 @@ async function refreshPRFiles(pr, fresh = false) {
     return;
   }
   if (PR_FILES !== request) return;
-  const files = (body.files || []).slice().sort(fileTreeOrder).map(f => ({ ...f, rows: f.patch ? parsePatch(f.patch) : null }));
+  const budget = { left: WORD_DIFF_BUDGET };
+  const files = (body.files || []).slice().sort(fileTreeOrder).map(f => ({ ...f, rows: f.patch ? parsePatch(f.patch, budget) : null }));
   for (const f of files) {
     const tick = VIEWED_TICKS.get(tickKey(number, f.path));
     if (tick && started < tick.settled) f.viewed = tick.on;
@@ -140,8 +141,9 @@ function fileTreeOrder(a, b) {
 }
 
 /* Parses a unified `patch` into rows: `hunk` headers, then `ctx`, `add` and `del`
-   lines with their old and new line numbers. */
-function parsePatch(patch) {
+   lines with their old and new line numbers. Patches read together share one `budget`
+   for marking changed words. */
+function parsePatch(patch, budget = { left: WORD_DIFF_BUDGET }) {
   const rows = [];
   let o = 0, n = 0;
   for (const raw of String(patch).replace(/\n$/, "").split("\n")) {
@@ -161,7 +163,7 @@ function parsePatch(patch) {
     while (j < rows.length && (rows[j].type === "del" || rows[j].type === "add")) j++;
     const dels = rows.slice(i, j).filter(r => r.type === "del"), adds = rows.slice(i, j).filter(r => r.type === "add");
     if (dels.length && dels.length === adds.length) {
-      dels.forEach((d, k) => { [d.marks, adds[k].marks] = wordDiff(d.text, adds[k].text); });
+      dels.forEach((d, k) => { [d.marks, adds[k].marks] = wordDiff(d.text, adds[k].text, budget); });
     }
     i = Math.max(j, i + 1);
   }
@@ -170,13 +172,16 @@ function parsePatch(patch) {
 
 // Past this many tokens a pair is not diffed and its whole changed middle is marked.
 const WORD_DIFF_MAX = 1000;
+// The diff steps one read may spend on changed words, about half a second of work.
+// Once they are spent, every later pair has its whole changed middle marked.
+const WORD_DIFF_BUDGET = 1000000;
 
 /* The changed stretches of a removed line `a` and of the added line `b` it pairs with,
    as `[from, to)` offsets, the way GitHub marks them. A run of letters, digits and `_`
    is one token and any other character is a token of its own. The common start and end
    are dropped before a Myers diff, and an unchanged stretch of two characters or less
-   between two changes counts as changed. */
-function wordDiff(a, b) {
+   between two changes counts as changed. Each step is taken from `budget.left`. */
+function wordDiff(a, b, budget) {
   const tok = s => s.match(/[\p{L}\p{N}_]+|[^]/gu) || [];
   const A = tok(a), B = tok(b);
   let p = 0, q = 0;
@@ -186,7 +191,9 @@ function wordDiff(a, b) {
   const keepX = new Array(x.length).fill(false), keepY = new Array(y.length).fill(false);
   if (x.length && y.length && x.length + y.length <= WORD_DIFF_MAX) {
     const trace = [], v = { 1: 0 };
-    for (let d = 0, done = false; !done; d++) {
+    let done = false;
+    for (let d = 0; !done && budget.left > 0; d++) {
+      budget.left -= d + 1;
       for (let k = -d; k <= d && !done; k += 2) {
         let i = k === -d || (k !== d && v[k - 1] < v[k + 1]) ? v[k + 1] : v[k - 1] + 1, j = i - k;
         while (i < x.length && j < y.length && x[i] === y[j]) { i++; j++; }
@@ -195,6 +202,8 @@ function wordDiff(a, b) {
       }
       trace.push({ ...v });
     }
+    // An unfinished diff has no edit path to follow.
+    if (!done) trace.length = 0;
     // Back along the edit path. Each diagonal run is one unchanged stretch, and the
     // middle starts and ends with a change, so every stretch sits between two.
     let i = x.length, j = y.length;

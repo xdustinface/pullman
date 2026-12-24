@@ -525,7 +525,7 @@ console.log("deref", highlightLine("    *entry = Entry::new(now);", "a.rs"));
 console.log("star", [" * Returns the entry.", " */", " *"].map(t => highlightLine(t, "a.c")).join(" | "));
 console.log("life", highlightLine("fn f<'a>(x: &'a str) -> char { '\\'' }", "a.rs"));
 // Each removed and added line with its marked stretches in brackets, as GitHub marked them.
-const words = patch => parsePatch(`@@ -1 +1 @@\n${patch}`).slice(1)
+const words = (patch, budget) => parsePatch(`@@ -1 +1 @@\n${patch}`, budget).slice(1)
   .map(r => (r.marks || []).reduceRight((t, [s, e]) => `${t.slice(0, s)}[${t.slice(s, e)}]${t.slice(e)}`, r.text)).join(" / ");
 console.log("words", words("-asgiref >= 3.12.1\n+asgiref >= 3.14"));
 console.log("short", words("-BOOST_CHECK(govman.GetOrphanVoteObjectHashes().empty());\n+BOOST_CHECK_EQUAL(StoredOrphanCount(govman), 0U);"));
@@ -535,6 +535,10 @@ console.log("spaces", words("-map_doc,       \t/* tp_doc */\n+map_new__doc__,\t/
 console.log("blocks", words("-a x\n-b x\n+a y\n+b y\n c\n-d x\n+d y\n+e y"));
 const long = parsePatch(`@@ -1 +1 @@\n-x ${"a b ".repeat(300)}.\n+x ${"b a ".repeat(300)}.`);
 console.log("long", long.slice(1).map(r => JSON.stringify(r.marks)).join(" "));
+const ordinary = "-one keep two\n+six keep ten", unlike = `-${"!".repeat(400)}\n+${"?".repeat(400)}\n c\n`.repeat(4);
+const shared = { left: WORD_DIFF_BUDGET };
+console.log("budget", words(ordinary, shared), "|", words(unlike + ordinary).split(" / ").slice(-2).join(" / "));
+console.log("shared", words(unlike, shared).split(" / ")[9] === `[${"!".repeat(400)}]`, words(ordinary, shared));
 console.log("marked", highlightLine('let x = "<b>"; // done', "a.rs", [[9, 12], [15, 20]]));
 console.log("mdmarked", highlightLine("# use `a b` here", "a.md", [[8, 13]]));
 const quotes = `${'\\"'.repeat(HL_MAX_CHARS)} let \`a\``, escaped = quotes.replaceAll('"', "&quot;");
@@ -859,6 +863,8 @@ JS
 	expect "blocks a [x] / b [x] / a [y] / b [y] / c / d x / d y / e y" \
 		"lines pair in order where a change removes as many lines as it adds, and nowhere else"
 	expect "long [[2,1201]] [[2,1201]]" "a pair too long to diff is marked between its common start and end"
+	expect "budget [one] keep [two] / [six] keep [ten] | [one keep two] / [six keep ten]" "after many unlike pairs a pair has its whole middle marked"
+	expect "shared true [one keep two] / [six keep ten]" "patches read together share that limit"
 	expect 'marked <span class="hl-kw">let</span> x = <span class="hl-str">&quot;<span class="pvword">&lt;b&gt;</span>&quot;</span>; <span class="hl-com"><span class="pvword">// do</span>ne</span>' \
 		"marked stretches sit escaped inside the syntax colours"
 	expect 'mdmarked <span class="hl-kw"># use <span class="hl-str">`a<span class="pvword"> b`</span></span><span class="pvword"> h</span>ere</span>' \

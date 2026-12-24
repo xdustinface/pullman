@@ -92,7 +92,8 @@ async function readCommitFiles(c) {
       body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `the commit could not be read (${res.status})`);
     }
-    entry = { files: (body.files || []).map(f => ({ ...f, rows: f.patch ? parsePatch(f.patch) : null })) };
+    const budget = { left: WORD_DIFF_BUDGET };
+    entry = { files: (body.files || []).map(f => ({ ...f, rows: f.patch ? parsePatch(f.patch, budget) : null })) };
   } catch (err) {
     entry = { error: String(err.message || err) };
   }
