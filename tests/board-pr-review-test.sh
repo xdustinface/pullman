@@ -479,8 +479,6 @@ toast = (text, undo, bad) => toasts.push(`${bad ? "bad: " : ""}${text}`);
 copySelection = (text, name) => copied.push(`${name} ${text}`);
 let confirmed = false;
 askConfirm = async text => { asked.push(text); return confirmed; };
-let picked = null;
-askChoice = async text => { asked.push(text); return picked; };
 const mine = { kind: "comment", author: "me", bot: false, at: 1, id: "C1", url: "https://github.com/mintkite/rocket/pull/412#issuecomment-1",
   digest: "d1", html: "<p>first try</p>", body: "first try", can: ["edit", "delete", "hide"], hidden: null };
 const spam = { kind: "comment", author: "bot", bot: true, at: 2, id: "C2", url: "u2", digest: "d2", html: "<p>buy now</p>", can: ["hide"], hidden: "spam" };
@@ -563,63 +561,6 @@ const last = () => JSON.stringify(posts[posts.length - 1]);
   reviewInput({ target: { dataset: { pvrDraft: "edit:C1" }, value: "dropped" } });
   await click({ textAct: "cancel", id: "C1" });
   console.log("cancelled", timeline().includes("edit:C1"), reviewDraft("edit:C1") === "", posts.length);
-  await open("C1");
-  await pick("edit", "C1");
-  reviewInput({ target: { dataset: { pvrDraft: "edit:C1" }, value: "half an edit" } });
-  // What a reload leaves: the draft, and no editor open.
-  TEXT_EDITING.clear();
-  await open("C1");
-  await pick("edit", "C1");
-  console.log("interrupted", /<textarea[^>]*>half an edit<\/textarea>/.test(timeline()));
-  await click({ textAct: "cancel", id: "C1" });
-  const written = async body => {
-    Object.assign(mine, { body, digest: "d9", html: `<p>${body}</p>` });
-    await refreshConversation("412", null, true);
-  };
-  const editAgain = async () => {
-    TEXT_EDITING.clear();
-    redrawReview("412");
-    await open("C1");
-    await pick("edit", "C1");
-    return `${(/<textarea[^>]*data-pvr-draft="edit:C1"[^>]*>([^<]*)</.exec(timeline()) || [])[1]}, asked ${asked.length}`;
-  };
-  const type = value => reviewInput({ target: { dataset: { pvrDraft: "edit:C1" }, value } });
-  await written("second try");
-  await editAgain();
-  await written("third try");
-  console.log("untouched", await editAgain());
-  type("my words");
-  await written("fourth try");
-  console.log("dismissed", await editAgain(), TEXT_EDITING.size, reviewDraft("edit:C1"), "/", reviewDraft("editbase:C1"));
-  picked = "over";
-  console.log("start over", await editAgain());
-  type("my words");
-  await written("fifth try");
-  picked = "go";
-  console.log("go on", await editAgain());
-  console.log("asked once", await editAgain());
-  await click({ textAct: "cancel", id: "C1" });
-  console.log("base gone", reviewDraft("editbase:C1") === "");
-  await editAgain();
-  type("my words");
-  await written("sixth try");
-  const unsent = posts.length;
-  await click({ textAct: "save", id: "C1" });
-  console.log("not replaced", asked.length, posts.length - unsent, TEXT_EDITING.has("C1"), reviewDraft("edit:C1"), "/", reviewDraft("editbase:C1"));
-  confirmed = true;
-  // A further change while the question is open.
-  const answerNow = askConfirm;
-  askConfirm = async text => {
-    mine.digest = "d10";
-    await refreshConversation("412", null, true);
-    return answerNow(text);
-  };
-  rewritten = { id: "C1", digest: "d9", html: "<p>my words</p>", body: "my words" };
-  await click({ textAct: "save", id: "C1" });
-  askConfirm = answerNow;
-  console.log("replaced", asked.length, posts.length - unsent, last(), TEXT_EDITING.has("C1"));
-  confirmed = false;
-  await written("second try");
 
   const before = posts.length;
   await open("C1");
@@ -696,15 +637,6 @@ JS
     expect "refused bad: GitHub did not edit it: no true" "a refused edit says why and keeps the text"
     expect 'edited ["/api/pr/text",{"pr":"412","id":"C1","act":"edit","digest":"d1","body":"second try"}] false true true' "an edit sends its text, then shows GitHub's and closes the box"
     expect "cancelled false true 4" "Cancel closes the box and forgets the text"
-    expect "interrupted true" "an edit a reload interrupted comes back when Edit is pressed again"
-    expect "untouched third try, asked 0" "an edit nothing was typed in starts from the comment as it is now"
-    expect "dismissed undefined, asked 1 0 my words / third try" "a typed one asks once the comment changed, and backing out keeps the edit unopened"
-    expect "start over fourth try, asked 2" "Start over starts from the comment"
-    expect "go on my words, asked 3" "and Continue my edit keeps the typed text"
-    expect "asked once my words, asked 3" "which is not asked about again"
-    expect "base gone true" "and Cancel forgets what the edit started from"
-    expect "not replaced 4 0 true my words / fifth try" "Update comment asks when the comment changed while its editor was open, and a no keeps the edit"
-    expect 'replaced 5 1 ["/api/pr/text",{"pr":"412","id":"C1","act":"edit","digest":"d9","body":"my words"}] false' "and a yes sends the edit against the text asked about"
     expect "kept Delete this comment? This cannot be undone. true true" "Delete asks first, and a no deletes nothing"
     expect 'deleted ["/api/pr/text",{"pr":"412","id":"C1","act":"delete","digest":"d9"}] false' "a deleted comment goes at once"
     expect "reactions N1:THUMBS_UP:false:2 N1 PR1" "reactions show under a text, an empty description can get one, and a folded comment shows none"

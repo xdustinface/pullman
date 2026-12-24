@@ -246,8 +246,7 @@ function landChip(id, path) {
   Object.assign(c, { state: "landed", path, file: null });
   c.field.drawChip(id);
   // The text has the file's path now, so whatever keeps or reads the text looks again.
-  // `landed` tells this from typing.
-  if (c.field.chip(id)) c.field.dispatchEvent(Object.assign(new Event("input", { bubbles: true }), { landed: true }));
+  if (c.field.chip(id)) c.field.dispatchEvent(new Event("input", { bubbles: true }));
   c.field.filesMoved();
 }
 
@@ -264,8 +263,6 @@ class PromptField extends HTMLElement {
     this.setAttribute("aria-multiline", "true");
     this.placeholder = this.placeholder;
     this.value = this.textContent;
-    // What it was drawn with, as a text box has it.
-    this.defaultValue = this.value;
     this.addEventListener("beforeinput", ev => this.beforeInput(ev));
     this.addEventListener("input", ev => { if (!ev.isComposing) this.settle(ev.inputType); });
     this.addEventListener("compositionstart", () => { this.keepCaret(); this.composing = true; });
@@ -314,25 +311,11 @@ class PromptField extends HTMLElement {
 
   // Starts a new undo history, as a text box does.
   set value(text) {
-    const here = this.selected();
+    const here = this.range();
     this.show(String(text == null ? "" : text));
     this.dropHistory();
-    // At the end, as in a text box. The browser would leave it at the start. A selection elsewhere
-    // stays there, since moving it here would take the focus along.
+    // At the end, as in a text box. The browser would leave it at the start.
     if (here) this.setSelectionRange(this.value.length, this.value.length);
-  }
-
-  /* Puts `text` and a blank line ahead of what is in here, and keeps the files that are not in
-     the text yet. Starts a new undo history. */
-  putAhead(text) {
-    const rest = this.contents(true), here = this.selected();
-    const marked = this.range() && [this.selectionStart, this.selectionEnd];
-    const ahead = rest.trim() ? `${text}\n\n` : text;
-    this.show(rest.trim() ? ahead + rest : text);
-    this.dropHistory();
-    if (!marked) return;
-    const moved = this.rangeOf(...marked.map(at => ahead.length + at));
-    if (here) this.select(moved); else this.caret = moved;
   }
 
   /* Draws `text`, which can hold the marks of `contents(true)`. */
@@ -347,17 +330,12 @@ class PromptField extends HTMLElement {
 
   // -- the caret ----------------------------------------------------------
 
-  /* Whether the page's selection is in here. It can be elsewhere while `caret` is remembered. */
-  selected() {
-    const at = getSelection();
-    return !!at && !!at.rangeCount && this.contains(at.anchorNode);
-  }
-
   /* The caret's range: where it is, or where it last was while the focus is elsewhere. Null
      when it was never in here or its place is gone. */
   range() {
-    if (this.selected()) {
-      this.caret = getSelection().getRangeAt(0).cloneRange();
+    const at = getSelection();
+    if (at && at.rangeCount && this.contains(at.anchorNode)) {
+      this.caret = at.getRangeAt(0).cloneRange();
       // A selection that ends inside a chip takes all of it.
       const chipAt = node => (node.nodeType === 3 ? node.parentNode : node).closest("[data-chip]");
       const from = chipAt(this.caret.startContainer), to = chipAt(this.caret.endContainer);
@@ -700,18 +678,6 @@ customElements.define("prompt-field", PromptField);
 /* Whether `go` has to wait for files on their way into `field`, which can be missing or a plain
    input. It is called once they have landed. */
 const awaitsFiles = (field, go) => !!field && !!field.holdFor && field.holdFor(null, go);
-
-/* Whether `field` has a file on its way or one that did not arrive. Its text leaves such a file
-   out, and writing the field takes the file out. */
-const unfinishedFiles = field => ["sending", "failed"].some(state => !!field?.files?.(state).length);
-
-/* Writes `text` in `field`, followed by those files. */
-function writeFieldText(field, text) {
-  // The spaces keep the text before and after a file apart from its path.
-  const marks = field.chips().map(node => node.dataset.chip)
-    .filter(id => ["sending", "failed"].includes(CHIPS.get(id)?.state)).map(id => `${chipMark(id)} `).join("");
-  field.value = marks && /\S$/.test(text) ? `${text} ${marks}` : text + marks;
-}
 
 /* Runs `draw`, which draws `box` again, and keeps each prompt field in it that has a `data-keep`
    key. One the redraw took out goes back where the same key is drawn, with its text, caret and

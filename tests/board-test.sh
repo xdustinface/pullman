@@ -6673,12 +6673,11 @@ const type = text => { box.value = text; box.dispatchEvent({ type: "input" }); }
 const reload = () => {
   for (const id of ["todo-prompt", "todo-model", "todo-effort", "todo-category"]) el(id).value = "";
   el("compose").hidden = true;
-  COMPOSE_REPO = null; TODO_CMD = ""; TODO_EDITING = null; COMPOSE_SYNCED = COMPOSE_FILE_DRAFT = null;
+  COMPOSE_REPO = null; TODO_CMD = ""; TODO_EDITING = null;
   REPO_READS.clear();
 };
 const sheet = () => el("compose").hidden ? "shut"
   : [COMPOSE_REPO || "-", TODO_CMD, el("todo-model").value || "-", el("todo-category").value || "-", box.value].join(" ");
-const answer = (status, body) => { fetch = async () => ({ ok: status < 400, status, json: async () => body }); };
 (async () => {
   if (HOSTED) await readBoards();
   const read = new Map(REPO_READS);
@@ -6692,57 +6691,18 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   reload();
   await openCompose();
   console.log("reloaded", sheet());
-  const readAgain = readRepo;
-  readRepo = async () => {};
-  reload();
-  await openCompose();
-  console.log("unread", sheet());
-  readRepo = readAgain;
-  const pressNew = document.listeners.keydown.find(fn => String(fn).includes("shortcutIs(\"new\", ev)"));
-  const clickNew = document.listeners.click.find(fn => String(fn).includes("openMention"));
-  const button = { closest: sel => (sel === "[data-todo]" ? { dataset: { todo: "open" } } : null) };
-  for (const [how, open] of [["key", () => pressNew({ key: "n", metaKey: true, target: box, preventDefault() {} })],
-    ["button", () => clickNew({ target: button, stopPropagation() {} })]]) {
-    reload();
-    open();
-    await new Promise(done => setTimeout(done));
-    console.log(`read for the ${how}`, sheet());
-  }
-  let answered = () => {};
-  readRepo = name => new Promise(done => { answered = () => done(readAgain(name)); });
-  reload();
-  const late = openCompose();
-  navigate("");
-  answered();
-  await late;
-  console.log("late", sheet());
-  readRepo = readAgain;
-  await todoAction("close");
-  reload();
-  await openCompose();
-  console.log("closed first", sheet());
-  await todoAction("close");
-  await openCompose();
-  console.log("shut and opened", sheet());
   // As in the real field, writing the text takes out a file still on its way.
   let text = box.value, written = 0;
   Object.defineProperty(box, "value", { configurable: true, get: () => text, set: t => { text = t; written++; } });
   await todoAction("close");
   await openCompose();
-  console.log("file on its way", written, sheet());
+  console.log("shut and opened", written, sheet());
   await todoAction("close");
   text = "half a thought /tmp/a.png";
-  box.dispatchEvent({ type: "input" });
+  await openCompose();
+  console.log("file landed", sheet());
   Object.defineProperty(box, "value", { configurable: true, writable: true, enumerable: true, value: text });
-  console.log("landed", composeDraft().text);
-  await openCompose();
-  console.log("landed and opened", sheet());
-  el("todo-model").value = "retired";
-  el("compose").dispatchEvent({ type: "change" });
-  reload();
-  await openCompose();
-  console.log("unlisted", el("todo-model").value, /value="retired" selected disabled>[^<]* not available</.test(el("todo-model").innerHTML));
-  answer(200, { ok: true, message: "Saved" });
+  fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, message: "Saved" }) });
   await todoAction("add");
   reload();
   await openCompose();
@@ -6754,432 +6714,39 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   await todoAction("close");
   await todoAction("open");
   console.log("after an edit", sheet());
-  fetch = async () => { throw new Error("gone"); };
-  await todoAction("addstart");
-  console.log("unanswered", sheet(), "/", el("toast-text").textContent);
+  let lose;
+  fetch = () => new Promise((done, lost) => { lose = lost; });
+  const refused = todoAction("addstart");
+  LAST_TYPED = -Infinity;
+  const held = isWriting();
+  lose(new Error("gone"));
+  await refused;
+  console.log("unanswered", held, sheet(), "/", el("toast-text").textContent);
   reload();
   await openCompose();
   console.log("given back", sheet());
   reload();
-  returnPrompt({ id: null, repo: null, text: "an older prompt", cmd: "", model: null, effort: null, category: null }, "no");
-  console.log("only stored", sheet(), el("toast-undo").textContent, composeDraft().text);
-  let yes = false, asked = 0;
-  askConfirm = async () => { asked++; return yes; };
+  let yes = false;
+  askConfirm = async () => yes;
+  returnPrompt({ repo: null, text: "an older prompt", cmd: "", model: null, effort: null, category: null }, "no");
   const press = async () => {
     el("toast-undo").click();
     await new Promise(done => setTimeout(done));
-    return [`asked ${asked}`, TODO_EDITING || "-", box.value || "-", composeDraft().text, el("toast").hidden ? "no toast" : "toast"].join(" / ");
+    return `${sheet()}, ${composeDraft().text}, ${el("toast").hidden ? "no offer" : el("toast-undo").textContent}`;
   };
   console.log("declined", await press());
   yes = true;
   console.log("replaced", await press());
-  type("for this repo");
-  await todoAction("cmdadd");
-  await todoAction("close");
-  yes = false;
-  await todoAction("edit", "a");
-  type("a card, changed");
-  returnPrompt({ id: null, repo: null, text: "an older prompt", cmd: "", model: null, effort: null, category: null }, "no");
-  console.log("over an edit", await press());
-  await todoAction("close");
-  returnPrompt({ id: "a", repo: null, text: "a card, rewritten", cmd: "", model: null, effort: null }, "no", true);
-  console.log("back on its card", await press());
-  await todoAction("close");
-  await openCompose();
-  await todoAction("close");
-  await todoAction("edit", "a");
-  el("todo-model").value = "opus";
-  type("a card, rewritten");
-  await todoAction("add");
-  console.log("unanswered edit", TODO_EDITING, sheet());
-  answer(500, { error: "the disk is full" });
-  await todoAction("add");
-  console.log("refused edit", TODO_EDITING, sheet(), "/", el("toast-text").textContent);
-  await todoAction("close");
-  await openCompose();
-  console.log("draft after it", TODO_EDITING, sheet());
   type("");
   reload();
   await openCompose();
   console.log("emptied", `${sheet()}|`);
-  await todoAction("close");
-  await todoAction("edit", "a");
-  type("a card, rewritten");
-  STATE.todos = [];
-  await todoAction("add");
-  console.log("card gone", TODO_EDITING, sheet());
   type("early"); reload();
   STATE = null;
   await todoAction("open");
   STATE = FIXTURE_STATE;
   renderModels();
   console.log("before the first snapshot", sheet());
-  const early = localStorage.getItem(COMPOSE_DRAFT_KEY);
-  const openEarly = async meanwhile => {
-    localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify({ [repoKey("new")]: { ...composeDraft(), repo: "shop" } }));
-    readRepo = name => new Promise(done => { answered = () => done(readAgain(name)); });
-    reload();
-    STATE = null;
-    await todoAction("open");
-    STATE = FIXTURE_STATE;
-    renderModels();
-    if (meanwhile) type(meanwhile);
-    answered();
-    await new Promise(done => setTimeout(done));
-    readRepo = readAgain;
-    return sheet();
-  };
-  console.log("early for another repo", await openEarly());
-  console.log("typed while it was read", await openEarly("typed meanwhile"), "/", el("toast-undo").textContent);
-  yes = true;
-  await press();
-  console.log("offered back", sheet());
-  const typeEarly = async text => {
-    reload();
-    STATE = null;
-    await todoAction("open");
-    type(text);
-  };
-  const firstSnapshot = () => { STATE = FIXTURE_STATE; renderModels(); };
-  localStorage.removeItem(COMPOSE_DRAFT_KEY);
-  await typeEarly("refused early");
-  answer(503, { error: "the board is starting" });
-  await todoAction("add");
-  const storedEarly = localStorage.getItem(COMPOSE_DRAFT_KEY), heldEarly = isWriting();
-  firstSnapshot();
-  console.log("refused before the first snapshot", storedEarly, heldEarly, sheet(), "/", composeDraft()?.text);
-  localStorage.setItem(COMPOSE_DRAFT_KEY, early);
-  hideToast();
-  await typeEarly("typed early");
-  firstSnapshot();
-  const keptTyped = `${box.value} / ${composeDraft().text} / ${el("toast").hidden ? "no offer" : el("toast-undo").textContent}`;
-  await press();
-  console.log("typed before the first snapshot", keptTyped, "/", sheet());
-  await todoAction("close");
-  asked = 0;
-  const exchange = { question: "Could it wait?", answer: "Yes." };
-  await AskPane.prototype.act.call({ quick: false }, "work", exchange);
-  console.log("from Chat", asked, [box.value, composeDraft().text].every(text => text === askWorkPrompt(exchange)), el("toast").hidden);
-  localStorage.setItem(COMPOSE_DRAFT_KEY, early);
-  reload();
-  await openCompose();
-  const storeElsewhere = text => localStorage.setItem(COMPOSE_DRAFT_KEY,
-    JSON.stringify({ ...storedIn(COMPOSE_DRAFT_KEY), [repoKey("new")]: { repo: null, ...composeDraft(), text } }));
-  const sendElsewhere = () => {
-    const drafts = storedIn(COMPOSE_DRAFT_KEY);
-    delete drafts[repoKey("new")];
-    localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify(drafts));
-  };
-  // The browser tells the other tabs of a change.
-  const hear = async () => {
-    windowListeners.storage.forEach(fn => fn({ type: "storage", key: COMPOSE_DRAFT_KEY }));
-    await new Promise(done => setTimeout(done));
-    return box.value || "-";
-  };
-  await todoAction("close");
-  storeElsewhere("newer elsewhere");
-  await openCompose();
-  console.log("another tab", box.value, "/", composeDraft().text);
-  await todoAction("close");
-  storeElsewhere("newest elsewhere");
-  type("newer elsewhere /tmp/b.png");
-  const landed = composeDraft().text;
-  await openCompose();
-  console.log("landed late", landed, "/", box.value, "/", composeDraft().text);
-  let reply, drop;
-  const pending = () => {
-    fetch = () => new Promise((done, lost) => {
-      reply = (status, body) => done({ ok: status < 400, status, json: async () => body });
-      drop = () => lost(new Error("gone"));
-    });
-  };
-  pending();
-  const refused = todoAction("addstart");
-  const sending = isWriting();
-  reply(409, { error: "zmx is not installed" });
-  await refused;
-  const offered = isWriting(), stored = JSON.stringify(composeDraft()), dismissable = !el("toast-dismiss").hidden;
-  el("toast-dismiss").click();
-  console.log("dismissed", dismissable, el("toast").hidden, JSON.stringify(composeDraft()) === stored, isWriting());
-  offerPrompt({ id: null, repo: null, text: "offered again", cmd: "", model: null, effort: null, category: null }, "no");
-  toast("something else");
-  console.log("reload held", sending, offered, isWriting(), el("toast-dismiss").hidden);
-  for (const file of ["", " /tmp/c.png"]) {
-    await todoAction("open");
-    type("sent elsewhere");
-    await todoAction("close");
-    sendElsewhere();
-    if (file) type(`sent elsewhere${file}`);
-    await openCompose();
-    console.log(`removed elsewhere${file}`, box.value || "-", composeDraft());
-  }
-  for (const [how, end] of [["refused", () => reply(500, { error: "the disk is full" })], ["unanswered", () => drop()]]) {
-    type("sent before leaving");
-    pending();
-    const leaving = todoAction("add");
-    navigate("");
-    end();
-    await leaving;
-    console.log(`${how} after leaving`, sheet(), el("toast-undo").textContent, composeDraft());
-    el("toast-dismiss").click();
-    await openCompose();
-  }
-  // In a box that holds only a file on its way, the text is the space after it.
-  if (HOSTED) { await readRepo("shop"); await todoAction("repo", "shop"); }
-  await todoAction("cmdset", "review");
-  el("todo-model").value = "opus";
-  el("todo-category").value = "c1";
-  box.files = state => (state === "sending" ? [{}] : []);
-  type(" ");
-  await todoAction("close");
-  const storedAlone = composeDraft();
-  await openCompose();
-  const whileSending = JSON.stringify(sheet());
-  CHIPS.set("900", { state: "sending" });
-  box.chips = () => [{ dataset: { chip: "900" } }];
-  await todoAction("cmdset", "review");
-  console.log("command beside a file", box.value.includes("900"));
-  CHIPS.delete("900");
-  delete box.chips;
-  type(" ");
-  await todoAction("close");
-  yes = false;
-  asked = 0;
-  returnPrompt({ id: null, repo: null, text: "an older prompt", cmd: "", model: null, effort: null, category: null }, "no");
-  const leftShut = el("compose").hidden;
-  el("toast-undo").click();
-  await new Promise(done => setTimeout(done));
-  console.log("refused over a file", leftShut, asked, JSON.stringify(box.value));
-  el("toast-dismiss").click();
-  delete box.files;
-  type("/tmp/d.png ");
-  const landedAlone = composeDraft()?.text;
-  await openCompose();
-  const reopened = sheet();
-  reload();
-  await openCompose();
-  console.log("only a file", storedAlone, whileSending, "/", landedAlone, "/", reopened, "/", sheet());
-  if (HOSTED) await todoAction("repo", "rocket");
-  type("sent here");
-  storeElsewhere("unsent elsewhere");
-  answer(200, { ok: true, message: "Saved" });
-  await todoAction("add");
-  const unsent = composeDraft().text;
-  await openCompose();
-  console.log("sent here", unsent, "/", box.value);
-  storeElsewhere("open elsewhere");
-  const heard = await hear();
-  storeElsewhere("later elsewhere");
-  box.files = () => [{}];
-  const uploading = await hear();
-  delete box.files;
-  console.log("open sheet", heard, "/", uploading, "/", await hear());
-  el("toast-dismiss").click();
-  const failed = state => (state === "failed" ? [{}] : []);
-  box.files = failed;
-  type("beside a file");
-  storeElsewhere("over a file");
-  const besideOpen = `${await hear()} / ${el("toast-undo").textContent}`;
-  el("toast-dismiss").click();
-  await todoAction("close");
-  await openCompose();
-  console.log("failed file", besideOpen, "/", box.value, "/", el("toast-undo").textContent, "/", composeDraft().text);
-  delete box.files;
-  yes = true;
-  el("toast-undo").click();
-  await new Promise(done => setTimeout(done));
-  console.log("opened over it", box.value, "/", composeDraft().text, el("toast").hidden);
-  box.files = failed;
-  type("sent beside a file");
-  sendElsewhere();
-  await todoAction("close");
-  await openCompose();
-  console.log("failed file and sent elsewhere", box.value, composeDraft());
-  delete box.files;
-  type("");
-  box.files = failed;
-  type(" ");
-  await todoAction("close");
-  storeElsewhere("over a lone file");
-  delete box.files;
-  type("/tmp/e.png ");
-  const keptElsewhere = composeDraft().text;
-  await openCompose();
-  console.log("lone file landed", keptElsewhere, "/", box.value, "/", el("toast-undo").textContent, "/", composeDraft().text);
-  el("toast-dismiss").click();
-  box.files = failed;
-  type("text beside a file");
-  await todoAction("close");
-  storeElsewhere("over text and a file");
-  delete box.files;
-  type("text beside a file /tmp/e.png");
-  const textHeld = isWriting();
-  await openCompose();
-  console.log("file landed in text", textHeld, "/", box.value, "/", el("toast-undo").textContent, "/", composeDraft().text);
-  el("toast-dismiss").click();
-  for (const how of ["open", "shut"]) {
-    await openCompose();
-    box.files = failed;
-    type("text beside a file");
-    await todoAction("close");
-    storeElsewhere("over text and a file");
-    delete box.files;
-    type("text beside a file /tmp/e.png");
-    await openCompose();
-    // The open sheet offers the newer prompt again. The shut one leaves the first offer.
-    if (how === "shut") await todoAction("close");
-    else el("toast-dismiss").click();
-    storeElsewhere(`newest over the ${how} sheet`);
-    await hear();
-    const offeredNewest = !el("toast").hidden;
-    await press();
-    console.log(`newer prompt offered ${how}`, offeredNewest, box.value, "/", composeDraft().text);
-  }
-  box.files = state => (state === "sending" ? [{}] : []);
-  type("text in an open sheet");
-  storeElsewhere("stored while it was sent");
-  delete box.files;
-  box.value = "text in an open sheet /tmp/e.png";
-  box.dispatchEvent({ type: "input", landed: true });
-  const openOffer = el("toast").hidden ? "no offer" : el("toast-undo").textContent;
-  el("toast-dismiss").click();
-  console.log("file landed in an open sheet", composeDraft().text, "/", box.value, "/", openOffer, "/", isWriting());
-  const landedHolds = [];
-  for (const end of [() => type("/tmp/e.png and more"), () => todoAction("add"), () => type("")]) {
-    await openCompose();
-    type("");
-    box.files = failed;
-    type(" ");
-    await todoAction("close");
-    storeElsewhere("over a lone file");
-    delete box.files;
-    type("/tmp/e.png ");
-    el("toast-dismiss").click();
-    landedHolds.push(isWriting());
-    await openCompose();
-    el("toast-dismiss").click();
-    await end();
-    await todoAction("close");
-    landedHolds.push(isWriting());
-  }
-  console.log("reload held for a landed file", landedHolds.join(" "));
-  await openCompose();
-  if (HOSTED) {
-    await readRepo("shop");
-    await todoAction("repo", "shop");
-    await todoAction("cmdset", "review");
-    el("todo-model").value = "opus";
-    el("todo-category").value = "c1";
-    box.files = failed;
-    type("for the shop");
-    await todoAction("close");
-    REPO_READS.delete("shop");
-    await todoAction("open");
-    const fallback = sheet();
-    await todoAction("close");
-    await readRepo("shop");
-    await openCompose();
-    console.log("file for an unread repo", fallback, "/", sheet(), "/", composeDraft().repo);
-    delete box.files;
-    type("");
-    await todoAction("repo", "rocket");
-  }
-  type("later elsewhere");
-  if (HOSTED) { await readRepo("shop"); await todoAction("repo", "shop"); }
-  el("todo-model").value = "opus";
-  el("todo-category").value = "c1";
-  await todoAction("cmdclear");
-  const picks = sheet();
-  sendElsewhere();
-  console.log("open and sent elsewhere", picks, "/", await hear(), composeDraft(), `${sheet()}|`);
-  storeElsewhere("kept elsewhere");
-  el("compose").dispatchEvent({ type: "change" });
-  console.log("picked in an empty sheet", composeDraft().text);
-  REPO_READS.delete("shop");
-  localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify({ [repoKey("new")]: { ...composeDraft(), repo: "shop" } }));
-  await hear();
-  console.log("open for another repo", COMPOSE_REPO, box.value);
-  if (HOSTED) await todoAction("repo", "rocket");
-  type(" ");
-  storeElsewhere("over a space");
-  const overSpace = await hear();
-  type(" ");
-  await todoAction("close");
-  storeElsewhere("over a space, shut");
-  await openCompose();
-  console.log("only a space", overSpace, "/", box.value);
-  type("newer here");
-  storeElsewhere("older elsewhere");
-  box.value = "newest here";
-  console.log("both changed", await hear());
-  type("a saved card");
-  await todoAction("close");
-  STATE.todos = [{ id: "a", plain: false, prompt: "a saved card" }];
-  await todoAction("edit", "a");
-  storeElsewhere("a new prompt elsewhere");
-  console.log("heard over an edit", TODO_EDITING, await hear());
-  await todoAction("close");
-  STATE.todos = [{ id: "a", plain: false, prompt: "a saved card" }, { id: "b", plain: false, prompt: "another card" }];
-  await openCompose();
-  box.files = failed;
-  type("beside a lost file");
-  await todoAction("close");
-  asked = 0;
-  yes = false;
-  await todoAction("edit", "a");
-  const declined = `${asked} ${TODO_EDITING} ${box.value}`;
-  yes = true;
-  await todoAction("edit", "a");
-  const accepted = `${asked} ${TODO_EDITING} ${box.value}`;
-  delete box.files;
-  await todoAction("close");
-  await todoAction("edit", "b");
-  console.log("edit over a file", declined, "/", accepted, "/", asked, TODO_EDITING);
-  await todoAction("close");
-  el("toast-dismiss").click();
-  await openCompose();
-  type("stored as it was typed");
-  await todoAction("close");
-  const storedHolds = isWriting(), store = localStorage.setItem;
-  await openCompose();
-  localStorage.setItem = () => { throw new Error("the storage is full"); };
-  type("only in the box");
-  await todoAction("close");
-  localStorage.setItem = store;
-  const unstoredHolds = isWriting();
-  asked = 0;
-  yes = false;
-  await todoAction("edit", "a");
-  console.log("prompt not stored", storedHolds, unstoredHolds, asked, TODO_EDITING, box.value);
-  returnPrompt({ id: "a", repo: null, text: "a card, rewritten", cmd: "", model: null, effort: null }, "no");
-  const cardShut = el("compose").hidden;
-  el("toast-undo").click();
-  await new Promise(done => setTimeout(done));
-  console.log("edit given back over it", cardShut, asked, TODO_EDITING, box.value);
-  el("toast-dismiss").click();
-  yes = true;
-  await openCompose();
-  type("");
-  box.files = failed;
-  type(" ");
-  await todoAction("close");
-  storeElsewhere("over a lone file");
-  delete box.files;
-  type("/tmp/f.png ");
-  asked = 0;
-  returnPrompt({ id: "a", repo: null, text: "a card, rewritten", cmd: "", model: null, effort: null }, "no");
-  const editShut = el("compose").hidden;
-  el("toast-undo").click();
-  await new Promise(done => setTimeout(done));
-  console.log("edit given back over a file", editShut, asked, TODO_EDITING, box.value);
-  await todoAction("close");
-  pending();
-  const starting = todoAction("start", "b");
-  await todoAction("edit", "a");
-  type("an edit in progress");
-  reply(200, { ok: true, session: "rocket-work-b", message: "started" });
-  await starting;
-  console.log("started meanwhile", TODO_EDITING, el("compose").hidden ? "shut" : box.value, "/", el("toast-undo").textContent);
   const openAt = async root => {
     reload();
     STATE = { ...FIXTURE_STATE, project: { ...FIXTURE_STATE.project, repo: null, root } };
@@ -7188,79 +6755,22 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   };
   await openAt("/one");
   type("for one");
-  const other = await openAt("/two");
-  type("for two");
-  console.log("no repo", other, "/", await openAt("/one"), "/", await openAt("/two"));
+  console.log("no repo", await openAt("/two"), await openAt("/one"));
 })();
 '
 OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "reloaded shop /review opus c1 half a thought" "a reload brings the prompt back with its repo, command, model and category"
-expect_bar "unread - /pr - - half a thought" "while its repo cannot be read the prompt opens on this one"
-expect_bar "read for the key shop /review opus c1 half a thought" "and the draft still names its own repo and picks, for the New task key once the repo is read"
-expect_bar "read for the button shop /review opus c1 half a thought" "and for the button"
-expect_bar "late shut" "a slow read does not open the prompt over what the reader opened meanwhile"
-expect_bar "closed first shop /review opus c1 half a thought" "and so it does once the sheet was closed on it"
-expect_bar "shut and opened shop /review opus c1 half a thought" "and without a reload"
-expect_bar "file on its way 0 shop /review opus c1 half a thought" "nor does opening it again write the box, which would stop a file on its way"
-expect_bar "landed half a thought /tmp/a.png" "a file that lands while the sheet is closed joins the draft"
-expect_bar "landed and opened shop /review opus c1 half a thought /tmp/a.png" "which keeps its repo, command, model and category"
-expect_bar "unlisted retired true" "a model the board no longer lists stays picked, shown as not available"
+expect_bar "shut and opened 0 shop /review opus c1 half a thought" "and so does opening the sheet again, which leaves a file on its way in the box"
+expect_bar "file landed shop /review opus c1 half a thought /tmp/a.png" "and keeps one that landed while it was shut"
 expect_bar "sent - /pr - - |" "a prompt that was sent does not come back"
 expect_bar "after an edit - /pr - - for this repo" "editing a card in between neither replaces the prompt nor leaves the card's text"
-expect_bar "unanswered - /pr - - for this repo / the board did not answer" "a prompt this repo's board did not take is given back"
-expect_bar "given back - /pr - - for this repo" "and the prompt given back outlives a reload too"
-expect_bar "only stored shut Open the prompt for this repo" "a prompt that only the draft holds is not replaced unasked"
-expect_bar "declined asked 1 / - / - / for this repo / toast" "opening the older one asks first, and a no leaves the newer prompt and offers it again"
-expect_bar "replaced asked 2 / - / an older prompt / an older prompt / no toast" "and a yes replaces the newer prompt"
-expect_bar "over an edit asked 3 / a / a card, changed / for this repo / toast" "unsaved changes to a card are asked about too"
-expect_bar "back on its card asked 3 / a / a card, rewritten / for this repo / no toast" "an edit opens on its own card unasked, since the draft stays"
-expect_bar "unanswered edit a - /pr opus - a card, rewritten" "a card's new text the board did not answer for opens on that card again"
-expect_bar "refused edit a - /pr opus - a card, rewritten / the disk is full" "and so does one it refused"
-expect_bar "draft after it null - /pr - - for this repo" "which leaves the new prompt's draft alone"
-expect_bar "card gone null - /pr - - a card, rewritten" "a card gone meanwhile gives its text back as a new prompt"
+expect_bar "unanswered true - /pr - - for this repo / the board did not answer" "a prompt being sent holds the reload, and is given back when this repo's board does not take it"
+expect_bar "given back - /pr - - for this repo" "and then outlives a reload too"
+expect_bar "declined shut, for this repo, Open the prompt" "a refused prompt replaces a newer draft only after a yes, and is offered again after a no"
+expect_bar "replaced -  - - an older prompt, an older prompt, no offer" "and becomes the draft after a yes"
 expect_bar "emptied - /pr - - |" "an emptied prompt leaves no draft"
 expect_bar "before the first snapshot - /pr - - early" "a sheet opened before the first snapshot gets its draft with it"
-expect_bar "refused before the first snapshot null true - /pr - - refused early / refused early" "a prompt refused before it is stored once the project is known, and holds the reload until then"
-expect_bar "typed before the first snapshot typed early / typed early / Open the prompt / - /pr - - early" "text typed before it stays, and the draft it replaces is offered back"
-expect_bar "from Chat 1 true true" "an answer turned into a task asks before it replaces the draft, and does not offer it again"
-expect_bar "early for another repo shop /pr - - early" "and a draft for another repo waits until that repo is read"
-expect_bar "typed while it was read - /pr - - typed meanwhile / Open the prompt" "text typed meanwhile stays, and the draft it replaces is offered back"
-expect_bar "offered back shop /pr - - early" "for the repo it was written for"
-expect_bar "another tab newer elsewhere / newer elsewhere" "a newer draft from another tab replaces the text left in the closed sheet"
-expect_bar "landed late newest elsewhere / newest elsewhere / newest elsewhere" "and a file landing in that text does not replace the draft"
-expect_bar "reload held true true false true" "a reload waits while a prompt is being sent and while its toast offers it back"
-expect_bar "dismissed true true true false" "dismissing that offer leaves the draft alone and lets the page reload"
-expect_bar "removed elsewhere - null" "a prompt another tab sent or emptied does not come back from the closed sheet"
-expect_bar "removed elsewhere /tmp/c.png - null" "nor when a file lands in it afterwards"
-expect_bar "refused after leaving shut Open the prompt null" "a prompt refused after the reader opened something else is offered, not opened over it"
-expect_bar "unanswered after leaving shut Open the prompt null" "and so is one the board did not answer"
-expect_bar 'refused over a file true 1 " "' "a prompt given back asks before it replaces a sheet that holds only a file"
-expect_bar "command beside a file true" "picking a command keeps a file on its way in New task"
-expect_bar 'only a file null "shop /review opus c1  " / /tmp/d.png  / shop /review opus c1 /tmp/d.png  / shop /review opus c1 /tmp/d.png ' "a sheet that holds only a file keeps it and its picks when shut, and a file landing then outlives a reload with them"
-expect_bar "sent here unsent elsewhere / unsent elsewhere" "sending a prompt leaves the draft another tab stored meanwhile, and the next open shows it"
-expect_bar "open sheet open elsewhere / open elsewhere / later elsewhere" "an open sheet shows the draft another tab stores, but not while a file is on its way into it"
-expect_bar "failed file beside a file / Open the prompt / beside a file / Open the prompt / over a file" "a file that did not arrive stays in the sheet, open or reopened, and the other tab's draft stays stored and is offered"
-expect_bar "failed file and sent elsewhere sent beside a file null" "a prompt another tab sent is not stored again by reopening the sheet that still holds its file"
-expect_bar "opened over it over a file / over a file true" "which opens when asked for"
-expect_bar "lone file landed over a lone file / /tmp/e.png  / Open the prompt / over a lone file" "a file landing alone in the shut sheet stays beside a draft another tab stored, also once reopened"
-expect_bar "file landed in text true / text beside a file /tmp/e.png / Open the prompt / over text and a file" "and so does one landing in a prompt whose draft another tab replaced"
-expect_bar "newer prompt offered open true newest over the open sheet / newest over the open sheet" "the open sheet offers what the other tab writes after that, and the press opens the newest text"
-expect_bar "newer prompt offered shut true newest over the shut sheet / newest over the shut sheet" "also when the sheet was shut before the press"
-expect_bar "file landed in an open sheet stored while it was sent / text in an open sheet /tmp/e.png / Open the prompt / true" "and one landing in an open sheet, which offers that draft and holds the reload"
-expect_bar "reload held for a landed file true false true false true false" "and holds the reload until its prompt is stored, sent or emptied"
-expect_bar "file for an unread repo - /pr - - for the shop / shop /review opus c1 for the shop / shop" "a prompt with a file keeps its repo and picks when it is reopened while that repo cannot be read"
-expect_bar "open and sent elsewhere shop  opus c1 later elsewhere / - null - /pr - - |" "and empties when the other tab sends it, with its repo, command, model and category"
-expect_bar "picked in an empty sheet kept elsewhere" "a pick in an empty sheet leaves the draft another tab stored"
-expect_bar "open for another repo shop kept elsewhere" "a draft for another repo is shown once that repo is read"
-expect_bar "only a space over a space / over a space, shut" "a sheet holding only whitespace shows another tab's draft, open or reopened"
-expect_bar "both changed newest here" "text not stored yet is not replaced by another tab's draft"
-expect_bar "heard over an edit a a saved card" "nor is a card being edited"
-expect_bar "edit over a file 1 null beside a lost file / 2 a a saved card / 2 b" "editing a card asks before it drops a file the shut sheet still holds, and only then"
-expect_bar "prompt not stored false true 1 null only in the box" "a prompt that could not be stored holds the reload in the shut sheet, and editing a card asks before it drops it"
-expect_bar "edit given back over it true 2 null only in the box" "and so does an edit given back"
-expect_bar "edit given back over a file true 1 a a card, rewritten" "an edit given back over such a file asks once"
-expect_bar "started meanwhile a an edit in progress / Open it" "a session that finishes starting is offered, not opened over a card being edited"
-expect_bar "no repo - / for one / for two" "boards without a GitHub repo each keep their own draft"
+expect_bar "no repo - for one" "boards without a GitHub repo each keep their own draft"
 OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "reloaded - /review opus c1 half a thought" "a board on its own keeps the draft too"
 
@@ -7274,44 +6784,31 @@ refreshWorkflow = () => {};
 STATE = null;
 SPLASH_HELD = Promise.resolve();
 fetchWithin = async () => answer;
-let version = "one", unchanged = false, answer, coordinator = null;
+let version = "one", unchanged = false, answer;
 const ask = async () => {
-  answer = { status: unchanged ? 304 : 200, ok: !unchanged, headers: { get: () => null }, json: async () => ({ page_version: version, coordinator }) };
+  answer = { status: unchanged ? 304 : 200, ok: !unchanged, headers: { get: () => null }, json: async () => ({ page_version: version }) };
   await poll();
   return reloads;
 };
-let boxes = [], looked = "", tabBoxes = [];
-document.querySelectorAll = wanted => {
-  if (wanted.includes("[data-upedit]")) {
-    return tabBoxes.filter(box => wanted.includes(`#${box.pane} ${box.as}`)
-      || (wanted.includes(`#${box.pane}:not([hidden]) ${box.as}`) && !el(box.pane).hidden));
-  }
-  if (!wanted.includes("prompt-field")) return [];
-  looked = wanted;
-  return boxes;
-};
-const field = (value, { shown = true, drafts = false, chip = null } = {}) => ({ value, querySelector: () => chip, getClientRects: () => (shown ? [1] : []),
+let boxes = [];
+document.querySelectorAll = wanted => (wanted === WRITING_BOXES ? boxes : []);
+const field = (value, { shown = true, drafts = false } = {}) => ({ value, getClientRects: () => (shown ? [1] : []),
   matches: () => drafts, closest: () => null });
+const press = inside => document.listeners.keydown.filter(fn => String(fn).includes("LAST_TYPED"))
+  .forEach(fn => fn({ type: "keydown", target: { closest: () => (inside ? {} : null) } }));
 (async () => {
   console.log("first", await ask());
   version = "two";
   boxes = [field("half a thought")];
   console.log("written", await ask());
-  console.log("answers", ["input[data-agown]", "input[data-coown]", "#acct-code"].every(box => looked.split(", ").includes(box)));
-  boxes = [field("", { chip: {} })];
-  console.log("failed file", await ask());
   boxes = [];
-  const typed = document.listeners.input || [];
-  typed.forEach(fn => fn({ type: "input", target: field("") }));
-  console.log("heard", typed.length > 0 && LAST_TYPED > 0);
+  document.listeners.input.forEach(fn => fn({ type: "input", target: field("") }));
   console.log("typing", await ask());
   LAST_TYPED = -Infinity;
-  const keydown = inside => document.listeners.keydown.filter(fn => String(fn).includes("LAST_TYPED"))
-    .forEach(fn => fn({ type: "keydown", target: { closest: sel => (inside && sel === ".xterm" ? {} : null) } }));
-  keydown(false);
-  console.log("other key", LAST_TYPED);
-  keydown(true);
-  console.log("terminal key", LAST_TYPED > 0, await ask());
+  press(false);
+  const elsewhere = LAST_TYPED;
+  press(true);
+  console.log("terminal", elsewhere, await ask());
   LAST_TYPED = -Infinity;
   CHIPS.set("1", { state: "sending" });
   console.log("uploading", await ask());
@@ -7319,148 +6816,9 @@ const field = (value, { shown = true, drafts = false, chip = null } = {}) => ({ 
   document.querySelector = wanted => (wanted === "[data-attaching]" ? {} : null);
   console.log("attaching", await ask());
   document.querySelector = () => null;
-  let land;
-  const slow = () => new Promise(done => { land = done; });
-  const closing = issueEach([11, 14], "Closing", slow);
-  land();
-  const second = await ask();
-  land();
-  console.log("issues", second, (await closing).done.length, isWriting());
-  prAction = slow;
-  agentRender = () => {};
-  const starting = restStart({ rest: { action: "resume", picks: {} }, events: [] }, "a first message");
-  const held = await ask();
-  land(true);
-  await starting;
-  console.log("first message", held, isWriting());
-  const sendHolds = {};
-  const holdsWhile = async (name, sent, reply) => {
-    const during = isWriting();
-    land(reply);
-    await sent;
-    sendHolds[name] = [during, isWriting()].join(" ");
-  };
-  askRequest = slow;
-  const pane = QUICK_ASK = Object.assign(Object.create(AskPane.prototype), { quick: true, key: "chat", update() {}, select: { value: "" },
-    sendButton: {}, field: { value: "why?", holdFor: () => false, querySelectorAll: () => [] } });
-  const asking = pane.send();
-  QUICK_ASK = null;
-  await holdsWhile("chat", asking, { session: "chat", questions: [] });
-  const ask200 = fetchWithin, taken = { ok: true, status: 200, json: async () => ({ ok: true }) };
-  fetchWithin = slow;
-  drawIssueSay = rereadIssue = () => {};
-  keepReviewDraft("review:412", "looks good");
-  await holdsWhile("review", submitReview("412"), taken);
-  keepReviewDraft("new:412", "same here");
-  await holdsWhile("issue comment", postIssueComment(412), taken);
-  const home = { texts: "", name: {}, data: () => ({ timeline: [{ id: "c1", body: "before" }] }), draw() {}, done() {} };
-  await holdsWhile("edit", changeText(home, "c1", "edit", { body: "after" }), taken);
-  fetchWithin = ask200;
-  backlogPost = slow;
-  upnextSubject = () => "412";
-  el("agv-in").value = "then the docs";
-  await holdsWhile("up next", upnextLater({}), true);
-  console.log("sends", JSON.stringify(sendHolds));
-  const request = { type: "approval.request", request: "r1", kind: "question", questions: [{ id: "q1" }, { id: "q2" }] };
-  AGENT_VIEW = { m: agentFold([request]), asks: { r1: { tab: 1, pick: {}, own: { q1: "my own words" } } } };
-  console.log("agent tab", await ask());
-  // Answered, so its text no longer counts.
-  AGENT_VIEW.m = agentFold([request, { type: "approval.resolved", request: "r1", decision: "accept" }]);
-  const need = { pr: 412, question: "Merge it?" };
-  coordinator = { report: { needs_you: [need, { pr: 413, question: "And this?" }] } };
-  COORD_OWN.set(coordKey(need), "after the release");
-  console.log("coordinator tab", await ask());
-  // Answered in another tab, so the text left here no longer counts.
-  need.answered = "Yes";
-  PRVIEW = PRVIEW_BUILT = "work:coordinator";
-  el("start-cmd").hidden = true;
-  el("cv-msg").value = "after the release";
-  console.log("hidden message", await ask());
-  el("cv-msg").value = "";
-  el("start-text").value = "start with the tests";
-  console.log("hidden start card", await ask());
-  el("start-text").value = "";
-  for (const [pane, as] of [["pv-backlog", "prompt-field"], ["agv-upnext", "[data-upedit]"]]) {
-    tabBoxes = [{ pane, as, value: "run the tests", defaultValue: "run the tests" }];
-    const unchanged = isWriting();
-    tabBoxes[0].value = "run the tests twice";
-    const held = await ask();
-    el(pane).hidden = true;
-    console.log(`hidden ${pane}`, held, unchanged, isWriting());
-    el(pane).hidden = false;
-  }
-  const files = state => (state === "failed" ? [{}] : []);
-  const lost = {};
-  tabBoxes = [{ pane: "pv-backlog", as: "prompt-field", value: "", defaultValue: "", files }];
-  lost.tab = isWriting();
-  tabBoxes = [];
-  for (const id of ["todo-prompt", "agv-in", "cv-msg"]) {
-    el(id).files = files;
-    lost[id] = isWriting();
-    delete el(id).files;
-  }
-  ASK_TAB = { field: { files } };
-  lost.chat = isWriting();
-  ASK_TAB = null;
-  QUICK_ASK = { field: { files } };
-  lost["quick chat"] = isWriting();
-  QUICK_ASK = null;
-  const answerBox = dataset => [Object.assign(field("", { shown: false }), { files, dataset })];
-  boxes = answerBox({ coown: "1", keep: coordKey(coordinator.report.needs_you[1]) });
-  lost.coordinator = isWriting();
-  boxes = answerBox({ coown: "0", keep: coordKey(need) });
-  lost.answered = isWriting();
-  boxes = answerBox({ agown: "r1", keep: "r1:0" });
-  lost["agent answered"] = isWriting();
-  AGENT_VIEW.asks = {};
-  AGENT_VIEW.m = agentFold([request]);
-  lost.agent = isWriting();
-  boxes = [];
-  console.log("hidden failed file", JSON.stringify(lost), isWriting());
   ASK_DRAFTS.set("chat", { text: "an unsent question", model: "" });
-  const unsentChat = isWriting();
+  console.log("chat", await ask());
   ASK_DRAFTS.set("chat", { text: "", model: "opus" });
-  console.log("unsent in Chat", unsentChat, isWriting());
-  ASK_DRAFTS.delete("chat");
-  AGENT_VIEW.session = "rocket-pr-412";
-  const keepComposer = text => agentSaveDraft(AGENT_VIEW.session, text);
-  const keepReview = text => localStorage.setItem(REVIEW_DRAFT_KEY, JSON.stringify(text ? { [repoKey("new:412")]: text } : {}));
-  const typeReview = (text, key = "new:412") => reviewInput({ target: { dataset: { pvrDraft: key }, value: text } });
-  for (const [name, store, show] of [["composer", keepComposer, text => { el("agv-in").value = text; }], ["review", keepReview, typeReview]]) {
-    show("line one\nline two");
-    const holds = ["line one\r\nline two", "replaced elsewhere", ""].map(text => { store(text); return isWriting(); });
-    show("");
-    console.log(`draft in ${name}`, holds.join(" "), isWriting());
-  }
-  // Nothing draws a review box here, as after its view was closed.
-  typeReview("in a closed view");
-  const storedReview = isWriting();
-  keepReview("");
-  const lostReview = isWriting();
-  typeReview("");
-  keepReviewDraft("new:412", "typed before this page");
-  keepReview("");
-  console.log("closed review box", storedReview, lostReview, isWriting());
-  const lineBox = { number: "412", head: "", path: "a.py", line: 3, side: "RIGHT" };
-  typeReview("why this line?", lineBoxKey(lineBox));
-  const lineHolds = [lineBox, null].map(box => { REVIEW_BOX = box; return isWriting(); });
-  REVIEW_BOX = lineBox;
-  typeReview("", lineBoxKey(lineBox));
-  console.log("line box", lineHolds.join(" "), isWriting());
-  REVIEW_BOX = null;
-  keepComposer("typed before");
-  el("agv-in").value = "an older message";
-  AGENT_VIEW.recall = { draft: "typed before", at: 0 };
-  const recalled = isWriting();
-  keepComposer("");
-  console.log("recalled message", recalled, isWriting());
-  el("agv-in").value = "";
-  el("start-text").value = "start with the tests";
-  // A closed view leaves its markup in the page.
-  el("cv-msg").value = "after the release";
-  PRVIEW = PRVIEW_BUILT = AGENT_VIEW = null;
-  el("cv-msg").files = el("agv-in").files = files;
-  tabBoxes = [{ pane: "pv-backlog", as: "prompt-field", value: "", defaultValue: "", files }];
   boxes = [field(""), field("shut", { shown: false }), field("kept", { drafts: true })];
   unchanged = true;
   console.log("done", await ask(), await ask());
@@ -7469,31 +6827,11 @@ JS
 )
 expect_bar "first 0" "the first snapshot reloads nothing"
 expect_bar "written 0" "a page with text in an open form does not reload under it"
-expect_bar "failed file 0" "nor under a file that did not arrive"
-expect_bar "answers true" "which counts an own answer to an agent or the coordinator, and a sign-in code"
-expect_bar "heard true" "typing anywhere on the page is noticed"
 expect_bar "typing 0" "nor one typed in a moment ago"
-expect_bar "other key -Infinity" "a key outside a terminal is not typing by itself"
-expect_bar "terminal key true 0" "nor one with a key just pressed in a terminal"
+expect_bar "terminal -Infinity 0" "nor one with a key just pressed in a terminal"
 expect_bar "uploading 0" "nor one with a file on its way"
-expect_bar "attaching 0" "nor one with a file on its way into a terminal or a plain text box"
-expect_bar "issues 0 2 false" "nor one still sending changes to several issues"
-expect_bar "first message 0 false" "nor one sending the first message of a session"
-expect_bar 'sends {"chat":"true false","review":"true false","issue comment":"true false","edit":"true false","up next":"true false"}' \
-    "nor one sending a question whose Chat popup was closed, a review, a comment, an edit or an Up next prompt"
-expect_bar "agent tab 0" "nor one with an own answer to an agent on a question tab that is not open"
-expect_bar "coordinator tab 0" "nor one with such an answer to the coordinator"
-expect_bar "hidden message 0" "nor one with a message to the coordinator behind its terminal"
-expect_bar "hidden start card 0" "nor one with a first message on a start card behind another tab"
-expect_bar "hidden pv-backlog 0 false true" "nor one with a backlog prompt behind another tab or in a closed drawer, unless it is unchanged"
-expect_bar "hidden agv-upnext 0 false false" "nor one with an edited Up next prompt behind another tab, unless nothing is up next"
-expect_bar 'hidden failed file {"tab":true,"todo-prompt":true,"agv-in":true,"cv-msg":true,"chat":true,"quick chat":true,"coordinator":true,"answered":false,"agent answered":false,"agent":true} false' "nor one with a file that did not arrive in a box out of sight or in the agent composer, unless its question is answered"
-expect_bar "unsent in Chat true false" "nor one with an unsent Chat question, while a model picked for an empty box does not hold it"
-expect_bar "draft in composer false true true false" "nor one with a message to an agent whose stored draft another tab replaced or removed"
-expect_bar "draft in review false true true false" "nor one with such a review comment"
-expect_bar "closed review box false true false" "also once its view is closed, but not with one that is stored or was not typed in this page"
-expect_bar "line box true false false" "a comment open on a line holds the reload although it is stored, until it is closed or empty"
-expect_bar "recalled message false true" "a recalled message holds no reload, only the draft behind it once that is not stored"
+expect_bar "attaching 0" "nor one with a file on its way into a terminal"
+expect_bar "chat 0" "nor one with an unsent Chat question, on screen or not"
 expect_bar "done 1 1" "it reloads once when the writing is done, even if the board has nothing new to say"
 
 section "the repo tabs stay above every view, in an order of the reader's own"

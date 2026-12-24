@@ -154,76 +154,20 @@ document.addEventListener("input", () => { LAST_TYPED = performance.now(); }, tr
 document.addEventListener("keydown", ev => {
   if (ev.target?.closest?.(".xterm")) LAST_TYPED = performance.now();
 }, true);
-// These boxes bring their text back after a reload from storage, so `holdsUnstoredDraft` compares
-// them with it. An open line box does not come back, so it holds the reload while it has text.
+// These boxes bring their text back after a reload by themselves.
 const DRAFT_BOXES = "#agv-in, [data-pvr-draft]";
 // A configuration field starts with its saved value, so `filesDrafted` tells whether it was edited.
-const WRITING_BOXES = "textarea:not([data-file-key]), prompt-field, input.askinput, input[data-agown], input[data-coown], #acct-code";
-// Prompt boxes that come back with their tab or drawer. A closed Up next has none left.
-const TAB_BOXES = "#pv-backlog prompt-field, #agv-upnext:not([hidden]) [data-upedit]";
+const WRITING_BOXES = "textarea:not([data-file-key]), prompt-field, input.askinput, input[data-agown], #acct-code";
 
-/* The questions of the open agent, and of the coordinator, that still wait for an answer. */
-const waitingRequests = () => (AGENT_VIEW ? agentPending(AGENT_VIEW.m) : []);
-const waitingNeeds = () => (((coordState() || {}).report || {}).needs_you || []).filter(n => coordAnswered(n) == null);
-
-/* Whether a question still waiting has an own answer typed. A card draws only its open tab's
-   box, so the answers on its other tabs are looked up where they are kept. */
-function holdsOwnAnswer() {
-  const typed = text => !!String(text || "").trim();
-  if (waitingRequests().some(r => Object.values((AGENT_VIEW.asks[r.request] || {}).own || {}).some(typed))) return true;
-  return waitingNeeds().some(n => typed(COORD_OWN.get(coordKey(n))));
-}
-
-/* Whether the agent composer, or a review box typed in, holds text that a reload would not bring
-   back. Another tab can have replaced or dropped its stored draft, or storing it failed. A review
-   box counts off screen too, since it is drawn again from `REVIEW_DRAFTS`. The open line box
-   counts even when stored, since its line can be gone from the diff after a push. */
-function holdsUnstoredDraft() {
-  // A text box turns the CRLF of a comment from GitHub into a plain newline.
-  const plain = text => String(text || "").replace(/\r\n?/g, "\n").trim();
-  const unstored = (text, stored) => !!plain(text) && plain(text) !== plain(stored);
-  const v = AGENT_VIEW;
-  // A recalled message is never stored, only the draft it took the place of.
-  if (v && unstored(v.recall ? v.recall.draft : el("agv-in")?.value, agentDrafts()[v.session])) return true;
-  if (REVIEW_BOX && reviewDraft(lineBoxKey(REVIEW_BOX)).trim()) return true;
-  const drafts = storedIn(REVIEW_DRAFT_KEY);
-  return [...REVIEW_TYPED].some(id => unstored(REVIEW_DRAFTS.get(id), drafts[id]));
-}
-
-/* Whether `box` has a file that did not arrive, which only this page can send again. */
-const lostFile = box => !!box?.files?.("failed").length;
-
-/* Whether the answer box of a question still waiting has such a file, on screen or not. The box
-   of an answered question can stay in the page. */
-function answerLostFile() {
-  return [...document.querySelectorAll("prompt-field[data-coown], prompt-field[data-agown]")].filter(lostFile)
-    .some(({ dataset }) => (dataset.agown !== undefined
-      ? waitingRequests().some(r => String(r.request) === dataset.agown)
-      : waitingNeeds().some(n => coordKey(n) === dataset.keep)));
-}
-
-/* Whether a reload now would interrupt typing, stop an upload, empty an open form or lose a
-   prompt that only this page holds. */
+/* Whether a reload now would interrupt typing, stop an upload or empty an open form. */
 function isWriting() {
   if (performance.now() - LAST_TYPED < TYPING_PAUSE_MS) return true;
   if (document.querySelector("[data-attaching]") || [...CHIPS.values()].some(c => c.state === "sending")) return true;
-  if (PROMPTS_HELD || TOAST_STAYS || filesDrafted()) return true;
-  // The draft of a review, comment or edit being sent is dropped only once GitHub took it.
-  if (REVIEW_BUSY.size || TEXT_BUSY.size || ISSUE_SAYING.size) return true;
-  if (holdsOwnAnswer() || holdsUnstoredDraft()) return true;
-  // The text of a Chat box, or its file that did not arrive, on screen or not.
-  if ([...ASK_DRAFTS.values()].some(draft => draft.text.trim()) || [ASK_TAB, QUICK_ASK].some(pane => lostFile(pane?.field))) return true;
-  // A draft keeps only text, and the New task sheet keeps its file, or text not stored, while shut.
-  if (composeHoldsFile() || composeUnstored() || (AGENT_VIEW && lostFile(el("agv-in")))) return true;
-  // Hidden behind the coordinator's terminal or another tab, these boxes keep their text.
-  // The markup of a closed view stays in the page, but its text can never come back.
-  if (PRVIEW_BUILT && (startCardUsed() || el("cv-msg")?.value.trim() || lostFile(el("cv-msg")) || answerLostFile())) return true;
-  // One of these opens with the saved prompt in it, which is no unsent text.
-  if (PRVIEW_BUILT && [...document.querySelectorAll(TAB_BOXES)].some(box =>
-    (box.value.trim() && box.value !== box.defaultValue) || lostFile(box))) return true;
-  // A file that did not arrive is a chip without text.
+  if (TODO_POSTS || filesDrafted()) return true;
+  // An unsent Chat question counts off screen too, since a reload would lose it.
+  if ([...ASK_DRAFTS.values()].some(draft => draft.text.trim())) return true;
   return [...document.querySelectorAll(WRITING_BOXES)].some(box =>
-    (box.value.trim() || box.querySelector("[data-chip]")) && box.getClientRects().length && !box.matches(DRAFT_BOXES) && !box.closest(".xterm"));
+    box.value.trim() && box.getClientRects().length && !box.matches(DRAFT_BOXES) && !box.closest(".xterm"));
 }
 
 /* Reloads once when the page on disk changed, since a tab outlives its source. Waits while

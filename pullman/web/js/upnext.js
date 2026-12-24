@@ -285,14 +285,11 @@ async function upnextLater(v) {
   if (!prompt) { box.focus(); return; }
   if (!upnextSubject()) { toast("this session has no saved card, so it keeps no backlog", null, true); return; }
   BACKLOG_SUBJECT = upnextSubject();
-  PROMPTS_HELD++;
-  try {
-    if (!await backlogPost({ action: "add", prompt })) return;
-    // What the reader typed or attached while the board answered stays.
-    if (box.value === taken) writeFieldText(box, "");
-    v.recall = null;
-    agentKeepDraft();
-  } finally { PROMPTS_HELD--; }
+  if (!await backlogPost({ action: "add", prompt })) return;
+  // What the reader typed while the board answered stays.
+  if (box.value === taken) box.value = "";
+  v.recall = null;
+  agentKeepDraft();
   agentRenderSkills();
   agentFitComposer();
   box.focus();

@@ -1692,20 +1692,6 @@ agentRenderSkills();
 check("typing narrows the list", text(el("agv-skills").innerHTML) === "Skills /fixup Fix comments", el("agv-skills").innerHTML);
 agentAct("skill", { skill: "pr" });
 check("picking a skill fills it in", el("agv-in").value === "/pr ", el("agv-in").value);
-// Puts a file in `state` in the message box, and returns what takes it out again. Writing the
-// box with the file kept leaves the file's mark in its value here.
-const holdFile = (field, state) => {
-  CHIPS.set("900", { field, state });
-  field.chips = () => [{ dataset: { chip: "900" } }];
-  field.files = wanted => (wanted === state ? [CHIPS.get("900")] : []);
-  return () => { CHIPS.delete("900"); delete field.chips; delete field.files; };
-};
-for (const state of ["sending", "failed"]) {
-  const drop = holdFile(el("agv-in"), state);
-  agentAct("skill", { skill: "pr" });
-  check(`picking a skill keeps a ${state} file`, el("agv-in").value === `/pr ${chipMark("900")} `, el("agv-in").value);
-  drop();
-}
 
 // --- bringing back sent messages ---------------------------------------------------
 SEQ = 0;
@@ -1743,12 +1729,6 @@ box.setSelectionRange(0, 2);
 composerKey("ArrowUp");
 check("Up with text selected keeps the selection's meaning", box.value === "my draft", box.value);
 caretAt(8);
-for (const state of ["sending", "failed"]) {
-  const drop = holdFile(box, state);
-  composerKey("ArrowUp");
-  check(`Up beside a ${state} file leaves the draft in place`, box.value === "my draft" && !v.recall, box.value);
-  drop();
-}
 agentFieldKey({ key: "ArrowUp", shiftKey: true, target: box, preventDefault() {}, stopPropagation() {} });
 check("Shift+Up is left to the browser", box.value === "my draft", box.value);
 composerKey("ArrowUp");
@@ -2235,22 +2215,16 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     v = mount(agent, []);
     sent.length = 0;
     box.value = "first ask";
-    const heldBefore = PROMPTS_HELD;
     agentAct("send");
-    const heldNow = PROMPTS_HELD - heldBefore;
     check(`${agent} empties the message box as it sends`, box.value === "" && sent[0]?.command === "send", [box.value, sent]);
     box.value = "typed since";
     if (agent === "antigravity") {
       agentAct("send");
       check("antigravity keeps a message it cannot take while a turn starts", sent.length === 1 && box.value === "typed since", [box.value, sent]);
     }
-    LAST_TYPED = -Infinity;
     answer(false);
     await settled();
     check(`${agent} gives a refused message back ahead of what was typed since`, box.value === "first ask\n\ntyped since", box.value);
-    check(`${agent} holds the reload until a refused message is the draft again`,
-      heldNow === 1 && PROMPTS_HELD === heldBefore && !isWriting() && agentDrafts()[v.session] === box.value,
-      [heldNow, PROMPTS_HELD - heldBefore, isWriting(), agentDrafts()]);
     v.sent = null;
     box.value = "left behind";
     agentAct("send");
@@ -2271,19 +2245,6 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     await settled();
     check(`${agent} gives a refused message back to a view of its session opened since`,
       box.value === "sent before leaving", [agentDrafts(), box.value]);
-    v = mount(agent, [E("turn.start", { turn: "old" }), E("message", { turn: "old", item: "old", role: "user", text: "an older ask" }),
-      E("turn.end", { turn: "old", status: "completed" })]);
-    box.value = "refused ask";
-    agentAct("send");
-    box.value = "my draft";
-    box.setSelectionRange(0, 0);
-    composerKey("ArrowUp");
-    const recalled = box.value;
-    answer(false);
-    await settled();
-    check(`${agent} gives a refused message back ahead of the draft, not of a recalled message`, recalled === "an older ask"
-      && box.value === "refused ask\n\nmy draft" && agentDrafts()[v.session] === box.value && v.recall === null,
-      [recalled, box.value, agentDrafts(), v.recall]);
     agentCommand = taking;
     box.value = "";
     agentKeepDraft();
@@ -2342,12 +2303,6 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   await settled();
   check("what is typed while Later saves stays in the box", posted.pop().prompt === "first" && box.value === "first and more", box.value);
   backlogPost = async payload => { posted.push(payload); return true; };
-  box.value = "first";
-  agentAct("later");
-  const drop = holdFile(box, "sending");
-  await settled();
-  check("and so does a file attached meanwhile", posted.pop().prompt === "first" && box.value === `${chipMark("900")} `, box.value);
-  drop();
   const queued = BACKLOG_DATA;
   BACKLOG_DATA = { ...queued, items: [{ id: "f", prompt: "read /a/notes.txt" }], sent: [{ id: "g", prompt: "see /a/notes.txt", sent_at: 1001 }] };
   v.upSent = true;
@@ -2631,23 +2586,6 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("a model without the effort it ran at asks for the default one", started.model === "haiku" && started.effort === ""
     && levels("agv-effort") === "Default Low = none", [started, levels("agv-effort")]);
   check("a refused start gives the message back", box.value === "go on" && note().startsWith("not running") && !text(open()).includes("go on"), [box.value, note()]);
-  agentAct("send");
-  box.value = "typed since";
-  await settled();
-  check("ahead of what was typed during the start", box.value === "go on\n\ntyped since" && agentDrafts()[AGENT_VIEW.session] === box.value,
-    [box.value, agentDrafts()]);
-  const starter = AGENT_VIEW;
-  box.value = "sent before leaving";
-  agentAct("send");
-  AGENT_VIEW = { ...starter, session: "elsewhere" };
-  box.value = "another draft";
-  await settled();
-  check("and keeps it as the session's draft once the reader left the view",
-    agentDrafts()[starter.session] === "sent before leaving" && box.value === "another draft", [agentDrafts(), box.value]);
-  AGENT_VIEW = starter;
-  box.value = "";
-  agentKeepDraft();
-  await shut();
 
   agentAct("rest-new");
   check("a new conversation starts from an empty view with a way back", text(open()).includes("Nothing is running on #431") && note().includes("Back to the last conversation"), note());
@@ -2776,7 +2714,6 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   dropCard();
   review = { modes };
   reply = { error: "no" };
-  agentSaveDraft(SESSION, "");
   await shut();
   check("an empty card gives way to a session started elsewhere", !sessionBoxInUse());
   check("a terminal session starts from a card", card().includes("Start a session on #431") && el("start-word").textContent === "Start Claude" && el("start-mode").value === "plan", el("start-word").textContent);
@@ -2797,13 +2734,8 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   };
   const tagGone = [backspace(false), backspace(true)];
   check("Backspace removes the tag only at the very start of the message", tagGone.join() === "false,true" && first.value === "the diff", tagGone);
-  first.value = "/ch";
+  first.value = "/check the diff";
   first.dispatchEvent({ type: "input" });
-  const dropFile = holdFile(first, "failed");
-  first.dispatchEvent({ type: "keydown", key: "Tab", preventDefault() {} });
-  check("picking a command keeps a file that did not arrive", el("start-cmd-name").textContent === "/check" && first.value.includes("900"), first.value);
-  dropFile();
-  first.value = "the diff";
   let fileLanded = null;
   first.holdFor = (button, go) => { fileLanded = button === el("start-word") ? go : null; return true; };
   started = null;
@@ -2862,48 +2794,4 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   el("start-go").click();
   await settled();
   check("an empty start types nothing", !("text" in started) && started.model === "codex" && started.effort === "ultra", started);
-
-  const cardView = PRVIEW, heldBefore = PROMPTS_HELD;
-  const leaveDuringStart = async () => {
-    el("start-go").click();
-    const during = PROMPTS_HELD - heldBefore;
-    PRVIEW = null;
-    await settled();
-    PRVIEW = cardView;
-    return [during, PROMPTS_HELD - heldBefore].join();
-  };
-  dropCard();
-  await shut();
-  first.value = "sent before leaving";
-  const holds = await leaveDuringStart();
-  check("a first message on its way from the card holds the reload", holds === "1,0", holds);
-  dropCard();
-  await shut();
-  check("one refused after the reader left is in the card opened next", first.value === "sent before leaving", first.value);
-  const write = text => { first.value = text; first.dispatchEvent({ type: "input" }); };
-  const revisit = async () => { dropCard(); await shut(); return first.value; };
-  write("sent before leaving, edited");
-  check("an edit of it is there on the next visit", await revisit() === "sent before leaving, edited", first.value);
-  write("/ch");
-  first.dispatchEvent({ type: "keydown", key: "Enter", preventDefault() {} });
-  check("so is a command picked for it", !el("start-cmd").hidden && await revisit() === "/check ", first.value);
-  write("/check the diff");
-  check("with the text behind it", first.value === "the diff" && await revisit() === "/check the diff", first.value);
-  write("/check the diff");
-  el("start-cmd-x").click();
-  check("and without the command once that is removed", await revisit() === "the diff", first.value);
-  first.value = "sent before leaving, longer";
-  await leaveDuringStart();
-  check("and gives way to a longer one refused later", agentDrafts()[SESSION] === "sent before leaving, longer", agentDrafts());
-  dropCard();
-  await shut();
-  reply = { ok: true, session: "rocket-pr-431" };
-  await leaveDuringStart();
-  check("an accepted start leaves no draft", started.text === "sent before leaving, longer" && !agentDrafts()[SESSION], [started, agentDrafts()]);
-  agentSaveDraft(SESSION, "left over");
-  await revisit();
-  write("");
-  check("a message emptied in the card does not come back", await revisit() === "" && !agentDrafts()[SESSION], agentDrafts());
-  write("never sent");
-  check("a card that opened empty keeps no draft", !agentDrafts()[SESSION], agentDrafts());
 })();

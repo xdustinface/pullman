@@ -1596,19 +1596,21 @@ function agentKeepDraft() {
    longer open. It goes ahead of what was typed since and leaves the caret in that text. A draft
    set aside while browsing sent messages comes back with it. */
 function agentGiveBack(session, text) {
+  const ahead = held => (held && held.trim() ? `${text}\n\n${held}` : text);
   // The same session may have been closed and opened again meanwhile.
   if (AGENT_VIEW && AGENT_VIEW.session === session) {
     const box = el("agv-in");
-    if (AGENT_VIEW.recall) box.value = AGENT_VIEW.recall.draft;
+    const { recall } = AGENT_VIEW;
+    const { selectionStart: from, selectionEnd: to } = box;
+    const typed = !recall && !!box.value.trim();
+    box.value = ahead(recall ? recall.draft : box.value);
+    const moved = text.length + 2;
+    if (typed) box.setSelectionRange(from + moved, to + moved);
     AGENT_VIEW.recall = null;
-    box.putAhead(text);
     agentKeepDraft();
     agentRenderSkills();
     agentFitComposer();
-    return;
-  }
-  const held = agentDrafts()[session] || "";
-  agentSaveDraft(session, held.trim() ? `${text}\n\n${held}` : text);
+  } else agentSaveDraft(session, ahead(agentDrafts()[session]));
 }
 
 const agentModeOptions = spec => spec.modes.map(([id, label]) =>
@@ -2485,10 +2487,7 @@ async function agentCommand(command) {
 
 /* Sends the reader's message, and gives a refused one back. */
 async function agentDeliver(v, command) {
-  PROMPTS_HELD++;
-  try {
-    if (await agentCommand(command) === false) agentGiveBack(v.session, command.text);
-  } finally { PROMPTS_HELD--; }
+  if (await agentCommand(command) === false) agentGiveBack(v.session, command.text);
 }
 
 /* Sends what the composer holds: a new turn when the agent is free, else steered into
@@ -2651,7 +2650,7 @@ function agentAct(act, data = {}) {
   } else if (act === "attach") {
     pickFiles(el("agv-in"));
   } else if (act === "skill") {
-    writeFieldText(el("agv-in"), `${v.spec.sigil}${data.skill} `);
+    el("agv-in").value = `${v.spec.sigil}${data.skill} `;
     agentKeepDraft();
     agentRenderSkills();
     agentFitComposer();
@@ -2731,14 +2730,13 @@ function agentSentTexts(v) {
 /* Steps the composer to the previous (`-1`) or next (`1`) message sent in this session,
    as Claude's terminal does on Up and Down. It moves only from the first row up or the
    last row down, wrapped rows included, so the arrows still move the caret inside a longer
-   message. Past the newest message the composer gets back what was typed before. A file still
-   on its way or failed keeps it from moving, since a recalled message would drop that file.
-   Returns whether it moved. */
+   message. Past the newest message the composer gets back what was typed before. Returns
+   whether it moved. */
 function agentRecall(step) {
   const v = AGENT_VIEW;
   const box = el("agv-in");
   const caret = box.selectionStart;
-  if (caret !== box.selectionEnd || unfinishedFiles(box)) return false;
+  if (caret !== box.selectionEnd) return false;
   const edge = step < 0 ? box.value.slice(0, caret) : box.value.slice(caret);
   if (edge.includes("\n")) return false;
   const ends = step < 0 ? [0, caret] : [caret, box.value.length];

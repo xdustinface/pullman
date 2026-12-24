@@ -890,36 +890,6 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   check("an existing conversation keeps its model", picked.value === "sonnet", picked.value);
   setBoardSetting = recordSetting;
 
-  const taken = { ok: true, status: 200, body: { ...listed, session: ask } };
-  ASK_TAB.show(ask, [question]);
-  await openQuickAsk();
-  QUICK_ASK.show(ask, [question]);
-  answer = taken;
-  QUICK_ASK.sendButton.disabled = false;
-  const popupReply = QUICK_ASK.send();
-  closeQuickAsk();
-  const during = [ASK_TAB.field.value, PROMPTS_HELD].join();
-  await popupReply;
-  check("a popup reply still on its way holds the reload, and leaves the box under it once it is taken",
-    during === "Draft reply,1" && !ASK_TAB.field.value && !PROMPTS_HELD && !ASK_DRAFTS.has(ask), [during, ASK_TAB.field.value]);
-  ASK_TAB.field.value = "Beside a lost file";
-  ASK_TAB.field.files = state => (state === "failed" ? [{}] : []);
-  await openQuickAsk();
-  QUICK_ASK.show(ask, [question]);
-  QUICK_ASK.field.value = "Typed in the popup";
-  QUICK_ASK.field.oninput();
-  closeQuickAsk();
-  delete ASK_TAB.field.files;
-  check("closing the popup leaves a box with a file that did not arrive", ASK_TAB.field.value === "Beside a lost file", ASK_TAB.field.value);
-  ASK_DRAFTS.delete(ask);
-  ASK_TAB.show(askNew(), [question]);
-  ASK_TAB.field.value = "A new question";
-  const asking = ASK_TAB.send();
-  navigate("todo");
-  await asking;
-  check("a question sent while something else was opened is offered, not opened over it", ASK_TAB.key === askNew()
-    && !ASK_TAB.field.value && toasts.at(-1)[0] === "Your question was sent", [ASK_TAB.key, toasts.at(-1)]);
-  setViewHash(shownHash());
   ASK_TAB.show(sessionNames().ask, []);
   check("the old shared conversation opens read only", ASK_TAB.archive && log.querySelector(".askbox").hidden);
   ASK_TAB.show(ask, [question]);
@@ -927,19 +897,12 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   await ASK_TAB.act("work", { question: "My question", answer: "My answer" });
   check("the handoff only opens an editable new task prompt", !el("compose").hidden
     && el("todo-prompt").value.includes("My answer") && posts.length === before, el("todo-prompt").value);
-  check("and keeps it as the draft", composeDraft().text === el("todo-prompt").value, composeDraft());
   await todoAction("close");
   check("canceling keeps Chat open and starts nothing", !log.hidden && posts.length === before, posts);
-  const replaced = [];
-  askConfirm = async text => { replaced.push(text); return false; };
-  const longer = `${composeDraft().text}\nAdded elsewhere`;
-  localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify({ [repoKey("new")]: { ...composeDraft(), text: longer } }));
-  await ASK_TAB.act("work", { question: "My question", answer: "My answer" });
-  check("the same handoff asks before it replaces the draft another tab made longer", replaced.length === 1 && el("compose").hidden
-    && composeDraft().text === longer, [replaced, composeDraft()]);
-  replaced.length = 0;
   // As after a reload, when only the draft holds the prompt.
   el("todo-prompt").value = "";
+  const replaced = [];
+  askConfirm = async text => { replaced.push(text); return false; };
   await ASK_TAB.act("work", { question: "Another question", answer: "Another answer" });
   check("the handoff asks before it replaces a prompt only the draft holds", replaced.length === 1 && el("compose").hidden
     && composeDraft().text.includes("My answer"), [replaced, composeDraft()]);

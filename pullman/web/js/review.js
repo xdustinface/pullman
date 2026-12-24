@@ -8,9 +8,6 @@ const REVIEW_DRAFT_KEY = "board.reviewdrafts";
 // What each review text box holds, by `repoKey` of its `data-pvr-draft` key. A redraw
 // reads it from here, and the copy in this browser brings it back after a reload.
 const REVIEW_DRAFTS = new Map(Object.entries(storedIn(REVIEW_DRAFT_KEY)));
-// The drafts typed in this page, by the same key. The others came from storage, where another
-// tab may have sent them since.
-const REVIEW_TYPED = new Set();
 // The comment box open under a diff line, as { number, head, path, line, side }, or null.
 let REVIEW_BOX = null;
 // Threads whose reply box is open, by thread id.
@@ -50,10 +47,7 @@ function keepReviewDraft(key, text) {
   if (text) {
     REVIEW_DRAFTS.set(id, text);
     drafts[id] = text;
-  } else {
-    REVIEW_DRAFTS.delete(id);
-    REVIEW_TYPED.delete(id);
-  }
+  } else REVIEW_DRAFTS.delete(id);
   // The latest draft goes last, so the ones dropped first are the longest untouched.
   const kept = Object.fromEntries(Object.entries(drafts).slice(-AGENT_DRAFT_MAX));
   try { localStorage.setItem(REVIEW_DRAFT_KEY, JSON.stringify(kept)); } catch (e) {}
@@ -482,7 +476,6 @@ function reviewClick(ev) {
 function reviewInput(ev) {
   const key = ev.target.dataset.pvrDraft;
   if (!key) return;
-  REVIEW_TYPED.add(repoKey(key));
   keepReviewDraft(key, ev.target.value);
   for (const b of reviewBoxes(key)) if (b !== ev.target) b.value = ev.target.value;
 }
@@ -511,8 +504,6 @@ const REACTIONS = {
 
 const textHome = node => (node.closest("#issueview") ? issueTaskHome() : prTaskHome());
 const editKey = id => `edit:${id}`;
-// The draft key of the text an edit started from.
-const editBaseKey = id => `editbase:${id}`;
 const findText = (home, id) => convTexts(home.data() || {}).find(t => t.id === id);
 
 /* The "⋯" button that opens a text's menu, for a text GitHub gave a link. */
@@ -615,33 +606,6 @@ function applyText(data, c, act, sent, text) {
   }
 }
 
-/* Opens the editor of text `c`. An edit a reload interrupted goes on, and asks first when the
-   text on GitHub is no longer the one it started from. */
-async function editText(c, home) {
-  const key = editKey(c.id), base = editBaseKey(c.id), now = c.body || "";
-  const draft = reviewDraft(key), from = reviewDraft(base);
-  let fresh = !draft || draft === from;
-  if (!fresh && from !== now) {
-    const pick = await askChoice("This comment changed on GitHub since you began your unsent edit. "
-      + "Continue the edit? Updating the comment then replaces the newer text.",
-      [{ value: "over", label: "Start over", danger: true }, { value: "go", label: "Continue my edit", focus: true }]);
-    if (!pick) return;
-    fresh = pick === "over";
-  }
-  if (fresh) keepReviewDraft(key, now);
-  keepReviewDraft(base, now);
-  TEXT_EDITING.add(c.id);
-  home.draw();
-  focusDraft({ key });
-}
-
-/* Closes the editor of text `id` and forgets its edit. */
-function dropEdit(id) {
-  TEXT_EDITING.delete(id);
-  keepReviewDraft(editKey(id), "");
-  keepReviewDraft(editBaseKey(id), "");
-}
-
 /* Sends the change `act` of text `id` to GitHub. A failure says why and leaves the
    text as drawn. Whether GitHub took it. */
 async function changeText(home, id, act, sent = {}) {
@@ -661,7 +625,10 @@ async function changeText(home, id, act, sent = {}) {
     const data = home.data();
     const now = findText(home, id);
     if (now) applyText(data, now, act, sent, body.text);
-    if (act === "edit") dropEdit(id);
+    if (act === "edit") {
+      TEXT_EDITING.delete(id);
+      keepReviewDraft(editKey(id), "");
+    }
   } catch (err) {
     failed = err.name === "AbortError" ? "GitHub did not answer in time. Check the text before you change it again."
       : String(err.message || err);
@@ -676,22 +643,20 @@ async function changeText(home, id, act, sent = {}) {
 // menu that was open.
 const TEXT_ACTIONS = {
   copy: (b, c) => copySelection(c.url, "link"),
-  edit: (b, c, home) => editText(c, home),
+  edit: (b, c, home) => {
+    keepReviewDraft(editKey(c.id), c.body || "");
+    TEXT_EDITING.add(c.id);
+    home.draw();
+    focusDraft({ key: editKey(c.id) });
+  },
   cancel: (b, c, home) => {
-    dropEdit(c.id);
+    TEXT_EDITING.delete(c.id);
+    keepReviewDraft(editKey(c.id), "");
     home.draw();
   },
-  save: async (b, c, home) => {
+  save: (b, c, home) => {
     const body = draftText(editKey(c.id));
-    if (body == null) return;
-    // Read before the question, so the server still refuses a change made while it is open.
-    const base = editBaseKey(c.id), now = c.body || "", { digest } = c;
-    if (now !== reviewDraft(base)) {
-      if (!await askConfirm("This comment changed on GitHub since you began your edit. Updating it replaces the newer text.",
-        { ok: "Replace it", danger: true })) return;
-      keepReviewDraft(base, now);
-    }
-    changeText(home, c.id, "edit", { body, digest });
+    if (body != null) changeText(home, c.id, "edit", { body });
   },
   reasons: () => {
     if (!TEXT_MENU) return;

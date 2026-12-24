@@ -191,12 +191,6 @@ const drop = (f, ...files) => f.attach({ files, getData: () => "" }, false);
 const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
 
 (async () => {
-  shown = null;
-  const saved = new PromptField();
-  saved.innerHTML = "run the tests";
-  saved.connectedCallback();
-  saved.value = "run them twice";
-  check("a field remembers the text it was drawn with", saved.defaultValue === "run the tests" && saved.value === "run them twice", saved.defaultValue);
   const worded = newField();
   worded.placeholder = "Continue the conversation.";
   check("a new placeholder shows and names the field",
@@ -416,71 +410,6 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("removing a file stops its upload and the wait for it",
     uploads[0].aborted && !f.held && gone === sentBefore && !f.chips().length, [uploads[0].aborted, gone]);
 
-  // --- a refused message put back ahead of files ---
-  const back = newField();
-  uploads = [];
-  drop(back, file("lost.log"));
-  uploads[0].answer(413, { error: "that file is too large" });
-  await turn();
-  drop(back, file("late.log"));
-  back.putAhead("first ask");
-  check("a text put ahead of files alone keeps both the failed one and the one on its way",
-    states(back) === "failed sending" && !uploads[1].aborted && /^first ask\n\n\s*$/.test(back.value), [states(back), back.value]);
-  uploads[1].answer(200, { path: LOG });
-  await turn();
-  check("which still lands", states(back) === "failed landed" && back.value.trim().endsWith(LOG), [states(back), back.value]);
-  back.value = "typed since";
-  back.setSelectionRange(5, 5);
-  back.putAhead("first ask");
-  check("typed text keeps its caret", back.value === "first ask\n\ntyped since" && back.selectionStart === 16, [back.value, back.selectionStart]);
-  back.value = "typed since";
-  back.setSelectionRange(0, 5);
-  back.putAhead("first ask");
-  check("and selected text stays selected", back.selectionStart === 11 && back.selectionEnd === 16, [back.selectionStart, back.selectionEnd]);
-  back.value = "";
-  back.putAhead("first ask");
-  check("and an empty field gets the text alone", back.value === "first ask", back.value);
-
-  // --- a field written while another one has the caret ---
-  const away = newField();
-  // Leaves the caret of `away` at 5 and moves the selection to another field.
-  const leave = () => {
-    away.value = "typed since";
-    away.setSelectionRange(5, 5);
-    const other = new PromptField();
-    other.connectedCallback();
-    other.setSelectionRange(0, 0);
-    return shown;
-  };
-  let elsewhereNow = leave();
-  const remembered = away.selectionStart;
-  away.value = "written meanwhile";
-  check("writing a field that only remembers its caret leaves the selection where it is, and the caret goes to the end",
-    remembered === 5 && shown === elsewhereNow && away.selectionStart === away.value.length, [remembered, away.selectionStart]);
-  elsewhereNow = leave();
-  away.putAhead("first ask");
-  check("so does putting a text ahead, which moves the remembered caret along",
-    shown === elsewhereNow && away.value === "first ask\n\ntyped since" && away.selectionStart === 16, [away.value, away.selectionStart]);
-
-  // --- the text of a prompt that was sent taken out ---
-  const sentIn = newField();
-  sentIn.value = `see ${SHOT} `;
-  uploads = [];
-  drop(sentIn, file("lost.log"));
-  uploads[0].answer(413, { error: "that file is too large" });
-  await turn();
-  drop(sentIn, file("late.log"));
-  writeFieldText(sentIn, "");
-  check("taking the text out keeps the failed file and the one on its way", states(sentIn) === "failed sending"
-    && !uploads[1].aborted && !sentIn.value.trim(), [states(sentIn), sentIn.value]);
-  uploads[1].answer(200, { path: LOG });
-  await turn();
-  check("which still lands, alone", states(sentIn) === "failed landed" && sentIn.value.trim() === LOG, [states(sentIn), sentIn.value]);
-  writeFieldText(sentIn, "");
-  sentIn.removeChip(sentIn.chips()[0]);
-  writeFieldText(sentIn, "");
-  check("and without such a file the field ends up empty", sentIn.value === "" && !sentIn.chips().length, [states(sentIn), sentIn.value]);
-
   // --- several at once, and a paste ---
   f.value = "";
   uploads = [];
@@ -579,15 +508,12 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   chat.value = "";
   const namedDrop = { getData: type => type === "text/uri-list" ? "file:///Users/me/drive.log" : "" };
   const dragged = file("drive.log");
-  const landings = [];
-  chat.addEventListener("input", ev => landings.push(!!ev.landed));
   const pending = chat.attach({ ...namedDrop, files: [dragged] }, false);
   check("Chat uploads the dragged file even when its local path is also present",
     uploads.length === 1 && uploads[0].file === dragged);
   uploads[0]?.answer(200, { path: LOG });
   await pending;
   check("the dropped file lands as a Chat attachment", chat.chips()[0]?.dataset.file === LOG, chat.value);
-  check("and only its landing is marked as one", landings.pop() === true && !landings.includes(true), landings);
   chat.value = "";
   await chat.attach(namedDrop, false);
   check("a drag carrying only a file URL inserts its path as text",

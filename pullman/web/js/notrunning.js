@@ -277,10 +277,7 @@ async function restStart(v, text) {
   v.queued = [text];
   v.m = Object.assign(agentFold(v.events), { state: "starting" });
   agentRender();
-  let ok;
-  PROMPTS_HELD++;
-  try { ok = await prAction(rest.action, "", true, restPicks(rest, text)); }
-  finally { PROMPTS_HELD--; }
+  const ok = await prAction(rest.action, "", true, restPicks(rest, text));
   if (ok) return;
   agentGiveBack(v.session, text);
   if (AGENT_VIEW !== v) return;
@@ -323,19 +320,7 @@ function startCard(host, rest) {
       <button class="rbtn go" id="start-go"><span id="start-word"></span> <span class="mono" data-keycap="start">${esc(shortcutLabel("start"))}</span></button></div>
   </div></div>`;
   const box = el("start-text"), list = el("start-skills"), go = el("start-go");
-  const session = `${sessionNames().pr_prefix}${rest.pr}`;
-  // The session's draft, such as a message the board refused after the reader left the card.
-  let kept = agentDrafts()[session] || "";
-  box.value = kept;
   const spec = () => AGENT_SPECS[rest.agent];
-  const message = () => `${cmd ? `${spec().sigil}${cmd} ` : ""}${box.value}`;
-  // Stores `text` over the draft the card opened with, so the next visit does not bring the old one
-  // back. A draft kept since then holds other text and stays.
-  const updateKept = text => {
-    if (!kept || agentDrafts()[session] !== kept) return;
-    agentSaveDraft(session, text);
-    kept = agentDrafts()[session] || "";
-  };
   const matches = () => (cmd ? null : skillMatches(composeSkills(rest.agent, STATE), spec().sigil, box.value)) || [];
   const drawSkills = () => {
     const found = matches();
@@ -363,23 +348,17 @@ function startCard(host, rest) {
   };
   const setCmd = (name, text) => {
     cmd = name;
-    if (box.value !== text) writeFieldText(box, text);
+    // Setting an equal text would drop a file still on its way.
+    if (box.value !== text) box.value = text;
     draw();
-    updateKept(message());
     box.focus();
   };
   const start = async () => {
     if (rest.starting || box.holdFor(el("start-word"), start)) return;
     rest.starting = true;
     draw();
-    const text = message().trim();
-    let ok;
-    PROMPTS_HELD++;
-    try { ok = await prAction(rest.action, "", true, restPicks(rest, text)); }
-    finally { PROMPTS_HELD--; }
-    if (ok) { updateKept(""); return; }
-    // A closed view leaves its markup in the page, so the box alone does not say the reader left.
-    if (text && (PRVIEW !== rest.pr || !box.isConnected)) { updateKept(""); agentGiveBack(session, text); }
+    const text = `${cmd ? `${spec().sigil}${cmd} ` : ""}${box.value}`.trim();
+    if (await prAction(rest.action, "", true, restPicks(rest, text))) return;
     rest.starting = false;
     if (box.isConnected) { model.refreshAgent(); draw(); }
   };
@@ -398,7 +377,6 @@ function startCard(host, rest) {
       box.setSelectionRange(caret, caret);
       draw();
     } else drawSkills();
-    updateKept(message());
   });
   box.addEventListener("keydown", ev => {
     if (shortcutIs("start", ev)) { ev.preventDefault(); ev.stopPropagation(); if (!box.held) start(); return; }

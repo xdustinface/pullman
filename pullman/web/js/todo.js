@@ -210,8 +210,7 @@ function renderModels(editModel = null) {
     if (cardSel.innerHTML !== wanted) cardSel.innerHTML = wanted;
     if (TODO_CMD === null && STATE) {
       TODO_CMD = workPrefixCommand();
-      if (unreadDraftRepo() && !el("todo-prompt").value) { renderCompose(); refreshCompose(); }
-      else restoreCompose();
+      if (el("compose").hidden) renderCompose(); else restoreCompose();
     } else { renderComposeModel(); renderComposeEffort(); }
   }
 }
@@ -523,163 +522,48 @@ function composeReset() {
 /* The new prompt being written on each repo's page, with its picks, kept in this browser so it
    outlives a reload. */
 const COMPOSE_DRAFT_KEY = "board.composedrafts";
-// The prompt this tab last stored or restored. Box text equal to it is not newer than the
-// stored draft, which another tab may have replaced.
-let COMPOSE_SYNCED = null;
-// The box's text and picks while it has a file on its way, one that did not arrive, or one that
-// landed beside another tab's draft. Storage keeps no draft of a box that holds only such a file.
-let COMPOSE_FILE_DRAFT = null;
-
-/* Whether the box last held a file and no text. */
-const composeFileAlone = () => !!COMPOSE_FILE_DRAFT && !COMPOSE_FILE_DRAFT.text.trim();
-
-/* Whether the box holds a file that is stored nowhere else: one that has not arrived, or one that
-   landed beside a draft another tab stored. */
-function composeHoldsFile() {
-  const box = el("todo-prompt"), text = box.value;
-  return unfinishedFiles(box) || (!!COMPOSE_FILE_DRAFT && !!text.trim() && text !== COMPOSE_SYNCED);
-}
-
-/* Whether the box holds a new prompt that was never stored, as when storing it failed. */
-function composeUnstored() {
-  const text = el("todo-prompt").value;
-  return !TODO_EDITING && !!text.trim() && text !== COMPOSE_SYNCED;
-}
 
 function composeDraft() {
   return (STATE && storedIn(COMPOSE_DRAFT_KEY)[repoKey("new")]) || null;
 }
 
-/* Keeps what the open sheet holds as the draft, or drops the draft once the prompt is empty.
-   An empty sheet leaves a draft that another tab stored. An edited card is no draft, since the
-   card still has its text. Never called by a redraw, which can fall back to this page's repo
-   while the draft's own is not read. When a file `landed` in the box, a draft that another tab
-   stored stays and is offered, since nobody typed here. */
-function keepComposeDraft(landed = false) {
-  if (!STATE || TODO_EDITING || el("compose").hidden) return;
-  const box = el("todo-prompt"), other = otherDraft();
-  const draft = { repo: COMPOSE_REPO, text: box.value, cmd: TODO_CMD, model: el("todo-model").value,
-    effort: el("todo-effort").value, category: el("todo-category").value };
-  COMPOSE_FILE_DRAFT = (landed && other) || unfinishedFiles(box) ? draft : null;
-  if (landed && other) { offerOtherDraft(); return; }
-  if (!draft.text.trim() && other) return;
-  storeComposeDraft(draft);
-}
-
+/* Keeps `draft` as this repo's draft, or drops the stored one when it is null or has no text. */
 function storeComposeDraft(draft) {
-  // Without a snapshot the project is unknown, and so is the draft's key.
   if (!STATE) return;
   const drafts = storedIn(COMPOSE_DRAFT_KEY);
   delete drafts[repoKey("new")];
-  if (draft.text.trim()) drafts[repoKey("new")] = draft;
-  try {
-    localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify(drafts));
-    // A blank box can still hold a file on its way, which must not count as a stored prompt.
-    COMPOSE_SYNCED = draft.text.trim() ? draft.text : "";
-  } catch (e) { /* forgotten on reload */ }
+  if (draft && draft.text.trim()) drafts[repoKey("new")] = draft;
+  try { localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify(drafts)); } catch (e) { /* forgotten on reload */ }
 }
 
-/* Forgets the draft of the prompt being sent. A draft another tab stored since then stays, and
-   the next open shows it. */
-function dropSentDraft() {
-  const draft = composeDraft();
-  if (draft && draft.text === COMPOSE_SYNCED) storeComposeDraft({ text: "" });
-  COMPOSE_SYNCED = "";
+/* Keeps what the open sheet holds as the draft. An edited card is no draft, since the card still
+   has its text. Never called by a redraw, which can fall back to this page's repo. */
+function keepComposeDraft() {
+  if (TODO_EDITING || el("compose").hidden) return;
+  storeComposeDraft({ repo: COMPOSE_REPO, text: el("todo-prompt").value, cmd: TODO_CMD, model: el("todo-model").value,
+    effort: el("todo-effort").value, category: el("todo-category").value });
 }
 
-/* The text of the new prompt not sent yet, or "". Box text equal to `COMPOSE_SYNCED` is not newer
-   than the draft, and after a reload the box is empty, so the draft counts in both cases. A file
-   that is not in the text yet does not count here, so callers check `unfinishedFiles` too. */
+/* The new prompt not sent yet, or "". After a reload only the draft has it. */
 function unsentPrompt() {
-  const text = el("todo-prompt").value;
-  return (text.trim() && text !== COMPOSE_SYNCED ? text : (composeDraft() || { text: "" }).text).trim();
+  return el("todo-prompt").value.trim() || (composeDraft() || { text: "" }).text.trim();
 }
 
-/* Fills the open sheet with the draft and its picks, unless the box holds a prompt
-   that was never stored, which then becomes the draft. A box with a file that is stored nowhere
-   else stays as it is and gets its own picks back. */
+/* Gives the open sheet the draft's picks, and its text unless the box still has the prompt. */
 function restoreCompose() {
-  const box = el("todo-prompt"), draft = composeDraft(), text = box.value;
-  if (composeHoldsFile()) {
-    const own = COMPOSE_FILE_DRAFT && { ...COMPOSE_FILE_DRAFT, text };
-    if (own) fillCompose(own); else renderCompose();
-    offerOtherDraft();
-    // Another tab's draft stays, and a prompt that tab sent is not stored again.
-    if (draft || text === COMPOSE_SYNCED) return;
-    // The sheet can show this page's repo while the prompt's own is not read.
-    if (own) storeComposeDraft(own); else keepComposeDraft();
-    return;
-  }
-  COMPOSE_FILE_DRAFT = null;
-  if (draft && (!text.trim() || text === draft.text || text === COMPOSE_SYNCED)) {
-    COMPOSE_SYNCED = draft.text;
-    fillCompose(draft);
-    return;
-  }
-  // The text was stored and its draft is gone, so another tab sent or emptied this prompt.
-  if (STATE && !draft && text && text === COMPOSE_SYNCED) {
-    box.value = "";
-    // The next prompt must not go to the repo or model picked for that one.
-    pickComposeRepo(null);
-  }
+  const draft = composeDraft(), text = el("todo-prompt").value;
+  if (draft) { fillCompose(text.trim() ? { ...draft, text } : draft); return; }
   renderCompose();
-  // Text typed before the first snapshot is about to replace a draft that was never shown.
-  const other = !TODO_EDITING && !el("compose").hidden && box.value.trim() ? otherDraft() : null;
-  if (other) offerPrompt(other, "You had another unsent task prompt when you typed this one");
   keepComposeDraft();
 }
 
-/* The draft another tab stored, or null when the stored one is this tab's. */
-function otherDraft() {
-  const draft = composeDraft();
-  return draft && draft.text !== COMPOSE_SYNCED ? draft : null;
-}
-
-/* Offers the draft another tab stored, which a box that keeps its file does not show. That tab
-   can store newer text before the press, and this one can replace the draft with its own. */
-function offerOtherDraft() {
-  const draft = otherDraft();
-  if (draft) offerPrompt(draft, "Another tab has a newer unsent task prompt. This one still holds a file", () => otherDraft() || draft);
-}
-
-/* The other repo the draft goes to while it is not read yet, or null. */
-function unreadDraftRepo() {
-  const { repo } = composeDraft() || {};
-  return HOSTED && repo && !REPO_READS.has(repo) ? repo : null;
-}
-
-/* Offers the draft back when text typed before its repo is read is about to replace it. */
-function offerUnreadDraft() {
-  const repo = !TODO_EDITING && el("todo-prompt").value.trim() && unreadDraftRepo(), draft = repo && composeDraft();
-  if (!draft || draft.text === COMPOSE_SYNCED) return;
-  offerPrompt(draft, `Your unsent prompt for ${repoLabel(repo)} was still loading when you typed this one`);
-}
-
-/* Opens the sheet for a new prompt. The other repo its draft goes to is read first, since
-   the sheet can only point at a repo it has read. It stays shut when the reader has opened
-   something else by then. */
+/* Opens the sheet for a new prompt. The other repo its draft goes to is read first, since the
+   sheet can only point at a repo it has read. */
 async function openCompose() {
-  const opening = BOARD_OPEN, repo = unreadDraftRepo();
-  if (repo) await readRepo(repo);
-  if (opening === BOARD_OPEN) todoAction("open");
+  const { repo } = composeDraft() || {};
+  if (HOSTED && repo && !REPO_READS.has(repo)) await readRepo(repo);
+  todoAction("open");
 }
-
-/* Shows in the open sheet the draft another tab stored, or empties it when that tab sent the
-   prompt. Newer text in the sheet stays. So does a file that is stored nowhere else, and the
-   other draft is offered then. */
-async function refreshCompose() {
-  const box = el("todo-prompt"), open = () => STATE && !TODO_EDITING && !el("compose").hidden;
-  const synced = () => open() && !unfinishedFiles(box) && (!box.value.trim() || box.value === COMPOSE_SYNCED);
-  const repo = synced() && unreadDraftRepo();
-  if (repo) await readRepo(repo);
-  if (synced()) restoreCompose();
-  else if (open() && composeHoldsFile()) offerOtherDraft();
-}
-
-// Only a change made by another tab is heard here.
-window.addEventListener("storage", ev => {
-  if (ev.key === COMPOSE_DRAFT_KEY) refreshCompose();
-});
 
 /* --- the command a prompt is typed after ------------------------------------ */
 
@@ -848,24 +732,8 @@ function pickComposeRepo(name) {
   renderCompose();
 }
 
-/* Whether `kept` is the edited text of a card that is still on the board. */
-const editsCard = kept => !!kept.id && ((STATE && STATE.todos) || []).some(t => t.id === kept.id);
-
-/* Opens the sheet on `kept`, a prompt a board did not take. An edit opens on its card again,
-   or as a new prompt once that card is gone. */
+/* Opens the sheet on `kept`, a prompt a board did not take. */
 function reopenPrompt(kept) {
-  if (editsCard(kept)) {
-    composeReset();
-    // Dropping what the box held was already confirmed, so the edit must not ask again.
-    el("todo-prompt").value = "";
-    COMPOSE_FILE_DRAFT = null;
-    todoAction("edit", kept.id);
-    fillCompose(kept);
-    return;
-  }
-  const box = el("todo-prompt");
-  // Replaced below, so the sheet must not open on the text and files it had.
-  if (box.value !== kept.text) box.value = "";
   todoAction("open");
   fillCompose(kept);
   storeComposeDraft(kept);
@@ -876,59 +744,28 @@ function fillCompose(kept) {
   const box = el("todo-prompt");
   // Writing the same text again would drop a file still on its way into the box.
   if (box.value !== kept.text) box.value = kept.text;
-  // An edited card stays on this page's repo.
-  if (!TODO_EDITING) pickComposeRepo(kept.repo);
+  pickComposeRepo(kept.repo);
   // A repo that stopped meanwhile leaves the sheet on this one, where its picks mean nothing.
   if (COMPOSE_REPO !== kept.repo) return;
-  // A draft written before the first draw has no command yet, and keeps this repo's own.
-  TODO_CMD = kept.cmd ?? TODO_CMD;
-  // Rebuilt for the prompt's model, since a list without it would fall back to the default.
-  renderModels(kept.model || "");
+  TODO_CMD = kept.cmd;
   setComposePicks(kept.model, kept.effort);
   el("todo-category").value = kept.category || "";
   renderCompose();
 }
 
-/* Whether opening `kept` would lose text or a file: changes to the card being edited, or a new
-   prompt not sent yet. */
-function losesText(kept) {
-  if (composeHoldsFile()) return true;
-  if (TODO_EDITING) {
-    const text = el("todo-prompt").value, item = ((STATE && STATE.todos) || []).find(t => t.id === TODO_EDITING);
-    if (text !== kept.text && text !== (item ? composeSplit(item)[1] : "")) return true;
-  }
-  // An edit leaves the draft alone, but takes the box from a prompt that is not stored.
-  if (editsCard(kept)) return composeUnstored();
-  // While a card is edited, the box has the card's text and only the draft has the new prompt.
-  const unsent = (TODO_EDITING ? (composeDraft() || { text: "" }).text : unsentPrompt()).trim();
-  return !!unsent && unsent !== kept.text.trim();
-}
-
-// Sends still running, and prompts waiting on a confirm, that a reload would lose.
-let PROMPTS_HELD = 0;
-
-/* Says `why` the prompt `kept` is not in the sheet, with a button that opens it. `newest` gives
-   the prompt to open when that can change while the offer is shown. */
-function offerPrompt(kept, why, newest = () => kept) {
-  toast(why, async () => {
-    PROMPTS_HELD++;
-    try {
-      if (!losesText(newest()) || await askConfirm("Replace your unsaved task prompt with this one?", { ok: "Replace" })) reopenPrompt(newest());
-      // Only the toast still has the prompt.
-      else offerPrompt(kept, why, newest);
-    } finally { PROMPTS_HELD--; }
-  }, true, "Open the prompt", Infinity);
-}
-
 /* Says why a board did not take `kept`, and gives the prompt back. `offer` leaves
    opening it to a press on the toast. */
 function returnPrompt(kept, why, offer) {
-  // A prompt begun since then is not written over unasked. An edit leaves the draft alone.
-  const ask = offer || !el("compose").hidden || composeHoldsFile() || composeUnstored()
-    || (!editsCard(kept) && !!unsentPrompt());
-  if (ask) { offerPrompt(kept, why); return; }
-  toast(why, null, true);
-  reopenPrompt(kept);
+  // A prompt begun since then is not written over unasked.
+  if (!offer && el("compose").hidden && !unsentPrompt()) {
+    toast(why, null, true);
+    reopenPrompt(kept);
+    return;
+  }
+  toast(why, async () => {
+    if (!unsentPrompt() || await askConfirm("Replace your unsaved task prompt with this one?", { ok: "Replace" })) reopenPrompt(kept);
+    else returnPrompt(kept, why, true);
+  }, true, "Open the prompt", 60);
 }
 
 /* Draws the command in front of the prompt, the way back to the work prefix once it is
@@ -968,7 +805,7 @@ const COMPOSE_CMD_ACTS = {
   },
   cmdset(name) {
     // A command picked while typing replaces what was typed to find it.
-    if (!TODO_SKILLS_ALL) writeFieldText(el("todo-prompt"), "");
+    if (!TODO_SKILLS_ALL) el("todo-prompt").value = "";
     TODO_CMD = `/${name}`;
     TODO_SKILLS_ALL = false;
     renderCompose();
@@ -1019,23 +856,13 @@ function composeKey(ev) {
 
 el("todo-prompt").addEventListener("keydown", composeKey);
 el("todo-prompt").addEventListener("scroll", placeComposeCmd);
-el("todo-prompt").addEventListener("input", ev => {
+el("todo-prompt").addEventListener("input", () => {
   TODO_SKILL = 0;
   TODO_SKILLS_ALL = false;
   renderComposeSkills();
-  // A file can land after the sheet was closed, when only the draft still has the prompt's picks.
-  const shut = STATE && el("compose").hidden && !TODO_EDITING, draft = shut && composeDraft();
-  if (!shut) { offerUnreadDraft(); keepComposeDraft(!!ev?.landed); }
-  else if (draft && draft.text === COMPOSE_SYNCED) storeComposeDraft({ ...draft, text: el("todo-prompt").value });
-  // The sheet held only this file, so there was no draft yet. One that another tab stored stays.
-  else if (composeFileAlone()) {
-    if (!draft) storeComposeDraft({ ...COMPOSE_FILE_DRAFT, text: el("todo-prompt").value });
-  }
-  // Another tab replaced or removed this prompt's draft, so the next open must not store it again.
-  // Beside a replacement, a file that landed here is stored nowhere else, so the box stays unsynced.
-  else if (COMPOSE_SYNCED && !(draft && COMPOSE_FILE_DRAFT)) COMPOSE_SYNCED = el("todo-prompt").value;
+  keepComposeDraft();
 });
-el("compose").addEventListener("change", () => keepComposeDraft());
+el("compose").addEventListener("change", keepComposeDraft);
 el("todo-model").addEventListener("change", () => {
   const level = el("todo-effort").value, state = composeState();
   renderCompose();
@@ -1048,19 +875,23 @@ el("compose").addEventListener("click", ev => {
   renderComposeSkills();
 });
 
+// How many card actions still wait for their answer. A reload would lose a prompt being sent.
+let TODO_POSTS = 0;
+
 /* Sends a card action to this repo's board, or to repo `repo`'s through the host. */
 async function postTodo(payload, repo = null) {
-  const res = await fetch(repo ? repoUrl(repo, "api/todo") : `${API}todo`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  return { res, body: await res.json().catch(() => ({})) };
+  TODO_POSTS++;
+  try {
+    const res = await fetch(repo ? repoUrl(repo, "api/todo") : `${API}todo`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return { res, body: await res.json().catch(() => ({})) };
+  } finally { TODO_POSTS--; }
 }
 
-/* `opening` is `BOARD_OPEN` when the reader asked. The session this starts, or the prompt the
-   board did not take, opens only while nothing else was opened since. It is offered otherwise. */
-async function todoAction(kind, id, confirmed = null, opening = BOARD_OPEN) {
+async function todoAction(kind, id, confirmed = null) {
   if (kind === "workprs") { toggleWorkFold(WORK_UNFOLDED, id); return; }
   if (kind === "whatsleft") { askWhatsLeft(id); return; }
   if (kind === "workprompt") { toggleWorkFold(WORK_PROMPTS_OPEN, id); return; }
@@ -1081,13 +912,9 @@ async function todoAction(kind, id, confirmed = null, opening = BOARD_OPEN) {
     return;
   }
   if (kind === "edit") {
-    if ((composeHoldsFile() || composeUnstored())
-        && !await askConfirm("Your unsent task prompt has text or a file that is not saved. Editing this card drops it.",
-          { ok: "Edit the card", danger: true })) return;
     const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
     if (!item) { toast("that card is not on the board any more", null, true); return; }
     TODO_EDITING = id;
-    COMPOSE_FILE_DRAFT = null;
     el("compose-head").textContent = "Edit task";
     el("todo-save").textContent = "Save";
     renderModels(item.model || "");
@@ -1130,7 +957,7 @@ async function todoAction(kind, id, confirmed = null, opening = BOARD_OPEN) {
   let editedId = null;
   // Another repo's board, for a new prompt written for it.
   let repo = null;
-  // The prompt as written, given back when the board does not take it.
+  // A new prompt as written, given back when the board does not take it.
   let kept = null;
   if (kind === "add" || kind === "addstart") {
     const box = el("todo-prompt");
@@ -1150,9 +977,9 @@ async function todoAction(kind, id, confirmed = null, opening = BOARD_OPEN) {
     // Kept before the reset clears them: Start while editing saves, then starts this card.
     editedId = TODO_EDITING;
     repo = TODO_EDITING ? null : COMPOSE_REPO;
-    kept = { id: TODO_EDITING, repo, text: box.value, cmd: TODO_CMD, model, effort, category: payload.category };
-    if (!TODO_EDITING) dropSentDraft();
+    if (!TODO_EDITING) kept = { repo, text: box.value, cmd: TODO_CMD, model, effort, category: payload.category };
     box.value = "";
+    keepComposeDraft();
     el("compose").hidden = true;
     composeReset();
     setViewHash(shownHash());
@@ -1181,8 +1008,6 @@ async function todoAction(kind, id, confirmed = null, opening = BOARD_OPEN) {
   }
   if (!payload) return;
   const from = repo ? `${repoLabel(repo)}: ` : "";
-  const holds = kept ? 1 : 0;
-  PROMPTS_HELD += holds;
   try {
     let { res, body } = await postTodo(payload, repo);
     if (!res.ok && body.retry) {
@@ -1192,7 +1017,7 @@ async function todoAction(kind, id, confirmed = null, opening = BOARD_OPEN) {
     const said = body.message || body.error || `that did not work (${res.status})`;
     if (kept && !res.ok) {
       // A start refused with 409 has usually saved the card, so a second press could save it twice.
-      returnPrompt(kept, from + said, opening !== BOARD_OPEN || (payload.start && res.status === 409));
+      returnPrompt(kept, from + said, payload.start && res.status === 409);
       if (repo) readBoards(); else { ETAG = null; await poll(); }
       return;
     }
@@ -1215,18 +1040,14 @@ async function todoAction(kind, id, confirmed = null, opening = BOARD_OPEN) {
     await poll();
     // The whole board: the overview cards may show the removed prompt too.
     render(true);
-    if (res.ok && body.session && kind !== "addstart") {
-      const open = () => openWorkSession(body.session);
-      if (opening === BOARD_OPEN) open();
-      else toast(said, open, !body.ok, "Open it");
-    }
+    if (res.ok && body.session && kind !== "addstart") openWorkSession(body.session);
     if (res.ok && body.ok && editedId && kind === "addstart") {
-      await todoAction("start", editedId, null, opening);
+      await todoAction("start", editedId);
     }
   } catch {
-    if (kept) returnPrompt(kept, `${from}the board did not answer`, opening !== BOARD_OPEN);
+    if (kept) returnPrompt(kept, `${from}the board did not answer`);
     else toast("the board did not answer", null, true);
-  } finally { PROMPTS_HELD -= holds; }
+  }
 }
 
 /* Close a pull request's sessions and keep its card. The next open resumes their

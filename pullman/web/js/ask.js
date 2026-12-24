@@ -328,15 +328,14 @@ class AskPane {
       const box = el("todo-prompt");
       const prompt = askWorkPrompt(row);
       const unsent = unsentPrompt();
-      if ((unfinishedFiles(box) || (unsent && unsent !== prompt.trim())) &&
+      if (unsent && unsent !== prompt.trim() &&
           !await askConfirm("Replace your unsaved task prompt with this question and answer?", { ok: "Replace" })) return;
-      // Set first, so the sheet opens on it and not on the draft it replaces.
-      box.value = prompt;
-      // Given up above, so the sheet must not offer it back.
-      storeComposeDraft({ text: "" });
-      // Not stored yet, even when an earlier draft had the same text.
-      COMPOSE_SYNCED = COMPOSE_FILE_DRAFT = null;
+      // The answer is about this repo, so the sheet must not open with the old draft's picks.
+      storeComposeDraft(null);
       todoAction("open");
+      box.value = prompt;
+      renderCompose();
+      keepComposeDraft();
       box.focus();
       box.setSelectionRange(0, 0);
     }
@@ -346,38 +345,31 @@ class AskPane {
     if (this.archive || this.sendButton.disabled || this.field.holdFor(this.sendButton, () => this.send())) return;
     const text = this.field.value.trim();
     if (!text) return;
-    const key = this.key, opening = BOARD_OPEN;
+    const key = this.key;
     this.sending = true;
     this.error = "";
     this.update(this.model);
-    PROMPTS_HELD++;
     try {
       const { session, questions } = await askRequest("send", {
         session: this.session, text, model: this.select.value,
         files: [...this.field.querySelectorAll("[data-file]")].map(n => n.dataset.file).filter(Boolean),
       });
       if (ASK_DRAFTS.get(key)?.text.trim() === text) ASK_DRAFTS.delete(key);
-      // The Chat tab and the popup can show the same question, so both can hold the sent text.
-      for (const pane of [ASK_TAB, QUICK_ASK]) {
-        if (pane?.key === key && pane.field.value.trim() === text) writeFieldText(pane.field, "");
-      }
       if (!this.mounted || this.key !== key) return;
       if (this.quick && !this.session) this.show(session, questions);
-      else if (!this.session && opening === BOARD_OPEN) openWorkSession(session, questions);
+      else if (!this.session) openWorkSession(session, questions);
       else {
+        if (this.field.value.trim() === text) this.field.value = "";
         this.questions = questions;
         if (this.search.value) this.refresh();
         else this.drawList(questions);
         this.history.scrollTop = this.history.scrollHeight;
         if (FIXTURE) this.update(agentFold(askFixtureEvents(key)));
-        // The reader opened something else meanwhile, such as the New task sheet over this chat.
-        if (!this.session) toast("Your question was sent", () => openWorkSession(session, questions), false, "Open it");
       }
     } catch (err) {
       this.error = err.message;
       if (!this.mounted) toast(this.error, null, true);
     } finally {
-      PROMPTS_HELD--;
       this.sending = false;
       if (this.mounted) this.update(this.model);
     }
@@ -429,7 +421,7 @@ function closeQuickAsk() {
   QUICK_ASK = null;
   if (ASK_TAB) {
     const draft = ASK_DRAFTS.get(ASK_TAB.key);
-    if (!unfinishedFiles(ASK_TAB.field) && ASK_TAB.field.value !== (draft?.text || "")) {
+    if (!ASK_TAB.field.files?.("sending").length && ASK_TAB.field.value !== (draft?.text || "")) {
       ASK_TAB.field.value = draft?.text || "";
     }
     if (FIXTURE) ASK_TAB.update(agentFold(askFixtureEvents(ASK_TAB.key)));
