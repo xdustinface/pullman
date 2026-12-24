@@ -1908,6 +1908,19 @@ for (const order of [['fix', 'reject'], ['reject', 'fix'], ['ask', 'fix'], ['fix
   else check(said + ' is fixed', labels.includes('fix:review:1'), labels.join())
 }
 
+console.log('\n74b. A bot thread somebody else spoke in is a question on the first cycle too')
+for (const verdict of ['fix', 'reject']) {
+  const { result, labels } = await run({
+    args: BOT_ARGS,
+    answer: botAnswer([{ state: 'changes', head: 'abc', draft: false, items: [{ ...THREAD_BOT, lastSource: 'other', lastAuthor: 'passerby' }] }], {
+      'bot:judge:': { items: [{ key: 'thread:T1', verdict, summary: 'drop the lock', rationale: 'r', reply: 'no' }] },
+    }),
+  })
+  const q = result.needsInput[0] || {}
+  check('judged ' + verdict + ', it reaches no fixer and gets no reply', result.stop === 'needs-input' && labels.join() === 'bot:wait:1,bot:judge:1', result.stop + ' ' + labels.join())
+  check('and the question names who spoke', q.finding === 'manki-review thread T1' && q.question.startsWith('passerby asks: drop the lock'), JSON.stringify(q))
+}
+
 console.log('\n75. An answered maintainer question goes to the fixer, and its review left open is owed a reply, not a repeat')
 {
   const { result, calls } = await run({
@@ -2067,10 +2080,10 @@ console.log('\n79b. A new case raised in a thread already fixed is fixed too, an
     [{ lastSource: 'maintainer', lastAuthor: 'zoco' }, 'zoco, a maintainer, asks'],
     [{ lastSource: undefined, lastAuthor: undefined }, 'someone asks'],
   ]
-  for (const [again, asks] of strangers) {
-    const { result, labels } = await thrice([item('thread:T1', 'pop-out then tab', true)], done, [], again)
+  for (const [[again, asks], newCase] of strangers.flatMap((s) => [[s, true], [s, false]])) {
+    const { result, labels } = await thrice([item('thread:T1', 'pop-out then tab', newCase)], done, [], again)
     const q = result.needsInput[0] || {}
-    check('a new case is asked about when ' + asks, result.stop === 'needs-input' && !labels.includes('fix:review:2'), result.stop + ' ' + labels.join())
+    check((newCase ? 'a new case' : 'the same complaint') + ' is asked about when ' + asks, result.stop === 'needs-input' && !labels.includes('fix:review:2'), result.stop + ' ' + labels.join())
     check('as a case of its own, naming who raised it', q.finding === 'manki-review thread case 2 T1' && q.question.startsWith(asks + ': pop-out then tab'), JSON.stringify(q))
   }
   const same = await thrice(

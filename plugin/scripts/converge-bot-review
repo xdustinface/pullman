@@ -23,13 +23,15 @@ worktree's HEAD is not the head on GitHub.
 Items are read whatever the state. `source` is `bot` for the waited-on bot, `also` for a bot read
 when it has spoken but never waited for, and `maintainer` for a person with write access to the
 repository who is neither the pull request's author nor the viewer. `lastSource` and `lastAuthor`
-say who wrote the thread's last comment, with `other` for anyone who is none of the three. A thread
-counts while it is unresolved, not outdated, and its last comment is not the viewer's or the
-author's, so a thread already answered drops out. A review body counts when it carries text: the
-bot's on the head (unless it approved), an `also` bot's latest on the head, and each maintainer's
-latest unless the viewer commented on the pull request after it. Until the bot's check on the head
-has concluded with a review, the bot's latest review body from an earlier head counts too when it
-has none on the head, since a new head does not answer it.
+name the latest commenter who is not a review bot since the viewer or the author last answered the
+thread, with `other` for one who is no maintainer either. When only review bots commented, they name
+the last one. So a review bot never hides what somebody else said before it. A thread counts while
+it is unresolved, not outdated, and its last comment is not the viewer's or the author's, so a
+thread already answered drops out. A review body counts when it carries text: the bot's on the head
+(unless it approved), an `also` bot's latest on the head, and each maintainer's latest unless the
+viewer commented on the pull request after it. Until the bot's check on the head has concluded with
+a review, the bot's latest review body from an earlier head counts too when it has none on the head,
+since a new head does not answer it.
 
 With `--wait`, polls until the state is no longer `waiting`, or `missing` on a ready pull request,
 or `unpushed`, for at most that many seconds, then prints the last reading. A draft that has no
@@ -50,6 +52,8 @@ import time
 from urllib.parse import quote
 
 MAINTAINERS = {"OWNER", "MEMBER", "COLLABORATOR"}
+# The `source` values of a review bot.
+REVIEW_BOTS = {"bot", "also"}
 BODY_MAX = 6000
 REPLY_MAX = 1500
 POLL = float(os.environ.get("CONVERGE_BOT_POLL", "30"))
@@ -162,13 +166,21 @@ def items_of(pull, viewer, bot, also, state):
         src = source(first.get("author"), first.get("authorAssociation"))
         if not src or login(last.get("author")) in answered_by:
             continue
+        spoke = last
+        for comment in reversed(comments):
+            if login(comment.get("author")) in answered_by:
+                break
+            if source(comment.get("author"), comment.get("authorAssociation")) not in REVIEW_BOTS:
+                spoke = comment
+                break
         out.append(
             {
                 "key": "thread:" + thread["id"],
                 "source": src,
                 "author": login(first.get("author")),
-                "lastSource": source(last.get("author"), last.get("authorAssociation")) or "other",
-                "lastAuthor": login(last.get("author")),
+                "lastSource": source(spoke.get("author"), spoke.get("authorAssociation"))
+                or "other",
+                "lastAuthor": login(spoke.get("author")),
                 "kind": "thread",
                 "id": thread["id"],
                 "url": first.get("url"),

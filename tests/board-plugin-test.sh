@@ -325,17 +325,20 @@ def comment(login, association="NONE", kind="User"):
     return {"author": {"login": login, "__typename": kind}, "authorAssociation": association, "body": "b"}
 
 bot = comment("manki", kind="Bot")
-last = {
-    "bot": bot,
-    "also": comment("rabbit", kind="Bot"),
-    "maintainer": comment("ann", "MEMBER"),
-    "other": comment("passerby"),
-    "deleted": {**bot, "author": None},
-    "answered": comment("me"),
+rabbit, passerby, me = comment("rabbit", kind="Bot"), comment("passerby"), comment("me")
+replies = {
+    "bot": [bot],
+    "also": [rabbit],
+    "maintainer": [comment("ann", "MEMBER")],
+    "other": [passerby],
+    "deleted": [{**bot, "author": None}],
+    "answered": [me],
+    "hidden": [passerby, rabbit],
+    "settled": [passerby, me, bot],
 }
 threads = [
-    {"id": name, "isResolved": False, "isOutdated": False, "comments": {"nodes": [bot, c]}}
-    for name, c in last.items()
+    {"id": name, "isResolved": False, "isOutdated": False, "comments": {"nodes": [bot, *said]}}
+    for name, said in replies.items()
 ]
 review = {**bot, "databaseId": 9, "state": "COMMENTED", "commit": {"oid": "h"}}
 pull = {
@@ -348,8 +351,8 @@ PY
 OUT=$(PATH="$H/bot:$PATH" python3 "$SCRIPTS/converge-bot-review" --repo o/r --pr 7 --bot manki --check Manki --also rabbit |
     python3 -c 'import json, sys
 print(*(":".join((i["key"], i["source"], i["lastSource"], i["lastAuthor"])) for i in json.load(sys.stdin)["items"]))')
-[ "$OUT" = "thread:bot:bot:bot:manki thread:also:bot:also:rabbit thread:maintainer:bot:maintainer:ann thread:other:bot:other:passerby thread:deleted:bot:other: review:9:bot:bot:manki" ] &&
-    pass "each open review item says who wrote its last comment" || fail "review items: $OUT"
+[ "$OUT" = "thread:bot:bot:bot:manki thread:also:bot:also:rabbit thread:maintainer:bot:maintainer:ann thread:other:bot:other:passerby thread:deleted:bot:other: thread:hidden:bot:other:passerby thread:settled:bot:bot:manki review:9:bot:bot:manki" ] &&
+    pass "each open review item says who spoke in it last, and a review bot never hides anyone else" || fail "review items: $OUT"
 
 section "a converge result is stamped and published only for its own run"
 

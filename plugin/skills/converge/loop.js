@@ -1838,11 +1838,14 @@ and any that failed in \`skipped\` with the error.`
 const botTitle = (it, n = 1) =>
   it.author + ' ' + it.kind + (n > 1 ? ' case ' + n : '') + ' ' + String(it.key).replace(/^[a-z]+:/, '')
 
+// Whether only review bots spoke in an item since it was last answered.
+const saidByBot = (it) => it.lastSource === 'bot' || it.lastSource === 'also'
+
 // The question an `ask` item puts to the user. The judge's own question when it wrote one, and a
 // plain fix, answer or leave choice otherwise, as for a maintainer's item it was told to assess.
 const botQuestion = (it, j, title) => {
-  // The thread's last comment raised a new case, and its author can be someone else than the thread's.
-  const [who, source] = j.newCase === true ? [it.lastAuthor || 'someone', it.lastSource] : [it.author, it.source]
+  // A new case, or a word from anyone but a review bot, can come from someone else than the thread's author.
+  const [who, source] = j.newCase === true || !saidByBot(it) ? [it.lastAuthor || 'someone', it.lastSource] : [it.author, it.source]
   return {
     title: j.summary,
     finding: title,
@@ -2533,9 +2536,8 @@ while (cycle < budget) {
           continue
         }
         // A maintainer's item is never acted on without the user's answer, whatever the judge said.
-        // Neither is a new case unless a review bot raised it, since anyone can comment in a thread.
-        const byBot = it.lastSource === 'bot' || it.lastSource === 'also'
-        const asking = it.source === 'maintainer' || j.verdict === 'ask' || (j.newCase === true && !byBot)
+        // Neither is a thread anyone but a review bot spoke in, since anyone can comment there.
+        const asking = it.source === 'maintainer' || j.verdict === 'ask' || !saidByBot(it)
         if ((asking || j.newCase === true) && botFixed.has(title)) title = nextCaseTitle(it)
         const f = {
           severity: j.severity || 'warning',

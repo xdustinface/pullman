@@ -593,21 +593,20 @@ class Converge:
             key = str(item.get("key") or "")
             origin = raised.get(item.get("key"), {})
             new = item.get("newCase") is True
-            # The thread's last comment raised a new case, whoever started the thread.
-            source, author = (
-                (origin.get("lastSource"), origin.get("lastAuthor"))
-                if new
-                else (origin.get("source"), origin.get("author"))
-            )
+            source, author = origin.get("source"), origin.get("author")
+            # Runs recorded before `lastSource` existed name only who started the thread.
+            stranger = origin.get("lastSource") in ("maintainer", "other")
+            if "lastSource" in origin and (new or stranger):
+                source, author = origin["lastSource"], origin.get("lastAuthor")
             case = self._cases.get(key, 1)
             if self._handed.get((key, case)):
                 # Converge acts on a decided item again only for a new case.
                 if not new:
                     continue
                 case += 1
-            # Converge leaves a maintainer's item to the person, whatever the judge said, and a new
-            # case too unless a review bot raised it.
-            if origin.get("source") == "maintainer" or (new and source not in ("bot", "also")):
+            # Converge leaves a maintainer's item to the person, whatever the judge said, and any
+            # thread somebody other than a review bot spoke in.
+            if origin.get("source") == "maintainer" or stranger:
                 verdict = "ask"
             # A question about an item already fixed is a case of its own, and so is a new case.
             if (verdict == "ask" or new) and (key, case) in self._handed:
