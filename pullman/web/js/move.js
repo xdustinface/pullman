@@ -39,8 +39,10 @@ function qualifyIssues(text, issues) {
 /* A `gh` command that names its repo, so its numbers need no note. */
 const NAMED_REPO_RE = /\bgh (?:issue|pr) (?:(?!gh )[^\n`;&|,])*?--repo[ =]\S+(?: \d+)*/gi;
 
-/* A number that names no repo. It can be a plain count too, which only adds a harmless note. */
-const BARE_NUMBER_RE = /(?:^|[\s([{,;=`'"]|\/(?=#)|\b(?:issues?|prs?)(?=#))#?(\d+)(?![\w%]|[.:/]\d|-\d+-)/gim;
+/* A number that names no repo. It can be a plain count too, which only adds a harmless note. A `#`
+   counts after anything but a name, as in `a/b#15`, and covers a range or list like `#12/13`. A
+   number without one counts only after the characters listed here. */
+const BARE_NUMBER_RE = /(?<=(?:(?<![a-z\d])|\b(?:issues?|prs?))#(?:\d+[/–—-])*|\b(?:issues?|prs?)[-:]|^|[\s([{,;=`'"*~<|])(\d+)(?![a-z\d%]|[.:]\d|(?<!#[\d/-]+)(?:\/\d|-\d+-))/gim;
 
 /* How a note on bare numbers starts, which also finds the ones from earlier moves. */
 const BARE_NUMBER_NOTE = "Issue and pull request numbers from";

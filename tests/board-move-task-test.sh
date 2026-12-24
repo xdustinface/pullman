@@ -364,6 +364,8 @@ const go = async (id, kind, failing = {}) => {
     ["new", " like #15", "next"], ["check", " like #15", "next"], ["again", "", "then do #15"], ["new", "", "do #15, #7 and PR 15"],
     ["new", "", "/converge 15"], ["new", "", "$converge 15"], ["new", "", "gh pr merge --match-head-commit abc 15"],
     ["new", "", "--pr=15"], ["new", "", "fix issues 12 and 15"], ["new", "", "#12/#13"], ["new", "", "gh issue close 12 13"],
+    ["new", "", "**#15** or **16**"], ["new", "", "_#15_"], ["new", "", "#14-#15"], ["new", "", "#14-15"], ["new", "", "#12/13"],
+    ["new", "", "Closes:#15"], ["new", "", "|#15|#16|"], ["new", "", "PR-15"], ["new", "", "a/b#14-15"],
     ["new", "", "bump v1.2.3 to 1.3 by 2026-12-24 at 12:30"], ["command", "", "next"]]) {
     along = { note: "", queue: [queued] };
     await todoAction("move", id);
@@ -478,6 +480,15 @@ expect "bare number new, --pr=15: - | mintkite/rocket #15" "or joined to its fla
 expect "bare number new, fix issues 12 and 15: - | mintkite/rocket #12, #15" "every number of a list is named"
 expect "bare number new, #12/#13: - | mintkite/rocket #12, #13" "also with a slash between them"
 expect "bare number new, gh issue close 12 13: - | mintkite/rocket #12, #13" "or in one command"
+expect "bare number new, **#15** or **16**: - | mintkite/rocket #15, #16" "or in bold"
+expect "bare number new, _#15_: - | mintkite/rocket #15" "or in italics"
+expect "bare number new, #14-#15: - | mintkite/rocket #14, #15" "both ends of a range are named"
+expect "bare number new, #14-15: - | mintkite/rocket #14, #15" "also when only the first has a hash"
+expect "bare number new, #12/13: - | mintkite/rocket #12, #13" "or with a slash between them"
+expect "bare number new, Closes:#15: - | mintkite/rocket #15" "so is a number after a colon"
+expect "bare number new, |#15|#16|: - | mintkite/rocket #15, #16" "or in a table"
+expect "bare number new, PR-15: - | mintkite/rocket #15" "or joined to its word by a dash"
+expect "bare number new, a/b#14-15: - | -" "but not a range that names its repo"
 expect "bare number new, bump v1.2.3 to 1.3 by 2026-12-24 at 12:30: - | -" "but no part of a version, a date or a time"
 expect "bare number command /converge 42" "a card that runs a skill on a number opens with the skill split off"
 expect "bare number command, next: mintkite/rocket #42 | -" "and its number is still named"
