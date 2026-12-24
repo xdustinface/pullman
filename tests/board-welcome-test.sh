@@ -511,6 +511,15 @@ for a in json.load(sys.stdin)["adding"]:
     done
     printf '%s' "${got% }"
 }
+# settings_of <repo>: the settings the page shows while the repo waits
+settings_of() {
+    ask /api/state | python3 -c '
+import json, sys
+[one] = [a for a in json.load(sys.stdin)["adding"] if a["repo"] == sys.argv[1]]
+print(json.dumps(one["settings"]))' "$1"
+}
+# agree <repo> <settings>: starts its board, having read these settings
+agree() { repos "{\"op\":\"start\",\"repo\":\"$1\",\"settings\":$2}"; }
 for _ in $(seq 100); do
     [ "$(offered 'd["looked"] and d["repos"]["state"]')" = ready ] && break
     sleep 0.1
@@ -560,10 +569,13 @@ repos '{"op":"start","repo":"acme/armed"}' | contains "does not wait for an answ
 repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
 [ "$(added acme/armed)" = "asking armed False" ] && [ ! -e "$T/ran" ] && ! (cd "$HOME/GIT/armed" && python3 "$BOARD" stop >/dev/null 2>&1) &&
     pass "and asks again on the next try, with nothing run and no board started so far" || fail "$(added acme/armed)"
+seen="$(settings_of acme/armed)"
 sed -i.bak "s/ttl = 1/ttl = 2/" "$HOME/GIT/armed/.pullman.toml"
-repos '{"op":"start","repo":"acme/armed"}' | contains "changed. Look at them again" && [ "$(added acme/armed)" = "asking armed False" ] &&
-    pass "settings that changed since they were shown are shown again" || fail "$(added acme/armed)"
-repos '{"op":"start","repo":"acme/armed"}' >/dev/null
+agree acme/armed "$seen" | contains "changed. Look at them again" && [ "$(added acme/armed)" = "asking armed False" ] &&
+    [ "$(settings_of acme/armed)" != "$seen" ] && pass "settings that changed since they were shown are shown again" || fail "$(added acme/armed)"
+agree acme/armed "$seen" | contains "changed. Look at them again" && repos '{"op":"start","repo":"acme/armed"}' | contains "changed. Look at them again" &&
+    [ "$(added acme/armed)" = "asking armed False" ] && pass "and a page that still has the old ones, or names none, cannot start the board" || fail "$(added acme/armed)"
+agree acme/armed "$(settings_of acme/armed)" >/dev/null
 [ "$(added acme/armed)" = "ready armed False" ] && [ "$(cat "$T/told")" = '/host/api/hidden {"name": "armed", "hidden": false} host-tok' ] &&
     pass "its board starts once the user agrees" || fail "$(added acme/armed), the host: $(cat "$T/told")"
 repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null

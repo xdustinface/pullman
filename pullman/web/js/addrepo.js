@@ -73,7 +73,7 @@ async function askAdding(repo) {
   if (!op) return;
   if (FIXTURE) { toast("Fixture, so nothing ran."); return; }
   try {
-    toast((await askRepos({ op, repo: one.repo }, one.by)).message);
+    toast((await askRepos({ op, repo: one.repo, ...(op === "start" && { settings: one.settings }) }, one.by)).message);
   } catch (err) {
     toast(err.message, null, true);
   }

@@ -403,11 +403,11 @@ class RepoAdder(RepoSetup):
         return done(f"adding {repo}")
 
     def start(self, payload: dict) -> ActionResult:
-        """Starts the board of a repo whose settings the user has read."""
+        """Starts the board of a repo if its config still holds the `settings` the user read."""
         with self._lock:
             one = self._asking(payload)
             now = config.settings_in(Path(one.path) / config.DEFAULT_FILENAME)
-            if now != one.settings:
+            if payload.get("settings") != now:
                 one.settings = now
                 raise ActionError(f"the settings of {one.repo} changed. Look at them again", 409)
             one.step = STARTING
