@@ -626,6 +626,9 @@ class CodexDriver(Emitter):
         self._heard: set[str] = set()
         # The `tool.start` fields of calls a message stands for, until its subagent does something.
         self._unopened: dict[str, dict] = {}
+        # The messages to each subagent whose call had no known end when a reattach read them, each
+        # with its turn. The history that lists the end can be read later.
+        self._unplaced: dict[str | None, list[tuple[str | None, dict]]] = {}
         # The last message of each subagent, by its agent call, and the calls already ended.
         self._answers: dict[str, str] = {}
         self._agents_ended: set[str] = set()
@@ -2250,20 +2253,30 @@ class CodexDriver(Emitter):
             # A turn that ended live during the round trip has already left the state idle.
             if turn.get("status") == "inProgress" and self._state not in ("idle", "exited"):
                 self.turn = turn.get("id")
-        # Only now, since every completion among the missed turns drops its subagent. One that runs
-        # again though no activity tells of a message keeps its call.
-        for child, item in ends.items():
-            if child not in adopted and (read[child] or {}).get("status") == "inProgress":
-                call, turn = self._children[child]
-                adopted[child] = {**item, "id": call}
-                self._remember(child, turn, adopted[child])
+        # Only now, since every completion among the missed turns drops its subagent.
+        self._keep_running(ends, read, adopted)
         while adopted:
             # A parent goes before its own subagents, since its history can end their calls. An item
             # without a path counts as one of the main thread.
             paths = {c: str(i.get("agentPath") or "/root/name") for c, i in adopted.items()}
             child = min(adopted, key=lambda c: paths[c].count("/"))
             adopted.update(self._follow(child, adopted.pop(child)))
+        self._unplaced.clear()
         self._end_left_open()
+
+    def _keep_running(
+        self, ends: dict[str, dict], read: dict[str, dict | None], found: dict[str, dict]
+    ) -> None:
+        """Adds to `found` each subagent of `ends` that runs again though no message tells of it.
+
+        `ends` holds the last end the history lists of each, and `read` its latest turn. It keeps
+        the call that ended.
+        """
+        for child, item in ends.items():
+            if child not in found and (read.get(child) or {}).get("status") == "inProgress":
+                call, turn = self._children[child]
+                found[child] = {**item, "id": call}
+                self._remember(child, turn, found[child])
 
     def _collect(
         self,
@@ -2278,10 +2291,11 @@ class CodexDriver(Emitter):
 
         `activities` are those of the history `item` is from. `parent` is the call it is a step of.
         """
+        held = {**item, "parent": parent} if parent else item
         again = item.get("type") == "subAgentActivity" and item.get("kind") == "interacted"
         if again and not self._follows_end(item, activities):
+            self._unplaced.setdefault(item.get("agentThreadId"), []).append((turn, held))
             return
-        held = {**item, "parent": parent} if parent else item
         for fresh in self._adopt(turn, item):
             found[fresh] = held
         if item.get("type") != "subAgentActivity":
@@ -2322,6 +2336,16 @@ class CodexDriver(Emitter):
         if sent is None or not ends:
             return not listed
         return sent / 1000 > max(ends)
+
+    def _unplaced_after(self, child: str, end: dict) -> tuple[str | None, dict] | None:
+        """Returns the first message in `_unplaced` sent to `child` after `end`, with its turn."""
+        ended = _item_ms(end)
+        later = [
+            (sent, turn, item)
+            for turn, item in self._unplaced.get(child, ())
+            if ended is not None and (sent := _item_ms(item)) is not None and sent > ended
+        ]
+        return min(later, key=lambda m: m[0])[1:] if later else None
 
     def _adopt_recorded(self, activities: list[dict], adopted: dict[str, dict]) -> set[str | None]:
         """Follows the subagents of the meta's record under their calls, and adds them to `adopted`.
@@ -2414,11 +2438,12 @@ class CodexDriver(Emitter):
             skipped |= _listed_before(activities, inner, known)
         found: dict[str, dict] = {}
         read: dict[str, dict | None] = {}
+        ends: dict[str, dict] = {}
         for done in [i for t in reversed(turns) for i in t.get("items") or ()]:
             if only_open and done.get("id") not in left:
                 continue
             if done.get("id") not in skipped and done.get("status") != "inProgress":
-                finished, only_left = None, False
+                finished, only_left, unplaced = None, False, None
                 inner = done.get("agentThreadId")
                 self._collect(turn, done, found, activities, parent=call)
                 if done.get("type") == "subAgentActivity" and done.get("kind") in AGENT_ENDS:
@@ -2426,12 +2451,18 @@ class CodexDriver(Emitter):
                     nested = self._children.get(inner)
                     if nested and nested[0] not in self._agents_ended:
                         message = messages.get(done.get("id"))
+                        if not message and (unplaced := self._unplaced_after(inner, done)):
+                            message = unplaced[1]
                         finished, only_left = self._read_end(inner, message, read)
+                        ends[inner] = done
                 ended = done.get("completedAtMs")
                 at = ended / 1000 if is_number(ended) else None
                 self._item_done(turn, done, backfill=True, parent=call, at=at)
                 if finished:
                     found.update(self._log_steps(inner, finished, only_left))
+                if unplaced and self._take_over(inner, *unplaced):
+                    found[inner] = unplaced[1]
+        self._keep_running(ends, read, found)
         return found
 
     def _turns_back_to(self, child: str, steps: set[str]) -> list[dict]:

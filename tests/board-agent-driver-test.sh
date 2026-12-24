@@ -3534,14 +3534,19 @@ answers = arrives(64, tells({"type": "agentMessage", "id": "msg-nested", "text":
 ended, stepped = ("tool.end", CALL, None, "finished"), ("tool.end", STEP, CALL, "hi\n")
 began = [("tool.start", NEXT, CALL, None), ("tool.end", "exec-nested", NEXT, None)]
 # The first two heard the message, the third missed it, and the next two missed the end before it too.
+unended = ("tool.end", NESTED, CALL, None)
 for session, story, listing, backwards, reads, want in (
     ("rocket-pr-48", heard, listed_all, False, [], [ended, stepped]),
     ("rocket-pr-49", heard, listed_all, True, [], [ended, stepped]),
     ("rocket-pr-50", heard[:3], listed_all, False, [], [ended, stepped, *began]),
-    ("rocket-pr-51", heard[:2], listed_all, False, answered_with(49, [busy]), [ended, ("tool.end", NESTED, CALL, None), stepped, *began]),
-    ("rocket-pr-52", heard[:2], listed_all, True, answered_with(49, [busy]), [ended, ("tool.end", NESTED, CALL, None), stepped, *began]),
+    ("rocket-pr-51", heard[:2], listed_all, False, answered_with(49, [busy]), [ended, unended, stepped, *began]),
+    ("rocket-pr-52", heard[:2], listed_all, True, answered_with(49, [busy]), [ended, unended, stepped, *began]),
     # The main agent sent the message, so the history of the parent does not list it.
     ("rocket-pr-53", [*heard[:3], tells(followup), heard[4]], nested, False, [], [ended, stepped]),
+    # The same with the end and the message both missed. The main history that lists the message is read before the end.
+    ("rocket-pr-58", heard[:2], nested, False, answered_with(49, [busy]), [ended, unended, stepped, ("tool.start", NEXT, None, None), began[1]]),
+    # No history lists the message, so the new work stays in the call that ended.
+    ("rocket-pr-59", heard[:2], nested, False, answered_with(49, [busy]), [ended, unended, stepped, ("tool.end", "exec-nested", NESTED, None)]),
 ):
     seen = spawn_and_leave(session, story)
     meta = agent_driver.load_meta(session)
@@ -3549,7 +3554,8 @@ for session, story, listing, backwards, reads, want in (
         meta["subagents"] = dict(reversed(meta["subagents"].items()))
         agent_driver.save_meta(session, meta)
     told_again = dict(turn, items=[*listing, *turn["items"]])
-    script.write_text("\n".join(lines[:listed] + answered_with(4, [told_again]) + reads + followed + lines[limits : limits + 2] + answers) + "\n")
+    before = lines[:missed] + [going_on(followup)] + lines[missed + 1 : listed] if session == "rocket-pr-58" else lines[:listed]
+    script.write_text("\n".join(before + answered_with(4, [told_again]) + reads + followed + lines[limits : limits + 2] + answers) + "\n")
     driver = CodexDriver.reattach(session, **argvs(script))
     calls = [(e["type"], e["item"], e.get("parent"), e.get("output")) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
     if calls != want:
@@ -3561,7 +3567,7 @@ for session, story, listing, backwards, reads, want in (
     seen = driver.log.seq
     driver.background_commands()
     calls = [(e["type"], e["item"], e.get("parent"), e.get("output")) for e in driver.history(after=seen) if e["type"] in ("tool.start", "tool.end")]
-    if calls != [("tool.end", NEXT, CALL, "built")] or agent_driver.load_meta(session)["subagents"] != {}:
+    if calls != ([] if session == "rocket-pr-59" else [("tool.end", NEXT, CALL, "built")]) or agent_driver.load_meta(session)["subagents"] != {}:
         raise SystemExit(session + " ended the new work as " + repr(calls))
     driver.stop()
 print("ok")'
