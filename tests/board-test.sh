@@ -5707,6 +5707,36 @@ expect_bar "asked " "and never asks for a host's list"
 printf '%s\n' "$OUT" | contains -xF "asked " && ! printf '%s\n' "$OUT" | contains -F "shown true" \
     && pass "and shows no bar" || fail "a board on its own drew the bar: $OUT"
 
+if OUT=$(page_js "$FIXTURES/page-nodes.js" - --search 'b/rocket/?x=1' 2>&1 <<'JS'
+const check = (ok, msg) => { if (!ok) throw new Error(msg); };
+const menu = document.byId.set("repo-menu", new Node("DIV")).get("repo-menu");
+postJson = async () => null;
+readBoards = async () => {};
+renderSettings = () => {};
+HOST_BOARDS = [{ name: "rocket", running: true }, { name: "web", running: true }, { name: "api", running: true },
+  { name: "docs", running: true, hidden: true }];
+menu.innerHTML = repoMenuHTML();
+const focused = () => document.activeElement && document.activeElement.getAttribute("data-repo-shown");
+menu.querySelectorAll("button").find(b => b.getAttribute("data-repo-shown") === "web").focus();
+for (const shown of [false, true]) {
+  showOnBar("web", shown);
+  check(focused() === "web" && document.activeElement.getAttribute("aria-pressed") === String(shown), `the focus is on ${focused()}`);
+}
+let opener = 0;
+el("repos-btn").focus = () => { opener++; };
+HOST_BOARDS = HOST_BOARDS.filter(b => b.name !== "web");
+drawSysbar();
+check(opener === 1, "a repo that is gone leaves the focus on another one's pin");
+document.activeElement = null;
+showOnBar("api", false);
+check(!document.activeElement && opener === 1, "a redraw takes a focus the menu did not have");
+JS
+); then
+    pass "a pin pressed in the repo menu keeps the focus when its row moves"
+else
+    fail "repo menu focus: $OUT"
+fi
+
 OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
 STATE = { project: { repo: "acme/rocket" }, pulls: [], todos: [] };
 HOST_BOARDS = [{ name: "rocket", running: true }, { name: "web", running: true },

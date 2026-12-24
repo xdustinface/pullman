@@ -536,6 +536,10 @@ function mountTabOrder() {
   });
 }
 
+/* The button in `box` with every `data-` value of `wanted`. */
+const buttonLike = (box, wanted) => [...box.querySelectorAll("button")]
+  .find(b => Object.keys(wanted).every(k => b.dataset[k] === wanted[k]));
+
 /* Draws the tabs, and gives the focus back to the control that had it, or to its tab once that
    control is gone. */
 function writeTabs(html) {
@@ -545,12 +549,21 @@ function writeTabs(html) {
   // The open repo's tab is the one without `data-repo`.
   const now = tab && [...segs.children].find(t => t.dataset.repo === tab.dataset.repo);
   if (!now) return;
-  const same = had !== tab && [...now.querySelectorAll("button")]
-    .find(b => Object.keys(had.dataset).every(k => b.dataset[k] === had.dataset[k]));
+  const same = had !== tab && buttonLike(now, had.dataset);
   // Losing and taking the focus both forget a dismissed card, which would open it again.
   TAB_CARD.dismissed = dismissed;
   (same || now).focus({ preventScroll: true });
   TAB_CARD.dismissed = dismissed;
+}
+
+/* Draws the open repo menu again, and keeps the focus on the same repo's button when its row
+   moves. Without that button the focus goes to the one that opens the menu. */
+function redrawRepoMenu() {
+  const menu = el("repo-menu"), had = document.activeElement;
+  // A copy, because the patch can turn the focused button into another repo's.
+  const wanted = menu.contains(had) ? { ...had.dataset } : null;
+  patchHTML(menu, repoMenuHTML());
+  if (wanted) (buttonLike(menu, wanted) || el("repos-btn")).focus({ preventScroll: true });
 }
 
 function drawSysbar() {
@@ -562,7 +575,7 @@ function drawSysbar() {
   el("repos-hidden").textContent = hidden ? `+${hidden}` : "";
   el("repos-hidden").hidden = !hidden;
   el("repos-btn").title = `Open or add a repo${hidden ? ` (${hidden} not on the bar)` : ""}`;
-  if (!el("repo-menu").hidden) patchHTML(el("repo-menu"), repoMenuHTML());
+  if (!el("repo-menu").hidden) redrawRepoMenu();
   drawNeedsScope();
   const popped = poppedRepos();
   const html = tabs.map(tab => segment(tab, popped)).join("") + addingTabs();
