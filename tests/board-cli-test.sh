@@ -1203,6 +1203,9 @@ for _ in $(seq 100); do kill -0 "$BOARD_PID" 2>/dev/null || break; sleep 0.1; do
 in_named "$T/named-state" context && printf '%s\n' "$out" | contains -x "gate.run: just named" &&
     pass "a session that outlives its board keeps the board's config, not the repo's" ||
     fail "context after the board stopped: $out"
+PULLMAN_CONFIG="$NAMED/.pullman.toml" in_named "$T/named-state" context &&
+    printf '%s\n' "$out" | contains -x "gate.run: just named" &&
+    pass "and PULLMAN_CONFIG does not replace it" || fail "context with PULLMAN_CONFIG set: $out"
 in_named "$T/named-state" doctor
 printf '%s\n' "$out" | contains -E '^on +converge_gate +just named$' &&
     pass "and doctor names that config's gate" || fail "doctor with a named config: $out"
