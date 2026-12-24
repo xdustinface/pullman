@@ -1229,7 +1229,7 @@ print(json.dumps({
 out=$(PYTHONPATH="$BOARD" python3 -c "
 import pathlib, sys, types
 sys.argv = ['board']
-from pullman import server
+from pullman import config, server
 
 class Snap:
     pull = server.Board.pull
@@ -1239,12 +1239,14 @@ class Snap:
         return self._s
 
 class Gh:
-    def __init__(self, branch, fork=False):
-        self.branch, self.fork = branch, fork
+    def __init__(self, branch, fork=False, base=None):
+        self.branch, self.fork, self.base = branch, fork, base
         self.asked = 0
     def lookup(self, number):
         self.asked += 1
-        return {'headRefName': self.branch, 'isCrossRepository': self.fork} if self.branch else None
+        if not self.branch:
+            return None
+        return {'headRefName': self.branch, 'isCrossRepository': self.fork, 'baseRefName': self.base}
 
 class Board(Snap):
     def __init__(self, pulls, trees, gh):
@@ -1301,6 +1303,7 @@ print('broken', resolve(None, broken, '431'))
 
 # and opening its session hands that worktree to the action, not None
 seen = []
+real_action = server.session_action
 server.session_action = lambda root, payload, cwd=None, pulls=None, **_: (
     seen.append(cwd) or types.SimpleNamespace(ok=True, message='', command=['pr-431-converge']))
 fresh.cfg = types.SimpleNamespace(repo_root=pathlib.Path('/tmp'), actions=None, coordinator=None)
@@ -1313,6 +1316,18 @@ handler._json = lambda status, body: None
 handler._reply = lambda *a: server.BoardHandler._reply(handler, *a)
 server.BoardHandler._session(handler, {'pr': '#431', 'action': 'converge'})
 print('session', seen, asked_again)
+
+# a fork the board does not list yet is looked up, so its converge is refused too
+server.session_action = real_action
+unlisted = Board([], [], Gh('fix/theirs', fork=True, base='main'))
+unlisted.cache = fresh.cache
+unlisted.cfg = types.SimpleNamespace(repo_root=pathlib.Path('/tmp'), coordinator=None,
+                                     actions=config.ActionsConfig({'converge': '/converge'}))
+handler.server.board = unlisted
+try:
+    server.BoardHandler._session(handler, {'pr': '432', 'action': 'converge'})
+except server.ActionError as exc:
+    print('fork-session', exc)
 
 # Open in checks a pull request out only when it has no worktree, then opens it
 made, opened, expired = [], [], []
@@ -1378,6 +1393,9 @@ echo "$out" | contains -xF "reused [] ['/tmp']" \
 echo "$out" | contains -xF "nobranch #1611 has no branch the board can check out" \
 	&& pass "a pull request with no known branch is refused with a reason" \
 	|| fail "open-in no branch: $out"
+echo "$out" | contains "^fork-session #432 comes from a fork" \
+	&& pass "a converge of a fork the board does not list yet is refused" \
+	|| fail "unlisted fork: $out"
 echo "$out" | contains -xF "session [PosixPath('/tmp/share-take-in')] ['github']" \
 	&& pass "and converge on a pull opened a moment ago gets its worktree, and reads the open list again" \
 	|| fail "session route: $out"
