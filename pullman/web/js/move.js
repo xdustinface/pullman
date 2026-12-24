@@ -36,8 +36,11 @@ function qualifyIssues(text, issues) {
     .replace(new RegExp(`(^|[^\\w/])#${number}`, "g"), `$1${repo}#$2`);
 }
 
-/* An issue or pull request number that names no repo. A false match only adds a harmless note. */
-const BARE_NUMBER_RE = /(^|[^\w/])#\d+\b|\b(issues?|prs?|pull requests?) \d+\b|gh (issue|pr) [a-z-]+ (?:-\S+ )*\d+\b(?! --repo)/gi;
+/* A `gh` command that names its repo, so its numbers need no note. */
+const NAMED_REPO_RE = /\bgh (?:issue|pr) (?:(?!gh )[^\n`;&|,])*?--repo[ =]\S+(?: \d+)*/gi;
+
+/* A number that names no repo. It can be a plain count too, which only adds a harmless note. */
+const BARE_NUMBER_RE = /(?:^|[\s([{,;=`'"]|\/(?=#)|\b(?:issues?|prs?)(?=#))#?(\d+)(?![\w%]|[.:/]\d|-\d+-)/gim;
 
 /* How a note on bare numbers starts, which also finds the ones from earlier moves. */
 const BARE_NUMBER_NOTE = "Issue and pull request numbers from";
@@ -47,7 +50,7 @@ const BARE_NUMBER_NOTE = "Issue and pull request numbers from";
    One that an earlier note names belongs to the repo named there. */
 function bareNumberNote(text, before = text) {
   const { repo } = STATE.project;
-  const numbers = from => [...from.matchAll(BARE_NUMBER_RE)].map(([match]) => match.match(/\d+$/)[0]);
+  const numbers = from => [...from.replace(NAMED_REPO_RE, "").matchAll(BARE_NUMBER_RE)].map(m => m[1]);
   const old = numbers(before);
   const noted = numbers(text.split("\n").filter(line => line.startsWith(BARE_NUMBER_NOTE)).join("\n"));
   const own = [...new Set(numbers(text))].filter(n => old.includes(n) && !noted.includes(n));
