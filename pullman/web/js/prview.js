@@ -420,6 +420,7 @@ function apiRetryWhen(err) {
   return (err.retry_at ? `retrying in ${fmtShort(err.retry_at - now())}` : "told to carry on") + tried;
 }
 
+// The `label` is plain text, so whatever draws it escapes it.
 function wfDisplay(number) {
   const wf = WFLOW[String(number)];
   if (!wf) return null;
@@ -503,13 +504,13 @@ function wfDisplay(number) {
   if (ws === "running") {
     const stage = cv && cv.running ? (wfPhaseWait(cv, number) || cv.stage) : null;
     const age = cv && cv.running ? wfStampAge(cv) : "";
-    return { tone: "warn", label: stage ? `task — ${esc(stage)}…${age}` : "a task is working on this…", ticks, rank: 3 };
+    return { tone: "warn", label: stage ? `task — ${stage}…${age}` : "a task is working on this…", ticks, rank: 3 };
   }
   // A live run whose transcripts have not been written for an hour, judged by the
   // server, since the session waits at its prompt while the workflow works.
   if (cs === "stalled") {
     const where = cv && (wfPhase(cv) || cv.stage) || "its run";
-    return { tone: "warn", label: `converge at ${esc(where)} has stopped moving${wfStampAge(cv)}`, ticks, rank: 2,
+    return { tone: "warn", label: `converge at ${where} has stopped moving${wfStampAge(cv)}`, ticks, rank: 2,
       word: "stalled" };
   }
   if (cs === "idle")
@@ -518,7 +519,7 @@ function wfDisplay(number) {
   // while the artifact is about the current tree and no live session contradicts
   // "died", which is inferred from an owner pid that no longer answers.
   if (cv && cv.dead && !cv.stale && !workAlive)
-    return { tone: "bad", label: `${esc(cv.stage || "a run")} died mid-run — worktree state unknown`, ticks, rank: 2 };
+    return { tone: "bad", label: `${cv.stage || "a run"} died mid-run — worktree state unknown`, ticks, rank: 2 };
   // A task session that is there but idle: a parked run, which is news only when
   // nothing has a verdict yet.
   if (ws === "idle" && !ticks.length && !wf.review && !wf.gate)
@@ -526,7 +527,7 @@ function wfDisplay(number) {
   // A stale verdict only. A finished work run may never have converged and have no
   // verdict, and then the review and gate state below is what counts.
   if (cv && cv.stale && cv.stop && cv.verdict)
-    return { tone: "warn", label: `${esc(cv.stage || "a run")} judged an older tree — ${esc(cv.stale_reason || "re-run it")}`, ticks, rank: 4 };
+    return { tone: "warn", label: `${cv.stage || "a run"} judged an older tree — ${cv.stale_reason || "re-run it"}`, ticks, rank: 4 };
   if (cs === "ended" && !cv)
     return { tone: "idle", label: "converge session ended — nothing recorded", ticks, rank: 4 };
   if (wf.review === "running") return { tone: "warn", label: "review running…", ticks, rank: 3 };

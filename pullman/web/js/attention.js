@@ -220,7 +220,7 @@ function prStanding(pr) {
       needWords(need) + (need.more ? ` +${need.more} more` : ""), need.since);
   }
   if (shown && shown.rank === 3 && shown.tone === "idle")
-    return says("idle", shown.restarts ? "Converge restart pending" : `Waits for ${trunkRedName()}`, esc(capitalised(unesc(shown.label))));
+    return says("idle", shown.restarts ? "Converge restart pending" : `Waits for ${trunkRedName()}`, esc(capitalised(shown.label)));
   // A converge session working after its question closed is acting on the answer, as `prNeed` says.
   const answered = cv.stop === "needs-input" && !cv.stale && wf.converge_session === "running";
   if ((shown && shown.rank === 3) || review.tone === "run" || answered) return prWorking(pr);
@@ -234,10 +234,10 @@ function prStanding(pr) {
     return says("bad", `${failing.length} check${failing.length === 1 ? "" : "s"} failing`, esc(failing.join(", ")));
   }
   if (shown && shown.rank === 2 && !shown.fromGate) {
-    // The label is HTML: a short claim, then what to do about it.
+    // The label is a short claim, then what to do about it.
     const [claim, ...rest] = shown.label.split(/ — |: /);
     return shown.claim ? says(shown.tone, shown.claim, "", cv.at)
-      : says(shown.tone, capitalised(unesc(claim)), capitalised(rest.join(", ")), cv.at);
+      : says(shown.tone, capitalised(claim), esc(capitalised(rest.join(", "))), cv.at);
   }
   if (gate && gate.tone === "bad") return says("bad", "Gate failed", esc(gate.detail));
   if (review.tone === "bad") return says("warn", "Changes requested");
@@ -251,7 +251,7 @@ function prStanding(pr) {
   if (review.tone === "warn") return says("warn", `${review.label}: ${review.word}`, esc(review.detail));
   if (review.tone === "idle")
     return says("idle", pr.draft ? "Still a draft" : "Not reviewed yet",
-      shown ? esc(capitalised(unesc(shown.label).replace(" — ", ", "))) : "No converge has run on it.");
+      shown ? esc(capitalised(shown.label.replace(" — ", ", "))) : "No converge has run on it.");
   const left = [gate, ...own].find(s => s && s.tone !== "ok" && !s.heldOut);
   if (left) return says(left.tone, `Reviewed, ${left.label.toLowerCase()} ${left.word}`, esc(left.detail), cv.at);
   if (pr.draft) return says("idle", "Reviewed, still a draft", "", cv.at);

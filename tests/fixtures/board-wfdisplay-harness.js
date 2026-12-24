@@ -378,6 +378,17 @@ for (const [pr, end, label] of [
                   trunk_red_claims: ["ios-a"] } },
     label);
 }
+for (const [name, wf, refused, strip] of [
+  ["a refusal's reason", { stop: "base-broken" }, "stacked on <b>x</b> & y",
+    "t-idle\">dev is fixed, but converge could not restart yet: stacked on &lt;b&gt;x&lt;/b&gt; &amp; y. The board tries again shortly"],
+  ["a stage's name", { stage: "a <b> & c", dead: true }, "", "t-bad\">a &lt;b&gt; &amp; c died mid-run — worktree state unknown"],
+]) {
+  TRUNKRED.data.supervisor = { cards: { refused: { 1: refused } } };
+  WFLOW = { "1": { converge: { running: false, stale: false, ...wf } } };
+  const got = wfStrip(1);
+  if (got === `<div class="wfstrip ${strip}</div>`) console.log(`  ok  ${name} is escaped once on the strip`);
+  else { fails++; console.log(`  FAIL ${name} is escaped once on the strip`); console.log("      got:      " + got); }
+}
 TRUNKRED = { present: false };
 
 console.log(fails ? "\n" + fails + " failed" : "\nall workflow-strip checks passed");
