@@ -3,7 +3,7 @@
 
     converge-bot-review --repo <owner/name> --pr <n> --bot <login> --check <check name>
                            [--also <login>]... [--root <worktree>] [--wait <seconds>] [--requested]
-                           [--open-items]
+                           [--open-items] [--seen <key> <lastId>]...
 
 Prints one JSON object:
 
@@ -39,7 +39,12 @@ or `unpushed`, for at most that many seconds, then prints the last reading. A dr
 check run is not waited on: a bot that skips drafts would never start one. `--requested` says
 the bot was just asked to review, so a missing check run or one that ended unreviewed is waited
 through as well, on a draft too, until the bot's new run replaces it. `--open-items` stops the wait
-as soon as any item is open, whatever the state, unless it is `unpushed`.
+as soon as any item is open, whatever the state, unless it is `unpushed`. A `--wait` reading leaves
+`body` and `replies` out of its items, since whoever waits only needs to know what is open.
+
+`--seen` names a thread and the last comment an earlier reading saw in it. The thread's `replies`
+then stop at that comment, or are empty when the thread does not hold it. `lastSource`, `lastAuthor`
+and `lastId` still come from the whole thread, so a later comment shows without its text.
 
 Exit 0 with the JSON, 1 when GitHub could not be read, 2 on bad arguments.
 """
@@ -139,7 +144,7 @@ def state_of(check):
     return "changes"
 
 
-def items_of(pull, viewer, bot, also, state):
+def items_of(pull, viewer, bot, also, state, seen):
     author = login(pull.get("author"))
     head = pull["headRefOid"]
     answered_by = {viewer, author}
@@ -174,9 +179,14 @@ def items_of(pull, viewer, bot, also, state):
             if source(comment.get("author"), comment.get("authorAssociation")) not in REVIEW_BOTS:
                 spoke = comment
                 break
+        key = "thread:" + thread["id"]
+        shown = comments
+        if key in seen:
+            ids = [c.get("id") for c in comments]
+            shown = comments[: ids.index(seen[key]) + 1] if seen[key] in ids else []
         out.append(
             {
-                "key": "thread:" + thread["id"],
+                "key": key,
                 "source": src,
                 "author": login(first.get("author")),
                 "lastSource": source(spoke.get("author"), spoke.get("authorAssociation"))
@@ -191,7 +201,7 @@ def items_of(pull, viewer, bot, also, state):
                 "body": clip(first.get("body"), BODY_MAX),
                 "replies": [
                     {"author": login(c.get("author")), "body": clip(c.get("body"), REPLY_MAX)}
-                    for c in comments[1:]
+                    for c in shown[1:]
                 ],
             }
         )
@@ -283,7 +293,7 @@ def read(args):
         "draft": bool(pull["isDraft"]),
         "check": check,
         "viewer": viewer,
-        "items": items_of(pull, viewer, args.bot, set(args.also), state),
+        "items": items_of(pull, viewer, args.bot, set(args.also), state, dict(args.seen)),
     }
 
 
@@ -308,6 +318,9 @@ def main():
     parser.add_argument("--wait", type=float, default=0)
     parser.add_argument("--requested", action="store_true")
     parser.add_argument("--open-items", action="store_true")
+    parser.add_argument(
+        "--seen", nargs=2, action="append", default=[], metavar=("<key>", "<lastId>")
+    )
     args = parser.parse_args()
     if "/" not in args.repo:
         parser.error("--repo must be owner/name")
@@ -320,6 +333,9 @@ def main():
             print(f"converge-bot-review: {err}", file=sys.stderr)
             return 1
         if settled(reading, args.requested, args.open_items) or time.monotonic() + POLL > deadline:
+            if args.wait:
+                for item in reading["items"]:
+                    del item["body"], item["replies"]
             print(json.dumps(reading))
             return 0
         time.sleep(POLL)

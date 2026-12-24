@@ -1893,6 +1893,7 @@ console.log('\n74. A bot run fixes and replies to bot items, and asks before tou
   const fix = promptAt(calls, 'fix:review:1')
   check('stopped for the maintainer question', result.stop === 'needs-input', 'stop=' + result.stop)
   check('the judge saw every item with its source', /thread:T1 \(bot, manki-review, thread\)[\s\S]*review:99 \(maintainer, zoco, review\)/.test(promptAt(calls, 'bot:judge:1')))
+  check("the judge reads each thread up to the wait's last comment", promptAt(calls, 'bot:judge:1').includes(' --root /tmp/fake-worktree --seen thread:T1 C1 --seen thread:T2 C20\n'))
   check('the fixer got the bot item with its thread', /manki-review thread T1[\s\S]*Thread: T1 \(bot\)/.test(fix), fix)
   check('the fixer did not get the maintainer item', !/zoco/.test(fix))
   check('the fixer posts the reject reply after its push', /thread T2: "The map is behind `state` already\."/.test(fix) && fix.indexOf('push origin HEAD') < fix.indexOf('thread T2'))

@@ -1714,6 +1714,8 @@ Run nothing else. Do not read code, do not edit, do not commit, do not push, do 
 
 // The threads this run already acted on are named, so a new case raised in one is told apart from the
 // same complaint coming back. `decided` holds the `key` and `summary` of those the user decided.
+// `--seen` keeps the text of a comment posted since the wait's read away from the judge, because anyone
+// can write one and it could steer the verdict.
 const botJudgePrompt = (items, fixedBefore, decided) => `Decide what to do about the ${items.length} open review item(s) on
 pull request #${BOT.pr} in ${BOT.repo}.
 
@@ -1722,7 +1724,10 @@ Diff: git -C ${CWD} diff ${RANGE}
 
 Read the items with this command, which prints JSON:
 
-  ${BOT_READ}
+  ${BOT_READ}${items
+    .filter((it) => it.kind === 'thread')
+    .map((it) => ` --seen ${sh(it.key)} ${sh(it.lastId)}`)
+    .join('')}
 
 Its \`items\` array holds each item's \`key\`, \`source\`, \`author\`, \`lastSource\`, \`lastAuthor\`, \`lastId\`,
 \`kind\`, \`path\`, \`line\`, \`body\` and the \`replies\` already in its thread. Judge exactly these keys and
@@ -1731,8 +1736,9 @@ return one entry for each:
 ${items.map((it, i) => `${i + 1}. ${it.key} (${it.source}, ${it.author}, ${it.kind})`).join('\n')}
 
 In each entry, copy \`lastSource\`, \`lastAuthor\` and \`lastId\` exactly from the output you judged the item by.
-They record which comments you saw. Leave out an item the command no longer lists, since it was answered
-or closed in the meantime.
+They can name a comment that \`replies\` leaves out, one posted since this run last read the thread. Judge
+the item without it, and do not look it up. Leave out an item the command no longer lists, since it was
+answered or closed in the meantime.
 
 Where an item comes from:
 - \`bot\`: ${BOT.login}, the reviewer this run follows.
@@ -2541,8 +2547,8 @@ while (cycle < budget) {
       for (const waited of items) {
         const j = byKey.get(waited.key)
         // Somebody can comment between the wait's read and the judge's, so the judge's read counts. It
-        // never clears a commenter the wait saw, since the judge reads text anyone can write. For the
-        // same reason, a last comment the wait did not see is a question whoever the judge says wrote it.
+        // never clears a commenter the wait saw, since the judge reads text anyone can write. A last
+        // comment the wait did not see is a question whoever wrote it, since the judge never got its text.
         const spoke = j && saidByBot(j) && !saidByBot(waited) ? waited : j
         const it = j ? { ...waited, lastSource: spoke.lastSource, lastAuthor: spoke.lastAuthor, lastId: j.lastId } : waited
         const unseen = !!j && j.lastId !== waited.lastId
