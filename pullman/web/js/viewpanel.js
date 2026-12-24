@@ -119,11 +119,11 @@ function pressRun() {
   runOn(target);
 }
 
-/* The id of the device a live run is on. A runner may record something other than an offered id,
-   and then it is the device last picked for the lane. */
+/* The id of the device a live run is on, or undefined when it is unknown. A runner may record
+   something other than an offered id. Then it is the device this page last started a run on. */
 function runDevice(run) {
   const offered = (DEVICES[run.platform] || []).some(d => d.id === run.device);
-  return offered ? run.device : RUN_DEVICE[run.platform];
+  return offered ? run.device : RUN_STARTED_ON[run.platform];
 }
 
 /* Picks where the open pull request runs, and runs it there unless it already does. */

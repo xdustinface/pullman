@@ -4530,15 +4530,29 @@ else
   DEVICES.phone = [];
   eq("board", runTarget(null).id, "as does this one once the picked device is gone");
   DEVICES.phone = [{ id: "pixel", name: "Pixel" }, { id: "fold", name: "Fold" }];
-  for (const [device, id, want, what] of [
+  const settled = () => new Promise(done => setTimeout(done, 0));
+  const dropdown = value => document.listeners.input.forEach(fn =>
+    fn({ target: { id: "rundevice", dataset: { for: "phone" }, value, closest: () => null } }));
+  const refused = async id => {
+    fetch = async () => ({ ok: false, status: 409, json: async () => ({ error: "the lane is busy" }) });
+    pickRun(id);
+    await settled();
+    fetch = realFetch;
+  };
+  const starts = id => `/api/run {"platform":"phone","pr":"155","device":"${id}"}`;
+  for (const [device, id, want, what, first = () => {}] of [
     ["pixel", "pixel", "", "picking the phone it already runs on starts nothing"],
-    ["pixel", "fold", '/api/run {"platform":"phone","pr":"155","device":"fold"}', "another phone of the same lane starts it there, though it still runs on the first"],
-    ["Fold 7", "fold", "", "a run recorded under another name counts as on the phone last picked"],
+    ["pixel", "fold", starts("fold"), "another phone of the same lane starts it there, though it still runs on the first"],
+    ["Fold 7", "fold", "", "a run recorded under another name counts as on the phone it was started on"],
+    ["Fold 7", "pixel", starts("pixel"), "but not as on one only chosen in the App runner", () => dropdown("pixel")],
+    ["Pixel 9", "fold", starts("fold"), "nor as on one the board refused to start it on", () => refused("fold")],
+    ["-", "fold", starts("fold"), "and with no start remembered, a pick starts it", () => { RUN_STARTED_ON = {}; }],
   ]) {
     STATE = board([run({ platform: "phone", device, pr: "155", phase: "running", live: true, since: 60 })]);
+    await first();
     posted.length = 0;
     pickRun(id);
-    await new Promise(done => setTimeout(done, 0));
+    await settled();
     eq(want, posted.join(), what);
   }
   DEVICES.phone = [{ id: "pixel", name: "Pixel" }];

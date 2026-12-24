@@ -266,20 +266,22 @@ function settleRun() {
 
 async function startRun(target, label) {
   const platform = RUNNER_DEV;
+  const device = RUN_DEVICE[platform];
   const before = laneRunSince(platform);
-  rememberDevice(platform, RUN_DEVICE[platform]);
+  rememberDevice(platform, device);
   toast(`starting ${label} on ${runLabel(platform)}\u2026`);
   try {
     const res = await fetch(`${API}run`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ platform, ...target,
-        device: RUN_DEVICE[platform] || undefined }),
+        device: device || undefined }),
     });
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.ok) {
       toast(body.message || `started ${label} on ${runLabel(platform)}`);
       RUN_WATCH = { lane: platform, label, before };
+      RUN_STARTED_ON[platform] = device;
       // The run writes its status first, so poll now rather than next interval.
       ETAG = null;
       poll();
