@@ -352,22 +352,38 @@ class RepoAdder(RepoSetup):
         super().__init__(here)
         self._board = board
         self._read_at: float | None = None
+        # How many of the reads `offer` started still run.
+        self._reading = 0
 
     def offer(self) -> dict:
-        """Returns what the page can add, and reads it again where the last reading is old."""
+        """Returns what the page can add, and reads it again where the last reading is old.
+
+        `reading` says that such a read still runs, so the page has to ask again.
+        """
         _refuse_shared_config()
         now = time.monotonic()
         with self._lock:
             stale = self._read_at is None or now - self._read_at > OFFER_SECONDS
             if stale:
                 self._read_at = now
+                self._reading += 2
                 # A good list stays on the page while it is read again.
                 if self._github["state"] != github_login.OK or self._repos["state"] == FAILED:
                     self._github = {"state": LOADING}
         if stale:
-            background(self.read_github)
-            background(self.read_checkouts)
-        return self.snapshot()
+            background(lambda: self._read(self.read_github))
+            background(lambda: self._read(self.read_checkouts))
+        with self._lock:
+            # Before the snapshot, so a read that ends in between is asked about once more.
+            reading = self._reading > 0
+        return {**self.snapshot(), "reading": reading}
+
+    def _read(self, read: Callable[[], None]) -> None:
+        try:
+            read()
+        finally:
+            with self._lock:
+                self._reading -= 1
 
     def adding(self) -> list[dict]:
         """Returns each repo added since the board started, with how far it got."""

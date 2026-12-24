@@ -802,7 +802,14 @@ repo_setup.OFFER_SECONDS = -1
 assert offered()[0] == "loading", "an old answer without a list is offered as if it were new"
 (gh / "login").write_text("sam")
 settle()
-assert offered() == ("ok", "ready"), "a good list is taken away while it is read again"
+stale = adder.offer()
+assert (stale["github"]["state"], stale["repos"]["state"]) == ("ok", "ready"), "a good list is taken away while it is read again"
+assert stale["repos"]["list"] and stale["reading"], "the old list is offered as if nothing were being read"
+settle()
+repo_setup.OFFER_SECONDS = 60
+assert not adder.offer()["reading"], "the page asks again though nothing is being read"
+repo_setup.OFFER_SECONDS = -1
+offered()
 (gh / "repos").rename(gh / "repos.away")
 settle()
 repo_setup.OFFER_SECONDS = 60

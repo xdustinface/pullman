@@ -6726,6 +6726,18 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
   due = {};
   await next();
   console.log("settled", Boolean(due[OFFER_POLL_MS]));
+
+  // An old list that the board reads again.
+  const list = () => ["acme/handbook", "acme/fresh", "Reading your repos"].filter(text => el("addrepo-list").innerHTML.includes(text)).join(", ");
+  offer = { ...offer, reading: true };
+  openAddRepo();
+  await tick();
+  console.log("stale", list(), Boolean(due[OFFER_POLL_MS]));
+  offer = { ...offer, reading: false, repos: { state: "ready", list: [...listed, row("acme/fresh")] } };
+  const last = due[OFFER_POLL_MS];
+  due = {};
+  await last();
+  console.log("renewed", list(), Boolean(due[OFFER_POLL_MS]));
 })();
 JS
 )
@@ -6746,6 +6758,8 @@ expect_bar 'answers none | /b/shop/api/repos {"op":"start","repo":"acme/armed","
 expect_bar "problem GitHub's repos could not be listed: offline false" "a failed list says why"
 expect_bar "again true true" "and Try again takes that away and waits for the new one"
 expect_bar "settled false" "until it is there"
+expect_bar "stale acme/handbook, Reading your repos true" "an old list stays while it is read again"
+expect_bar "renewed acme/handbook, acme/fresh false" "and the new one takes its place"
 
 section "the New task dialog writes to any running repo, in that repo's colours"
 COMPOSE_JS='

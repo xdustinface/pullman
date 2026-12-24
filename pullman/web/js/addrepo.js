@@ -115,7 +115,7 @@ function closeAddRepo() {
   el("addrepo").hidden = true;
 }
 
-const offerWaits = () => !ADD_OFFER || !ADD_OFFER.looked || ADD_OFFER.github.state === "loading"
+const offerWaits = () => !ADD_OFFER || !ADD_OFFER.looked || ADD_OFFER.reading || ADD_OFFER.github.state === "loading"
   || (ADD_OFFER.github.state === "ok" && ADD_OFFER.repos.state === "loading");
 
 /* Reads what can be added, again and again while the board still looks. */
