@@ -226,7 +226,7 @@ function liveRun() {
    in HTML, when it got there as `at` or a `note` instead. `due` is whether it is owed a run. One
    owed to a stacked pull request waits for the one below it. */
 function convergeState(pr) {
-  const wf = (pr && WFLOW[String(pr.number)]) || {}, cv = convergeRecord(wf) || {}, live = liveRun();
+  const wf = (pr && WFLOW[String(pr.number)]) || {}, cv = wf.converge || {}, live = liveRun();
   // Without a worktree of the branch it cannot run here.
   if (!canAct(pr) || !feature("converge") || !(pr.worktree || wf.converge || live)) return null;
   const below = stackedOn(pr);

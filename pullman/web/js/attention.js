@@ -116,7 +116,7 @@ function choiceNeed(asked) {
    pull request is never ready to merge, since merging it lands in its parent's branch. */
 function prNeed(pr) {
   const wf = WFLOW[String(pr.number)] || {};
-  const record = convergeRecord(wf), cv = record && !record.stale ? record : {};
+  const cv = wf.converge && !wf.converge.stale ? wf.converge : {};
   // The converge artifact's stamp dates only its own stop.
   const since = wf.attention || cv.at || null;
   // A session that is not asking is told to ask again when the row is clicked. One working

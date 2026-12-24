@@ -296,8 +296,7 @@ def integrated(provider):
         )
 
     def fresh():
-        run = {"number": int(number), "pr_run": {"stop": "ready"}}
-        return workflow.snapshot([run])[number].get("converge_launched")
+        return (workflow._load(number).get("launched") or {}).get("converge")
 
     # A crashed run on another account, whose role this board cannot stop.
     lost = [{"conversation": "codex:lost", "home": "/elsewhere"}]

@@ -4503,7 +4503,7 @@ if board.running("rocket-pr-7") or not released("rocket-pr-7"):
 if converge is None or said(2)[-1] != "/converge" or converge.conversation == cid:
     raise SystemExit("the converge said " + repr(said()))
 def launched():
-    return workflow.snapshot([{"number": 7, "pr_run": {"stop": "ready"}}])["7"].get("converge_launched")
+    return (workflow._load("7").get("launched") or {}).get("converge")
 launch = launched()
 if not launch or launch < pressed:
     raise SystemExit("the converge was launched at " + repr(launch))

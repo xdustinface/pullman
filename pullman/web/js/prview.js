@@ -371,21 +371,13 @@ const CONVERGE_FAILED_CI = {
   "gate-failed": "converge stopped: CI agent died, check the worktree",
 };
 
-/* The converge run record a workflow entry goes by, or null. A new Converge leaves the record of the
-   run before it in place until it writes its own, so a record older than the launch does not count
-   while the new session works. */
-function convergeRecord(wf) {
-  const cv = wf.converge || null;
-  return cv && wf.converge_launched > cv.at && wf.converge_session === "running" ? null : cv;
-}
-
 // The stops a converge goes on from in the same session, once the reader answered.
 const CONVERGE_RESUMES = ["needs-input", "needs-approval"];
 
 /* Whether the converge session is at work on a converge. After any other stop the run is over, even
    while its session goes on with another turn. */
 function converging(wf) {
-  const { stop } = convergeRecord(wf) || {};
+  const { stop } = wf.converge || {};
   return wf.converge_session === "running" && (!stop || CONVERGE_RESUMES.includes(stop));
 }
 
@@ -437,7 +429,7 @@ function wfDisplay(number) {
   if (wf.gate === "passed" && !wf.gate_stale) ticks.push("gate ✓");
   // Converge state from two sources: the session (live, but only running or ended)
   // and the artifact (the detail, and the only source for why a run stopped).
-  const cv = convergeRecord(wf);
+  const cv = wf.converge || null;
   const cs = wf.converge_session || null;
   // The task session, resolved by the server from the number it
   // labelled itself with.

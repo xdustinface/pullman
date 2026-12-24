@@ -488,6 +488,13 @@ def snapshot(
             entry["api_error"] = errors[pr]
 
         run = pull.get("pr_run") or {}
+        launched = (record.get("launched") or {}).get("converge")
+        # A new Converge leaves the record of the run before it in place until it writes its own,
+        # so that record does not count while the new session works or asks something.
+        if launched and run.get("at") and launched > run["at"]:
+            asks = (choosing.get(pr) or {}).get("session") == "converge"
+            if asks or converge_sessions.get(pr) == "running":
+                run = {}
         if run:
             entry["converge"] = {
                 key: run.get(key)
@@ -516,9 +523,6 @@ def snapshot(
                     "questions",
                 )
             }
-            launched = (record.get("launched") or {}).get("converge")
-            if launched:
-                entry["converge_launched"] = launched
             verdict = run.get("verdict")
             if run.get("stop") and not run.get("stale") and verdict in ("READY", "ADDRESS_FIRST"):
                 entry["review"] = "ready" if verdict == "READY" else "address"

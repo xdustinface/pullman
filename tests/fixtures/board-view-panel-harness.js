@@ -55,17 +55,16 @@ for (const [name, more, word, step] of [
   ["a run without a bot review", { stop: "bot-silent" }, "Converge found no bot review", "needs you"],
   ["a ready run on an older tree", { stop: "ready", verdict: "READY", stale: true }, "Converge may be out of date", "stale"],
 ]) {
-  for (const [when, flow, ...expected] of [
-    ["gives way to a Converge launched after it", { converge_launched: now() - 60 }, "Converge is working", "running", false],
-    ["written after the launch stays", { converge_launched: now() - 180 }, word, step, true],
-    ["stays when its session moves to another conversation",
-      { converge_launched: now() - 180, superseded: { converge: ["c1"] }, superseded_at: { c1: now() - 60 } }, word, step, true],
-  ]) {
-    const pr = show(409, { ...cv(more), converge_session: "running", ...flow }, plain);
-    const got = [convergeState(pr).word, reviewStep(pr).word, card().includes("pv-act-converge")];
-    check(`${name} ${when}`, JSON.stringify(got) === JSON.stringify(expected), got);
-  }
+  const pr = show(409, { ...cv(more), converge_session: "running" }, plain);
+  const got = [convergeState(pr).word, reviewStep(pr).word, card().includes("pv-act-converge")];
+  check(`${name} stays while its session takes another turn`, JSON.stringify(got) === JSON.stringify([word, step, true]), got);
 }
+const launched = show(409, { converge_session: "running" }, plain);
+check("a Converge that has recorded nothing yet reads as working", convergeState(launched).word === "Converge is working"
+  && reviewStep(launched).word === "running" && !card().includes("pv-act-converge"), words(card()));
+show(409, { converge_session: "idle", choosing: { session: "converge", kind: "question", at: now() - 5, text: "Which base?" } }, plain);
+check("and its question is what the card and Needs you ask", words(card()).startsWith("Converge asks you")
+  && words(card()).includes("Which base?") && prNeed(launched).ask === "Which base?", [words(card()), prNeed(launched)]);
 show(409, cv({ stop: "<b>odd</b>" }), plain);
 check("a stop the page does not know is named, escaped", card().includes("It ended with &lt;b&gt;odd&lt;/b&gt;."), card());
 show(409, { ...cv({ running: true, cycle: 2, budget: 5, phase: "fix" }), converge_session: "running" }, plain);

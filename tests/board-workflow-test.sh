@@ -36,6 +36,29 @@ print(workflow.snapshot([{'number': 43, 'head_sha': 'a1'}]))
 [ "$(echo "$out" | sed -n 3p)" = "{}" ] \
 	&& pass "and the verdict an older version recorded for a review session counts no more" || fail "old record: $out"
 
+out=$(py "
+import time
+from pullman import workflow
+workflow.set_launched('44', 'converge')
+def told(at, session, asks=None):
+    run = {'stop': 'needs-approval', 'verdict': 'READY', 'at': time.time() + at}
+    snap = workflow.snapshot([{'number': 44, 'head_sha': 'a1', 'pr_run': run}],
+                             converge_sessions={'44': session},
+                             choosing={'44': {'session': asks, 'at': 5.0}} if asks else {})
+    entry = snap.get('44', {})
+    return (entry.get('converge') or {}).get('stop'), entry.get('review')
+print('before', told(-60, 'running'), told(-60, 'idle', 'converge'))
+print('after', told(60, 'running'), told(60, 'idle', 'converge'))
+print('rests', told(-60, 'idle'), told(-60, 'ended'), told(-60, 'idle', 'main'))
+")
+kept="('needs-approval', 'ready')"
+echo "$out" | contains -xF "before (None, None) (None, None)" \
+	&& pass "the record of the run before a new Converge does not count while that one works or asks" || fail "before: $out"
+echo "$out" | contains -xF "after $kept $kept" \
+	&& pass "the new one's own record does" || fail "after: $out"
+echo "$out" | contains -xF "rests $kept $kept $kept" \
+	&& pass "and the old one shows again once the new session rests without asking" || fail "rests: $out"
+
 echo "== what waits on the reader =="
 out=$(py "
 from pullman import workflow
@@ -1021,7 +1044,7 @@ at = workflow._load('79').get('superseded_at') or {}
 print('when', sorted(at) == ['current', 'newer'], at['current'] >= before)
 from pullman import conversations
 def launched():
-    return workflow.snapshot([{'number': 79, 'pr_run': {'stop': 'ready'}}])['79'].get('converge_launched')
+    return (workflow._load('79').get('launched') or {}).get('converge')
 conversations._scan = lambda: {workflow.claude_id('79', 'converge'): [1]}
 conversations._current_id = lambda pids: 'cleared' if pids else None
 conversations.has_transcript = lambda cid: True
