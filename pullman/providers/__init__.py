@@ -11,8 +11,29 @@ import os
 import subprocess
 import tempfile
 import threading
+from collections.abc import Mapping
 from contextlib import contextmanager
 from pathlib import Path
+
+# Where `plugin/bin/pullman` keeps each variable it filters as its caller had it: `=<value>`, or
+# empty when the caller had none.
+CALLER_ENV = {"PATH": "PULLMAN_CALLER_PATH", "PYTHONPATH": "PULLMAN_CALLER_PYTHONPATH"}
+
+
+def caller_env(env: Mapping[str, str]) -> dict[str, str]:
+    """Returns `env` for a command the caller named, with each `CALLER_ENV` variable as they had it.
+
+    Look up Pullman's own programs before using it, since its `PATH` can hold relative entries.
+    """
+    env = dict(env)
+    for name, copy in CALLER_ENV.items():
+        value = env.pop(copy, None)
+        if value is None:
+            continue
+        env.pop(name, None)
+        if value:
+            env[name] = value[1:]
+    return env
 
 
 def pid_alive(pid: int | None) -> bool | None:

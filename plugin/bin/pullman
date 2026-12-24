@@ -22,6 +22,20 @@ absolute_entries() {
     printf '%s' "$kept"
 }
 
+# These run a command of the caller's, which gets both lists back as they were. `caller_env` in
+# Pullman reads the copies: `=<value>`, or empty for a variable the caller did not export.
+case "${1:-}" in
+lane | claude | codex | antigravity)
+    for name in PATH PYTHONPATH; do
+        # Bash gives an unset PATH a value of its own, without exporting it.
+        case "$(declare -p "$name" 2>/dev/null)" in
+        "declare -x"*) export "PULLMAN_CALLER_$name==${!name}" ;;
+        *) export "PULLMAN_CALLER_$name=" ;;
+        esac
+    done
+    ;;
+esac
+
 PATH=$(absolute_entries "${PATH:-}")
 # An empty PATH would search the current directory too.
 export PATH="${PATH:-/usr/bin:/bin}"

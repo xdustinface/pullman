@@ -915,6 +915,19 @@ CODEX_ACCOUNT=$(find "$HOME/.local/share/pullman/accounts/codex" -mindepth 1 -ma
 out=$(PYTHONPATH="$BOARD" python3 -m pullman codex --run --resume x 2>&1)
 [ "$out" = "ran --run --resume x $CODEX_ACCOUNT" ] && pass "pullman codex runs Codex on the account in use, with its own arguments" ||
     fail "pullman codex said: $out"
+# Through the plugin's command, in a folder with a CLI of its own on a relative PATH entry.
+VIA="$HOME/via-plugin"
+mkdir -p "$VIA/bin" "$VIA/cli" "$VIA/state"
+printf '%s\n' "$BOARD" "$(python3 -c 'import sys; print(sys.executable)')" >"$VIA/state/launch-code"
+for cli in claude codex; do
+    printf '#!/bin/sh\necho "ran the one in the current directory"\n' >"$VIA/bin/$cli"
+    printf '#!/bin/sh\necho "$PATH $PYTHONPATH$PULLMAN_CALLER_PATH$PULLMAN_CALLER_PYTHONPATH"\n' >"$VIA/cli/$cli"
+    chmod +x "$VIA/bin/$cli" "$VIA/cli/$cli"
+    out=$(cd "$VIA" && PULLMAN_STATE_DIR="$VIA/state" PATH="bin:$VIA/cli:$PATH" PYTHONPATH=src "$ROOT/plugin/bin/pullman" "$cli" 2>&1)
+    [ "$out" = "bin:$VIA/cli:$PATH src" ] &&
+        pass "the plugin's pullman $cli finds $cli outside the current directory, and gives it the caller's PATH and PYTHONPATH" ||
+        fail "the plugin's pullman $cli said: $out"
+done
 out=$(pullman add claude) && fail "a sign-in that did not finish passed" || pass "a sign-in that did not finish fails ($out)"
 out=$(pullman remove nobody@example.org) && fail "an unknown account was removed" || pass "an unknown account is refused ($out)"
 for own in claude codex; do

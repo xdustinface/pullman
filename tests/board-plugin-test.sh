@@ -276,6 +276,37 @@ for relative in . :/nonexistent; do
         pass "the one on PATH imports nothing from the current directory with a PYTHONPATH of '$relative'" ||
         fail "PYTHONPATH '$relative': $OUT"
 done
+# What a command of the caller's sees: each list, or that it has none, and any copy left behind.
+cat >"$P/sees" <<'EOF'
+#!/bin/bash
+for name in PATH PYTHONPATH ${!PULLMAN_CALLER_@}; do
+    case "$(declare -p "$name" 2>/dev/null)" in
+    "declare -x"*) echo "$name=${!name}" ;;
+    *) echo "$name unset" ;;
+    esac
+done
+EOF
+mkdir "$P/shows" "$P/real"
+cp "$P/sees" "$P/shows/pullman"
+chmod +x "$P/sees" "$P/shows/pullman"
+printf '%s\n' "$BOARD" "$PY" >"$P/real/launch-code"
+in_lane() {
+    (cd "$P/cwd" && env "$@" PULLMAN_STATE_DIR="$P/real" PULLMAN_LANE_BINARY="$P/sees" "$P/clone/plugin/bin/pullman" lane run --pool test -- true 2>&1)
+}
+OUT=$(in_lane PATH="bin:/usr/bin:/bin" PYTHONPATH=src)
+[ "$OUT" = $'PATH=bin:/usr/bin:/bin\nPYTHONPATH=src' ] &&
+    pass "a command run in a lane gets the caller's own PATH and PYTHONPATH" || fail "lane environment: $OUT"
+OUT=$(in_lane PATH= PYTHONPATH=)
+[ "$OUT" = $'PATH=\nPYTHONPATH=' ] && pass "and empty ones stay empty" || fail "empty in a lane: $OUT"
+OUT=$(in_lane -u PATH -u PYTHONPATH)
+[ "$OUT" = $'PATH unset\nPYTHONPATH unset' ] && pass "and unset ones stay unset" || fail "unset in a lane: $OUT"
+shows() { (cd "$P/cwd" && env PATH="bin:$P/shows:/usr/bin:/bin" PYTHONPATH=src "$P/alone/bin/pullman" "$1" 2>&1); }
+for name in lane $(PYTHONPATH="$BOARD" python3 -c 'from pullman.accounts import PROVIDERS; print(*PROVIDERS)'); do
+    shows "$name" | contains -xF "PULLMAN_CALLER_PYTHONPATH==src" &&
+        pass "pullman $name is told what the caller had" || fail "$name: $(shows "$name")"
+done
+[ "$(shows open)" = "PATH=$P/shows:/usr/bin:/bin"$'\nPYTHONPATH unset' ] &&
+    pass "and a command that can start a board is not" || fail "open: $(shows open)"
 for copy in one two; do
     mkdir -p "$P/$copy/bin" "$P/$copy/.claude-plugin"
     cp "$ROOT/plugin/bin/pullman" "$P/$copy/bin/"
