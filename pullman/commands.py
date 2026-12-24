@@ -991,8 +991,15 @@ def _session_dir(args: argparse.Namespace) -> Path | None:
 
 
 def _serves(record: dict, root: Path) -> bool:
-    """Whether a board's lock record names the main checkout of the repo at `root`."""
-    return record.get("root") == str(todos.main_checkout(root).resolve())
+    """Whether a board's lock record names a checkout of the repo at `root`."""
+    held = record.get("root")
+    if not isinstance(held, str) or not held:
+        return False
+    if held == str(todos.main_checkout(root).resolve()):
+        return True
+    # The worktrees of a submodule or a bare clone cannot find its main checkout.
+    shared = todos.common_dir(root)
+    return shared is not None and shared == todos.common_dir(Path(held))
 
 
 def _session_board(

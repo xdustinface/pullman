@@ -1203,6 +1203,24 @@ in_named "$T/other-state" context
 [ $? = 2 ] && printf '%s' "$out" | contains "no board config found" &&
     pass "a session of another repo's board finds no config in a repo without one" ||
     fail "context without a config, from another repo's board: $out"
+# With its git directory elsewhere, a repo's worktree cannot find the main checkout the lock names.
+SPLIT="$T/split-repo"
+git init -q --separate-git-dir "$T/split-git" "$SPLIT"
+git -C "$SPLIT" commit -q --allow-empty -m init
+git -C "$SPLIT" worktree add -q "$T/split-tree" -b split
+sed "s|$NAMED|$SPLIT|" "$T/named.toml" >"$T/split.toml"
+mkdir -p "$T/split-state"
+in_split() {
+    printf '{"root": "%s", "config": %s}' "$(cd "$SPLIT" && pwd -P)" "$1" >"$T/split-state/board.lock"
+    out="$(cd "$T/split-tree" && PULLMAN_STATE_DIR="$T/split-state" pullman context 2>&1)"
+}
+in_split "\"$T/split.toml\"" && printf '%s\n' "$out" | contains -x "gate.run: just named" &&
+    pass "a worktree of a repo with a separate git directory reads its board's config" ||
+    fail "context with a separate git directory: $out"
+in_split null
+[ $? = 2 ] && printf '%s' "$out" | contains "the config of the board that started this session cannot be found" &&
+    pass "and stops when that board's config cannot be found" ||
+    fail "context with a separate git directory and no config: $out"
 printf 'name = "req"\n[gate]\nrun = "just default"\n' >"$NAMED/.pullman.toml"
 kill "$BOARD_PID"
 for _ in $(seq 100); do kill -0 "$BOARD_PID" 2>/dev/null || break; sleep 0.1; done
