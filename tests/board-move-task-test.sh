@@ -342,11 +342,17 @@ const go = async (id, kind, failing = {}) => {
   along = { queue: ["then comment on #12, not #123, and run gh issue close 12"] };
   await go("one", "add");
   console.log("issues sent", sent.last.add.prompt.includes("Closes mintkite/rocket#12"), JSON.stringify(sent.last.add.queue));
-  STATE.todos.push({ id: "check", prompt: "- #12 One", plain: true });
-  for (const [id, queued] of [["check", "next"], ["new", "then do #15"], ["new", "gh pr view 15"], ["new", "a/b#15, gh issue view 15 --repo a/b"], ["one", "gh issue close 12"]]) {
+  STATE.todos.push({ id: "check", prompt: "- #12 One", plain: true },
+    { id: "again", prompt: "- #12 One\n\nThis message was written for `a/b`.", plain: true });
+  const notes = text => text.split("This message was written for").length - 1;
+  for (const [id, typed, queued] of [["check", "", "next"], ["new", "", "then do #15"], ["new", "", "gh pr view 15"],
+    ["new", "", "a/b#15, gh issue view 15 --repo a/b"], ["one", "", "gh issue close 12"],
+    ["new", " like #15", "next"], ["check", " like #15", "next"], ["again", "", "then do #15"]]) {
     along = { note: "", queue: [queued] };
-    await go(id, "add");
-    console.log("bare number", id, queued, sent.last.add.prompt.includes("This task was written for"));
+    await todoAction("move", id);
+    el("todo-prompt").value += typed;
+    await todoAction("add");
+    console.log(`bare number ${id}${typed}, ${queued}:`, notes(sent.last.add.prompt), notes(sent.last.add.queue[0]));
   }
   along = {};
   await go("check", "add");
@@ -430,12 +436,15 @@ expect 'issues none "- #12 One\n- #7 Two\nnot #123, ~gh issue view 123~ or a/b#1
     "a card made from no issue keeps its text"
 expect 'issues sent true ["then comment on mintkite/rocket#12, not #123, and run gh issue close 12 --repo mintkite/rocket"]' \
     "and the new card gets the full name, in its queued prompts and any command on the issue too"
-expect "bare number check next true" "a card with a bare number is told which repo it belongs to, also one that never started"
-expect "bare number new then do #15 true" "so is one with a bare number only in a queued prompt"
-expect "bare number new gh pr view 15 true" "or in a command there"
-expect "bare number new a/b#15, gh issue view 15 --repo a/b false" "numbers that name their repo need no such note"
-expect "bare number one gh issue close 12 false" "nor do the card's own issues once named in full"
-expect 'bare number note "- #12 One\n\nNOTE\n\nThis task was written for ~mintkite/rocket~. An issue or pull request number without a repo, here or in a message queued after this one, means one of that repo unless I say otherwise."' \
+expect "bare number check, next: 1 0" "a card with a bare number is told which repo it belongs to, also one that never started"
+expect "bare number new, then do #15: 0 1" "a queued prompt with one is told so itself, not in the card's prompt"
+expect "bare number new, gh pr view 15: 0 1" "also with one in a command"
+expect "bare number new, a/b#15, gh issue view 15 --repo a/b: 0 0" "numbers that name their repo need no such note"
+expect "bare number one, gh issue close 12: 0 0" "nor do the card's own issues once named in full"
+expect "bare number new like #15, next: 0 0" "nor does a number typed only in the sheet"
+expect "bare number check like #15, next: 1 0" "which does not drop the note for one the card had before"
+expect "bare number again, then do #15: 1 1" "a card moved again keeps its one note, and a prompt queued since gets its own"
+expect 'bare number note "- #12 One\n\nNOTE\n\nThis message was written for ~mintkite/rocket~. An issue or pull request number without a repo in it means one of that repo unless I say otherwise."' \
     "the note goes after the one on the old session"
 expect "twice handover@/ add@/b/shop/ remove@/ start@/b/shop/" "a second press while a move runs does nothing"
 expect "trash moved to shop,moved to shop" "Recently deleted says where a card went"

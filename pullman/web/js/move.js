@@ -37,15 +37,21 @@ function qualifyIssues(text, issues) {
 }
 
 /* An issue or pull request number that names no repo. */
-const BARE_NUMBER_RE = /(^|[^\w/])#\d+\b|gh (issue|pr) [a-z-]+ \d+\b(?! --repo)/;
+const BARE_NUMBER_RE = /(^|[^\w/])#\d+\b|gh (issue|pr) [a-z-]+ \d+\b(?! --repo)/g;
 
-/* A note on which repo the bare numbers in `texts` belong to, or "" without any. They are not
-   rewritten, since the user may mean an issue of the repo the card moves to. */
-function bareNumberNote(texts) {
+/* How the note on bare numbers starts, which also tells that a message has one from an earlier move. */
+const BARE_NUMBER_NOTE = "This message was written for";
+
+/* A note on which repo the bare numbers in `text` belong to, or "" when it needs none. Only numbers
+   that `before` has too count, since one typed in the sheet can mean the repo the card moves to.
+   They are not rewritten for the same reason. */
+function bareNumberNote(text, before = text) {
   const { repo } = STATE.project;
-  if (!repo || !texts.some(text => BARE_NUMBER_RE.test(text))) return "";
-  return `This task was written for \`${repo}\`. An issue or pull request number without a repo, here or in a message `
-    + "queued after this one, means one of that repo unless I say otherwise.";
+  const numbers = from => [...from.matchAll(BARE_NUMBER_RE)].map(([match]) => match.match(/\d+$/)[0]);
+  const old = numbers(before);
+  if (!repo || text.includes(BARE_NUMBER_NOTE) || !numbers(text).some(n => old.includes(n))) return "";
+  return `${BARE_NUMBER_NOTE} \`${repo}\`. An issue or pull request number without a repo in it means one of that repo `
+    + "unless I say otherwise.";
 }
 
 function openMoveSheet(id) {
@@ -107,8 +113,11 @@ async function moveCard(card, start) {
   const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
   if (!item) { toast("that card is not on the board any more", null, true); return; }
   const buttons = [el("todo-save"), el("todo-start")], pressed = buttons[start ? 1 : 0], label = pressed.innerHTML;
+  // Read now, since closing the sheet clears `TODO_MOVING`.
+  const opened = TODO_MOVING.text;
   // An automatic title belongs to the text it was made for. Without one, the other board makes a new one.
-  const title = el("todo-prompt").value.trim() === TODO_MOVING.text.trim() ? item.auto_title : null;
+  const title = el("todo-prompt").value.trim() === opened.trim() ? item.auto_title : null;
+  const joined = (...parts) => parts.filter(Boolean).join("\n\n");
   const reason = ({ res, body }) => body.error || `that did not work (${res.status})`;
   const failed = (what, reply) => toast(`${what}: ${reason(reply)}`, null, true);
   // Takes the new card back and says why. Returns whether it is gone.
@@ -127,8 +136,8 @@ async function moveCard(card, start) {
     const along = await res.json().catch(() => ({}));
     if (!res.ok) { failed("Not moved", { res, body: along }); return; }
     unanswered = `${there} did not answer, so the task stays here. Look there before you move it again`;
-    const queue = (along.queue || []).map(p => qualifyIssues(p, item.issues)), queued = queue.length;
-    const prompt = [card.prompt, along.note, bareNumberNote([card.prompt, ...queue])].filter(Boolean).join("\n\n");
+    const queue = (along.queue || []).map(p => qualifyIssues(p, item.issues)).map(p => joined(p, bareNumberNote(p)));
+    const queued = queue.length, prompt = joined(card.prompt, along.note, bareNumberNote(card.prompt, opened));
     const added = await postTodo({ ...card, action: "add", prompt, title, name: item.title, queue, held: along.held }, repo);
     if (!added.res.ok) { failed(`Not moved, ${there}`, added); return; }
     // A board still on older code takes the card but drops its queue and its typed name without an
