@@ -609,8 +609,8 @@ class Converge:
             # case too unless a review bot raised it.
             if origin.get("source") == "maintainer" or (new and source not in ("bot", "also")):
                 verdict = "ask"
-            # A question about an item already fixed is a case of its own.
-            if verdict == "ask" and (key, case) in self._handed:
+            # A question about an item already fixed is a case of its own, and so is a new case.
+            if (verdict == "ask" or new) and (key, case) in self._handed:
                 case += 1
             self._cases[key] = case
             # Converge hands an item the person has decided to the fixer in the same cycle.

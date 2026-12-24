@@ -2424,9 +2424,9 @@ let botStampWait = true
 // fixer's skip note when it left one. Such an item stays open on GitHub until someone answers it there,
 // which this run may not do for a review body, so it is owed a reply rather than counted as a repeat.
 const botDecided = new Map()
-// The number of the case a thread is at, by item key. A new case in a decided thread takes the next
-// number, and so does a question about a thread already fixed. An answer then reaches the fixer of its
-// own case alone, and a resume replays the earlier one from cache.
+// The number of the case a thread is at, by item key. In a thread already handed to a fixer, a new case
+// takes the next number, and so does a question. An answer then reaches the fixer of its own case alone,
+// and a resume replays the earlier one from cache.
 const botCase = new Map()
 const caseTitle = (it) => botTitle(it, botCase.get(it.key))
 const nextCaseTitle = (it) => {
@@ -2536,7 +2536,7 @@ while (cycle < budget) {
         // Neither is a new case unless a review bot raised it, since anyone can comment in a thread.
         const byBot = it.lastSource === 'bot' || it.lastSource === 'also'
         const asking = it.source === 'maintainer' || j.verdict === 'ask' || (j.newCase === true && !byBot)
-        if (asking && botFixed.has(title)) title = nextCaseTitle(it)
+        if ((asking || j.newCase === true) && botFixed.has(title)) title = nextCaseTitle(it)
         const f = {
           severity: j.severity || 'warning',
           category: j.category || 'correctness',
@@ -2549,7 +2549,6 @@ while (cycle < budget) {
           recommendation: j.recommendation,
           thread: it.kind === 'thread' ? it.key.replace(/^thread:/, '') : null,
           source: it.source,
-          newCase: j.newCase === true,
         }
         const call = asking ? (answeredDecisionFor(title) ? 'fix' : 'ask') : j.verdict
         f.decided = asking && call === 'fix'
@@ -2561,7 +2560,7 @@ while (cycle < budget) {
     }
 
     if (fixes.length) {
-      const repeats = fixes.filter((f) => botFixed.has(f.title) && !f.newCase)
+      const repeats = fixes.filter((f) => botFixed.has(f.title))
       if (repeats.length > 0) {
         stop = 'not-converging'
         // The questions stay out of `needsInput`, because this stop is not resumed with answers.

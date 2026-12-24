@@ -2036,10 +2036,10 @@ console.log('\n79. After a fix the run waits for the new review, and a thread ba
 console.log('\n79b. A new case raised in a thread already fixed is fixed too, and the same complaint still stops')
 {
   const item = (key, summary, newCase) => ({ key, verdict: 'fix', summary, rationale: 'r', file: 'src/a.rs', ...(newCase === undefined ? {} : { newCase }) })
-  const thrice = (second, last, others = [], again = {}) => {
+  const thrice = (second, last, others = [], again = {}, decisions = {}) => {
     let n = 0
     return run({
-      args: BOT_ARGS,
+      args: { ...BOT_ARGS, decisions },
       answer: botAnswer(
         [
           { state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] },
@@ -2058,6 +2058,10 @@ console.log('\n79b. A new case raised in a thread already fixed is fixed too, an
   const fresh = await thrice([item('thread:T1', 'pop-out then tab', true), item('thread:T2', 'wrong comment')], done)
   check('finished ready', fresh.result.stop === 'ready', 'stop=' + fresh.result.stop)
   check('the second fixer got the new case', /pop-out then tab/.test(promptAt(fresh.calls, 'fix:review:2')))
+  const settled = await thrice([item('thread:T1', 'pop-out then tab', true)], done, [], {}, { 'manki-review thread T1': 'Leave it' })
+  const settledFix = promptAt(settled.calls, 'fix:review:2')
+  check('an answer about the first case reaches its fixer', /manki-review thread T1 => Leave it/.test(promptAt(settled.calls, 'fix:review:1')))
+  check('and never the fixer of the new case', settledFix.includes('manki-review thread case 2 T1') && !/Leave it/.test(settledFix), settledFix)
   const strangers = [
     [{ lastSource: 'other', lastAuthor: 'passerby' }, 'passerby asks'],
     [{ lastSource: 'maintainer', lastAuthor: 'zoco' }, 'zoco, a maintainer, asks'],
