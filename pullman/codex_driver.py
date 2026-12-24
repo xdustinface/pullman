@@ -2216,6 +2216,8 @@ class CodexDriver(Emitter):
                 kind = item.get("kind") if item.get("type") == "subAgentActivity" else None
                 child = item.get("agentThreadId")
                 # The subagents of an item logged before are followed again too.
+                if kind in AGENT_ENDS and self._outlived(child, item, activities, read):
+                    continue
                 self._collect(turn.get("id"), item, adopted, activities)
                 if kind in AGENT_ENDS:
                     self._forget(child)
@@ -2347,6 +2349,26 @@ class CodexDriver(Emitter):
         ]
         return min(later, key=lambda m: m[0])[1:] if later else None
 
+    def _outlived(
+        self, child: str, end: dict, activities: list[dict], read: dict[str, dict | None]
+    ) -> bool:
+        """Whether `end` is from before the message the call of `child` stands for.
+
+        Asked only when neither the order of the `activities` nor the dates tell. The latest turn
+        of the subagent does, when it still runs or ended before the message. `read` is as in
+        `_read_end`.
+        """
+        call, _ = self._children.get(child, (None, None))
+        held = self._running.get(child, {}).get("item", {})
+        if call is None or held.get("id") != call or held.get("kind") != "interacted":
+            return False
+        if call in [a.get("id") for a in activities] or None not in (_item_ms(held), _item_ms(end)):
+            return False
+        if child not in read:
+            read[child] = self._unheard_turn(child)
+        latest = read[child]
+        return (latest or {}).get("status") == "inProgress" or _sent_after(held, latest)
+
     def _adopt_recorded(self, activities: list[dict], adopted: dict[str, dict]) -> set[str | None]:
         """Follows the subagents of the meta's record under their calls, and adds them to `adopted`.
 
@@ -2445,8 +2467,11 @@ class CodexDriver(Emitter):
             if done.get("id") not in skipped and done.get("status") != "inProgress":
                 finished, only_left, unplaced = None, False, None
                 inner = done.get("agentThreadId")
+                ends_agent = done.get("type") == "subAgentActivity" and done["kind"] in AGENT_ENDS
+                if ends_agent and self._outlived(inner, done, activities, read):
+                    continue
                 self._collect(turn, done, found, activities, parent=call)
-                if done.get("type") == "subAgentActivity" and done.get("kind") in AGENT_ENDS:
+                if ends_agent:
                     # The call of a nested subagent ends with its answer, so that is read first.
                     nested = self._children.get(inner)
                     if nested and nested[0] not in self._agents_ended:

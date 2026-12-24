@@ -3487,6 +3487,8 @@ for session, listing, story, held, took, reads, want in (
     # Another subagent sent the message, so the main history only repeats the end from before it.
     ("rocket-pr-54", going_on(*[dated(item, SENT - 5) for item in acts[:2]]),
      [*said(*acts[:2], nested[0]), tells(mere, CH2), *said(nested[1])], [mere["id"]], -2, 1, []),
+    # The same without a date on that end. The last turn of the subagent tells that it came first.
+    ("rocket-pr-60", going_on(*acts[:2]), [*said(*acts[:2], nested[0]), tells(mere, CH2), *said(nested[1])], [mere["id"]], -2, 2, []),
     # The message came before the end and all of it was heard live, so it is part of the first call.
     ("rocket-pr-55", going_on(acts[0], acts[2], acts[1]), steered, [], -2, 1, []),
     # The same, with the start in an earlier turn that ended, which the board does not read again.
@@ -3518,6 +3520,7 @@ for session, listing, story, held, took, reads, want in (
     driver.stop()
 # A subagent messages its own finished subagent again, which still runs when the board is back.
 NEXT = "subagent-interacted-3"
+undated = list(nested)
 nested[1] = dated(nested[1], SENT - 5)
 followup = dated(dict(nested[1], id=NEXT, kind="interacted"), SENT)
 ran = {"type": "commandExecution", "id": "exec-nested", "command": "make", "status": "completed"}
@@ -3543,6 +3546,8 @@ for session, story, listing, backwards, reads, want in (
     ("rocket-pr-52", heard[:2], listed_all, True, answered_with(49, [busy]), [ended, unended, stepped, *began]),
     # The main agent sent the message, so the history of the parent does not list it.
     ("rocket-pr-53", [*heard[:3], tells(followup), heard[4]], nested, False, [], [ended, stepped]),
+    # The same without a date on the end before the message.
+    ("rocket-pr-63", [*heard[:3], tells(followup), heard[4]], undated, False, answered_with(49, [busy]), [ended, stepped]),
     # The same with the end and the message both missed. The main history that lists the message is read before the end.
     ("rocket-pr-58", heard[:2], nested, False, answered_with(49, [busy]), [ended, unended, stepped, ("tool.start", NEXT, None, None), began[1]]),
     # No history lists the message, so the new work stays in the call that ended.
