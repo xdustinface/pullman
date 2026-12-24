@@ -54,7 +54,8 @@ check("a conflict fills Rebase alone, though converge stopped on it", filled() =
 show(412);
 check("a pull request that is ready fills Merge alone, though it was never converged", filled() === "Merge" && card().includes("Not converged yet"), filled());
 const unconverged = WFLOW["412"];
-for (const [stop, next] of [["ready", "Merge"], ["decision-unapplied", "nothing"]]) {
+for (const [stop, next] of [["ready", "Merge"], ["gate-blocked", "Merge"], ["decision-unapplied", "nothing"],
+  ["bot-held", "Converge"], ["bot-silent", "Converge"]]) {
   show(412, { ...unconverged, ...cv({ stop, verdict: "READY" }) });
   check(`with every check green, a run that stopped ${stop} fills ${next}`, filled() === next, [filled(), words(card())]);
 }

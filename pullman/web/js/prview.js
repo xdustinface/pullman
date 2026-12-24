@@ -459,6 +459,9 @@ function wfDisplay(number) {
     return { tone: "warn", label: `stopped on an API error, ${apiRetryWhen(err)}`, ticks, rank: 2, word: "retrying" };
   const failed = convergeFailure(cv);
   if (failed) return { tone: "bad", label: failed, ticks, rank: 2 };
+  // The bot has not approved this commit, and a verdict here can be left from an earlier cycle.
+  if (cv && BOT_WAITS[cv.stop] && !cv.stale && !cv.running && !(cs === "running" && !cv.verdict))
+    return { tone: "warn", label: "converge waits for the review bot: run it again once the bot has answered", ticks, rank: 2 };
   // A settled artifact outranks a live session, which stays open and printing long
   // after the verdict. Liveness can contradict a run that claims it died
   // (`workAlive` below), never one that finished.
