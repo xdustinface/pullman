@@ -524,6 +524,8 @@ console.log("hash", highlightLine("x = 1  # note", "a.py"));
 console.log("deref", highlightLine("    *entry = Entry::new(now);", "a.rs"));
 console.log("star", [" * Returns the entry.", " */", " *"].map(t => highlightLine(t, "a.c")).join(" | "));
 console.log("life", highlightLine("fn f<'a>(x: &'a str) -> char { '\\'' }", "a.rs"));
+console.log("quotes", ['\\"foo"', '"a \\"b\\" c" d', "<p>don't stop</p>"].map(t => highlightLine(t, "a.js")).join(" | "));
+console.log("crlf", JSON.stringify(["a.js", "a.py"].map((path, i) => highlightLine(`${["//", "#"][i]} note\r`, path))));
 // Each removed and added line with its marked stretches in brackets, as GitHub marked them.
 const markedRows = (patch, budget = { left: WORD_DIFF_BUDGET }) => {
   const parsed = parsePatch(`@@ -1 +1 @@\n${patch}`);
@@ -885,6 +887,9 @@ JS
 		"the inner and closing lines of a block comment are comments"
 	expect 'life <span class="hl-kw">fn</span> f&lt;&#39;a&gt;(x: &amp;&#39;a str) -&gt; char { <span class="hl-str">&#39;\&#39;&#39;</span> }' \
 		"a Rust lifetime is code, and a char literal is still a string"
+	expect 'quotes \&quot;foo&quot; | <span class="hl-str">&quot;a \&quot;b\&quot; c&quot;</span> d | &lt;p&gt;don&#39;t stop&lt;/p&gt;' \
+		"an escaped quote outside a string and a lone apostrophe open none, and one inside a string does not end it"
+	expect 'crlf ["<span class=\"hl-com\">// note\r</span>","<span class=\"hl-com\"># note\r</span>"]' "a comment ending in a carriage return is coloured"
 	expect "words asgiref >= 3.[12.1] / asgiref >= 3.[14]" "changed words are marked whole, never single characters of them"
 	expect "short [BOOST_CHECK(govman.GetOrphanVoteObjectHashes().empty()]); / [BOOST_CHECK_EQUAL(StoredOrphanCount(govman), 0U]);" \
 		"an unchanged stretch of two characters or less between changes is marked too"

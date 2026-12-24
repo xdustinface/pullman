@@ -237,7 +237,7 @@ const HL_WORDS = new Set(("as async await break case catch class const continue 
   + "new nil None not null or pass pub raise return self Self static struct super switch this throw true True False try "
   + "type typeof undefined use var where while with yield").split(" "));
 const HL_HASH = /\.(py|sh|bash|zsh|rb|toml|ya?ml|cfg|conf|ini|pl|r|mk)$|(^|\/)(Makefile|Dockerfile|justfile)$/i;
-// Colouring can take quadratic time on a long line, such as one of repeated escaped quotes.
+// Limits the colouring work and markup of one very long line, such as minified code.
 const HL_MAX_CHARS = 2000;
 
 /* Escaped HTML for one line of `path`, with comments, strings, keywords, numbers and
@@ -269,7 +269,9 @@ function highlightLine(text, path, marks = []) {
   const comment = HL_HASH.test(path) ? "#.*$" : "\\/\\/.*$|\\/\\*.*?(?:\\*\\/|$)|^\\s*\\*(?=\\s|\\/|$).*$";
   // In Rust a quote opens only a one-character literal, so a lifetime such as `'a` stays code.
   const quoted = /\.rs$/i.test(path) ? "'(?:\\\\.[^']*|[^'\\\\])'" : "'(?:[^'\\\\]|\\\\.)*'";
-  const re = new RegExp(`(${comment})|("(?:[^"\\\\]|\\\\.)*"|${quoted}|\`[^\`]*\`)|\\b([A-Za-z_][A-Za-z0-9_]*)\\b|\\b(\\d[\\d_.xa-fA-F]*)\\b`, "g");
+  // The last alternative and the `s` flag keep this linear. Without them, each escaped quote outside
+  // a string, or each comment opener before a carriage return, scans the rest of the line in vain.
+  const re = new RegExp(`(${comment})|("(?:[^"\\\\]|\\\\.)*"|${quoted}|\`[^\`]*\`)|\\b([A-Za-z_][A-Za-z0-9_]*)\\b|\\b(\\d[\\d_.xa-fA-F]*)\\b|\\\\["'\`\\\\]`, "gs");
   let out = "", last = 0, m;
   while ((m = re.exec(text))) {
     if (!m[0]) { re.lastIndex++; continue; }
