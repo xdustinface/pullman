@@ -757,6 +757,13 @@ assert (old / "local.env").read_text() == "mine"
 (old / "local.env").unlink()
 send()
 assert at() == pull["head_sha"]
+# Bringing an earlier conversation back must not move the files under a session mid-turn.
+pull["head_sha"] = commit(origin, "during a turn")
+for state, moved in (("working", False), ("idle", True)):
+    with patch.object(board, "drivers", drivers), \
+            patch.object(drivers, "running", return_value=SimpleNamespace(state=lambda: state)):
+        assert started_in(cid=first) == old
+    assert (at() == pull["head_sha"]) == moved, state
 # The card of a closed PR disappears once its sessions rest, and its checkout goes with it.
 from pullman import merged_cards
 board.kept_merged = lambda n: False

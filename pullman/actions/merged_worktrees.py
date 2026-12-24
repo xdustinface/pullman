@@ -8,12 +8,12 @@ import re
 import threading
 from pathlib import Path
 
-from .. import agents, backends, todos, workflow
+from .. import agents, backends, sessions, todos, workflow
 from ..providers import CommandFailed, run
 from ..providers.worktrees import list_worktrees
 from .claude import launched_conversation, recorded_cwd
 from .common import ActionError, PermanentRefusal
-from .pr_sessions import worktree_holders
+from .pr_sessions import busy_reason, session_ended, worktree_holders
 
 # Two simultaneous replies must not both try to create the same checkout. The lock is
 # per path because a fetch and a checkout can take minutes.
@@ -120,11 +120,17 @@ def _catch_up(board, number: str, kind: str, home: Path, path: Path, tree: dict)
     """Moves a rebuilt worktree to the open PR's current head, so no agent resumes on old code.
 
     One that holds work, is on a branch or has another session of the PR in it stays as it is.
+    So does one whose own session is busy, which an earlier conversation can be asked to replace.
     """
     marker = _marker(path, number)
     if not tree.get("detached") or not marker.is_file() or not outdated(board, number, path):
         return
-    if worktree_holders(number, kind, backends.current(), path, board.drivers):
+    engine, name = backends.current(), sessions.session_name(number, kind)
+    if worktree_holders(number, kind, engine, path, board.drivers):
+        return
+    driver = board.drivers.running(name) if board.drivers is not None else None
+    # An exited terminal keeps its last screen, which can read as busy.
+    if not session_ended(name, engine, board.drivers) and busy_reason(number, kind, engine, driver):
         return
     # The snapshot can be older than the checkout.
     pull = _read_pull(board, number, fresh=True)
