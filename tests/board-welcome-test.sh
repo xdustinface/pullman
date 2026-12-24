@@ -660,6 +660,10 @@ ask /api/welcome/open '{"repo":"acme/two"}' | contains "the board pair already s
     pass "and one that runs for another checkout of the same name is not opened" || fail "opened the board of another checkout"
 kill "$PAIR_PID"
 wait "$PAIR_PID" 2>/dev/null
+for how in open beside; do
+    ask "/api/welcome/$how" '{"repo":"acme/two"}' | contains "the board pair already serves ~/twins/one" &&
+        pass "nor started once that one has stopped ($how)" || fail "started a second checkout on a stopped board's state ($how)"
+done
 kill "$running"
 wait "$running" 2>/dev/null
 make_checkout "$GH_STATE/remotes/rival/mobile" "unused"
