@@ -2973,6 +2973,9 @@ const over = name => ({ closest: () => (name ? at(name) : null) });
   console.log("stacked away", nums("b-ready"), el("b-active").innerHTML);
   console.log("stacked tip", el("stacked-toggle").title);
   toggleStacked();
+  STATE.pulls = [{ ...everyPull.find(p => p.number === 401), fork: true }];
+  renderMergeQueue();
+  console.log("fork", nums("b-active"), card("b-active", 401).includes("data-pr-hand"), card("b-active", 401).includes("draggable"));
   STATE.pulls = everyPull;
   STATE.features.coordinator = false;
   renderMergeQueue();
@@ -3005,6 +3008,7 @@ JS
 	expect "stacked none 401 false false" "a stacked pull request is in WIP and cannot be handed over, though it has a worktree"
 	expect 'stacked away none <div class="empty">1 stacked, hidden</div>' "and WIP says how many it hides once the stacked ones are hidden"
 	expect "stacked tip Show the 1 pull request aimed at another branch, in WIP" "and the Stacked checkbox names the column by its coordinator title"
+	expect "fork 401 false false" "and neither can one from a fork"
 	expect "off Review/In progress false false" "without a coordinator the columns are Review and In progress, and nothing can be handed over"
 fi
 

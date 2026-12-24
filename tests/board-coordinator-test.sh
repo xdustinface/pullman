@@ -91,6 +91,7 @@ print("no-worktree", line(worktree=None))
 print("dormant", line(updated_ts=now - 8 * 86400))
 print("dormant-running", line(updated_ts=now - 8 * 86400, pr_run={"running": True, "phase": "review"}))
 print("stacked", line(base="feat/parent"), line(base="feat/parent", handed=True), "|", line(base=None))
+print("fork", line(fork=True), line(fork=True, handed=True))
 print("conflict", line(mergeable="CONFLICTING"))
 print("died", line(pr_run={"dead": True}))
 stopped = "API Error: Can't reach the API server (ENOTFOUND)"
@@ -147,6 +148,7 @@ expect "no-worktree None" "and one with no worktree to work in"
 expect "dormant None" "and one that has not moved in a week"
 expect "dormant-running #1 converging" "unless a converge is running on it"
 expect "stacked None None | #1 @abcdef123 not converged yet" "a stacked pull request is out of scope even when handed over, and one whose base is unknown is not stacked"
+expect "fork None None" "and so is one from a fork, which is never converged"
 expect "conflict #1 @abcdef123 conflicts with dev: rebase it" "a conflict asks for a rebase"
 expect "died #1 @abcdef123 converge died mid-run: restart it" "a dead converge asks for a restart"
 expect "erred #1 @abcdef123 its session stopped on an API error the board gave up retrying: API Error: Can't reach the API server (ENOTFOUND)" \
@@ -169,7 +171,7 @@ expect "behind True" "falling further behind dev changes nothing, so a merge to 
 expect "pushed True" "a push is a change"
 expect "progress True" "but a running converge's phases and fix commits are not"
 expect "passive True True False False" "running or waiting on a red dev asks nothing, a conflict or a merge-ready does"
-expect "changes ['#4 d', '#2 B', '#1 left scope: merged, closed, taken back, drafted, stacked or dormant']" "only what moved is told, and what left is named"
+expect "changes ['#4 d', '#2 B', '#1 left scope: merged, closed, taken back, drafted, stacked, dormant or from a fork']" "only what moved is told, and what left is named"
 expect "unbriefed []" "the brief says what to do about every line the board can send"
 expect "stale []" "and names no line the board never sends"
 
@@ -204,7 +206,8 @@ pulls = [pull(1, pr_run={"verdict": "READY"}, hold="no checks ran"), pull(2, hol
          pull(3, pr_run={"verdict": "READY"}), pull(4, draft=True, pr_run={"verdict": "READY"}, hold="it is a draft"),
          pull(5, worktree=None), pull(6, updated_ts=now - 8 * 86400), pull(7, draft=True), pull(8, state="MERGED"),
          pull(9, handed=False, pr_run={"verdict": "READY"}, hold="no checks ran"),
-         pull(10, base="feat/parent", handed=True, pr_run={"verdict": "READY"}, hold="it is stacked on feat/parent")]
+         pull(10, base="feat/parent", handed=True, pr_run={"verdict": "READY"}, hold="it is stacked on feat/parent"),
+         pull(11, fork=True)]
 lines = coordinator.digest(pulls, "dev", now)
 print("alone", sorted(lines), coordinator.left_alone(pulls, "dev", now))
 print("held", coordinator.held_back(pulls, lines))
@@ -219,7 +222,7 @@ expect "conflict it conflicts with the trunk" "a conflict holds it"
 expect "unknown GitHub has not said whether it merges cleanly" "and so does GitHub not knowing yet"
 expect "review a review is still required None" "a required review holds it under a GitHub verdict, never under artifacts"
 expect "behind it is too far behind the trunk for its gate to count None" "and trunk distance only under artifacts"
-expect "alone ['1', '2', '3'] {'draft': 2, 'no worktree': 1, 'dormant': 1, 'taken back': 1, 'stacked': 1}" "open pull requests out of scope are counted by reason, a closed one never"
+expect "alone ['1', '2', '3'] {'draft': 2, 'no worktree': 1, 'dormant': 1, 'taken back': 1, 'stacked': 1, 'fork': 1}" "open pull requests out of scope are counted by reason, a closed one never"
 expect "held [{'pr': 1, 'why': 'no checks ran'}]" "only an in-scope pull request found READY is named as unable to merge"
 
 JS="$WORK/coord-line.js"
@@ -312,7 +315,7 @@ const replied = coordPasses();
 console.log("reply", /cvyou.*cvreply.*cvyou/s.test(replied), (replied.match(/cvreply/g) || []).length, replied.includes("<strong>Held</strong>"),
   replied.includes("<li>one</li>"), replied.includes("<img"), text(replied).includes("Held for #7."));
 console.log("chat-refs", replied.includes("<strong>Held</strong> for #7."), coordRef(7).includes('data-mention="7"'));
-console.log("scope", coordScopeLine({ in_scope: 4, left_alone: { draft: 2, stacked: 1 } }), "|", coordScopeLine({}) || "none");
+console.log("scope", coordScopeLine({ in_scope: 4, left_alone: { draft: 2, stacked: 1, fork: 1 } }), "|", coordScopeLine({}) || "none");
 console.log("short", text(coordMd("#7 and other/repo#7")));
 PAGEJS
 OUT=$(page_js "$JS" 2>&1)
@@ -343,7 +346,7 @@ expect "folded 1 false" "the reader can fold the newest and open an older one"
 expect "fresh-start true" "a start that a change caused lists that change"
 expect "reply true 1 true true false true" "a message shows what the coordinator replied under it, as markdown with its HTML escaped, also with no log line, and one without a reply shows none"
 expect "chat-refs true true" "free-form replies leave numbers alone while a queue row still links locally"
-expect "scope 4 in scope. Left alone: 2 in draft, 1 stacked on another branch. | none" "the tooltip says what it watches and what it leaves alone, and nothing before the first read"
+expect "scope 4 in scope. Left alone: 2 in draft, 1 stacked on another branch, 1 from a fork. | none" "the tooltip says what it watches and what it leaves alone, and nothing before the first read"
 expect "short #7 and other/repo#7" "the board's own pull requests are named by number alone, another repo's in full"
 
 JS="$WORK/coord-act.js"

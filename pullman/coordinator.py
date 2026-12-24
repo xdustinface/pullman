@@ -130,7 +130,7 @@ def out_of_scope(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] =
 
     The operator's own choice beats the defaults, which leave a draft or a dormant one alone.
     A stacked one stays out even when handed over, because its base keeps moving until it
-    targets the trunk.
+    targets the trunk. So does one from a fork, which is never converged.
     """
     if str(pull.get("state") or "OPEN") != "OPEN":
         return "closed"
@@ -141,6 +141,8 @@ def out_of_scope(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] =
         return "draft"
     if not pull.get("worktree"):
         return "no worktree"
+    if pull.get("fork"):
+        return "fork"
     if not config.on_trunk(pull.get("base") or trunk, trunk, patterns):
         return "stacked"
     updated = pull.get("updated_ts") or 0.0
@@ -282,7 +284,8 @@ def changes(told: dict[str, str], lines: dict[str, str]) -> list[str]:
     out = [lines[pr] for pr in sorted(lines, key=int, reverse=True) if told.get(pr) != lines[pr]]
     gone = sorted((pr for pr in told if pr not in lines), key=int, reverse=True)
     out += [
-        f"#{pr} left scope: merged, closed, taken back, drafted, stacked or dormant" for pr in gone
+        f"#{pr} left scope: merged, closed, taken back, drafted, stacked, dormant or from a fork"
+        for pr in gone
     ]
     return out
 
