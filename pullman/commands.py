@@ -113,7 +113,8 @@ def add_config_args(parser: argparse.ArgumentParser) -> None:
         help="path to a config file (default: $PULLMAN_CONFIG, then .pullman.toml at the repo "
         "root, then ~/.config/pullman/<repo>.toml). A personal ~/.config/pullman/<name>.toml "
         "is merged over a project file or this one. In a board's session, context, doctor and "
-        "merge-check read the config that board was started with before $PULLMAN_CONFIG",
+        "merge-check read the config that board was started with before $PULLMAN_CONFIG, unless "
+        "--state-dir is given",
     )
     parser.add_argument(
         "--state-dir",
