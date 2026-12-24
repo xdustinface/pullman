@@ -546,8 +546,9 @@ function writeTabs(html) {
   const segs = el("repo-segs"), had = document.activeElement, { dismissed } = TAB_CARD;
   const tab = segs.contains(had) ? [...segs.children].find(t => t.contains(had)) : null;
   segs.innerHTML = SEGS_DRAWN = html;
-  // The open repo's tab is the one without `data-repo`.
-  const now = tab && [...segs.children].find(t => t.dataset.repo === tab.dataset.repo);
+  // The open repo's tab has neither value. One that waits for an answer has only `data-add-ask`.
+  const now = tab && [...segs.children]
+    .find(t => t.dataset.repo === tab.dataset.repo && t.dataset.addAsk === tab.dataset.addAsk);
   if (!now) return;
   const same = had !== tab && buttonLike(now, had.dataset);
   // Losing and taking the focus both forget a dismissed card, which would open it again.
