@@ -264,8 +264,8 @@ def hold(
 
     The lock file names the board, its repo's main checkout `root`, its URL,
     `home`, the folder of the Pullman code it runs, `launch_home`, the folder it was launched
-    from, `repo`, its `org/repo` on GitHub, and `config`, the config file `--config` or
-    `PULLMAN_CONFIG` named, or null when the board found its config from the repo.
+    from, `repo`, its `org/repo` on GitHub, and `config`, the config file the board reads, or
+    null when a lookup from `root` finds that file.
     `flock` is released by the kernel when the holder dies, so a crash never
     strands the directory.
     """

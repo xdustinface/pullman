@@ -998,6 +998,30 @@ out="$(cd "$LOCAL" && pullman stop 2>&1)"
 [ $? = 0 ] && contains "pullman: stopped" <"$T/busy.log" && pass "stop does not wait for a read in flight" ||
     fail "stop with a read in flight: $out / $(cat "$T/busy.log")"
 
+# A board whose found config serves another repo, which has a personal file of its own name.
+POINTED="$T/pointed-repo"
+make_repo "$POINTED" "" ""
+mkdir -p "$T/ops" "$HOME/.config/pullman"
+printf 'repo_root = "../pointed-repo"\n[gate]\nrun = "just ops"\n' >"$T/ops/.pullman.toml"
+printf '[claude]\nmodel = "haiku"\n' >"$HOME/.config/pullman/pointed-repo.toml"
+(cd "$T/ops" && exec python3 "$BOARD" --no-open --port 0 >"$T/ops.log" 2>&1) &
+OPS=$!
+disown "$OPS"
+on_exit "kill $OPS 2>/dev/null"
+for _ in $(seq 150); do
+    (cd "$T/ops" && pullman locate >/dev/null 2>&1) && break
+    sleep 0.1
+done
+held="$(cd "$T/ops" && pullman locate --json 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["config"])')"
+[ "$held" = "$(cd "$T/ops" && pwd -P)/.pullman.toml" ] &&
+    pass "the lock names a found config that a lookup from the served repo misses" ||
+    fail "the lock's config is '$held': $(cat "$T/ops.log")"
+out="$(cd "$POINTED" && PULLMAN_STATE_DIR="$PULLMAN_STATE_ROOT/pointed-repo" pullman context 2>&1)"
+[ $? = 0 ] && printf '%s\n' "$out" | contains -x "gate.run: just ops" &&
+    pass "and context in that repo reads the board's gate" || fail "context in the served repo: $out"
+(cd "$T/ops" && pullman stop >/dev/null 2>&1)
+rm -f "$HOME/.config/pullman/pointed-repo.toml"
+
 
 section "request converge asks the running board, as the card's button does"
 

@@ -280,6 +280,19 @@ def _terminate(*_: object) -> None:
     raise _Terminated
 
 
+def _recorded_config(source: Path | None, explicit: str | None, checkout: Path) -> Path | None:
+    """Returns the config file the board's sessions must be told about, or None.
+
+    That is a file `--config` or `PULLMAN_CONFIG` named, or a `source` that a lookup from
+    `checkout` misses, since a found file's `repo_root` can name another repo.
+    """
+    named = config.named_path(explicit)
+    if named or source is None:
+        return named
+    found = commands.config_read(checkout)
+    return None if found and found.resolve() == source.resolve() else source
+
+
 def _serve(board: Board, args: argparse.Namespace) -> int:
     try:
         configured = _configured_token()
@@ -299,7 +312,7 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
             home=restart.home(),
             launch_home=restart.launch_home(),
             repo=board.cfg.github.repo if board.cfg.github else None,
-            config=config.named_path(args.config),
+            config=_recorded_config(board.cfg.source, args.config, checkout),
         )
     except state.AlreadyRunning as exc:
         print(f"pullman: {exc.explain()}", file=sys.stderr)
