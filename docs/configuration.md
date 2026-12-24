@@ -566,10 +566,13 @@ Open **Settings → Appearance** to choose a palette, mode, fonts, text sizes, c
 | Setting | Where it applies |
 |---------|------------------|
 | Appearance and model choices by job | Personal defaults and optional overrides for each repo |
+| How long dropped files are kept | Every repo |
 | Shortcuts, editor, default model, default effort, session view | Across boards once a host has run |
 | Permission prompts, task columns, categories, filing, coordinator merges and card fields | Your own board for this repo |
 
-Personal defaults for appearance and jobs live in `.host/preferences.json` under the state root. The board keeps local choices in its own `settings.json`. Existing board palettes still apply. Hosted repo shortcuts let you reach another board’s settings from the current tab.
+**Sessions → Keep dropped files** sets how long a board keeps its copy of a file you drop, paste or attach: a week by default, up to forever. A board deletes older copies when the next file is added to it. It deletes none while it cannot read the setting.
+
+Personal defaults for appearance and jobs, and the time dropped files are kept, live in `.host/preferences.json` under the state root. The board keeps local choices in its own `settings.json`. Existing board palettes still apply. Hosted repo shortcuts let you reach another board’s settings from the current tab.
 
 The host keeps its shared values, including the default mode, in `.host/settings.json` under the state root. The first host to start makes the file from what each board held, and never makes it again:
 

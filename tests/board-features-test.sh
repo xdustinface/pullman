@@ -929,6 +929,8 @@ print("retired", settings.work_view(), settings_action({"work_view": {"by": "tim
 import os, re
 page = re.search(r"const WORK_PARTS = \{(.*?)\};", open(os.environ["PKG"] + "/web/js/work.js").read(), re.S).group(1)
 print("page parts", set(re.findall(r"^  (\w+): \[", page, re.M)) == settings.WORK_PARTS)
+page = re.search(r"const KEEP_DROPS_LABELS = \{(.*?)\};", open(os.environ["PKG"] + "/web/js/settings.js").read()).group(1)
+print("page keeps", re.findall(r"(\w+):", page) == list(settings.DROP_DAYS))
 first = settings.queue_view()
 settings_action({"queue_view": {"show": {"said": 1}}})
 print("queue view", first, settings.queue_view())
@@ -957,6 +959,7 @@ expect "palette theme saved True" "while the default palette is kept as the repo
 expect "retired pullman" "a stored palette the board no longer has shows the default"
 expect "view {'by': 'stage', 'show': {}} {'by': 'time', 'show': {'prs': False}} True" "what the Tasks tab shows is stored, its stages by default"
 expect "page parts True" "the board accepts every card part the Tasks tab offers"
+expect "page keeps True" "Settings offers every time the board can keep a dropped file for"
 expect "retired {'by': 'time', 'show': {'said': False}} saved {'by': 'time', 'show': {}}" \
 	"a view naming a part the card no longer has keeps its other parts, stored or sent"
 expect "queue view {'show': {}} {'show': {'said': True}}" "what the merge queue's cards show is stored"

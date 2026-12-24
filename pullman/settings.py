@@ -404,6 +404,8 @@ SIZES = {
     "code_size": (10, 22),
     "term_size": (10, 24),
 }
+# Days the board keeps a dropped file for each choice, the default first. None keeps it forever.
+DROP_DAYS = {"week": 7, "month": 30, "quarter": 90, "year": 365, "forever": None}
 OPTIONS = {
     "labels": ("github", "themed", "flat"),
     "density": ("compact", "roomy"),
@@ -411,6 +413,7 @@ OPTIONS = {
     "heading": ("system", "Georgia", "Optima", "Arial"),
     "mono": ("system", "Menlo", "Monaco", "Consolas"),
     "mode": MODES,
+    "keep_drops": tuple(DROP_DAYS),
 }
 JOBS = ("work", "main", "review", "converge", "merge")
 # Jobs that run without a session. A configured button may still use one of these ids.
@@ -466,6 +469,20 @@ def preference(key: str) -> object:
     return choices["repo"].get(key, choices["all"].get(key))
 
 
+def drop_ttl() -> int | None:
+    """Returns how many seconds a dropped file is kept, or None to delete none.
+
+    With damaged preferences or an unknown choice it is also None, since the user may have asked
+    for a longer time.
+    """
+    try:
+        chosen = read_state(_defaults_path(), dict).get("keep_drops", next(iter(DROP_DAYS)))
+    except UnreadableState:
+        return None
+    days = DROP_DAYS[chosen] if _valid_pick("keep_drops", chosen) else None
+    return None if days is None else days * 24 * 3600
+
+
 def job_model(kind: str) -> str | None:
     """An explicit job choice. With none, PR actions follow PR sessions."""
     if kind not in JOBS and kind not in CLAUDE_JOBS:
@@ -495,6 +512,9 @@ def set_personal(scope: str, changes: dict) -> None:
         raise ValueError("Choose a preference and where it applies")
     known = set(SIZES) | set(OPTIONS) | {"palette", "accent_day", "accent_night"}
     known.update(f"job_{kind}" for kind in (*JOBS, *CLAUDE_JOBS))
+    if scope == "repo":
+        # `drop_ttl` reads only the choice for all repos.
+        known.remove("keep_drops")
     for key, value in changes.items():
         if key not in known or (value is not None and not _valid_pick(key, value)):
             raise ValueError(f"Invalid preference for {key}")

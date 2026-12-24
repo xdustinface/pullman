@@ -56,6 +56,7 @@ function settingsNow() {
     effort: boardSetting("effort") || "",
     session_view: boardSetting("session_view") === "agent" ? "agent" : "terminal",
     editor: boardSetting("editor") || "",
+    keep_drops: personalLayers().all.keep_drops || "week",
     lanes: boardSetting("lanes") || null,
     mode: boardSetting("mode") || "system",
     ...repoSettingsNow(null),
@@ -209,6 +210,7 @@ function promptsRow(repo, s, now) {
   });
 }
 
+const KEEP_DROPS_LABELS = { week: "1 week", month: "1 month", quarter: "3 months", year: "1 year", forever: "Forever" };
 const SESSION_VIEW_LABELS = { terminal: "Terminal", agent: "Agent view" };
 
 function sessionsRows(s, now) {
@@ -230,6 +232,14 @@ function sessionsRows(s, now) {
     meta: editors.length ? [...sharedMeta("editor", "now", v => (editors.find(e => e.id === v) || {}).label || v), `with nothing set: ${esc(editors[0].label)}, the first one installed`] : [],
     reset: resetTo("editor", v => ((editors.find(e => e.id === v) || {}).label || v)),
     off: editors.length ? null : { why: "No editor the board can open is installed on this machine." },
+  }), settingRow({
+    id: "keep_drops", label: "Keep dropped files",
+    help: "How long the board keeps its copy of a file you drop, paste or attach. Older copies are deleted "
+      + "for good when you add the next file. A longer time takes more disk space.",
+    control: `<select class="rbtn tiny" data-setting="keep_drops">` + Object.entries(KEEP_DROPS_LABELS).map(([id, label]) =>
+      `<option value="${id}"${id === now.keep_drops ? " selected" : ""}>${label}</option>`).join("") + `</select>`,
+    meta: ["applies from the next file, in every repo", "with nothing set: 1 week"],
+    reset: resetTo("keep_drops", v => KEEP_DROPS_LABELS[v]),
   })];
 }
 
@@ -427,7 +437,7 @@ function settingsSections() {
       keywords: "queue branch labels pull request", pane: () => cardPartsPane(QUEUE_PARTS, "queue_view", queueShows) }] : []),
     { id: "tasks", label: "Tasks", blurb: "Organise your tasks in this repo.", keywords: "categories filing column cards",
       pane: () => `<div class="rows">${workflow.join("")}</div>` + cardPartsPane({"Task cards": WORK_PARTS}, "work_view", workShows) },
-    { id: "sessions", label: "Sessions", blurb: "How sessions open and where you edit worktrees.", rows: sessionsRows(s, now) },
+    { id: "sessions", label: "Sessions", blurb: "How sessions open, where you edit worktrees and how long dropped files are kept.", rows: sessionsRows(s, now) },
     { id: "shortcuts", label: "Shortcuts", keywords: "keyboard bindings keys",
       blurb: "Every key the board answers to. The terminal and system shortcuts are fixed."
         + (keysFrom ? ` They apply in every repo, ${keysFrom}.` : ""), pane: shortcutsPane },
@@ -679,6 +689,7 @@ function pickSetting(key, value) {
   else if (name === "mode") pickMode(value);
   else if (name === "palette") pickPalette(key, value);
   else if (name === "work_view") pickWorkColumns(key, value);
+  else if (name === "keep_drops") savePersonal({ keep_drops: value }, "all");
   else if (name === "coordinator_merge") pickCoordinatorMerge(key, value);
   else setBoardSetting(key, value, renderSettings);
 }

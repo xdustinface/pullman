@@ -266,6 +266,18 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   STATE.settings.efforts = levels;
   STATE.settings.effort = storedEffort;
   renderSettings();
+  openSettings("sessions");
+  const keeps = () => (/data-setting="keep_drops">.*?value="(\w+)" selected/.exec(pane()) || [])[1];
+  check("a dropped file is kept for a week until another time is picked", keeps() === "week", keeps());
+  pickSetting("keep_drops", "year");
+  await settle();
+  const keeping = last();
+  check("picking a time saves it for every repo", keeping === '{"personal":{"keep_drops":"year"},"scope":"all"}' && keeps() === "year", [keeping, keeps()]);
+  undoFn();
+  await settle();
+  const cleared = last();
+  check("and Undo goes back to the default", cleared === '{"personal":{"keep_drops":null},"scope":"all"}' && keeps() === "week", [cleared, keeps()]);
+  openSettings("general");
   act("pick", { key: "prompts", value: "off" });
   check("turning prompts off asks first, under its row, and saves nothing yet",
     SETTINGS_FOLD.kind === "prompts" && pane().includes("Turn prompts off?") && posted.length === 0, posted);

@@ -6,16 +6,24 @@ import contextlib
 import os
 import shutil
 import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import BinaryIO
 
 from .. import platforms, settings, state
 from .common import ActionError, ActionResult
 
-# Uploads stream to disk and are swept after `state.DROP_TTL_SECONDS`.
+# Uploads stream to disk and are swept after `settings.drop_ttl()`.
 MAX_DROP_BYTES = 1024 * 1024 * 1024
 MAX_CLIPBOARD_FILES = 32
 DROP_CHUNK_BYTES = 1024 * 1024
+
+
+def _store_drop(name: str, chunks: Iterable[bytes]) -> Path:
+    """Stores a file in the board's attachment store, then deletes the ones kept long enough."""
+    path = state.store_drop(name, chunks)
+    state.sweep_drops(settings.drop_ttl())
+    return path
 
 
 def store_upload(name: str, source: BinaryIO, length: int) -> Path:
@@ -37,7 +45,7 @@ def store_upload(name: str, source: BinaryIO, length: int) -> Path:
             left -= len(chunk)
             yield chunk
 
-    return state.store_drop(name, chunks())
+    return _store_drop(name, chunks())
 
 
 def clipboard_files(*, store: bool = False, include_image: bool = True) -> list[str]:
@@ -62,7 +70,7 @@ def clipboard_files(*, store: bool = False, include_image: bool = True) -> list[
         return []
     data, suffix = image
     stamp = time.strftime("%Y-%m-%d-%H%M%S")
-    return [str(state.store_drop(f"pasted-{stamp}.{suffix}", [data]))]
+    return [str(_store_drop(f"pasted-{stamp}.{suffix}", [data]))]
 
 
 def _store_clipboard_files(files: list[str]) -> list[str]:
@@ -81,7 +89,7 @@ def _store_clipboard_files(files: list[str]) -> list[str]:
                         raise ActionError("That paste is more than 1 GiB. Paste fewer files.")
                     # An empty Finder file has a name and is still an attachment.
                     if size == 0:
-                        copy = state.store_drop(path.name, [])
+                        copy = _store_drop(path.name, [])
                     else:
                         copy = store_upload(path.name, source, size)
                     rollback.callback(shutil.rmtree, copy.parent, ignore_errors=True)

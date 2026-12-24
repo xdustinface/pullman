@@ -60,7 +60,6 @@ POOL_LOCK_FILE = "pool.lock"
 # Files dropped or pasted into the page. Not the system temp, whose sweeper could
 # delete a file a session has been given but not yet opened.
 DROPS_SUBDIR = "drops"
-DROP_TTL_SECONDS = 7 * 24 * 3600
 # Characters replaced in a dropped file's name, which reaches a shell command.
 DROP_NAME_RE = re.compile(r"[^A-Za-z0-9._-]")
 DROP_NAME_MAX = 96
@@ -136,7 +135,7 @@ def store_drop(name: str, chunks: Iterable[bytes]) -> Path:
     """Writes a dropped or pasted file to disk and returns its path.
 
     Each drop gets its own directory so the reported name can be kept. A failure
-    part way removes the partial drop, and older drops are swept afterwards.
+    part way removes the partial drop.
     """
     if DROPS_DIR is None:
         raise RuntimeError("no state directory has been adopted")
@@ -152,7 +151,6 @@ def store_drop(name: str, chunks: Iterable[bytes]) -> Path:
     except BaseException:
         shutil.rmtree(home, ignore_errors=True)
         raise
-    _sweep_drops()
     return path
 
 
@@ -177,11 +175,11 @@ def look_at_drop(path: Path) -> dict:
     return {**look, "lines": len(lines), "tail": tail}
 
 
-def _sweep_drops() -> None:
-    """Removes drops older than `DROP_TTL_SECONDS`. Never raises."""
-    if DROPS_DIR is None:
+def sweep_drops(ttl: float | None) -> None:
+    """Removes drops older than `ttl` seconds, or none when it is None. Never raises."""
+    if DROPS_DIR is None or ttl is None:
         return
-    cutoff = time.time() - DROP_TTL_SECONDS
+    cutoff = time.time() - ttl
     with contextlib.suppress(OSError):
         for home in DROPS_DIR.iterdir():
             with contextlib.suppress(OSError):

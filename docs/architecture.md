@@ -95,7 +95,7 @@ Everything the board must not lose sits in one directory, `~/.local/state/pullma
 | `launch-prompts/` | The prompt each session was started with |
 | `briefs/` | The briefs sessions start with: one per task or pull request session, which names its artifacts folder and, for a pull request's session, the pull request, and one each for Chat and the coordinator |
 | `artifacts/` | The files each task and pull request session saved, one folder per session. Never removed automatically |
-| `drops/` | Files dropped or pasted into a prompt or a session's terminal, removed again after a while |
+| `drops/` | Files dropped or pasted into a prompt or a session's terminal, removed again after the time chosen in **Settings → Sessions**, a week by default |
 | `settings.json` | Settings changed on the page, such as permission prompts, the theme, what the Tasks tab shows and its categories. Also the [shared settings](configuration.md#settings-every-repo-shares) while no host has run on the machine |
 | `account-*.json` | Account switches in progress |
 | `paused` | Exists while this repo is paused. Pause all has its own `paused` file in `.host` under the state root |
