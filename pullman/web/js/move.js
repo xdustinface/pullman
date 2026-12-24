@@ -7,9 +7,9 @@
    to the board that started it, so the new card's session is told where to read them. */
 
 /* Set while the compose sheet moves the card it edits. `cmd` is a command the card has of its own,
-   "" for one that runs as written, or null for one that follows each repo's work prefix. `model` and
-   `effort` are the card's own picks. `state` is the picked repo's snapshot, used while that repo
-   restarts and is not read. */
+   "" for one that runs as written, or null for one that follows each repo's work prefix. `text` is
+   the prompt the sheet opened with. `model` and `effort` are the card's own picks. `state` is the
+   picked repo's snapshot, used while that repo restarts and is not read. */
 let TODO_MOVING = null;
 
 /* Whether a move is being sent. The Start shortcut ignores disabled buttons, so a second press is
@@ -40,7 +40,7 @@ function openMoveSheet(id) {
   // The other repo's prefix must not go before a command the board never listed, which stays in the
   // text, or before a card saved to run as written.
   const follows = cmd === workPrefixCommand() && (cmd || (!item.plain && !COMMAND_WORD_RE.test(text)));
-  TODO_MOVING = { cmd: follows ? null : cmd, model: item.model, effort: item.effort };
+  TODO_MOVING = { cmd: follows ? null : cmd, text, model: item.model, effort: item.effort };
   el("compose-head").textContent = "Move to repo";
   el("todo-prompt").value = text;
   el("compose").hidden = false;
@@ -84,6 +84,8 @@ async function moveCard(card, start) {
   const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
   if (!item) { toast("that card is not on the board any more", null, true); return; }
   const buttons = [el("todo-save"), el("todo-start")], pressed = buttons[start ? 1 : 0], label = pressed.innerHTML;
+  // An automatic title belongs to the text it was made for. Without one, the other board makes a new one.
+  const title = el("todo-prompt").value.trim() === TODO_MOVING.text.trim() ? item.auto_title : null;
   const reason = ({ res, body }) => body.error || `that did not work (${res.status})`;
   const failed = (what, reply) => toast(`${what}: ${reason(reply)}`, null, true);
   // Takes the new card back and says why. Returns whether it is gone.
@@ -103,7 +105,7 @@ async function moveCard(card, start) {
     if (!res.ok) { failed("Not moved", { res, body: along }); return; }
     unanswered = `${there} did not answer, so the task stays here. Look there before you move it again`;
     const added = await postTodo({ ...card, action: "add", prompt: [card.prompt, along.note].filter(Boolean).join("\n\n"),
-      title: item.auto_title, name: item.title, queue: along.queue, held: along.held }, repo);
+      title, name: item.title, queue: along.queue, held: along.held }, repo);
     if (!added.res.ok) { failed(`Not moved, ${there}`, added); return; }
     const queued = (along.queue || []).length;
     // A board still on older code takes the card but drops its queue and its typed name without an

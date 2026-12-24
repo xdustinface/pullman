@@ -327,6 +327,10 @@ const go = async (id, kind, failing = {}) => {
   await go("run", "addstart", { start: "no backend" });
   console.log("unstarted", sent.join(" "), said());
   console.log("sheet unstarted", sheet());
+  await todoAction("move", "run");
+  el("todo-prompt").value = "build the other thing";
+  await todoAction("add");
+  console.log("rewritten", sent.last.add.prompt.split("\n")[0], JSON.stringify([sent.last.add.title, sent.last.add.name]));
 
   sent.length = 0;
   await todoAction("move", "run");
@@ -397,6 +401,7 @@ expect "unreadable handover@/ Not moved: unreadable" "nothing is made when the o
 expect "stayed handover@/ add@/b/shop/ remove@/ remove@/b/shop/ n1 Not moved: restarting build it" "a card that can't be removed takes the new one back"
 expect "both handover@/ add@/b/shop/ remove@/ remove@/b/shop/ Not moved: restarting. A copy of the card is still in shop" "and a new card that stays is named and not started"
 expect "unstarted handover@/ add@/b/shop/ remove@/ start@/b/shop/ Moved to shop, but not started: no backend" "a start that is refused says the card did move"
+expect 'rewritten build the other thing [null,"Mine"]' "a prompt rewritten in the sheet drops the automatic title and keeps the typed name"
 expect "twice handover@/ add@/b/shop/ remove@/ start@/b/shop/" "a second press while a move runs does nothing"
 expect "trash moved to shop,moved to shop" "Recently deleted says where a card went"
 expect "asked 1 -" "putting back one that had a session asks first"
