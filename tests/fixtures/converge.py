@@ -556,6 +556,7 @@ def controls():
             cfg.github, cfg.converge.push = github, push
             host.launch("main")
             assert "skip step 2" in parent.sent[-1]
+            assert "pullman context" not in parent.sent[-1]
             assert f"The push mode is `{mode}`" in parent.sent[-1]
 
 
