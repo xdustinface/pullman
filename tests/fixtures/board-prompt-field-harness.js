@@ -229,6 +229,16 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   const places = [0, 3, 4, 5, 9, 9 + LOG.length, text.length];
   check("a caret place reads back as it was set",
     places.every(n => { f.setSelectionRange(n, n); return f.selectionStart === n && f.selectionEnd === n; }));
+  // The reader's caret is in another field meanwhile.
+  const active = document.activeElement, elsewhereNode = {}, theirs = { startContainer: elsewhereNode };
+  document.activeElement = elsewhereNode;
+  shown = theirs;
+  f.value = text;
+  f.setSelectionRange(4, 4);
+  check("a change to a field without the focus keeps the caret where the reader types",
+    shown === theirs && f.selectionStart === 4, f.selectionStart);
+  document.activeElement = active;
+  shown = null;
   f.setSelectionRange(0, 3);
   f.insert("look at\nthis");
   check("typing goes over the selection, with the caret after it",

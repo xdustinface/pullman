@@ -68,20 +68,19 @@ from . import (
     workflow_poll,
 )
 from .account_mover import REASK_PROMPT
-from .actions import categories, claude, claude_levels, titles, whats_left
+from .actions import categories, claude, claude_levels, merged_worktrees, titles, whats_left
 from .actions.accounts import account_action, take_host_switch
 from .actions.buttons import run_button
 from .actions.categories import categories_action
 from .actions.claude import (
     consume_fresh,
     conversation_age,
-    conversation_cwd,
     driver_mode,
     is_fresh,
     opening_mode,
     saved_conversation,
 )
-from .actions.common import ActionError, ActionResult, pr_number
+from .actions.common import ActionError, ActionResult, PermanentRefusal, pr_number
 from .actions.desktop import (
     attach_terminal,
     clipboard_files,
@@ -99,6 +98,7 @@ from .actions.pr_sessions import (
     live_sessions,
     park_sessions,
     session_action,
+    session_ended,
     switch_view,
 )
 from .actions.preferences import settings_action
@@ -144,6 +144,7 @@ from .providers.github import (
     SEARCH_CAP,
 )
 from .providers.issues import CLOSE_REASONS
+from .providers.worktrees import local_branch
 from .saved_events import saved_events
 from .snapshot import Board
 
@@ -1170,14 +1171,24 @@ in <code>{path}</code>.</p></main>
         # These can type into the main session, which starts a turn the wait must not send into.
         if payload.get("action") in ("rebase", "merge"):
             self.server.autosend.cancel(f"pr-{number}")
-        result = session_action(
+        start = partial(
+            session_action,
             board.cfg.repo_root,
-            payload,
             cwd=tree,
             pulls=pulls,
             actions=board.cfg.actions,
             drivers=drivers,
+            restore=partial(merged_worktrees.for_reply, board, number, starting=True),
         )
+        try:
+            result = start(payload)
+        except PermanentRefusal:
+            action = str(payload.get("action", "open")).strip()
+            if action != "open" or payload.get("cid") or payload.get("resume"):
+                raise
+            result = start({**payload, "new": True})
+            told = "Its last conversation could not continue, so this is a new one"
+            result = replace(result, message=f"{result.message}. {told}")
         cfg = board.cfg
         if (
             payload.get("action") == "converge"
@@ -1213,6 +1224,7 @@ in <code>{path}</code>.</p></main>
             pulls=snap.get("pulls") or [],
             actions=board.cfg.actions,
             drivers=drivers,
+            restore=partial(merged_worktrees.for_reply, board, number, starting=True),
         )
         board.forget_sessions()
         name = result.command[0]
@@ -1364,12 +1376,13 @@ in <code>{path}</code>.</p></main>
         board = self.server.board
         engine = backends.current()
         pull = board.pull(number)
+        held = pull or {}
         drivers = self.server.drivers
         names = dismiss_sessions(
             engine,
             number,
             str(payload.get("title", "")).strip(),
-            (pull or {}).get("branch"),
+            local_branch(number, held.get("branch"), bool(held.get("fork"))),
             drivers=drivers,
         )
         if pull is None or pull.get("state") == "MERGED":
@@ -1385,7 +1398,11 @@ in <code>{path}</code>.</p></main>
                 409,
             )
         suffix = f" — ended {len(names)} session{'s' if len(names) != 1 else ''}" if names else ""
-        self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} removed{suffix}"})
+        kept = merged_worktrees.remove_clean(board, number)
+        answer = {"ok": True, "message": f"#{number} removed{suffix}"}
+        if kept:
+            answer["warning"] = f"Kept worktree for #{number}. Check {', '.join(kept)}"
+        self._json(HTTPStatus.OK, answer)
 
     def _pr_viewed(self, payload: dict) -> None:
         """Marks or unmarks one file of a pull request as viewed, on GitHub."""
@@ -1573,7 +1590,9 @@ in <code>{path}</code>.</p></main>
         """Brings back a dismissed pull request's card by reopening its sessions.
 
         Each session resumes its conversation. A kind that fails to reopen is
-        reported, not fatal. A merged card with no session to reopen only shows again.
+        reported, not fatal. A listed merged card shows again even when no session reopens.
+        An unlisted one, or an open or closed one, gets a new main session when no retry can
+        bring its conversations back and no main session is running.
         """
         number = pr_number(payload.get("pr"))
         entry = next((e for e in workflow.recently_dismissed() if str(e.get("pr")) == number), None)
@@ -1581,43 +1600,57 @@ in <code>{path}</code>.</p></main>
             raise ActionError(f"#{number} is not in the list of removed pull requests", 404)
 
         board = self.server.board
-        if not entry.get("kinds") and board.listed_merged(number):
+
+        def show_card(note: str = "") -> None:
             workflow.set_merged_removed(number, False)
             workflow.forget_dismissed(number)
             board.forget_sessions()
-            self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is back"})
+            self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is back{note}"})
+
+        if not entry.get("kinds") and board.listed_merged(number):
+            show_card()
             return
         tree = self._pull_worktree(board, number, str(entry.get("branch") or "").strip())
-        recreated = None
-        if tree is None:
-            tree = recreated = self._recreate_conversation_folder(number, entry)
 
+        start = partial(
+            session_action,
+            board.cfg.repo_root,
+            cwd=tree,
+            drivers=self.server.drivers,
+            restore=partial(
+                merged_worktrees.for_reply,
+                board,
+                number,
+                starting=True,
+                rebuild=True,
+                current=tree,
+            ),
+        )
         opened, refused = [], []
-        for kind in entry.get("kinds") or ["main"]:
-            action = self._RESTORE_ACTIONS.get(kind)
-            if action is None:
-                continue
+        permanent = True
+        kinds = [kind for kind in entry.get("kinds") or [] if kind in self._RESTORE_ACTIONS]
+        for kind in kinds or ["main"]:
             try:
-                session_action(
-                    board.cfg.repo_root,
-                    {"pr": number, "action": action},
-                    cwd=tree,
-                    drivers=self.server.drivers,
-                )
+                start({"pr": number, "action": self._RESTORE_ACTIONS[kind]})
                 opened.append(kind)
             except ActionError as err:
                 refused.append(f"{kind} ({err})")
+                permanent = permanent and isinstance(err, PermanentRefusal)
         # Either something reopens or the entry is kept, so the undo is never spent
         # on a card that stays gone.
         if not opened:
-            if not refused:
-                session_action(
-                    board.cfg.repo_root,
-                    {"pr": number, "action": "open"},
-                    cwd=tree,
-                    drivers=self.server.drivers,
-                )
-                opened.append("main")
+            if board.listed_merged(number):
+                show_card(f". Its sessions did not reopen: {'; '.join(refused)}")
+                return
+            elif permanent and not session_ended(
+                sessions.session_name(number, "main"), backends.current(), self.server.drivers
+            ):
+                # A main session started since the removal already draws the card.
+                opened.append("main (already running)")
+            elif permanent:
+                # No retry brings the old sessions back, and an unlisted card needs one to show.
+                start({"pr": number, "action": "open", "new": True})
+                opened.append("main (new conversation)")
             else:
                 raise ActionError(f"#{number} could not be put back: {'; '.join(refused)}", 409)
 
@@ -1629,33 +1662,7 @@ in <code>{path}</code>.</p></main>
         note = f" — reopened {', '.join(opened)}"
         if refused:
             note += f"; {', '.join(refused)} did not reopen"
-        if recreated is not None:
-            note += (
-                f". Its worktree went with the merge, so the conversation resumes in "
-                f"{recreated} without the branch's code"
-            )
         self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is back{note}"})
-
-    @staticmethod
-    def _recreate_conversation_folder(number: str, entry: dict) -> Path | None:
-        """Returns the folder a dismissed pull request's conversation ran in, made empty.
-
-        Claude resumes a conversation only from the directory it ran in, and a merged
-        pull request's worktree is gone. Only a missing directory is created.
-        """
-        for kind in entry.get("kinds") or []:
-            cid = workflow.claude_id(number, kind)
-            where = conversation_cwd(cid, existing_only=False) if cid else None
-            if where is None:
-                continue
-            if where.exists():
-                return where if where.is_dir() else None
-            try:
-                where.mkdir(parents=True)
-            except OSError:
-                return None
-            return where
-        return None
 
     def _pull_worktree(self, board, number: str, branch: str = "") -> Path | None:
         """Returns the worktree a pull request's sessions run in, or None.
@@ -1737,7 +1744,10 @@ in <code>{path}</code>.</p></main>
         record = workflow._load(pr)
         # Every resumable kind is listed, since a reclaimed session's conversation is
         # otherwise unreachable. Claude files each one under the directory it ran in.
-        where, home = self._conversation_homes(pr)
+        pull = self.server.board.pull(pr) or {}
+        cwd, home = self._conversation_homes(pull)
+        # Other cards automatically reopen recent conversations on sight.
+        merged = pull.get("state") == "MERGED"
         self._json(
             HTTPStatus.OK,
             {
@@ -1749,16 +1759,16 @@ in <code>{path}</code>.</p></main>
                 "resumable": {
                     kind: round(age)
                     for kind in RESUMABLE_KINDS
-                    if (age := conversation_age(pr, kind, where, home)) is not None
+                    if (age := conversation_age(pr, kind, cwd, home, read_only=merged)) is not None
                 },
             },
         )
 
-    def _conversation_homes(self, pr: str) -> tuple[Path, Path]:
+    def _conversation_homes(self, pull: dict) -> tuple[Path, Path]:
         """Returns where a pull request's sessions run, and the main checkout, where a task
         session launches before it makes its worktree."""
         board = self.server.board
-        worktree = (board.pull(pr) or {}).get("worktree")
+        worktree = pull.get("worktree")
         tree = Path(worktree) if worktree else None
         home = todos.main_checkout(board.cfg.repo_root)
         return (tree if tree and tree.is_dir() else home), home
@@ -1771,7 +1781,8 @@ in <code>{path}</code>.</p></main>
         kind = (query.get("kind") or [""])[0]
         if kind not in RESUMABLE_KINDS:
             raise ActionError(f"kind must be one of {', '.join(RESUMABLE_KINDS)}")
-        launch = saved_conversation(pr, kind, *self._conversation_homes(pr))
+        pull = self.server.board.pull(pr) or {}
+        launch = saved_conversation(pr, kind, *self._conversation_homes(pull))
         if launch is None:
             raise ActionError("there is no saved conversation", HTTPStatus.NOT_FOUND)
         found = {"agent": launch.agent}
@@ -2325,17 +2336,21 @@ in <code>{path}</code>.</p></main>
         view's session in a new host, on the same conversation.
         """
         name = self._wanted_session(payload.get("session", ""))
-        kind = sessions.parse_name(name)[1]
+        number, kind = sessions.parse_name(name)
         if kind == sessions.QUESTION_KIND:
             raise ActionError("Use Chat to message this conversation", 409)
         if kind == sessions.ASK_KIND:
             raise ActionError("The earlier shared conversation is read only", 409)
         drivers, engine, board = self.server.drivers, backends.current(), self.server.board
         command = payload.get("command")
+        restore = None
+        if number.isdecimal() and kind != sessions.WORK_KIND:
+            restore = partial(merged_worktrees.for_reply, board, number, kind)
         if command in ("move", "restart"):
             view = "agent" if command == "restart" else str(payload.get("view") or "")
             force, restart = bool(payload.get("force")), command == "restart"
-            switch_view(board.cfg.repo_root, name, view, engine, drivers, force, restart)
+            root = board.cfg.repo_root
+            switch_view(root, name, view, engine, drivers, force, restart, restore)
             board.forget_sessions()
             self._json(HTTPStatus.OK, {"ok": True, "session": name, **drivers.describe(name)})
             return
@@ -2349,7 +2364,7 @@ in <code>{path}</code>.</p></main>
         if command == "send" and drivers.running(name) is None:
             if engine.exists(name):
                 raise ActionError("that session runs in a terminal now, open it there", 409)
-            switch_view(board.cfg.repo_root, name, "agent", engine, drivers)
+            switch_view(board.cfg.repo_root, name, "agent", engine, drivers, restore=restore)
             board.forget_sessions()
         subject = backlog_subject(name) if command in ("send", "steer") else None
         if subject is not None:
@@ -2651,10 +2666,16 @@ in <code>{path}</code>.</p></main>
         number = pr_number(payload.get("pr"))
         tree = self._pull_worktree(board, number)
         if tree is None or not tree.is_dir():
-            tree = self._add_pull_worktree(board, number)
+            # A rebuilt worktree is detached, so its branch does not find it.
+            tree = merged_worktrees.rebuilt(board, number)
+            if tree is None:
+                tree = self._add_pull_worktree(board, number)
+            elif merged_worktrees.outdated(board, number, tree):
+                # The rebuilt worktree often has the name the branch's own would get.
+                tree = self._add_pull_worktree(board, number, suffix=f"-{number}")
         self._reply(open_in_editor({"path": str(tree)}))
 
-    def _add_pull_worktree(self, board, number: str) -> Path:
+    def _add_pull_worktree(self, board, number: str, **options) -> Path:
         pull = board.pull(number) or {}
         branch, fork = str(pull.get("branch") or "").strip(), bool(pull.get("fork"))
         if not branch and board.github is not None:
@@ -2666,7 +2687,7 @@ in <code>{path}</code>.</p></main>
             raise ActionError(f"#{number} has no branch the board can check out", 409)
         under = todos.main_checkout(board.cfg.repo_root) / ".claude" / "worktrees"
         try:
-            path = provider.add_for_pull(int(number), branch, fork, under)
+            path = provider.add_for_pull(int(number), branch, fork, under, **options)
         except RuntimeError as exc:
             raise ActionError(f"#{number} could not be checked out: {exc}", 409) from exc
         board.cache.expire("worktrees")

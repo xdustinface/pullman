@@ -175,6 +175,10 @@ class ActionError(Exception):
         self.retry = retry
 
 
+class PermanentRefusal(ActionError):
+    """A refusal no retry can clear, such as a deleted conversation or a missing worktree."""
+
+
 @dataclass(frozen=True)
 class ActionResult:
     ok: bool

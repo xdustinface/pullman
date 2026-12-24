@@ -149,6 +149,9 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   await later(5);
   check("a refused command is said", JSON.stringify(toasts) === '[["that session has no agent running",true]]', toasts);
   check("a refused message leaves the queue", !AGENT_VIEW.queued.length, AGENT_VIEW.queued);
+  check("a refused steer returns to the composer", el("agv-in").value === "one more thing", el("agv-in").value);
+  el("agv-in").value = "";
+  agentKeepDraft();
   for (const [key, first, second, kept] of [["mode", "never|read-only", "never|danger-full-access", "on-request|read-only"],
     ["model", "codex:gpt-6", "codex:gpt-6-sol", "codex:gpt-6-luna"]]) {
     for (const value of [first, second]) {
@@ -171,6 +174,48 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   check("a sent message shows as the prompt at once", standIn(), AGENT_VIEW.m.turns);
   await later(5);
   check("a refused message leaves the turn", !standIn() && !AGENT_VIEW.sent, AGENT_VIEW.m.turns);
+  check("the refused message returns to the composer", el("agv-in").value === "never taken", el("agv-in").value);
+  AGENT_VIEW.m.state = "idle";
+  agentSubmit("refused again");
+  el("agv-in").value = "new draft";
+  await later(5);
+  check("a refused message goes ahead of newer typing", el("agv-in").value === "refused again\n\nnew draft", el("agv-in").value);
+  AGENT_VIEW.m.state = "idle";
+  agentSubmit("refused beside the skill list");
+  el("agv-in").value = "$re";
+  agentRenderSkills();
+  const offered = !el("agv-skills").hidden;
+  await later(5);
+  check("a refused message closes the skill list it lands above", offered && el("agv-skills").hidden
+    && el("agv-in").value === "refused beside the skill list\n\n$re", [offered, el("agv-skills").hidden, el("agv-in").value]);
+  AGENT_VIEW.m.state = "idle";
+  agentSubmit("refused while browsing");
+  el("agv-in").value = "an older message";
+  AGENT_VIEW.recall = { draft: "my draft", at: 0 };
+  await later(5);
+  const returned = "refused while browsing\n\nmy draft";
+  check("a refused message keeps the draft set aside while browsing",
+    el("agv-in").value === returned && agentDrafts()[AGENT_VIEW.session] === returned, [el("agv-in").value, agentDrafts()]);
+  check("a refused message ends the browsing through sent messages", AGENT_VIEW.recall === null, AGENT_VIEW.recall);
+  el("agv-in").value = "";
+  agentKeepDraft();
+  agentSubmit("first refused");
+  agentSubmit("second refused");
+  await later(5);
+  check("two refused messages both return", el("agv-in").value === "second refused\n\nfirst refused", el("agv-in").value);
+  el("agv-in").value = "";
+  agentKeepDraft();
+  const asked = AGENT_VIEW;
+  agentSubmit("asked before leaving");
+  AGENT_VIEW = Object.assign({}, asked, { session: "rocket-pr-8" });
+  await later(5);
+  check("a message refused after a view switch is kept as its session's draft",
+    agentDrafts()["rocket-pr-7"] === "asked before leaving" && !el("agv-in").value, [agentDrafts(), el("agv-in").value]);
+  agentGiveBack("rocket-pr-7", "and another");
+  check("a second refusal adds to that draft", agentDrafts()["rocket-pr-7"] === "and another\n\nasked before leaving", agentDrafts());
+  AGENT_VIEW = asked;
+  el("agv-in").value = "";
+  agentKeepDraft();
   answer = { ok: true, status: 200, body: { ok: true } };
 
   // --- the stream resumes after the last event it held ------------------------------

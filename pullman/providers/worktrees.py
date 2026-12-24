@@ -56,18 +56,21 @@ class WorktreeProvider:
         trees = list_worktrees(self.root)
         return next((t["path"] for t in trees if t.get("branch") == branch), None)
 
-    def add_for_pull(self, number: int, branch: str, fork: bool, under: Path) -> str:
+    def add_for_pull(
+        self, number: int, branch: str, fork: bool, under: Path, suffix: str = ""
+    ) -> str:
         """Checks a pull request's head out into a worktree under `under`, and returns its path.
 
         A branch already checked out somewhere is returned as it is. A fork's head goes to a
         local `pr-<number>` branch, since its name can match one of ours. An existing local
-        branch is only fast-forwarded, so a local commit is never thrown away.
+        branch is only fast-forwarded, so a local commit is never thrown away. `suffix` goes on
+        the folder's name.
         """
-        local = f"pr-{number}" if fork else branch
+        local = local_branch(number, branch, fork)
         existing = self.path_of(local)
         if existing:
             return existing
-        path = under / local.replace("/", "-")
+        path = under / (local.replace("/", "-") + suffix)
         if path.exists():
             raise RuntimeError(f"{path} already exists and is not {local}'s worktree")
         git = ["git", "-C", str(self.root)]
@@ -571,6 +574,14 @@ def _git_bytes(root: Path, *args: str | bytes) -> bytes:
 
 def _holds_run_record(path: str) -> bool:
     return any(any((Path(path) / d).glob("*.json")) for d in prruns.RUN_DIRS)
+
+
+def local_branch(number: int | str, branch: str | None, fork: bool) -> str | None:
+    """Returns the local branch a pull request's head belongs on.
+
+    That is `pr-<number>` for a fork, since its own branch name can match one of ours.
+    """
+    return f"pr-{number}" if fork else branch
 
 
 def list_worktrees(root: Path) -> list[dict]:

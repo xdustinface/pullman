@@ -57,7 +57,7 @@ def rollout():
     day = agents._sessions_dir() / time.strftime("%Y/%m/%d", time.localtime(now))
     day.mkdir(parents=True, exist_ok=True)
     line = json.dumps({"type": "session_meta", "payload": meta})
-    (day / f"rollout-{thread}.jsonl").write_text(line + "\n")
+    (day / f"rollout-{int(now)}-{thread}.jsonl").write_text(line + "\n")
     return agents.CODEX_PREFIX + thread
 
 
@@ -358,7 +358,7 @@ def saved_antigravity(board, cwd, number, name):
 
     replies = []
     handler = SimpleNamespace(
-        server=SimpleNamespace(drivers=board),
+        server=SimpleNamespace(drivers=board, board=SimpleNamespace(pull=lambda _pr: None)),
         _conversation_homes=lambda _pr: (cwd, cwd),
         _json=lambda _status, body: replies.append(body),
     )

@@ -28,7 +28,14 @@ from .. import (
     todos,
     workflow,
 )
-from ..agent_driver import AgentDriver, AgentError, board_env_pairs, deliver, log_path
+from ..agent_driver import (
+    AgentDriver,
+    AgentError,
+    board_env_pairs,
+    deliver,
+    load_meta,
+    log_path,
+)
 from ..antigravity_driver import conversation_missing
 from ..cache import Cache
 from ..claude_driver import ALLOW_NEVER_ASKING, list_models
@@ -131,7 +138,9 @@ def _conversation_path(cwd: Path, cid: str) -> Path:
     return Path.home() / ".claude" / "projects" / project / f"{cid}.jsonl"
 
 
-def conversation_home(cid: str, cwd: Path, home: Path | None = None) -> Path | None:
+def conversation_home(
+    cid: str, cwd: Path, home: Path | None = None, *, existing_only: bool = True
+) -> Path | None:
     """Returns the directory Claude filed this conversation under, or None.
 
     Claude files a conversation under the directory it was launched in. A
@@ -140,11 +149,11 @@ def conversation_home(cid: str, cwd: Path, home: Path | None = None) -> Path | N
     same id. Falls back to the directory recorded in the transcript.
     """
     if agents.of_conversation(cid) == agents.CODEX:
-        return conversation_cwd(cid)
+        return conversation_cwd(cid, existing_only=existing_only)
     for directory in (cwd, home):
         if directory and _conversation_path(directory, cid).is_file():
             return directory
-    return conversation_cwd(cid)
+    return conversation_cwd(cid, existing_only=existing_only)
 
 
 # Records read looking for a `cwd`. The first record carries none, and the
@@ -156,8 +165,8 @@ def conversation_cwd(cid: str, existing_only: bool = True) -> Path | None:
     """Returns the directory a stored conversation ran in, read from its transcript.
 
     Read from the file because the store's folder names cannot be unmangled.
-    `existing_only=False` also returns a directory that is gone, so a restore can
-    recreate it: Claude resumes only from the directory a conversation ran in.
+    `existing_only=False` also returns a directory that is gone, so the board
+    can display the transcript before rebuilding a merged worktree on reply.
     """
     if not cid or "/" in cid:
         return None
@@ -185,6 +194,20 @@ def conversation_cwd(cid: str, existing_only: bool = True) -> Path | None:
     return None
 
 
+def recorded_cwd(pr: str, kind: str, cid: str) -> Path | None:
+    """Returns the directory this kind's conversation ran in, even one that is gone, or None."""
+    if agents.of_conversation(cid) != agents.ANTIGRAVITY:
+        return conversation_cwd(cid, existing_only=False)
+    # Google keeps the transcript, so only the session's own record names the directory.
+    try:
+        meta = load_meta(sessions.session_name(pr, kind))
+    except AgentError:
+        return None
+    current = meta.get("conversation") == cid
+    where = meta.get("cwd") if current else (meta.get("earlier") or {}).get(cid)
+    return Path(where) if where else None
+
+
 def conversation_exists(cid: str) -> bool:
     """Whether Claude holds a conversation under this id in any directory."""
     if not cid or "/" in cid:
@@ -197,7 +220,7 @@ def conversation_exists(cid: str) -> bool:
         return False
 
 
-def _launched_conversation(pr: str, kind: str, launch: dict) -> str | None:
+def launched_conversation(pr: str, kind: str, launch: dict) -> str | None:
     """Returns the id of the conversation this kind's waiting Codex launch started, or None."""
     return agents.find_launched(launch, workflow.codex_ids(), workflow.codex_probes(pr, kind))
 
@@ -214,7 +237,9 @@ def resumable_conversation(
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
     if launch is not None:
-        return _launched_conversation(pr, kind, launch) is not None
+        found = launched_conversation(pr, kind, launch)
+        # Without its folder, the launch starts a new conversation.
+        return found is not None and conversation_cwd(found) is not None
     # Only the ACP server can tell whether a conversation still exists. Any other failed resume
     # may be temporary, so it never counts as missing.
     held = cid or workflow.claude_id(pr, kind)
@@ -224,7 +249,13 @@ def resumable_conversation(
 
 
 def conversation_age(
-    pr: str, kind: str, cwd: Path, home: Path | None = None, cid: str | None = None
+    pr: str,
+    kind: str,
+    cwd: Path,
+    home: Path | None = None,
+    cid: str | None = None,
+    *,
+    read_only: bool = False,
 ) -> float | None:
     """Returns seconds since this kind's conversation was last written, or None."""
     cid = cid or workflow.claude_id(pr, kind)
@@ -237,10 +268,18 @@ def conversation_age(
         name = sessions.session_name(pr, kind)
         path = None if conversation_missing(name, cid) else log_path(name)
     else:
-        found = conversation_home(cid, cwd, home)
+        found = conversation_home(cid, cwd, home, existing_only=not read_only)
         path = None if found is None else _conversation_path(found, cid)
     if path is None:
         return None
+    agent = agents.of_conversation(cid)
+    # Antigravity resumes in the PR's current worktree, wherever it ran before.
+    movable = agent == agents.ANTIGRAVITY and cwd != home and cwd.is_dir()
+    # `conversation_home` already checked the folder of a Claude conversation.
+    if not read_only and agent != agents.CLAUDE and not movable:
+        ran_in = recorded_cwd(pr, kind, cid)
+        if ran_in and not ran_in.is_dir():
+            return None
     try:
         return max(0.0, time.time() - path.stat().st_mtime)
     except OSError:
@@ -345,7 +384,7 @@ def next_agent(pr: str, kind: str, model: object) -> str:
         launch = workflow.codex_launch(pr, kind)
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
-    if launch is not None and _launched_conversation(pr, kind, launch) is not None:
+    if launch is not None and launched_conversation(pr, kind, launch) is not None:
         return agents.CODEX
     return new_agent(kind, model)
 
@@ -794,7 +833,7 @@ def _plan_conversation(
     # A Codex launch still waiting for its id is newer than the recorded conversation.
     launch = None if cid or fresh else workflow.codex_launch(pr, kind)
     if launch is not None:
-        found = _launched_conversation(pr, kind, launch)
+        found = launched_conversation(pr, kind, launch)
         if found is not None:
             cid = found
             if not read_only:
@@ -815,14 +854,14 @@ def _plan_conversation(
             raise ActionError("Google Antigravity supports tasks and Converge only", 409)
         return plan(agents.ANTIGRAVITY, cwd, cid, resume=True, model=agents.NEON)
     if agents.codex_id(cid):
-        found = conversation_cwd(cid)
+        found = conversation_cwd(cid, existing_only=not read_only)
         if found is not None:
             rollout = agents.codex_rollout(cid)
             kept, level = account_moves.conversation_model(rollout) if rollout else (None, None)
             kept = agents.CODEX_PREFIX + kept if kept else None
             return plan(agents.CODEX, found, cid, True, kept, level, record=forget_launch)
     elif cid:
-        found = conversation_home(cid, cwd, home)
+        found = conversation_home(cid, cwd, home, existing_only=not read_only)
         if found is not None:
             # A resumed conversation keeps its model and effort. The card's and the job's only
             # start one, or stand in when no reply named a model yet.

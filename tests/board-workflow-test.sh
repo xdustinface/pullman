@@ -1093,7 +1093,7 @@ class Drivers:
     def running(self, nm): return self.driver
 
 sent, nested = [], []
-def opened(root, payload, cwd=None, engine=None, pulls=None, actions=None, drivers=None, prompt=None):
+def opened(root, payload, cwd=None, engine=None, pulls=None, actions=None, drivers=None, prompt=None, restore=None):
     sent.append((payload['action'], prompt == account_mover.REASK_PROMPT))
     if nested == ['armed']:
         nested[0] = ask(Engine(), Drivers('idle'))
@@ -1294,6 +1294,7 @@ review._s['pulls'] = [{'number': 1610, 'worktree': '/tmp'}]
 server.BoardHandler._open_editor(handler, {'pr': '1610'})
 print('reused', made, opened)
 handler.server.board = Board([], [], Gh(None))
+handler.server.board.cfg = fresh.cfg
 try:
     server.BoardHandler._open_editor(handler, {'pr': '1611'})
 except server.ActionError as exc:
@@ -1437,18 +1438,26 @@ expect_line "diverged True True False" \
 expect_line "stray True []" "a folder already in the worktree's place is refused, never written into"
 
 echo "== a merged pull request is put back even though its worktree is gone =="
-# Putting back a merged pull request recreates its removed worktree empty, since
-# Claude resumes a conversation only from the folder it ran in.
+# Restore checks out the merge commit in the folder holding the conversation.
 expect() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
 mkdir -p "$WORK/h5"
 out=$(HOME="$WORK/h5" PYTHONPATH="$BOARD" python3 -c "
-import json, pathlib, sys, types
+import json, pathlib, subprocess, sys, types
 sys.argv = ['board']
 import pullman.actions.claude
 import pullman.actions.common
+import pullman.actions.pr_sessions
+import pullman.sessions
 from pullman import actions, server, state, workflow
 state.adopt(pathlib.Path('$WORK/h5/state'))
-gone = pathlib.Path('$WORK/h5/wt/colocated-occurrence-rows')
+pullman.sessions.adopt('rocket')
+root = pathlib.Path('$WORK/h5').resolve()
+def git(where, *args):
+    return subprocess.check_output(['git', '-C', str(where), *args], text=True).strip()
+git(root, 'init', '-q')
+git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'merged')
+merged = git(root, 'rev-parse', 'HEAD')
+gone = root / '.claude/worktrees/colocated-occurrence-rows'
 cid = 'merged-converge-cid'
 transcript = actions.claude._conversation_path(gone, cid)
 transcript.parent.mkdir(parents=True, exist_ok=True)
@@ -1460,16 +1469,25 @@ workflow.remember_dismissed('542', 'a merged fix', ['converge'], 'fix/duplicate-
 print('existing', actions.claude.conversation_cwd(cid), actions.claude.conversation_cwd(cid, existing_only=False) == gone)
 
 opened = []
-def fake_session_action(root, payload, cwd=None, **_):
+def resumed_in(payload, cwd, restore):
+    # Asks for the folder as the real one does when no agent runs the session.
+    if payload.get('new'):
+        return cwd
+    return restore(actions.pr_sessions.SESSION_ACTIONS[payload['action']]['kind'], cid=None) or cwd
+def fake_session_action(root, payload, cwd=None, restore=None, **_):
+    cwd = resumed_in(payload, cwd, restore)
     # converge refuses exactly as the real one does without a worktree
     if not (cwd and cwd.is_dir()):
         raise actions.common.ActionError('converge needs the branch' + chr(39) + 's worktree and this pull request has none')
     opened.append((payload['action'], cwd))
+real_session_action = server.session_action
 server.session_action = fake_session_action
 
 class Board:
-    github = None
-    cfg = types.SimpleNamespace(repo_root=pathlib.Path('$WORK/h5'))
+    github = types.SimpleNamespace(lookup=lambda n: None,
+        view=lambda n: {'state': 'MERGED', 'mergeCommit': {'oid': merged}})
+    cfg = types.SimpleNamespace(repo_root=root)
+    cache = types.SimpleNamespace(expire=lambda key: None)
     pull = server.Board.pull
     def snapshot(self): return {'pulls': [], 'worktrees': []}
     def forget_sessions(self): pass
@@ -1478,19 +1496,46 @@ replies = []
 handler = types.SimpleNamespace(server=types.SimpleNamespace(board=Board(), drivers=server.drivers.Drivers()))
 handler._RESTORE_ACTIONS = server.BoardHandler._RESTORE_ACTIONS
 handler._pull_worktree = lambda *a: server.BoardHandler._pull_worktree(handler, *a)
-handler._recreate_conversation_folder = server.BoardHandler._recreate_conversation_folder
 handler._json = lambda status, body: replies.append(body)
 try:
     server.BoardHandler._restore_pr(handler, {'pr': '542'})
-    print('restored', opened == [('reopen-converge', gone)], gone.is_dir(), list(gone.iterdir()) == [])
-    print('told', 'without the branch' in replies[0]['message'], workflow.recently_dismissed() == [])
+    print('restored', opened == [('reopen-converge', gone)], git(gone, 'rev-parse', 'HEAD') == merged, (gone / '.git').is_file())
+    print('told', 'reopened converge' in replies[0]['message'], workflow.recently_dismissed() == [])
 except actions.common.ActionError as exc:
     print('refused', exc)
 
+# An unmerged pull request resumes at its head commit, over an empty leftover folder too.
+git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'closed')
+head = git(root, 'rev-parse', 'HEAD')
+merged_github = Board.github
+for number, state in (('544', 'OPEN'), ('543', 'CLOSED')):
+    Board.github = types.SimpleNamespace(lookup=lambda n: None, view=lambda n, state=state: {'state': state, 'headRefOid': head})
+    folders = {kind: root / '.claude/worktrees' / (state.lower() + '-' + kind) for kind in ('main', 'converge')}
+    folders['converge'].mkdir(parents=True)
+    for kind, folder in folders.items():
+        path = actions.claude._conversation_path(folder, state.lower() + '-' + kind)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({'type': 'user', 'cwd': str(folder)}) + chr(10))
+        workflow.set_claude_id(number, kind, state.lower() + '-' + kind)
+    workflow.remember_dismissed(number, 'a fix', ['main', 'converge'], 'fix/' + number)
+    opened.clear()
+    server.BoardHandler._restore_pr(handler, {'pr': number})
+    print(state.lower(), opened == [('open', folders['main']), ('reopen-converge', folders['converge'])],
+        [git(f, 'rev-parse', 'HEAD') == head for f in folders.values()],
+        [actions.claude.saved_conversation(number, k, f).conversation for k, f in folders.items()])
+
+# Commits made there keep the folder the pull request's own.
+git(folders['converge'], '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'more')
+print('continued', actions.merged_worktrees.for_reply(handler.server.board, '543', 'converge', starting=True) == folders['converge'])
+Board.github = merged_github
+
 # Removing a merged card with no sessions hides it, and putting it back only shows it again.
 class Engine:
+    running = ()
     def live(self): return []
     def kill(self, name): opened.append(('killed', name))
+    def exists(self, name): return name in self.running
+    def exited(self, name): return False
 server.backends.current = lambda: Engine()
 Board.listed_merged = lambda self, n: n == '600'
 opened.clear()
@@ -1505,16 +1550,137 @@ server.dismiss_sessions(Engine(), '601', 'swept fix', 'fix/swept', held=[swept])
 server.BoardHandler._dismiss(handler, {'pr': '601', 'title': 'swept fix'})
 print('swept', [(e['kinds'], e['branch']) for e in workflow.recently_dismissed() if e['pr'] == '601'])
 opened.clear()
-server.session_action = lambda root, payload, cwd=None, **_: opened.append(payload['action'])
+def fake_reopen(root, payload, cwd=None, restore=None, **_):
+    resumed_in(payload, cwd, restore)
+    opened.append(payload['action'])
+server.session_action = fake_reopen
 server.BoardHandler._restore_pr(handler, {'pr': '601'})
 print('reopened', opened)
 
 # A merged pull request outside the merged list draws no card, so it reopens a session.
-Board.github = types.SimpleNamespace(lookup=lambda n: {'state': 'MERGED'})
+Board.github = types.SimpleNamespace(lookup=lambda n: {'state': 'MERGED'}, view=lambda n: {'state': 'MERGED'})
 workflow.remember_dismissed('602', 'old merge', [], '')
 opened.clear()
 server.BoardHandler._restore_pr(handler, {'pr': '602'})
 print('unlisted', opened, [e['pr'] for e in workflow.recently_dismissed() if e['pr'] == '602'])
+
+# A merged card whose folder outside the worktree directory is gone still comes back.
+sibling = pathlib.Path('$WORK/h5/sibling')
+cid3 = 'sibling-cid'
+t3 = actions.claude._conversation_path(sibling, cid3); t3.parent.mkdir(parents=True, exist_ok=True)
+t3.write_text(json.dumps({'type': 'user', 'cwd': str(sibling)}) + chr(10))
+workflow.set_claude_id('600', 'converge', cid3)
+workflow.remember_dismissed('600', 'ran beside the repo', ['converge'], '')
+workflow.set_merged_removed('600', True)
+opened.clear()
+server.BoardHandler._restore_pr(handler, {'pr': '600'})
+print('sibling', opened, workflow.merged_cards()[1], [e['pr'] for e in workflow.recently_dismissed() if e['pr'] == '600'],
+    'Start a new session from its card' in replies[-1]['message'], sibling.exists())
+
+# Outside the merged list only a session draws the card, so a new main session opens.
+workflow.set_claude_id('603', 'converge', cid3)
+workflow.remember_dismissed('603', 'old merge beside the repo', ['converge'], '')
+opened.clear()
+def fake_start(root, payload, cwd=None, restore=None, **_):
+    resumed_in(payload, cwd, restore)
+    opened.append((payload['action'], payload.get('new')))
+server.session_action = fake_start
+def removed(number='603'): return [e['pr'] for e in workflow.recently_dismissed() if e['pr'] == number]
+# Without an answer from GitHub a retry may still help, so the entry stays.
+answering = Board.github
+Board.github = types.SimpleNamespace(lookup=lambda n: None, view=lambda n: None)
+try:
+    server.BoardHandler._restore_pr(handler, {'pr': '603'})
+except actions.common.ActionError as exc:
+    print('unverified', opened, removed(), exc.status)
+Board.github = answering
+server.BoardHandler._restore_pr(handler, {'pr': '603'})
+print('unlisted sibling', opened, removed(), 'converge (Cannot reopen' in replies[-1]['message'], sibling.exists())
+
+# Claude deletes old transcripts, so a saved conversation can be gone for good.
+def reopening(root, payload, **options):
+    if payload['action'] == 'open':
+        return fake_start(root, payload, **options)
+    return real_session_action(root, payload, **options)
+server.session_action = reopening
+for kind in ('converge', 'review'):
+    workflow.set_claude_id('604', kind, 'deleted-' + kind)
+workflow.remember_dismissed('604', 'old merge without transcripts', ['converge', 'review'], '')
+opened.clear()
+server.BoardHandler._restore_pr(handler, {'pr': '604'})
+print('unlisted deleted', opened, removed('604'), replies[-1]['message'].count('there is no saved conversation to bring back'))
+
+# An unmerged pull request's folder outside the worktree directory is not recreated either.
+for number, state in (('605', 'CLOSED'), ('606', 'OPEN')):
+    Board.github = types.SimpleNamespace(lookup=lambda n: None, view=lambda n, state=state: {'state': state, 'headRefOid': head})
+    for kinds in (['main'], ['converge'], ['main', 'converge']):
+        for kind in kinds:
+            workflow.set_claude_id(number, kind, cid3)
+        workflow.remember_dismissed(number, 'ran beside the repo', kinds, '')
+        opened.clear()
+        server.BoardHandler._restore_pr(handler, {'pr': number})
+        told = replies[-1]['message']
+        print(state.lower(), 'sibling', kinds, opened, removed(number), 'main (new conversation)' in told,
+            all(kind + ' (Cannot reopen' in told for kind in kinds), sibling.exists())
+    print(state.lower(), 'start', actions.merged_worktrees.for_reply(handler.server.board, number, 'converge', starting=True))
+
+# A main session started since the removal keeps running.
+Engine.running = (pullman.sessions.session_name('605', 'main'),)
+workflow.remember_dismissed('605', 'opened again', ['converge'], '')
+opened.clear()
+server.BoardHandler._restore_pr(handler, {'pr': '605'})
+print('already running', opened, removed('605'), 'main (already running)' in replies[-1]['message'])
+Engine.running = ()
+
+# A fork's latest head may be unreviewed, so it is never checked out for an agent.
+for number, state in (('609', 'OPEN'), ('610', 'CLOSED')):
+    Board.github = types.SimpleNamespace(lookup=lambda n: None,
+        view=lambda n, state=state: {'state': state, 'headRefOid': head, 'isCrossRepository': True})
+    folder = root / '.claude/worktrees' / ('fork-' + number)
+    path = actions.claude._conversation_path(folder, 'fork-' + number)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({'type': 'user', 'cwd': str(folder)}) + chr(10))
+    workflow.set_claude_id(number, 'main', 'fork-' + number)
+    workflow.remember_dismissed(number, 'from a fork', ['main'], '')
+    opened.clear()
+    server.BoardHandler._restore_pr(handler, {'pr': number})
+    print('fork', state.lower(), opened, removed(number), 'comes from a fork' in replies[-1]['message'], folder.exists())
+
+# A folder still on disk is resumed in when it lies outside the worktree directory. One inside
+# that holds something else is left alone. Only the launch itself is replaced here.
+actions.pr_sessions.opens_in_driver = lambda *a, **k: True
+actions.pr_sessions.picked_launch = lambda pr, spec, where, *a: where
+actions.pr_sessions._open_in_driver = lambda name, where, *a: opened.append((name, where))
+sibling.mkdir()
+taken = root / '.claude/worktrees/taken'
+taken.mkdir(); (taken / 'note.txt').write_text('mine')
+t4 = actions.claude._conversation_path(taken, 'taken-cid'); t4.parent.mkdir(parents=True, exist_ok=True)
+t4.write_text(json.dumps({'type': 'user', 'cwd': str(taken)}) + chr(10))
+for number, cid4 in (('607', cid3), ('608', 'taken-cid')):
+    workflow.set_claude_id(number, 'converge', cid4)
+    workflow.remember_dismissed(number, 'folder still there', ['converge'], '')
+    opened.clear()
+    server.BoardHandler._restore_pr(handler, {'pr': number})
+    if number == '607':
+        print('outside', opened == [('rocket-pr-607-converge', sibling)], removed(number))
+    else:
+        print('taken', opened, removed(number), 'converge needs the branch' in replies[-1]['message'], (taken / 'note.txt').read_text())
+
+# The same goes for an unlisted merged pull request, also when another worktree took the folder.
+reused = root / '.claude/worktrees/reused'
+git(root, 'worktree', 'add', '--quiet', '-b', 'other-work', str(reused), merged)
+t5 = actions.claude._conversation_path(reused, 'reused-cid'); t5.parent.mkdir(parents=True, exist_ok=True)
+t5.write_text(json.dumps({'type': 'user', 'cwd': str(reused)}) + chr(10))
+Board.github = types.SimpleNamespace(lookup=lambda n: None, commits=lambda n: [head],
+    view=lambda n: {'state': 'MERGED', 'headRefOid': head, 'mergeCommit': {'oid': head}})
+for number, cid5, why in (('611', 'taken-cid', 'no longer a worktree'), ('612', 'reused-cid', 'Another worktree')):
+    workflow.set_claude_id(number, 'main', cid5)
+    workflow.remember_dismissed(number, 'folder reused', ['main'], '')
+    opened.clear()
+    server.BoardHandler._restore_pr(handler, {'pr': number})
+    print('merged', number, opened, removed(number), why in replies[-1]['message'])
+print('untouched', (taken / 'note.txt').read_text(), git(reused, 'branch', '--show-current'))
+Board.github = answering
 
 # A folder that is already there is used as it is, never emptied.
 kept = pathlib.Path('$WORK/h5/kept'); kept.mkdir(); (kept / 'note.txt').write_text('mine')
@@ -1522,18 +1688,40 @@ cid2 = 'kept-cid'
 t2 = actions.claude._conversation_path(kept, cid2); t2.parent.mkdir(parents=True, exist_ok=True)
 t2.write_text(json.dumps({'type': 'user', 'cwd': str(kept)}) + chr(10))
 workflow.set_claude_id('77', 'converge', cid2)
-got = server.BoardHandler._recreate_conversation_folder('77', {'kinds': ['converge']})
-print('kept', got == kept, (kept / 'note.txt').read_text())
-print('nothing', server.BoardHandler._recreate_conversation_folder('78', {'kinds': ['converge']}))
+got = actions.merged_worktrees.for_reply(handler.server.board, '77', 'converge')
+print('kept', got is None, (kept / 'note.txt').read_text())
+print('nothing', actions.merged_worktrees.for_reply(handler.server.board, '78', 'converge'))
 " 2>&1)
 expect "existing None True" "a lookup of a gone folder still answers nothing unless asked to name it"
-expect "restored True True True" "a merged pull request whose worktree is gone comes back, its conversation in a recreated empty folder"
-expect "told True True" "the board says the code is not there, and the card leaves the removed list"
+expect "restored True True True" "a merged pull request comes back with its merge commit in the original worktree"
+expect "told True True" "the board reports the reopened conversation, and the card leaves the removed list"
+expect "open True [True, True] ['open-main', 'open-converge']" "a pull request reopened before Restore resumes its conversations at its head commit too"
+expect "closed True [True, True] ['closed-main', 'closed-converge']" "a closed pull request whose worktree is gone resumes its conversations at its head commit"
+expect "continued True" "a rebuilt worktree with new commits still belongs to its closed pull request"
 expect "hidden True ['600']" "removing a merged card hides it and files it in the trash"
 expect "shown [] [] [] #600 is back" "putting back a merged card with no sessions shows it again and opens nothing"
 expect "swept [(['converge'], 'fix/swept')]" "removing a merged card after its sessions were swept keeps them in the trash"
 expect "reopened ['reopen-converge']" "and putting it back reopens the swept sessions"
 expect "unlisted ['open'] []" "a merged pull request the merged list does not hold reopens its main session, so its card is drawn"
+expect "sibling [] [] [] True False" "a merged card whose sessions cannot reopen still comes back, and says why"
+expect "unverified [] ['603'] 409" "a folder outside the worktree directory keeps the removed entry while GitHub does not answer"
+expect "unlisted sibling [('open', True)] [] True False" "and an unlisted merged pull request gets a new main session, so its card is drawn"
+expect "unlisted deleted [('open', True)] [] 2" "and one whose saved conversations were deleted gets a new main session too"
+for state in closed open; do
+	for kinds in "['main']" "['converge']" "['main', 'converge']"; do
+		expect "$state sibling $kinds [('open', True)] [] True True False" "a $state pull request that ran outside the worktree directory comes back in a new conversation, and Restore says so ($kinds)"
+	done
+	expect "$state start None" "and opening a session of that $state pull request is planned normally"
+done
+expect "already running [] [] True" "a main session started since the removal is kept, not replaced"
+for state in open closed; do
+	expect "fork $state [('open', True)] [] True False" "the $state pull request of a fork gets a new main session, and its head is not checked out"
+done
+expect "outside True []" "a conversation whose folder outside the worktree directory still exists resumes there"
+expect "taken [('open', True)] [] True mine" "and one whose worktree folder holds something else gets a new main session"
+expect "merged 611 [('open', True)] [] True" "an unlisted merged pull request whose folder is no longer a worktree gets a new main session"
+expect "merged 612 [('open', True)] [] True" "and so does one whose folder now holds another worktree"
+expect "untouched mine other-work" "and whatever took the folder is left alone"
 expect "kept True mine" "a folder already on disk is used as it is, never emptied"
 expect "nothing None" "a pull request with no remembered conversation gets no folder"
 
@@ -2103,7 +2291,7 @@ echo "== a merged pull request's sessions end once they are all at rest =="
 # its prompt for good once its pull request merges. Each card's sessions end once
 # all of them have been at rest for a while, through the Remove button's dismissal.
 out=$(REST="$REST" py "
-import json, os, time, types, pathlib
+import json, os, threading, time, types, pathlib
 from pullman import merged_cards, sessions, workflow, account_moves as m
 
 d = pathlib.Path('$WORK/merged'); d.mkdir(exist_ok=True)
@@ -2156,11 +2344,19 @@ class Terms:
 class Board:
     cfg = types.SimpleNamespace(repo_root=d)
     def forget_sessions(self): pass
+    def kept_merged(self, pr): return pr == '905'
+removed = []
+merged_cards.merged_worktrees.remove_clean = lambda board, pr: removed.append(pr) or []
+def cleaned():
+    for thread in threading.enumerate():
+        if thread.name == 'board-merged-cleanup': thread.join(30)
+    return removed
 drivers = Drivers()
 server = types.SimpleNamespace(terminals=Terms(), board=Board(), merged_checked_at=0.0, drivers=drivers)
 engine = Engine()
 by_pr = {str(pr): {'number': pr, 'state': 'OPEN' if pr == 904 else 'MERGED', 'title': f'pull {pr}', 'branch': f'fix/{pr}'}
          for pr in range(901, 912)}
+by_pr['909']['fork'] = True
 workflow.set_pinned('906', True)
 workflow._record_path('908').write_text('{')
 facts = {n: (False, 0.0, os.environ['REST']) for n in names}
@@ -2175,8 +2371,9 @@ check = lambda: merged_cards.end_finished(
 
 print('ended', check())
 print('alive', sorted(engine.alive), drivers.alive)
+print('cleaned', cleaned())
 trash = workflow._dismissed()
-print('trash', [(e['pr'], e['title'], e['kinds'], e['branch']) for e in trash[1:2]])
+print('trash', [(e['pr'], e['title'], e['kinds'], e['branch']) for e in trash[:2]])
 waiting['rocket-pr-905-converge'] = long_ago
 print('throttled', check())
 server.merged_checked_at = 0.0
@@ -2189,7 +2386,7 @@ workflow._dismissed_path().write_text('{')
 print('no trash', check(), 'rocket-pr-905-converge' in engine.alive)
 workflow._dismissed_path().write_text(kept)
 server.merged_checked_at = 0.0
-print('later', check())
+print('later', check(), cleaned())
 # 911 rests in one session while the board has yet to rejoin the other.
 drivers.alive.append('rocket-pr-911-converge')
 drivers.rejoining = [sessions.Session(name='rocket-pr-911-review', pr='911', kind='review', touched=0.0)]
@@ -2202,18 +2399,27 @@ drivers.alive.append('rocket-pr-911-review')
 drivers.rejoining = []
 server.merged_checked_at = 0.0
 print('rejoined', check(), filed())
+print('cleaned later', cleaned())
+drivers.alive.append('rocket-pr-911-converge')
+drivers.end = lambda name: True
+server.merged_checked_at = 0.0
+print('survived', check(), cleaned().count('911'))
 ")
 expect "ended ['rocket-pr-901-converge', 'rocket-pr-909-converge']" "a merged pull request whose sessions are all at rest has them ended, in either view"
 expect "alive ['rocket-pr-902-converge', 'rocket-pr-902-merge', 'rocket-pr-903-review', 'rocket-pr-904-converge', 'rocket-pr-905-converge', 'rocket-pr-906-converge', 'rocket-pr-907-converge', 'rocket-pr-908-converge'] ['rocket-pr-910-review']" \
 	"one still running something, one open in the board, an open one, one only briefly at rest, a pinned one, one mid-turn, one whose record is unreadable and a driver mid-turn all keep their sessions"
-expect "trash [('901', 'pull 901', ['converge'], 'fix/901')]" "the ended card goes to the trash, so it can be put back"
+expect "trash [('909', 'pull 909', ['converge'], 'pr-909'), ('901', 'pull 901', ['converge'], 'fix/901')]" \
+	"the ended card goes to the trash, so it can be put back, and a fork's names its own local branch"
+expect "cleaned ['901', '909']" "a card that goes with its sessions has its rebuilt worktrees cleaned up"
 expect "throttled []" "the check does not run again within its interval"
 expect "blind []" "a process table that could not be read ends nothing"
 expect "no trash [] True" "a trash that could not be read ends nothing"
-expect "later ['rocket-pr-905-converge']" "a card at rest long enough is ended on a later check"
+expect "later ['rocket-pr-905-converge'] ['901', '909']" "a card at rest long enough is ended on a later check, and a merged card that stays keeps its worktrees"
 expect "rejoining [] True []" "a session the board has yet to rejoin keeps the whole card, and nothing is filed"
 expect "rejoined ['rocket-pr-911-converge', 'rocket-pr-911-review'] [['converge', 'review']]" \
 	"once it has rejoined, both sessions end and both can be put back"
+expect "cleaned later ['901', '909', '911']" "and its worktrees are cleaned up then"
+expect "survived ['rocket-pr-911-converge'] 1" "a session that outlives its end keeps the worktrees"
 
 echo "== a session cut off by a usage limit is moved at once and told to carry on =="
 # The transcript names a usage limit only in an API error entry Claude files for itself.

@@ -365,11 +365,14 @@ class PromptField extends HTMLElement {
 
   setSelectionRange(start, end) { this.select(this.rangeOf(start, end)); }
 
+  // Only remembered while the caret is elsewhere, so the reader keeps typing there.
   select(range) {
     this.caret = range;
     const at = getSelection();
-    at.removeAllRanges();
-    at.addRange(range);
+    if (document.activeElement === this || (at.rangeCount && this.contains(at.anchorNode))) {
+      at.removeAllRanges();
+      at.addRange(range);
+    }
     this.markCaret();
   }
 

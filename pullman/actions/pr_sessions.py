@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import threading
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -37,10 +38,11 @@ from .claude import (
     new_agent,
     plan_launch,
     record_launch,
+    recorded_cwd,
     resumable_conversation,
     session_agent,
 )
-from .common import ActionError, ActionResult, pr_number
+from .common import ActionError, ActionResult, PermanentRefusal, pr_number
 
 # A `typed` action types the command `[actions]` names for it. `review` starts
 # a fresh conversation so it judges the current diff, not its last findings.
@@ -427,6 +429,57 @@ def converge_launch(
     return model, portable
 
 
+# Held from the check that nothing runs a session until its launch is registered. Without it two
+# starts could both pass the check, and the second would end the agent the first one started.
+_launch_locks: dict[str, threading.Lock] = {}
+
+
+def _launch_lock(name: str) -> threading.Lock:
+    return _launch_locks.setdefault(name, threading.Lock())
+
+
+def session_ended(name: str, engine: object, drivers) -> bool:
+    """Whether no agent runs in session `name`, in a driver or a terminal."""
+    driven = drivers is not None and drivers.running(name) is not None
+    return not driven and (not engine.exists(name) or engine.exited(name))
+
+
+def _resume_folder(
+    name: str,
+    spec: dict,
+    wanted_cid: str | None,
+    restore: Callable[..., Path | None] | None,
+    engine: object,
+    drivers,
+) -> Path | None:
+    """Returns what `restore` answers for the conversation the action resumes, or None.
+
+    A running session is only attached to, so it needs no folder. An earlier conversation
+    replaces it.
+    """
+    if restore is None or spec["fresh"]:
+        return None
+    if not wanted_cid and not session_ended(name, engine, drivers):
+        return None
+    return restore(spec["kind"], cid=wanted_cid)
+
+
+def _not_resumable(pr: str, kind: str, wanted_cid: str | None) -> ActionError:
+    """Returns the refusal for a conversation that cannot be brought back."""
+    # A waiting Codex launch is newer than the recorded conversation.
+    waiting = not wanted_cid and workflow.codex_launch(pr, kind)
+    cid = None if waiting else wanted_cid or workflow.claude_id(pr, kind)
+    ran_in = recorded_cwd(pr, kind, cid) if cid else None
+    # Google keeps an Antigravity conversation, so its folder does not decide.
+    if ran_in and not ran_in.is_dir() and agents.of_conversation(cid) != agents.ANTIGRAVITY:
+        return ActionError(
+            f"the worktree of #{pr}'s conversation is gone, so it cannot continue. "
+            "Start a new session from its card",
+            409,
+        )
+    return PermanentRefusal("there is no saved conversation to bring back", 409)
+
+
 def session_action(
     repo_root: Path,
     payload: dict,
@@ -436,6 +489,7 @@ def session_action(
     actions: ActionsConfig | None = None,
     drivers=None,
     prompt: str | None = None,
+    restore: Callable[..., Path | None] | None = None,
 ) -> ActionResult:
     """Opens a pull request's Claude session, or types a command into it.
 
@@ -445,6 +499,10 @@ def session_action(
     one starts in the view Settings chose: a terminal, or a driver of `drivers`.
     `prompt` is sent when the action types no command of its own. A first message goes to
     the session either way. The picked model and mode only start one.
+
+    `restore` takes the session's kind and an earlier conversation's `cid`, and returns the
+    folder that conversation resumes in, or None to use `cwd`. It refuses a folder that no longer
+    belongs to the pull request, so a caller that can resume a conversation has to pass it.
     """
     pr = pr_number(payload.get("pr"))
     action = str(payload.get("action", "open")).strip()
@@ -471,6 +529,12 @@ def session_action(
         chosen = merge_host_kind(pr, str(payload.get("in_kind", "")).strip(), engine, drivers)
         if chosen:
             spec = {"kind": chosen, "fresh": False}
+    # Checks the named superseded conversation when one is given, not the current id.
+    wanted_cid = str(payload.get("cid") or "") or None
+    if wanted_cid and wanted_cid not in workflow.superseded_ids(pr, spec["kind"]):
+        raise ActionError("that conversation is not one this session replaced", 409)
+    name = sessions.session_name(pr, spec["kind"])
+    cwd = _resume_folder(name, spec, wanted_cid, restore, engine, drivers) or cwd
     at_home = spec.get("home") == "repo"
     where = home if at_home or not (cwd and cwd.is_dir()) else cwd
     # A second session in the same worktree would be a second writer. `merge`
@@ -497,80 +561,81 @@ def session_action(
             "starting a second Claude beside it, or park it first.",
             409,
         )
+
+    must_resume = action in REOPEN_ACTIONS or (
+        action == "open"
+        and not spec["fresh"]
+        and bool(payload.get("resume"))
+        and session_ended(name, engine, drivers)
+    )
+    if must_resume and not resumable_conversation(pr, spec["kind"], where, home, wanted_cid):
+        raise _not_resumable(pr, spec["kind"], wanted_cid)
     if spec.get("needs_worktree") and not (cwd and cwd.is_dir()):
-        raise ActionError(
+        raise PermanentRefusal(
             "converge needs the branch's worktree and this pull request has none — "
             "it will not create one",
             409,
         )
 
-    # Checks the named superseded conversation when one is given, not the current id.
-    wanted_cid = str(payload.get("cid") or "") or None
-    if wanted_cid and wanted_cid not in workflow.superseded_ids(pr, spec["kind"]):
-        raise ActionError("that conversation is not one this session replaced", 409)
-    if action in REOPEN_ACTIONS and not resumable_conversation(
-        pr, spec["kind"], where, home, wanted_cid
-    ):
-        raise ActionError("there is no saved conversation to bring back", 409)
-
-    # During an account move the session's name is briefly gone, so opening it
-    # would create a duplicate.
-    name = sessions.session_name(pr, spec["kind"])
-    refuse_restarting(name, drivers, bool(send or text), f"#{pr}'s session")
-    replacing = spec["fresh"] or bool(wanted_cid)
-    model, portable = converge_launch(pr, action, model, send, wanted_cid, drivers)
-    driven = opens_in_driver(name, replacing, engine, drivers, require_driver=portable)
-    if not driven:
-        refuse_without_terminals(engine)
-    # A terminal session whose process ended does not count. `ensure` relaunches it on the picks.
-    running = not replacing and (
-        drivers.running(name) is not None
-        if driven
-        else engine.exists(name) and not engine.exited(name)
-    )
-    paste = False
-    if running:
-        # The session already runs, so the first message is a message to it.
-        paste = bool(text)
-        send, text, model, mode, effort = text or send, "", None, None, None
-    launch = None
-    if not driven or replacing or drivers.running(name) is None:
-        keep = drivers if driven else None
-        picks = (model, mode, effort)
-        launch = picked_launch(pr, spec, where, home, wanted_cid, text, *picks, keep)
-    line = "" if driven else _terminal_line(launch)
-    try:
-        if replacing:
-            refuse_replace(pr, spec, engine, bool(payload.get("force")), where, drivers)
-        # Parked only once nothing can refuse.
-        park_sessions(engine, lambda s: s.pr == pr and s.kind in holders, drivers)
-        # The recorded verdict belongs to the review being replaced.
-        if replacing and spec["fresh"] and not spec.get("keeps_review"):
-            workflow.clear_review(pr)
-        if driven:
-            base = (find_pull(pulls or [], pr) or {}).get("base")
-            _open_in_driver(name, launch, wanted_cid, send, engine, drivers, base)
-        else:
-            if replacing and drivers is not None:
-                drivers.end(name)
-            name, send = _open_in_terminal(
-                pr,
-                spec["kind"],
-                launch.cwd,
-                line,
-                launch.record,
-                replacing,
-                wanted_cid,
-                send,
-                engine,
-                paste,
-            )
-    except sessions.SessionError as exc:
-        raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
-    except converge.RolesLeft as exc:
-        raise ActionError(str(exc), 409, retry=True) from exc
-    except AgentError as exc:
-        raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
+    with _launch_lock(name):
+        # During an account move the session's name is briefly gone, so opening it
+        # would create a duplicate.
+        refuse_restarting(name, drivers, bool(send or text), f"#{pr}'s session")
+        replacing = spec["fresh"] or bool(wanted_cid)
+        model, portable = converge_launch(pr, action, model, send, wanted_cid, drivers)
+        driven = opens_in_driver(name, replacing, engine, drivers, require_driver=portable)
+        if not driven:
+            refuse_without_terminals(engine)
+        # A terminal session whose process ended does not count. `ensure` relaunches it on the
+        # picks.
+        running = not replacing and (
+            drivers.running(name) is not None
+            if driven
+            else engine.exists(name) and not engine.exited(name)
+        )
+        paste = False
+        if running:
+            # The session already runs, so the first message is a message to it.
+            paste = bool(text)
+            send, text, model, mode, effort = text or send, "", None, None, None
+        launch = None
+        if not driven or replacing or drivers.running(name) is None:
+            keep = drivers if driven else None
+            picks = (model, mode, effort)
+            launch = picked_launch(pr, spec, where, home, wanted_cid, text, *picks, keep)
+        line = "" if driven else _terminal_line(launch)
+        try:
+            if replacing:
+                refuse_replace(pr, spec, engine, bool(payload.get("force")), where, drivers)
+            # Parked only once nothing can refuse.
+            park_sessions(engine, lambda s: s.pr == pr and s.kind in holders, drivers)
+            # The recorded verdict belongs to the review being replaced.
+            if replacing and spec["fresh"] and not spec.get("keeps_review"):
+                workflow.clear_review(pr)
+            if driven:
+                base = (find_pull(pulls or [], pr) or {}).get("base")
+                _open_in_driver(name, launch, wanted_cid, send, engine, drivers, base)
+            else:
+                if replacing and drivers is not None:
+                    drivers.end(name)
+                name, send = _open_in_terminal(
+                    pr,
+                    spec["kind"],
+                    launch.cwd,
+                    line,
+                    launch.record,
+                    replacing,
+                    wanted_cid,
+                    send,
+                    engine,
+                    paste,
+                )
+        except sessions.SessionError as exc:
+            raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
+        except converge.RolesLeft as exc:
+            raise ActionError(str(exc), 409, retry=True) from exc
+        except AgentError as exc:
+            raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
 
     return ActionResult(
         ok=True,
@@ -593,6 +658,7 @@ def ask_converge_again(
     pulls: list[dict] | None = None,
     actions: ActionsConfig | None = None,
     drivers=None,
+    restore: Callable[..., Path | None] | None = None,
 ) -> ActionResult:
     """Has a pull request's converge session ask again the question its run stopped on.
 
@@ -625,6 +691,7 @@ def ask_converge_again(
             actions=actions,
             drivers=drivers,
             prompt=text,
+            restore=restore,
         )
         # The poll then leaves this stop alone, as it does one a restart asked again.
         with contextlib.suppress(UnreadableState):
@@ -777,6 +844,15 @@ def _open_in_terminal(
     return name, send
 
 
+# Two replies to an ended session must not both reopen it, since the second would end the
+# agent the first one started. Restoring the worktree can hold a lock for minutes.
+_view_locks: dict[str, threading.Lock] = {}
+
+
+def _view_lock(name: str) -> threading.Lock:
+    return _view_locks.setdefault(name, threading.Lock())
+
+
 def switch_view(
     repo_root: Path,
     name: str,
@@ -785,6 +861,7 @@ def switch_view(
     drivers,
     force: bool = False,
     restart: bool = False,
+    restore: Callable[[], object] | None = None,
 ) -> None:
     """Moves the session `name` to `view`, `terminal` or `agent`, on the same conversation.
 
@@ -793,6 +870,11 @@ def switch_view(
     is, unless `restart` asks for a new process there, which runs the board's current code. A
     busy session is refused unless `force` is set, and so is a move into a worktree another
     session of the pull request works in, before anything is ended.
+
+    `restore` brings back the worktree of the conversation, and refuses one that no longer belongs
+    to the pull request. It is called when no agent runs the session or its folder is gone, so a
+    running session that still has its folder moves without it.
+    Refused when something else started the session meanwhile.
     """
     if view not in settings.SESSION_VIEWS:
         raise ActionError(f"there is no {view!r} view", 400)
@@ -802,26 +884,46 @@ def switch_view(
     pr, kind = parsed
     if kind == sessions.QUESTION_KIND:
         raise ActionError("Questions stay in Chat", 409)
-    driver = drivers.running(name)
-    in_terminal = driver is None and engine.exists(name)
-    already = (view == "agent" and driver is not None) or (view == "terminal" and in_terminal)
-    if already and not restart:
-        return
-    if account_moves.is_moving(name) or awaits_rejoin(name, drivers):
-        raise ActionError("the session is restarting, try again shortly", 409)
-    if view == "terminal":
-        refuse_without_terminals(engine)
-    ending = "restart it" if restart else "move it"
-    refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers)
-    launch = resume_launch(repo_root, pr, kind, engine, drivers)
-    holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)
-    if holders:
-        raise ActionError(
-            f"#{pr}'s {', '.join(holders)} session works in that worktree, "
-            "so this one stays where it is",
-            409,
-        )
-    reopen(launch, view, engine, drivers)
+    with _view_lock(name):
+        driver = drivers.running(name)
+        in_terminal = driver is None and engine.exists(name)
+        already = (view == "agent" and driver is not None) or (view == "terminal" and in_terminal)
+        if already and not restart:
+            return
+        if account_moves.is_moving(name) or awaits_rejoin(name, drivers):
+            raise ActionError("the session is restarting, try again shortly", 409)
+        if view == "terminal":
+            refuse_without_terminals(engine)
+        ending = "restart it" if restart else "move it"
+        refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers)
+        had_terminal = engine.exists(name)
+        if restore is not None:
+            where = _ran_in(name, engine, drivers)
+            if session_ended(name, engine, drivers) or (where is not None and not where.is_dir()):
+                restore()
+        # `restore` can take minutes, so it runs outside this lock, which every start takes.
+        with _launch_lock(name):
+            started = driver is None and drivers.running(name) is not None
+            if started or (not had_terminal and engine.exists(name)):
+                raise ActionError("the session was started meanwhile, try again", 409)
+            refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers)
+            launch = resume_launch(repo_root, pr, kind, engine, drivers)
+            holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)
+            if holders:
+                raise ActionError(
+                    f"#{pr}'s {', '.join(holders)} session works in that worktree, "
+                    "so this one stays where it is",
+                    409,
+                )
+            reopen(launch, view, engine, drivers)
+
+
+def _ran_in(name: str, engine: object, drivers) -> Path | None:
+    """Returns the folder the session `name` runs in, or ran in last, or None when unknown."""
+    if drivers.running(name) is None and engine.exists(name):
+        return engine.launched(name)[0]
+    # A driver's saved directory outlives its process, so an exited driver still resumes there.
+    return drivers.launched(name)
 
 
 def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) -> Launch:
@@ -910,10 +1012,7 @@ def reopen(launch: Launch, view: str, engine: object, drivers) -> Starting | Non
         if hosted:
             raise ActionError("This Converge runs in Agent view only", 409)
     try:
-        drivers.end(name, hand_over=True)
-        # Also a terminal left under the name of a conversation the driver ran.
-        if engine.exists(name):
-            engine.kill_and_wait(name)
+        end_and_wait(engine, name, drivers)
         if view == "agent":
             return launch_driver(drivers, launch)
         else:
@@ -973,6 +1072,18 @@ def end_session(engine: object, name: str, drivers=None) -> None:
     engine.kill(name)
 
 
+def end_and_wait(engine: object, name: str, drivers=None) -> None:
+    """Ends the session `name` and returns once another process can resume its conversation.
+
+    Raises `SessionError` or `AgentError` when it cannot be ended.
+    """
+    if drivers is not None:
+        drivers.end(name, hand_over=True)
+    # Also a terminal left under the name of a conversation the driver ran.
+    if engine.exists(name):
+        engine.kill_and_wait(name)
+
+
 def dismiss_sessions(
     engine: object,
     number: str,
@@ -983,6 +1094,7 @@ def dismiss_sessions(
 ) -> list[str]:
     """Ends a merged or closed pull request's sessions and files it in the trash.
 
+    `branch` is the local one, from `local_branch`, since a restore looks for its worktree.
     Ends `held`, or every live session of the pull request when None. Returns the names ended.
     The kinds are recorded before the kill, so a restore can reopen them. With nothing to end,
     the trash entry already filed for the pull request keeps its kinds and branch. Raises

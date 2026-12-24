@@ -1304,6 +1304,7 @@ async function reallyDismissPR(key) {
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.ok) {
       REMOVING.set(key, POLL_SEQ);
+      if (body.warning) toast(body.warning, null, true);
     } else {
       REMOVING.delete(key);
       toast(body.message || body.error || `could not remove it (${res.status})`, null, true);

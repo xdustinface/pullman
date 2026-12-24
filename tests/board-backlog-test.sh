@@ -494,7 +494,7 @@ board = types.SimpleNamespace(snapshot=lambda: {}, github=None, forget_sessions=
     cfg=types.SimpleNamespace(repo_root=None, actions=None, coordinator=None, github=None))
 handler = types.SimpleNamespace(_pull_worktree=lambda *_: None, _reply=lambda *_: None,
     server=types.SimpleNamespace(board=board, autosend=auto,
-        drivers=types.SimpleNamespace(describe=lambda name: {'view': 'agent'})))
+        drivers=types.SimpleNamespace(running=lambda name: drivers.driver, describe=lambda name: {'view': 'agent'})))
 waits = []
 def pressed(root, payload, **_):
     waits.append((payload['action'], auto.due(s) is not None))

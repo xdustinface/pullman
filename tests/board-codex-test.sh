@@ -342,6 +342,655 @@ if workflow.claude_id("c0c0c0c0c0c0", "work") or workflow.codex_launch("c0c0c0c0
     raise SystemExit("the unprompted launch stopped waiting")
 print("ok")'
 
+probe "a launch still waiting for its id is not resumable once its folder is gone" '
+settings.set_model("codex")
+gone = tree / "gone"
+gone.mkdir()
+actions.claude._claude_command("e0e0e0e0e0e0", "work", gone, False, prompt="task e")
+held = rollout(gone, "task e")
+if not actions.claude.resumable_conversation("e0e0e0e0e0e0", "work", gone):
+    raise SystemExit("the waiting launch is not resumable in its folder")
+gone.rmdir()
+if actions.claude.resumable_conversation("e0e0e0e0e0e0", "work", tree):
+    raise SystemExit("resumable without the folder")
+line, _ = actions.claude._claude_command("e0e0e0e0e0e0", "work", tree, False)
+if agents.codex_id(held) in line:
+    raise SystemExit("the launch resumed the conversation after all: " + repr(run(line)))
+print("ok")'
+
+probe "a reply after merge resumes the saved agent in an isolated worktree until Remove" '
+import contextlib, shutil, threading
+from types import SimpleNamespace
+from unittest.mock import patch
+from pullman import agent_driver, config, server
+from pullman.actions import pr_sessions
+from pullman.actions.common import ActionError, ActionResult
+from pullman.providers.worktrees import WorktreeProvider
+
+def git(cwd, *args):
+    return subprocess.check_output(["git", "-C", str(cwd), *args], text=True).strip()
+
+tree = tree.resolve()
+git(tree, "init", "-q")
+def commit(where, text):
+    (where / "tracked").write_text(text)
+    git(where, "add", "tracked")
+    git(where, "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-qm", text)
+    return git(where, "rev-parse", "HEAD")
+origin = home / "origin"
+origin.mkdir()
+git(origin, "init", "-q")
+merged = commit(origin, "merged")
+git(tree, "remote", "add", "origin", str(origin))
+main = commit(tree, "other branch")
+old = tree / ".claude/worktrees/done"
+number = "42"
+name = sessions.session_name(number, "converge")
+payload = {"session": name, "command": "send", "text": "continue"}
+pull = {"number": 42, "state": "MERGED", "branch": "topic", "mergeCommit": {"oid": merged}}
+def view(n):
+    return {"state": pull["state"], "headRefName": pull["branch"], "headRefOid": pull.get("head_sha"),
+        "isCrossRepository": pull.get("fork"), "mergeCommit": pull["mergeCommit"]}
+def unreachable(n):
+    raise RuntimeError("GitHub cannot be reached")
+# The PR was looked up while closed, and `lookup` keeps that answer.
+github = SimpleNamespace(view=view, lookup=lambda n: {"state": "CLOSED"}, commits=lambda n: [])
+toolbox = config.ActionsConfig(commands={"fix": "/fix", "rebase": "/rebase"})
+snapshot = {"pulls": [{"number": 42, "pr_run": {"stop": "needs-input", "at": 1.0}}]}
+board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree, actions=toolbox), snapshot=lambda: snapshot, github=github,
+    pull=lambda n: pull, listed_merged=lambda n: False, forget_sessions=lambda: None, drivers=None, cache=SimpleNamespace(expire=lambda key: None))
+launched, sent = [], []
+drivers = server.drivers.Drivers()
+drivers.launched = lambda s: old
+drivers.command = lambda s, p: sent.append((s, p["text"]))
+server.backends.current = lambda: SimpleNamespace(live=lambda: [], exists=lambda n: False)
+pr_sessions.reopen = lambda launch, *args: launched.append(launch)
+actions.claude._account_home = lambda agent: home
+handler = object.__new__(server.BoardHandler)
+handler.server = SimpleNamespace(board=board, drivers=drivers, autosend=SimpleNamespace(cancel=lambda n: None),
+    attention=SimpleNamespace(rearm=lambda *args: None))
+responses = []
+handler._json = lambda status, body: responses.append(body)
+handler._reply = lambda *args: None
+def resumable():
+    handler._review({"pr": [number]})
+    return "converge" in responses[-1]["resumable"]
+def send():
+    handler._agent_command(payload)
+def remove():
+    handler._dismiss({"pr": number})
+    workflow.set_merged_removed(number, False)
+class Started(Exception): pass
+def folder_of(act):
+    # `worktree_holders` gets the folder the session starts in, which is `tree` for a PR without its own.
+    with patch.object(pr_sessions, "worktree_holders", side_effect=Started) as holders, \
+            contextlib.suppress(Started):
+        act()
+    where = holders.call_args.args[3]
+    return None if where == tree else where
+def started_in(**fields):
+    return folder_of(lambda: handler._session({"pr": number, "action": "reopen-converge", **fields}))
+def restored_in():
+    workflow.remember_dismissed(number, "a fix", ["converge"], "topic")
+    return folder_of(lambda: handler._restore_pr({"pr": number}))
+def reopen_refused():
+    try:
+        handler._session({"pr": number, "action": "reopen-converge"})
+    except ActionError as exc:
+        return str(exc)
+    raise SystemExit("reopened a conversation without its worktree")
+def taken(act):
+    try:
+        act()
+    except ActionError as exc:
+        return str(exc)
+    raise SystemExit("went on in the worktree of another branch")
+def refused():
+    before = len(sent), len(launched)
+    try:
+        send()
+    except ActionError as exc:
+        assert before == (len(sent), len(launched))
+        return str(exc)
+    raise SystemExit("sent into an unavailable worktree")
+second = home / "second"
+second.mkdir()
+for agent in ("antigravity", "codex", "claude"):
+    if agent == "antigravity":
+        # Google keeps the transcript. The session record alone names the folder.
+        cid = agents.ANTIGRAVITY_PREFIX + str(uuid.uuid4())
+        agent_driver.save_meta(name, {"agent": agent, "conversation": cid, "cwd": str(old)})
+        agent_driver.log_path(name).write_text("")
+    elif agent == "codex":
+        cid = rollout(old, "fix it")
+    else:
+        cid = str(uuid.uuid4())
+        path = actions.claude._conversation_path(old, cid)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"type": "user", "cwd": str(old)}) + "\n")
+    workflow.set_claude_id(number, "converge", cid)
+    saved = actions.claude.saved_conversation(number, "converge", tree)
+    gone = "needs the branch" if agent == "antigravity" else "conversation is gone"
+    assert saved and saved.conversation == cid
+    assert agent == "antigravity" or saved.cwd == old
+    assert resumable()
+    assert not old.exists()
+    pull["state"] = "CLOSED"
+    assert not resumable()
+    assert started_in() is None, "a closed PR without its worktree starts normally"
+    assert gone in reopen_refused()
+    pull["state"] = "OPEN"
+    assert not resumable()
+    pull["worktree"] = str(second)
+    assert resumable() == (agent == "antigravity"), "only Antigravity resumes in another worktree"
+    if agent == "antigravity":
+        for state, fork in (("OPEN", False), ("CLOSED", False), ("OPEN", True)):
+            pull.update(state=state, fork=fork)
+            assert restored_in() == second and not old.exists(), "Restore left the current worktree"
+        pull.update(state="OPEN", fork=False)
+        # One Google no longer has is gone for good, so Restore opens a new main session.
+        held = agent_driver.load_meta(name)
+        agent_driver.save_meta(name, {**held, "missing": cid})
+        with patch.object(pr_sessions, "worktree_holders", side_effect=[[], Started]) as holders, \
+                contextlib.suppress(Started):
+            handler._restore_pr({"pr": number})
+        assert holders.call_args.args[1] == "main" and holders.call_args.args[3] == second
+        agent_driver.save_meta(name, held)
+    del pull["worktree"]
+    assert started_in() is None, "an open PR without its worktree starts normally"
+    assert gone in reopen_refused()
+    with patch.object(github, "view", unreachable):
+        assert started_in() is None, "an open PR starts normally when GitHub cannot be reached"
+    why = refused()
+    assert "worktree is gone" in why and "merge commit" not in why, why
+    assert not old.exists()
+    pull["state"] = "MERGED"
+    attached = SimpleNamespace(live=lambda: [], exists=lambda n: True, exited=lambda n: False)
+    with patch.object(server.backends, "current", lambda: attached):
+        assert started_in() is None and not old.exists(), "a running session needs no worktree"
+    before = len(sent)
+    with patch.object(board, "pull", return_value={"state": "CLOSED"}):
+        send()
+    assert sent[before:] == [(name, "continue")]
+    launch = launched[-1]
+    assert launch.resume and (launch.agent, launch.conversation, launch.cwd) == (agent, cid, old)
+    assert git(old, "rev-parse", "HEAD") == merged and not git(old, "branch", "--show-current")
+    assert git(tree, "rev-parse", "HEAD") == main
+    (old / "notes").write_text("mine")
+    send()
+    remove()
+    assert (old / "notes").read_text() == "mine"
+    (old / "notes").unlink()
+    remove()
+    assert not old.exists()
+    move = {"session": name, "command": "move", "view": "agent"}
+    before = len(launched)
+    with patch.object(drivers, "running", return_value=SimpleNamespace(state=lambda: "idle")):
+        handler._agent_command(move)
+    assert len(launched) == before and not old.exists(), "a move to the same view made a checkout"
+    handler._agent_command(move)
+    assert (launched[-1].conversation, launched[-1].cwd) == (cid, old)
+    assert git(old, "rev-parse", "HEAD") == merged, "a move rebuilds the missing worktree"
+    terminal = SimpleNamespace(live=lambda: [], exists=lambda n: True, exited=lambda n: False,
+        launched=lambda n: (old, None))
+    before = len(launched)
+    with patch.object(server.backends, "current", lambda: terminal), \
+            patch.object(server.merged_worktrees, "for_reply") as restore:
+        handler._agent_command({**move, "force": True})
+        restore.assert_not_called()
+    assert len(launched) == before + 1 and launched[-1].conversation == cid
+    remove()
+    assert not old.exists()
+# Later conversations of the session replace its record, whichever agent holds them.
+first = next(c for c in workflow.superseded_ids(number, "converge") if c.startswith(agents.ANTIGRAVITY_PREFIX))
+for later in (agents.ANTIGRAVITY_PREFIX + str(uuid.uuid4()), str(uuid.uuid4())):
+    agent_driver.save_meta(name, {"conversation": later, "cwd": str(tree)})
+assert started_in(cid=first) == old, "an earlier Antigravity conversation gets its worktree back"
+assert git(old, "rev-parse", "HEAD") == merged
+remove()
+assert not old.exists()
+pull["state"] = "OPEN"
+old.mkdir()
+(old / "notes").write_text("mine")
+assert started_in() is None, "an open PR starts normally beside a folder that is no worktree"
+send()
+assert launched[-1].cwd == old and (old / "notes").read_text() == "mine"
+pull["state"] = "MERGED"
+assert "no longer a worktree" in refused()
+(old / "notes").unlink()
+send()
+assert git(old, "rev-parse", "HEAD") == merged, "an empty leftover folder is rebuilt"
+remove()
+assert not old.exists()
+git(tree, "worktree", "add", "--quiet", "-b", "elsewhere", str(old), merged)
+for state in ("OPEN", "CLOSED"):
+    pull["state"] = state
+    git(old, "branch", "-m", "elsewhere")
+    assert "Another worktree" in reopen_refused() and "Another worktree" in refused()
+    assert started_in(cid=first) is None, "Antigravity starts in the current worktree of the PR"
+    # Every action that resumes a conversation is refused there, as is asking a Converge question
+    # again and moving a session whose terminal ended. Opening the main session starts a new one.
+    before = len(launched)
+    resuming = [action for action, spec in pr_sessions.SESSION_ACTIONS.items() if not spec["fresh"]]
+    assert {"open", "fix", "rebase", "reopen-review", "reopen-converge"} <= set(resuming)
+    for action in resuming:
+        kind = pr_sessions.SESSION_ACTIONS[action]["kind"]
+        workflow.set_claude_id(number, kind, workflow.claude_id(number, "converge"))
+        why = taken(lambda: handler._session({"pr": number, "action": action, "resume": True}))
+        assert "Another worktree" in why, (action, why)
+    assert "Another worktree" in taken(lambda: handler._ask_again({"pr": number}))
+    ended = SimpleNamespace(live=lambda: [], exists=lambda n: True, exited=lambda n: True,
+        launched=lambda n: (old, None))
+    with patch.object(server.backends, "current", lambda: ended):
+        assert "Another worktree" in taken(lambda: handler._agent_command({**move, "force": True}))
+    assert len(launched) == before and git(old, "branch", "--show-current") == "elsewhere"
+    assert started_in(action="open") is None, "opening the main session resumes in the taken folder"
+    with patch.object(github, "commits", lambda n: [merged]):
+        assert started_in() is started_in(action="rebase") is None, "a worktree moved to a follow-up branch is still the one of the PR"
+    git(old, "branch", "-m", "topic")
+    assert started_in() == started_in(action="fix") == started_in(action="rebase") == old
+pull["state"] = "MERGED"
+git(tree, "worktree", "remove", str(old))
+git(tree, "branch", "-D", "topic")
+send()
+shutil.rmtree(old)
+send()
+assert git(old, "rev-parse", "HEAD") == merged, "a folder deleted by hand is rebuilt"
+shutil.rmtree(old)
+remove()
+assert "warning" not in responses[-1], "Remove says it kept a folder that is gone"
+assert str(old) not in git(tree, "worktree", "list"), "Remove leaves a deleted folder registered"
+earlier = workflow.claude_id(number, "converge")
+workflow.set_claude_id(number, "converge", str(uuid.uuid4()))
+assert started_in() is None
+assert "not one this session replaced" in taken(lambda: started_in(cid=str(uuid.uuid4())))
+assert not old.exists()
+assert started_in(cid=earlier) == old, "an earlier conversation gets its worktree back"
+assert git(old, "rev-parse", "HEAD") == merged
+remove()
+workflow.set_claude_id(number, "converge", earlier)
+waiting = rollout(old, "not recorded yet")
+workflow.set_codex_launch(number, "converge", time.time() - 5, old, "not recorded yet")
+send()
+assert (launched[-1].conversation, launched[-1].cwd) == (waiting, old)
+assert git(old, "rev-parse", "HEAD") == merged
+remove()
+with server.merged_worktrees._lock_for(old.parent / "elsewhere"):
+    replying = threading.Thread(target=send, daemon=True)
+    replying.start()
+    replying.join(30)
+    assert not replying.is_alive(), "a checkout for another PR holds up this reply"
+assert git(old, "rev-parse", "HEAD") == merged
+remove()
+started, both = [], threading.Barrier(2)
+for_reply = server.merged_worktrees.for_reply
+def restore_together(*args):
+    # Replies that restore at the same time meet here. A lone one goes on after the timeout.
+    with contextlib.suppress(threading.BrokenBarrierError):
+        both.wait(1)
+    return for_reply(*args)
+before = len(sent)
+with patch.object(server.merged_worktrees, "for_reply", restore_together), \
+        patch.object(drivers, "running", lambda s: started[-1] if started else None), \
+        patch.object(pr_sessions, "reopen", lambda *args: started.append(SimpleNamespace(state=lambda: "idle"))):
+    replies = [threading.Thread(target=handler._agent_command, args=({**payload, "text": text},), daemon=True)
+        for text in ("first", "second")]
+    for reply in replies:
+        reply.start()
+    for reply in replies:
+        reply.join(30)
+assert len(started) == 1, "two replies at once reopened the session %d times" % len(started)
+assert sorted(sent[before:]) == [(name, "first"), (name, "second")], sent[before:]
+remove()
+started = []
+def restore_then_start(*args):
+    where = for_reply(*args)
+    pr_sessions.session_action(tree, {"pr": number, "action": "reopen-converge"}, cwd=where, drivers=drivers)
+    return where
+def launch(*args, **options):
+    started.append(SimpleNamespace(state=lambda: "idle"))
+with patch.object(server.merged_worktrees, "for_reply", restore_then_start), \
+        patch.object(settings, "session_view", lambda: "agent"), \
+        patch.object(drivers, "launch", launch), \
+        patch.object(drivers, "running", lambda s: started[-1] if started else None):
+    assert "started meanwhile" in refused(), "a reply ended a session started during the rebuild"
+assert len(started) == 1
+remove()
+send()
+def start(text):
+    pr_sessions.session_action(tree, {"pr": number, "action": "reopen-converge", "text": text}, cwd=old, drivers=drivers)
+def reply(text):
+    # Refused when the start wins after this reply found nothing running.
+    with contextlib.suppress(ActionError):
+        handler._agent_command({**payload, "text": text})
+for rival in (start, reply):
+    started, told, both = [], [], threading.Barrier(2)
+    def launch_together(*args, **options):
+        # Launches that both found nothing running meet here. A lone one goes on after the timeout.
+        with contextlib.suppress(threading.BrokenBarrierError):
+            both.wait(1)
+        started.append(SimpleNamespace(state=lambda: "idle", send=told.append))
+    with patch.object(settings, "session_view", lambda: "agent"), \
+            patch.object(drivers, "launch", launch_together), \
+            patch.object(pr_sessions, "reopen", launch_together), \
+            patch.object(drivers, "running", lambda s: started[-1] if started else None):
+        starts = [threading.Thread(target=act, args=(text,), daemon=True)
+            for act, text in ((start, "first"), (rival, "second"))]
+        for thread in starts:
+            thread.start()
+        for thread in starts:
+            thread.join(30)
+    assert len(started) == 1, "a start beside a %s launched the session %d times" % (rival.__name__, len(started))
+    if rival is start:
+        assert told in (["first"], ["second"]), told
+remove()
+git_run = server.merged_worktrees.run
+left = "half"
+def interrupted(argv, **options):
+    if "checkout" in argv:
+        (old / "tracked").write_text(left)
+        # A killed git leaves its lock behind.
+        (pathlib.Path(git(old, "rev-parse", "--absolute-git-dir")) / "index.lock").touch()
+        raise RuntimeError("git timed out")
+    out = git_run(argv, **options)
+    if "add" in argv:
+        git(tree, "worktree", "lock", str(old))
+        raise RuntimeError("git timed out")
+    return out
+with patch.object(server.merged_worktrees, "run", interrupted):
+    assert "timed out" in refused()
+assert not old.exists(), "a timed out checkout stays behind"
+send()
+assert git(old, "rev-parse", "HEAD") == merged
+remove()
+hook = tree / ".git/hooks/post-checkout"
+hook.parent.mkdir(exist_ok=True)
+hook.write_text("#!/bin/sh\nexit 1\n")
+hook.chmod(0o755)
+before = len(sent)
+send()
+assert len(sent) == before + 1, "a failing post-checkout hook keeps the reply unsent"
+assert git(old, "rev-parse", "HEAD") == merged
+marker = pathlib.Path(git(old, "rev-parse", "--absolute-git-dir")) / "pullman-merged-42"
+assert marker.read_text() == merged
+hook.unlink()
+trees = git(tree, "worktree", "list")
+with patch.object(server, "open_in_editor") as editor:
+    handler._open_editor({"pr": number})
+editor.assert_called_once_with({"path": str(old)})
+assert git(tree, "worktree", "list") == trees, "Open in editor made another checkout"
+# An open PR restored at its head can move on. Its branch then goes beside that worktree, even
+# when both want the same folder name.
+git(origin, "switch", "-qc", old.name)
+pull.update(branch=old.name, head_sha=commit(origin, "newer head"))
+board.worktrees = WorktreeProvider(tree, None, "main")
+def edited(state):
+    pull["state"] = state
+    with patch.object(server, "open_in_editor") as editor:
+        handler._open_editor({"pr": number})
+    return pathlib.Path(editor.call_args.args[0]["path"])
+assert edited("CLOSED") == old and edited("MERGED") == old
+# Work done in that worktree is what the editor should show.
+(old / "notes").write_text("mine")
+assert edited("OPEN") == old
+(old / "notes").unlink()
+made_here = commit(old, "not pushed yet")
+assert edited("OPEN") == old
+with patch.object(github, "commits", side_effect=RuntimeError("offline")):
+    assert edited("OPEN") == old
+with patch.object(board, "github", None):
+    assert edited("OPEN") == old
+# Once pushed, the commit is part of the PR, so the newer head is what the editor should show.
+with patch.object(github, "commits", lambda n: [made_here, pull["head_sha"]]):
+    (old / "notes").write_text("mine")
+    assert edited("OPEN") == old
+    (old / "notes").unlink()
+    pushed = edited("OPEN")
+assert pushed != old and git(pushed, "rev-parse", "HEAD") == pull["head_sha"]
+git(tree, "worktree", "remove", str(pushed))
+git(tree, "branch", "-D", old.name)
+git(old, "reset", "-q", "--hard", merged)
+current = edited("OPEN")
+assert current == old.parent / (old.name + "-42") and edited("OPEN") == current
+assert git(current, "rev-parse", "HEAD") == pull["head_sha"] and git(current, "branch", "--show-current") == old.name
+assert git(old, "rev-parse", "HEAD") == merged, "Open in editor moved the restored worktree"
+git(tree, "worktree", "remove", str(current))
+git(tree, "branch", "-D", old.name)
+# An agent resumed on the open PR works on its current commit, unless that would touch work.
+pull["state"] = "OPEN"
+at = lambda: git(old, "rev-parse", "HEAD")
+(old / "notes").write_text("mine")
+assert started_in() == old and at() == merged
+(old / "notes").unlink()
+with patch.object(server.merged_worktrees, "worktree_holders", return_value=["review"]):
+    assert started_in() == old and at() == merged, "the checkout moved under another session"
+git(old, "switch", "-qc", "mine")
+assert started_in() == old and git(old, "branch", "--show-current") == "mine"
+git(old, "switch", "-q", "--detach", merged)
+git(tree, "branch", "-D", "mine")
+with patch.object(github, "view", unreachable):
+    assert "cannot be reached" in refused() and at() == merged
+with patch.object(server.merged_worktrees, "run", interrupted):
+    assert "timed out" in refused()
+for state in ("MERGED", "CLOSED", "OPEN"):
+    pull["state"] = state
+    assert "was interrupted" in refused() and at() == merged, state
+git(old, "checkout", "-q", "--", "tracked")
+# One cut off before any file changed leaves nothing to discard.
+left = "merged"
+with patch.object(server.merged_worktrees, "run", interrupted):
+    assert "timed out" in refused() and at() == merged
+left = "half"
+newer = pull["head_sha"]
+send()
+assert (launched[-1].cwd, at(), git(old, "branch", "--show-current")) == (old, newer, "")
+with patch.object(board, "pull", lambda n: {**pull, "head_sha": merged}):
+    send()
+assert at() == newer, "an older snapshot moved the checkout back"
+(tree / ".git/info/exclude").write_text("local.env\n")
+(old / "local.env").write_text("mine")
+(origin / "local.env").write_text("theirs")
+git(origin, "add", "local.env")
+pull["head_sha"] = commit(origin, "tracks local.env")
+why = refused()
+assert "would be overwritten" in why, why
+assert (old / "local.env").read_text() == "mine"
+(old / "local.env").unlink()
+send()
+assert at() == pull["head_sha"]
+# Bringing an earlier conversation back must not move the files under a session mid-turn.
+pull["head_sha"] = commit(origin, "during a turn")
+def recorded(argv, **options):
+    if "fetch" in argv:
+        state.append(fetched)
+    if "checkout" in argv:
+        steps.append("checkout")
+    return git_run(argv, **options)
+@contextlib.contextmanager
+def beside_session(run):
+    # The session is in the last state of `state`, and `steps` gets its end.
+    with patch.object(board, "drivers", drivers), \
+            patch.object(drivers, "running", return_value=SimpleNamespace(state=lambda: state[-1])), \
+            patch.object(drivers, "end", lambda s, hand_over: steps.append((s, hand_over))), \
+            patch.object(server.merged_worktrees, "run", run):
+        yield
+# The second one gets a message during the fetch.
+for before, fetched, moved in (("working", "working", False), ("idle", "working", False), ("idle", "idle", True)):
+    state, steps = [before], []
+    with beside_session(recorded):
+        assert started_in(cid=first) == old
+    assert steps == ([(name, True), "checkout"] if moved else []), (before, fetched, steps)
+    assert (at() == pull["head_sha"]) == moved, (before, fetched)
+held = at()
+pull["head_sha"] = commit(origin, "beside an idle session")
+state, steps = ["idle"], []
+with beside_session(git_run), patch.object(drivers, "end", side_effect=agent_driver.AgentError("it hangs")):
+    assert "it hangs" in taken(lambda: started_in(cid=first)) and at() == held
+with beside_session(interrupted):
+    assert "timed out" in taken(lambda: started_in(cid=first))
+assert steps == [(name, True)], "an idle session kept running on a half-updated worktree"
+assert "was interrupted" in refused() and at() == held
+git(old, "checkout", "-q", "--", "tracked")
+send()
+assert at() == pull["head_sha"]
+# The card of a closed PR disappears once its sessions rest, and its checkout goes with it.
+from pullman import merged_cards
+board.kept_merged = lambda n: False
+def rested():
+    host = SimpleNamespace(board=board, drivers=drivers, merged_checked_at=0.0)
+    sess = sessions.Session(name=name, pr=number, kind="converge", touched=0.0)
+    with patch.object(merged_cards, "_at_rest", return_value=True), \
+            patch.object(merged_cards.account_moves, "process_table", return_value=[]), \
+            patch.object(merged_cards, "dismiss_sessions", return_value=[name]), \
+            contextlib.redirect_stdout(None):
+        merged_cards.end_finished(host, server.backends.current(), [sess], {}, {}, {number: {"state": "CLOSED"}}, {})
+        for thread in threading.enumerate():
+            if thread.name == "board-merged-cleanup":
+                thread.join(30)
+pull["state"] = "CLOSED"
+(old / "notes").write_text("mine")
+rested()
+assert (old / "notes").read_text() == "mine", "the cleanup removed a worktree with work in it"
+(old / "notes").unlink()
+rested()
+assert not old.exists(), "a closed PR left its checkout behind"
+assert restored_in() == old and at() == pull["head_sha"]
+rested()
+assert not old.exists()
+# The branch name of a removed fork can match the one checked out here, which is not its own.
+with patch.dict(pull, fork=True, branch=git(tree, "branch", "--show-current")):
+    remove()
+    with patch.object(board, "pull", lambda n: None), contextlib.suppress(Started), \
+            patch.object(server.merged_worktrees, "for_reply", side_effect=Started) as restore:
+        handler._restore_pr({"pr": number})
+assert restore.call_args.kwargs["current"] is None, "a fork took the main checkout for its own"
+pull["state"] = "MERGED"
+send()
+del board.worktrees, pull["head_sha"]
+pull.update(branch="topic", state="MERGED")
+# Opening the main session starts anew when its folder cannot be used again. A message
+# written under the shown conversation is refused instead.
+def opened(**fields):
+    result = ActionResult(ok=True, exit_code=0, message="open on #42", command=[name])
+    def starting(root, payload, restore=None, **options):
+        if not payload.get("new"):
+            restore("main", cid=payload.get("cid"))
+        return result
+    with patch.object(server, "session_action", side_effect=starting) as start, \
+            patch.object(handler, "_reply") as reply:
+        handler._session({"pr": number, "action": "open", **fields})
+    return bool(start.call_args.args[1].get("new")), "this is a new one" in reply.call_args.args[0].message
+def open_refused(**fields):
+    try:
+        opened(**fields)
+    except ActionError as exc:
+        return "Cannot reopen" in str(exc)
+main_cid = str(uuid.uuid4())
+path = actions.claude._conversation_path(home / "gone", main_cid)
+path.parent.mkdir(parents=True, exist_ok=True)
+path.write_text(json.dumps({"type": "user", "cwd": str(home / "gone")}) + "\n")
+workflow.set_claude_id(number, "main", main_cid)
+assert opened() == opened(text="hi") == (True, True)
+assert opened(new=True) == (True, False)
+assert open_refused(resume=True, text="hi")
+workflow.set_claude_id(number, "main", str(uuid.uuid4()))
+assert open_refused(cid=main_cid)
+assert opened() == (False, False)
+# `resume` also holds when the pull request is open, or the transcript itself is gone.
+def resume_refused():
+    try:
+        handler._session({"pr": number, "action": "open", "resume": True, "text": "hi"})
+    except ActionError as exc:
+        return str(exc)
+assert "no saved conversation" in resume_refused()
+workflow.set_claude_id(number, "main", main_cid)
+pull["state"] = "OPEN"
+assert "conversation is gone" in resume_refused()
+assert workflow.claude_id(number, "main") == main_cid
+pull["state"] = "MERGED"
+remove()
+assert not old.exists()
+with patch.object(pathlib.Path, "write_text", side_effect=OSError("marker failed")) as write:
+    refused()
+    write.assert_called_once_with(merged, "ascii")
+assert not old.exists()
+send()
+local = commit(old, "local")
+remove()
+assert git(old, "rev-parse", "HEAD") == local
+git(tree, "worktree", "remove", str(old))
+git(tree, "worktree", "add", "--detach", "--quiet", str(old), merged)
+refused()
+remove()
+assert old.is_dir(), "removed a worktree the user created"
+git(old, "switch", "-qc", "topic")
+send()
+assert launched[-1].cwd == old and git(old, "branch", "--show-current") == "topic"
+pull["fork"] = True
+pull["head_sha"] = local
+refused()
+git(old, "switch", "-q", "--detach", local)
+send()
+git(old, "switch", "-qC", "topic", local)
+send()
+assert git(old, "rev-parse", "HEAD") == local
+git(old, "switch", "-qc", "pr-42")
+send()
+git(old, "switch", "-q", "--detach", merged)
+send()
+git(tree, "worktree", "remove", str(old))
+git(tree, "worktree", "add", "--detach", "--quiet", str(old), merged)
+refused()
+# The final head was pushed from elsewhere, so this checkout only had an earlier commit.
+pull["head_sha"] = "f" * 40
+github.commits = lambda n: [local, "f" * 40]
+assert "Another worktree" in refused()
+git(old, "switch", "-qc", "manual", local)
+newer = commit(old, "newer")
+send()
+assert launched[-1].cwd == old and git(old, "branch", "--show-current") == "manual"
+with patch.object(github, "commits", unreachable):
+    assert "cannot be reached" in refused()
+git(tree, "worktree", "remove", str(old))
+git(tree, "worktree", "add", "--detach", "--quiet", str(old), newer)
+assert "Another worktree" in refused(), "a newer checkout only contains the PR commit as an ancestor"
+pull["head_sha"] = local
+github.commits = lambda n: []
+git(old, "switch", "-q", "pr-42")
+send()
+remove()
+assert old.is_dir()
+pull["fork"] = False
+board.pull = lambda n: None
+github.view = lambda n: {"state": "MERGED", "headRefOid": local, "isCrossRepository": True}
+send()
+github.view = lambda n: {"state": "MERGED", "headRefName": "topic"}
+refused()
+git(old, "switch", "-q", "topic")
+send()
+github.view = unreachable
+why = refused()
+assert "Could not verify" in why and "GitHub cannot be reached" in why, why
+git(tree, "worktree", "remove", str(old))
+why = refused()
+assert "merge commit" in why and "GitHub cannot be reached" in why, why
+board.pull, github.view = lambda n: pull, view
+old.symlink_to(tree, target_is_directory=True)
+refused()
+old.unlink()
+git(tree, "init", "-q", "--separate-git-dir", str(home / "shared.git"))
+send()
+remove()
+assert not old.exists(), "Remove misses a worktree when .git is a file"
+git(tree, "config", "worktree.useRelativePaths", "true")
+send()
+remove()
+assert not old.exists(), "Remove misses a worktree with relative git paths"
+workflow.set_claude_id(number, "converge", "codex:" + str(uuid.uuid4()))
+refused()
+assert not old.exists()
+print("ok")'
+
 probe "a launch not yet written starts Codex again from its first launch time, never a stale resume" '
 settings.set_model("codex")
 actions.claude._claude_command("9", "main", tree, False)

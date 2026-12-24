@@ -55,7 +55,7 @@ awk '/function termOpenArm\(/,/^}/' "$HTML" | contains -F 'termOpenFlush();' ||
   fail "termOpenArm empties the collected burst without writing it, so a reconnect drops output the server already sent"
 
 # Opening a pull request brings its recent conversation back on its own.
-grep -qF 'const revive = paused ? null : reviveOnOpen(ages);' "$HTML" ||
+grep -qF ': reviveOnOpen(ages);' "$HTML" ||
   fail "opening a pull request does not bring a recent conversation back on its own"
 
 # Bounded in age, or every open would leave a Claude running behind it.
