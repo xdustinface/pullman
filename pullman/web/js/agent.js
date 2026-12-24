@@ -254,6 +254,8 @@ function agentFold(events, sent) {
       if (ev.limits && t && t.status === "running") t.limits = ev.limits;
       // Only the last request's tokens fill the context. `tokens` counts a whole turn or thread.
       if (ev.last) m.usage = Object.assign({}, m.usage, { tokens: ev.last });
+      // Codex sends `last` after each step, so `next` is where the step after a running call begins.
+      if (ev.last && t) for (const i of t.items) if (i.t === "tool" && i.status === "running") i.next ??= t.items.length;
       if (ev.context_window) m.usage = Object.assign({}, m.usage, { window: ev.context_window });
       if (ev.total_cost_usd != null) m.cost = ev.total_cost_usd;
       if (t && ev.cost_usd != null) t.cost = (t.cost || 0) + ev.cost_usd;
@@ -267,7 +269,7 @@ function agentFold(events, sent) {
     } else if (ev.type === "tasks") {
       const tasks = ev.tasks || [];
       // A call that moves to the background hands the turn back to the agent here. `agentBeats`
-      // skips the `tool.end` that follows when a call beside it started later.
+      // skips the `tool.end` that follows when the agent already went on to a later step.
       if (t && t.items.some(i => i.t === "tool" && i.status === "running" && !agentInBackground(i, m) && agentInBackground(i, { tasks }))) t.beat = ev.at;
       m.tasks = tasks;
     } else if (ev.type === "queued") {
@@ -397,11 +399,14 @@ const agentToolRunning = (tl, m) => tl.status === "running" && !agentToolWaiting
 /* Whether a tool call started a task that still runs in the background. */
 const agentInBackground = (tl, m) => m.tasks.some(task => task.item === tl.id);
 /* Whether the agent moved on from call `tl` of turn `t`, which runs in the background. Codex also
-   lists the commands it still waits on. Only a later step, a reply, a retried request or the end
-   of the turn shows that it does not wait. */
-const agentLeftBehind = (tl, t, m) => agentInBackground(tl, m) && (t.status !== "running"
-  || t.items.slice(t.items.findIndex(i => i.id === tl.id) + 1)
-    .some(i => i.t === "tool" || i.t === "msg" || (i.t === "note" && AGENT_RETRY.test(i.text))));
+   lists the commands it still waits on. Only a call or reply of a later step, a retried request or
+   the end of the turn shows that it does not wait. Calls started together are one step. */
+function agentLeftBehind(tl, t, m) {
+  if (!agentInBackground(tl, m)) return false;
+  const at = t.items.findIndex(i => i.id === tl.id), { next = Infinity } = t.items[at] || {};
+  return t.status !== "running" || t.items.some((i, n) => (i.t === "note" ? n > at && AGENT_RETRY.test(i.text)
+    : n >= next && (i.t === "tool" || i.t === "msg")));
+}
 
 /* The tool call `item` of the conversation itself, not of a subagent, or null. */
 function agentCall(m, item) {

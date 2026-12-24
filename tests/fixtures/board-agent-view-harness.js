@@ -400,12 +400,14 @@ for (const agent of Object.keys(AGENT_SPECS)) {
   step("a command listed as in the background is what it is on until it goes on", "Running 4m", E("tool.start", { ...make, item: "b0", at: ago(240) }), listed("b0", ago(18)));
   status("and the status line names it", "working Running make a");
   step("once that command ends the agent thinks from then on", "Thinking 17s", ended("b0", ago(17)));
-  step("as it does once one moves there after a later one ended", "Thinking 16s", E("tool.start", { ...make, item: "p1", at: ago(60) }),
-    E("tool.start", { ...make, item: "p2", at: ago(60) }), ended("p2", ago(50)), listed("p1", ago(16)), ended("p1", ago(15)));
+  const stepped = at => E("usage", { turn: "w", last: { total: 10 }, at });
+  step("a listed command is still what it is on after one started together with it ended", "Running 2m", E("tool.start", { ...make, item: "p1", at: ago(120) }),
+    E("tool.start", { ...make, item: "p2", at: ago(120) }), stepped(ago(119)), ended("p2", ago(50)), listed("p1", ago(16)));
+  step("and the agent thinks from the end of the last one on", "Thinking 15s", ended("p1", ago(15)));
   step("a retry shows that the agent does not wait for a listed command", "Trying again 16s", E("tool.start", { ...make, item: "c1", at: ago(17) }), listed("c1", ago(17)),
     E("notice", { level: "warning", text: "Reconnecting... 1/5", at: ago(16) }), ended("c1", ago(15)));
   step("a command in the background is not what it is on once it goes on", "Thinking 15s", E("tool.start", { ...make, item: "b1", at: ago(16) }), listed("b1", ago(16)),
-    said("w", "r2", "It builds.", ago(15)));
+    stepped(ago(16)), said("w", "r2", "It builds.", ago(15)));
   step("nor is what that command prints", "Thinking 15s", E("tool.output", { turn: "w", item: "b1", text: "a\n", at: ago(14) }));
   step("which does not end a retry either", "Trying again 14s", E("notice", { level: "warning", text: "Reconnecting... 1/5", at: ago(14) }),
     E("tool.output", { turn: "w", item: "b1", text: "b\n", at: ago(13) }));
