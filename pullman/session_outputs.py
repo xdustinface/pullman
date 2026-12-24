@@ -73,11 +73,14 @@ def artifact_folder(kind: str, pr: str) -> Path | None:
 def instructions(path: Path) -> str:
     """Tells a session to save its deliverables in its folder `path`."""
     return (
-        f"Save finished deliverables for the user in this session's folder: {path}\n"
-        "Include final builds, installers, reports and other requested files. "
-        "Copy them there if the original must stay elsewhere. Group releases by version "
-        "and platform and preserve previous builds. Skip intermediate files, caches and "
-        "secrets. Link the saved files in your reply."
+        f"Save deliverables for the user in this session's folder: {path}\n"
+        "Include builds, installers, reports, design variations and other requested files. "
+        "Save each one as soon as it is worth looking at, even while you or your helpers still "
+        "work on the rest, and update it as it improves. "
+        "Copy files there if the originals must stay elsewhere. Group releases by version "
+        "and platform and preserve previous builds. Pullman previews a web page without its "
+        "scripts and other files, so save a screenshot beside a page that needs them. "
+        "Skip scratch files, caches and secrets. Link the saved files in your reply."
     )
 
 
