@@ -810,7 +810,10 @@ wait "$asked" && contains "stopped the board named rocket-app (pid $HOLDER)" <"$
 
 section "a bare pullman still serves, and stop ends it"
 
-(cd "$LOCAL" && exec python3 "$BOARD" --no-open --port 0 >"$T/serve.log" 2>&1) &
+# It starts in a session of another board of this repo, whose config is gone.
+mkdir -p "$T/outer-state"
+printf '{"root": "%s", "config": "%s"}' "$(cd "$LOCAL" && pwd -P)" "$T/no-such-config.toml" >"$T/outer-state/board.lock"
+(cd "$LOCAL" && PULLMAN_BOARD=outer PULLMAN_STATE_DIR="$T/outer-state" exec python3 "$BOARD" --no-open --port 0 >"$T/serve.log" 2>&1) &
 SERVER=$!
 disown "$SERVER"
 on_exit "kill $SERVER 2>/dev/null"
@@ -847,7 +850,7 @@ done
 out="$(cd "$LOCAL" && pullman restart --from "$T/run-good" 2>&1)"
 [ $? = 0 ] && [ "$(lock_field home)" = "$(cd "$T/run-good" && pwd -P)" ] && [ "$(lock_field pid)" = "$SERVER" ] &&
     [ "$(lock_field url)" = "$url" ] && [ "$(lock_field started_at)" != "$started" ] &&
-    pass "the board runs the worktree's code, with the same pid and URL" || fail "restart --from: $out"
+    pass "the board runs the worktree's code, with the same pid and URL, whatever board's session it started in" || fail "restart --from: $out"
 [ "$(lock_field launch_home)" = "$(cd "$BOARD" && pwd -P)" ] &&
     pass "and its lock still names the code it was launched with" || fail "launch_home: $(lock_field launch_home)"
 LAUNCH_CODE="$(cd "$LOCAL" && pullman context --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["state_dir"])')/launch-code"
@@ -938,10 +941,11 @@ print(restart.launch_prefix()[1:], restart.board_args(9000), restart.config_args
 os.environ[restart.LAUNCH_ENV] = '["/bin/py", "/clone"]'
 os.environ[restart.LAUNCH_HOME_ENV] = "/clone"
 os.environ[restart.KEPT_TOKEN_ENV] = "kept"
-os.environ["PULLMAN_SESSION"] = "outer-pr-7"
+outer = {"PULLMAN_SESSION": "outer-pr-7", "PULLMAN_BOARD": "outer", "PULLMAN_STATE_DIR": "/outer"}
+os.environ.update(outer)
 restart.adopt()
 print(restart.launch_prefix(), restart.launcher(None) == restart.launch_prefix(), restart.launch_home(), restart.kept_token(),
-      restart.LAUNCH_ENV in os.environ or restart.LAUNCH_HOME_ENV in os.environ or restart.KEPT_TOKEN_ENV in os.environ or "PULLMAN_SESSION" in os.environ)
+      restart.LAUNCH_ENV in os.environ or restart.LAUNCH_HOME_ENV in os.environ or restart.KEPT_TOKEN_ENV in os.environ or any(k in os.environ for k in outer))
 homes = []
 for ran in (str(clone), f"{clone}/bin/pullman", "/nowhere/bin/pullman"):
     os.environ[restart.LAUNCH_ENV] = json.dumps(["/bin/py", ran])
@@ -957,7 +961,7 @@ line() { sed -n "$1p" <<<"$out"; }
     pass "the launch command keeps the interpreter's flags, the board's arguments its port, and the test run its config" ||
     fail "launch_prefix: $out"
 [ "$(line 3)" = "['/bin/py', '/clone'] True /clone kept False" ] &&
-    pass "a restarted board keeps its launch command, launch folder and token, and hands neither, nor the PULLMAN_SESSION it started in, to its children" ||
+    pass "a restarted board keeps its launch command, launch folder and token, and hands neither, nor the session, board and state directory it started in, to its children" ||
     fail "launch: $out"
 [[ "$(line 4)" = "True "* ]] &&
     pass "a launch command handed on without its folder names the folder it runs, or else the running one" ||
