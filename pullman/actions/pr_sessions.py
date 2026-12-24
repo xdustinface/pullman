@@ -349,11 +349,13 @@ def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
     base = (mine or {}).get("base")
     if not base:
         return None
+    # A fork's branch can share the base's name, but it is not the base.
     return next(
         (
             p
             for p in pulls
             if p.get("branch") == base
+            and not p.get("fork")
             and str(p.get("number")) != pr
             and str(p.get("state") or "OPEN") == "OPEN"
         ),

@@ -815,6 +815,9 @@ print('stacked-review', act_in(stack, 'review'))
 fork = [{'number': 9, 'branch': 'feat/top', 'base': 'dev', 'fork': True}]
 print('fork-converge', act_in(fork, 'converge'))
 print('fork-review', act_in(fork, 'review'))
+into_main = {'number': 9, 'branch': 'feat/top', 'base': 'main'}
+print('fork-main', act_in([into_main, {'number': 8, 'branch': 'main', 'base': 'main', 'fork': True}], 'converge'))
+print('own-main', act_in([into_main, {'number': 8, 'branch': 'main', 'base': 'prod'}], 'converge'))
 print('retargeted', act_in([{'number': 9, 'branch': 'feat/top', 'base': 'dev'}, stack[1]], 'converge'))
 print('below-merged', act_in([stack[0], dict(stack[1], state='MERGED')], 'converge'))
 # With no worktree, a session opens in the main checkout, never the board's own tree.
@@ -867,6 +870,10 @@ echo "$out" | contains "^fork-converge refused:#9 comes from a fork" \
 	&& pass "a pull request from a fork is not converged" || fail "fork converge: $out"
 echo "$out" | contains "^fork-review ok:" \
 	&& pass "but its review still opens" || fail "fork review: $out"
+echo "$out" | contains "^fork-main ok:rocket-pr-9-converge" \
+	&& pass "a fork's branch named like the base makes no stack" || fail "fork main: $out"
+echo "$out" | contains "^own-main refused:#9 is stacked on #8 (main)" \
+	&& pass "while this repository's own branch of that name does" || fail "own main: $out"
 echo "$out" | contains "^retargeted ok:rocket-pr-9-converge" \
 	&& pass "once it targets the trunk it converges as usual" || fail "retargeted: $out"
 echo "$out" | contains "^below-merged ok:rocket-pr-9-converge" \
