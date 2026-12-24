@@ -2093,6 +2093,13 @@ function togglePastSessions() {
   else renderPRView();
 }
 
+/* The title, which the header cuts short, so its hint holds all of it. */
+function setPRTitle(text) {
+  const n = el("pv-title");
+  n.textContent = text;
+  n.title = text;
+}
+
 /* The words after the title, which the header cuts short, so its hint holds all of them. */
 function setPRState(text) {
   const n = el("pv-state");
@@ -2138,7 +2145,7 @@ function renderWorkView(work, item, coord, lead) {
     el("pv-fresh").title = AGENT_SESSIONS[work] ? "Start an empty conversation here."
       : "Start an empty conversation here. /resume in it brings back the last one.";
     issueWrite(el("pv-pill"), "");
-    el("pv-title").textContent = "Coordinator";
+    setPRTitle("Coordinator");
     const sup = (STATE && STATE.coordinator && STATE.coordinator.supervisor) || {};
     const alone = Object.values(sup.left_alone || {}).reduce((sum, n) => sum + n, 0);
     setPRState(`Steers ${sup.in_scope == null ? "your" : sup.in_scope} pull request${sup.in_scope === 1 ? "" : "s"} towards merge${alone ? `, ${alone} left alone` : ""}.`);
@@ -2148,13 +2155,12 @@ function renderWorkView(work, item, coord, lead) {
   }
   if (lead) {
     issueWrite(el("pv-pill"), "");
-    el("pv-title").textContent = `${trunkRedName()}-red lead`;
+    setPRTitle(`${trunkRedName()}-red lead`);
     setPRState(`The board's own session. It fixes every open claim on ${trunkRedName()} and merges its own fix.`);
     return;
   }
   const title = item ? cardName(item) : work, status = item ? workState(item) : { tone: "idle", word: "Checking…" };
-  el("pv-title").textContent = title;
-  el("pv-title").title = title;
+  setPRTitle(title);
   setPRState("");
   issueWrite(el("pv-pill"), `<span class="pvwork s-${status.tone}"${status.why ? ` title="${esc(status.why)}"` : ""}><i></i>${status.word}</span>`);
   labelBacklogToggle();
@@ -2228,8 +2234,7 @@ function renderPRView() {
     wireBacklog();
   }
   issueWrite(el("pv-pill"), pr ? refChip(pullState(pr)) : "");
-  el("pv-title").textContent = pr ? pr.title : "";
-  el("pv-title").title = pr ? pr.title : "";
+  setPRTitle(pr ? pr.title : "");
   setPRState(detail?.error || unread);
   if (el("pv-diff")) el("pv-diff").innerHTML = pr && !finishedPull(pr) ? diffStat(pr) + diffBlocks(pr) : "";
   // Only the labels and stack, since a full redraw would take the caret out of a comment being typed.
