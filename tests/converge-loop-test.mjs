@@ -1927,7 +1927,7 @@ for (const [verdict, waited, judged] of ['fix', 'reject'].flatMap((v) => [[v, PA
   })
   const q = result.needsInput[0] || {}
   check('judged ' + verdict + (judged.lastId ? ' after a comment the wait missed' : '') + ', it reaches no fixer and gets no reply', result.stop === 'needs-input' && labels.join() === 'bot:wait:1,bot:judge:1', result.stop + ' ' + labels.join())
-  check('and the question names who spoke', q.finding === 'manki-review thread T1' && q.question.startsWith('passerby asks: drop the lock'), JSON.stringify(q))
+  check('and the question keeps the request apart from who spoke', q.finding === 'manki-review thread T1' && q.question.startsWith("manki-review's thread asks: drop the lock. passerby also commented there."), JSON.stringify(q))
 }
 
 console.log('\n75. An answered maintainer question goes to the fixer, and its review left open is owed a reply, not a repeat')
@@ -2089,15 +2089,15 @@ console.log('\n79b. A new case raised in a thread already fixed is fixed too, an
   const skipped = await thrice([item('thread:T1', 'pop-out then tab', true)], { state: 'approved', head: 'a2', draft: false, items: [{ ...THREAD_BOT, lastId: 'C2' }] }, [], {}, {}, skips)
   check('a new case the fixer skipped is not new again', skipped.result.stop === 'not-converging' && skipped.labels.includes('fix:review:2') && !skipped.labels.includes('fix:review:3'), skipped.result.stop + ' ' + skipped.labels.join())
   const strangers = [
-    [{ lastSource: 'other', lastAuthor: 'passerby' }, 'passerby asks'],
-    [{ lastSource: 'maintainer', lastAuthor: 'zoco' }, 'zoco, a maintainer, asks'],
-    [{ lastSource: undefined, lastAuthor: undefined }, 'someone asks'],
+    [{ lastSource: 'other', lastAuthor: 'passerby' }, 'passerby'],
+    [{ lastSource: 'maintainer', lastAuthor: 'zoco' }, 'zoco, a maintainer,'],
+    [{ lastSource: undefined, lastAuthor: undefined }, 'Someone'],
   ]
-  for (const [[again, asks], newCase] of strangers.flatMap((s) => [[s, true], [s, false]])) {
+  for (const [[again, who], newCase] of strangers.flatMap((s) => [[s, true], [s, false]])) {
     const { result, labels } = await thrice([item('thread:T1', 'pop-out then tab', newCase)], done, [], again)
     const q = result.needsInput[0] || {}
-    check((newCase ? 'a new case' : 'the same complaint') + ' is asked about when ' + asks, result.stop === 'needs-input' && !labels.includes('fix:review:2'), result.stop + ' ' + labels.join())
-    check('as a case of its own, naming who raised it', q.finding === 'manki-review thread case 2 T1' && q.question.startsWith(asks + ': pop-out then tab'), JSON.stringify(q))
+    check((newCase ? 'a new case' : 'the same complaint') + ' is asked about when the last word is from ' + who, result.stop === 'needs-input' && !labels.includes('fix:review:2'), result.stop + ' ' + labels.join())
+    check('as a case of its own, naming who else spoke', q.finding === 'manki-review thread case 2 T1' && q.question.startsWith("manki-review's thread asks: pop-out then tab. " + who + ' also commented there.'), JSON.stringify(q))
   }
   const same = await thrice(
     [

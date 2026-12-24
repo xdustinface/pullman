@@ -604,7 +604,7 @@ class Converge:
             source, author = origin.get("source"), origin.get("author")
             # Runs recorded before `lastSource` existed name only who started the thread.
             stranger = origin.get("lastSource") in ("maintainer", "other")
-            if "lastSource" in origin and (new or stranger):
+            if "lastSource" in origin and new:
                 source, author = origin["lastSource"], origin.get("lastAuthor")
             case = self._cases.get(key, 1)
             if self._handed.get((key, case)):

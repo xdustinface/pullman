@@ -249,7 +249,7 @@ e = twice({"verdict": "fix"}, {"verdict": "fix", "newCase": True}, last=other)
 same("a new case from anyone else is asked", (states(e), e["findings"][1]["by"]), ({"First": "fixed", "Second": "ask"}, ["passerby"]))
 same("and so is anything else they say, new case or not", states(twice({"verdict": "fix"}, {"verdict": "reject"}, last=other)), {"First": "fixed", "Second": "ask"})
 e = judged({"verdict": "fix"}, last=other)
-same("in a thread not fixed before too", (states(e), e["findings"][0]["by"]), ({"First": "ask"}, ["passerby"]))
+same("in a thread not fixed before too", (states(e), e["findings"][0]["by"]), ({"First": "ask"}, ["the review bot"]))
 late = {"verdict": "fix", "lastSource": "other", "lastAuthor": "passerby", "lastId": "C2"}
 same("a comment only the judge read counts", states(judged(late, comments=["C1"])), {"First": "ask"})
 same("is decided as a case of its own", states(twice({"verdict": "fix"}, ask, "bot thread case 2 1")), {"First": "fixed", "Second": "fixing"})

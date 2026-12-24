@@ -1853,14 +1853,18 @@ const saidByBot = (it) => it.lastSource === 'bot' || it.lastSource === 'also'
 // The question an `ask` item puts to the user. The judge's own question when it wrote one, and a
 // plain fix, answer or leave choice otherwise, as for a maintainer's item it was told to assess.
 const botQuestion = (it, j, title, isNew) => {
-  // A new case, or a word from anyone but a review bot, can come from someone else than the thread's author.
-  const [who, source] = isNew || !saidByBot(it) ? [it.lastAuthor || 'someone', it.lastSource] : [it.author, it.source]
+  const named = (who, source) => who + (source === 'maintainer' ? ', a maintainer,' : '')
+  // Another commenter may disagree with the thread's request, so the question never names them as the asker.
+  const joined = !saidByBot(it) && it.lastAuthor !== it.author
+  const asker = joined ? it.author + "'s thread" : isNew ? named(it.lastAuthor, it.lastSource) : named(it.author, it.source)
   return {
     title: j.summary,
     finding: title,
     question:
       j.question ||
-      who + (source === 'maintainer' ? ', a maintainer,' : '') + ' asks: ' + j.summary + '. What should this branch do?',
+      asker + ' asks: ' + j.summary + '. ' +
+        (joined ? named(it.lastAuthor || 'Someone', it.lastSource) + ' also commented there. ' : '') +
+        'What should this branch do?',
     why: j.rationale,
     recommended: j.recommended || '',
     options: nonEmpty(j.options) || [
