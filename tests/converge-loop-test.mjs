@@ -1073,8 +1073,8 @@ console.log('\n31. A gate that could not run is re-gated, never handed to a fixe
 
 console.log('\n32. A gate that could not run twice stops, and does not read as a code failure')
 {
-  const { result, labels } = await run({
-    args: BASE_ARGS,
+  const blocked = (args) => run({
+    args,
     answer: (label) => {
       if (label === 'triage') return { trivial: false, subtle: true, why: 'w', nature: 'n' }
       if (label.startsWith('scan:')) return { findings: [] }
@@ -1084,11 +1084,16 @@ console.log('\n32. A gate that could not run twice stops, and does not read as a
       return undefined
     },
   })
+  const { result, labels } = await blocked(BASE_ARGS)
   check('stopped as blocked, not as a failure', result.stop === 'gate-blocked', 'stop=' + result.stop)
   check('still no fixer', !labels.some((l) => l.startsWith('fix:')), labels.join(','))
   check('the summary does not say FAILED', /COULD NOT RUN HERE/.test(result.summaryBlock), result.summaryBlock)
   check('and does not claim merge-ready', !/merge-ready/.test(result.summaryBlock), result.summaryBlock)
   check('named the blocker', /local\.properties/.test((result.pending || []).join()), String(result.pending))
+
+  const unapplied = await blocked({ ...BASE_ARGS, decisions: { [ESCALATED]: 'Treat it as an error' } })
+  check('an answer that reached no fixer outranks the blocked gate', unapplied.result.stop === 'decision-unapplied', 'stop=' + unapplied.result.stop)
+  check('and both are outstanding, the answer first', /Treat it as an error/.test(unapplied.result.pending[0]) && /local\.properties/.test(unapplied.result.pending[1]), String(unapplied.result.pending))
 }
 
 console.log('\n33. A real gate failure still goes to a fixer')

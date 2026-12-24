@@ -184,12 +184,12 @@ def left_alone(
 
 
 def _reviewed(run: dict) -> bool:
-    """Whether a converge found the current commit READY and left no answer unapplied.
+    """Whether a converge found the current commit READY and left no question or answer open.
 
-    Any commit since is unreviewed. A `decision-unapplied` stop keeps its READY verdict,
-    but the operator's answer never reached the branch.
+    Any commit since is unreviewed. A record written by an older `pullman stamp` can hold a
+    READY beside a `decision-unapplied` or `needs-input` stop.
     """
-    if run.get("moved") or run.get("stop") == "decision-unapplied":
+    if run.get("moved") or run.get("stop") in ("decision-unapplied", "needs-input"):
         return False
     return str(run.get("verdict") or "").upper() == "READY"
 

@@ -110,6 +110,7 @@ for stop in ("ready", "gate-blocked"):
     past, dirty = (line(pr_run={"stop": stop, "verdict": "READY", "stale": True, "moved": moved}, bucket="green") for moved in (True, False))
     print("past", stop, past, "|", dirty)
 print("unapplied", line(pr_run={"stop": "decision-unapplied", "verdict": "READY"}, bucket="green"))
+print("asks-ready", line(pr_run={"stop": "needs-input", "verdict": "READY", "questions": ["Widen it?"]}, bucket="green"))
 def held(why, **kw):
     return line(pr_run={"verdict": "READY"}, bucket="green", hold=why, **kw)
 held_line = held("too far behind the trunk")
@@ -173,6 +174,7 @@ for stop in ready gate-blocked; do
 	expect "past $stop #1 @abcdef123 not converged yet | #1 @abcdef123 merge-ready" "a commit past a $stop run needs a new converge, uncommitted edits do not"
 done
 expect "unapplied #1 @abcdef123 converge stopped decision-unapplied" "nor is a READY merge-ready while an answer was never applied"
+expect "asks-ready #1 @abcdef123 converge asks: Widen it?" "or while a question is open"
 expect "unpushed #1 @abcdef123 converge READY with unpushed commits: have its session push them" "but never with commits only on the disk"
 expect "fresh #1 @abcdef123 not converged yet" "a pull request with no run asks for one"
 expect "behind True" "falling further behind dev changes nothing, so a merge to dev wakes nobody"

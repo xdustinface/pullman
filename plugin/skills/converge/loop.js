@@ -3003,9 +3003,11 @@ const unapplied = [
     (t) => !isScopeDecision(t) && !delivered.has(t) && !reRaised.includes(t)
   ),
 ]
-if (unapplied.length && (stop === 'ready' || stop === 'decision-unapplied')) {
+if (unapplied.length && ['ready', 'gate-blocked', 'decision-unapplied'].includes(stop)) {
+  // The gate's obstacle still has to be cleared once the answers are applied.
+  const obstacle = stop === 'gate-blocked' ? pending : []
   stop = 'decision-unapplied'
-  pending = unapplied.map((t) => t + ' => ' + decisions[t])
+  pending = [...unapplied.map((t) => t + ' => ' + decisions[t]), ...obstacle]
   history.push('cycle ' + cycle + ': ' + unapplied.length + ' answered decision(s) never reached a fixer')
 }
 if (botOwed.length) {
