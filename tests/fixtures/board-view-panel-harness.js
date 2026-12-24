@@ -202,10 +202,17 @@ check("its state opens the panel", !RELATED_FOLDED && facts().includes("<dl"), R
 
 // --- the sessions --------------------------------------------------------------
 const click = (sel, dataset = {}) => {
-  const target = { closest: s => (s === sel ? { dataset } : null) };
+  const button = { dataset, getBoundingClientRect: () => ({ bottom: 0, left: 0, right: 0 }) };
+  const target = { closest: s => (s === sel ? button : null) };
   for (const fn of document.listeners.click) fn({ target, preventDefault() {}, stopPropagation() {} });
 };
 globalThis.Element = class {};
+click("[data-issue-menu]", { issueMenu: "setlabel", issueOne: "12" });
+const labelsShown = !el("issue-menu").hidden;
+click("[data-view-menu]", { viewMenu: "issue" });
+check("the menu behind a split button closes an open issue menu", labelsShown && el("issue-menu").hidden && !el("view-menu").hidden,
+  [labelsShown, el("issue-menu").hidden, el("view-menu").hidden]);
+closeViewMenu();
 const row = name => words((new RegExp(`<dt>${name}</dt>(<dd>[^]*?</dd>)`).exec(facts()) || ["", ""])[1]);
 show(409, { attention: now() - 720, own_sessions: { attention: now() - 720 } });
 check("one session says how long it is idle and parks", row("Session") === "Idle for 12m Park", row("Session"));

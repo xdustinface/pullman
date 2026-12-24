@@ -251,7 +251,7 @@ document.addEventListener("click", ev => {
   }
   if (textClick(ev)) return;
   const viewMenu = ev.target.closest("[data-view-menu]");
-  if (viewMenu) { openViewMenu(viewMenu); return; }
+  if (viewMenu) { closeIssueMenu(); closeWorkMenu(); openViewMenu(viewMenu); return; }
   closeViewMenu();
   const runOn = ev.target.closest("[data-run-on]");
   if (runOn) { pickRun(runOn.dataset.runOn); return; }
