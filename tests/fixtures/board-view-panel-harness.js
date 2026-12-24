@@ -170,6 +170,10 @@ for (const [agent, name] of [["claude", "Claude"], ["codex", "Codex"], ["antigra
   drawFacts();
   check(`and once that turn of ${name} edits a file`, words(card()).startsWith("Converge stopped, check the worktree")
     && card().includes("pv-act-converge"), words(card()));
+  WFLOW["409"].converge.moved = true;
+  drawFacts();
+  check(`a commit in that turn of ${name} asks for another run`, words(card()).startsWith("Changed since Converge")
+    && card().includes("pv-act-converge"), words(card()));
 }
 mountRun("antigravity");
 WFLOW["409"] = {};
