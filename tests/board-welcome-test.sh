@@ -588,6 +588,11 @@ repos '{"op":"add","repo":"acme/depot","path":"~/GIT/depot"}' >/dev/null
 repos '{"op":"add","repo":"acme/depot","path":"~/spare/depot"}' >/dev/null
 [ "$(added acme/depot)" = "failed  False the board depot already serves ~/GIT/depot" ] &&
     pass "also when the board is stopped and its config keeps the state elsewhere" || fail "$(added acme/depot)"
+make_checkout "$HOME/GIT/annex" "https://github.com/acme/annex.git"
+printf 'name = "armed"\n[github]\nrepo = "acme/annex"\n[state]\ndir = "~/annex-state"\n' >"$HOME/GIT/annex/.pullman.toml"
+repos '{"op":"add","repo":"acme/annex","path":"~/GIT/annex"}' >/dev/null
+[ "$(added acme/annex)" = "failed  False the board armed already serves ~/GIT/armed" ] &&
+    pass "and when a repo takes a stopped board's name but keeps its state elsewhere" || fail "$(added acme/annex)"
 mkdir -p "$HOME/moved" && mv "$HOME/GIT/handbook" "$HOME/moved/handbook"
 repos '{"op":"add","repo":"acme/handbook","path":"~/moved/handbook"}' >/dev/null
 [ "$(added acme/handbook)" = "ready handbook False" ] && pass "but one that was moved keeps its board" || fail "$(added acme/handbook)"

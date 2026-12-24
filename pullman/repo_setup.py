@@ -277,7 +277,7 @@ class RepoSetup:
         """Writes the personal config of the checkout at `path`, unless it has one.
 
         Returns the board's name. Raises `RuntimeError` when a config there is for another repo,
-        or when its board has another checkout, since the two would share one state.
+        or when its board has another checkout, since the two would share their sessions.
         """
         held = commands.config_read(path)
         if held is not None:
@@ -288,10 +288,12 @@ class RepoSetup:
                 raise RuntimeError(
                     f"{shown(held)} already sets up another repo named like this one"
                 )
-            root = state.last_root(cfg.state_dir)
-            # A checkout that was moved keeps its board.
-            if root and os.path.isdir(root) and not _same_folder(root, path):
-                raise RuntimeError(f"the board {cfg.name} already serves {shown(root)}")
+            # Sessions go by the board's name alone, wherever its state is kept.
+            for folder in (cfg.state_dir, state.default_dir(cfg.name)):
+                root = state.last_root(folder)
+                # A checkout that was moved keeps its board.
+                if root and os.path.isdir(root) and not _same_folder(root, path):
+                    raise RuntimeError(f"the board {cfg.name} already serves {shown(root)}")
             return cfg.name
         target = Path(os.path.expanduser(config.USER_CONFIG_DIR)) / f"{path.name}.toml"
         taken = {one.name for one in self._setups.values() if one.name}
