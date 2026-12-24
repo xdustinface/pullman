@@ -76,7 +76,7 @@ JS
     console.log(`FAIL ${name}: got ${got}, want ${want}`);
   };
   FRONT_VIEWS.forEach(([, id]) => { el(id).hidden = true; });
-  const tabs = ["work", "queue", "ask", "runner", "coord"].map(name => {
+  const tabs = ["work", "queue", "review", "pulls", "issues", "ask", "runner", "coord"].map(name => {
     const b = el("tab-" + name);
     b.dataset.boardTab = name;
     return b;
@@ -85,15 +85,15 @@ JS
   document.querySelectorAll = s => s === "[data-board-tab]" ? tabs : query(s);
   const selected = () => tabs.filter(b => b.getAttribute("aria-selected") === "true").map(b => b.dataset.boardTab).join();
   const mounted = [], posted = [];
-  let asking = null, refused = false;
+  let asking = null, refused = false, answer;
   STATE = { project: { repo: "acme/rocket", sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" } },
-    features: { github: true }, pulls: [{ number: 1 }, { number: 2 }, { number: 3 }],
+    features: { github: true, to_review: true }, pulls: [{ number: 1 }, { number: 2 }, { number: 3 }],
     todos: [{ id: "w", session: "rocket-work-w", running: true }] };
   // The real one draws a newly opened view on its first tab.
   renderPRView = () => { if (PRVIEW_BUILT !== PRVIEW) { PRVIEW_BUILT = PRVIEW; PR_TAB = "session"; } };
   renderConversation = () => {}; renderPRFiles = () => {}; refreshPRFiles = () => {};
   renderRunner = () => {}; renderSettings = () => {}; renderIssues = () => {}; renderReviewTab = () => {}; renderWork = () => {};
-  drawIssue = () => {}; readIssue = () => {}; loadIssues = () => {}; fetchDevices = () => {}; render = () => {}; renderCompose = () => {};
+  showPulls = () => {}; drawIssue = () => {}; readIssue = () => {}; loadIssues = () => {}; fetchDevices = () => {}; render = () => {}; renderCompose = () => {};
   renderModels = () => {}; isIssue = () => true; appRuns = () => [{ platform: "mac" }, { platform: "ios" }]; poll = async () => {};
   mountTerminal = name => mounted.push(name);
   mountAskTab = name => mounted.push(name);
@@ -109,6 +109,11 @@ JS
   const at = hash => `${hash} #${hash}`;
   const close = () => { closeInnermostView(); return now(); };
   const mention = number => openMention({ target: { closest: () => ({ dataset: { mention: String(number) }, hash: "" }) }, preventDefault() {} });
+  const onClick = document.listeners.click.find(fn => String(fn).includes("[data-deck]"));
+  const press = tab => {
+    onClick({ target: { closest: s => s === "[data-deck]" ? { dataset: { deck: tab } } : null } });
+    return `${selected()}: ${now()}`;
+  };
   const reload = () => {
     FRONT_VIEWS.forEach(([, id]) => { el(id).hidden = true; });
     PRVIEW = null; ISSUE_OPEN = null;
@@ -178,6 +183,37 @@ JS
   history.state = null; location.hash = "#pr=3"; reload();
   check("a link opened on its own has none", close(), " #worktab");
 
+  // Each tab of the main panel comes back with what was open on it.
+  openPRView(1); showPRTab("files"); mention(50);
+  check("a tab with nothing open yet shows its list", press("queue"), "queue:  ");
+  openPRView(3); press("review"); openPRView(3); press("pulls"); openWorkSession("rocket-work-w"); press("issues"); openIssue(51);
+  check("each tab keeps its own view", ["work", "queue", "review", "pulls", "issues"].map(press).join(), [`work: ${at("issue=50")}`,
+    `queue: ${at("pr=3")}`, `review: ${at("pr=3")}`, `pulls: ${at("work=rocket-work-w")}`, `issues: ${at("issue=51")}`].join());
+  reload();
+  check("also over a reload", press("pulls"), `pulls: ${at("work=rocket-work-w")}`);
+  press("work");
+  check("and the way back under it", [close(), close()].join(), [at("pr=1/files"), " #worktab"].join());
+  check("a view closed on its tab stays closed", [press("issues"), close(), press("work"), press("issues")].join(),
+    [`issues: ${at("issue=51")}`, " #issues", "work:  #worktab", "issues:  #issues"].join());
+  press("review"); close();
+  check("and stays open on another tab", press("queue"), `queue: ${at("pr=3")}`);
+  check("the selected tab goes to its list, and stays there", [press("queue"), press("work"), press("queue")].join(),
+    ["queue:  ", "work:  #worktab", "queue:  "].join());
+  openPRView(1); openRunner();
+  check("the tab under a board tool shows what the tool was opened over", press("queue"), `queue: ${at("pr=1")}`);
+  openRunner(); press("work");
+  check("and keeps it from another tab, without the tool", press("queue"), `queue: ${at("pr=1")}`);
+  await openAsk(false); openPRView(2); asking = new Promise(r => { answer = r; }); close();
+  check("a chat session still on its way back is a tool too", press("queue"), `queue: ${at("pr=1")}`);
+  answer(); await settle();
+  check("and its late answer leaves the pull request in front", now(), at("pr=1"));
+  openPRView(4); press("work"); dismissPR(4);
+  check("a pull request removed from another tab is not shown again", press("queue"), `queue: ${at("pr=1")}`);
+  press("pulls"); STATE.todos[0].running = false;
+  check("nor is a session that ended meanwhile", [press("work"), press("pulls")].join(), ["work:  #worktab", "pulls:  #pulls"].join());
+  STATE.todos[0].running = true; asking = null;
+  press("queue"); press("queue"); press("work");
+
   openPRView(1); openPRView(2); dismissPR(2);
   check("removing the open pull request goes back", now(), at("pr=1"));
   openPRView(3); await parkPR(1);
@@ -201,7 +237,6 @@ JS
   close();
 
   openPRView(1); await openAsk(false); openPRView(2);
-  let answer;
   asking = new Promise(r => { answer = r; });
   posted.length = 0; close(); answer(); await settle(); await settle();
   check("the chat session comes back through the board", `${now()} ${posted.includes("/api/ask")}`, `${at("work=rocket-ask-0123456789ab")} true`);

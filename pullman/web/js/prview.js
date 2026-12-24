@@ -775,7 +775,7 @@ function setViewHash(hash, under = viewsUnder()) {
   selectBoardTab(hash === "todo" ? shownHash() : hash);
   const url = new URL(location.href);
   url.hash = hash || (REVIEW_ON ? "review" : PULLS_ON ? "pulls" : ISSUES_ON ? "issues" : WORK_ON ? "worktab" : "");
-  history.replaceState({ under: under.filter(h => viewId(h) !== viewId(hash)) }, "", url);
+  history.replaceState({ ...history.state, under: under.filter(h => viewId(h) !== viewId(hash)) }, "", url);
 }
 
 /* Sets the view-hash for a move the reader made, which drops an Ask or Coordinator answer
@@ -789,6 +789,16 @@ function navigate(hash, under) {
    is listed once. The page's state holds them, so they survive a reload. */
 function viewsUnder() {
   return (history.state || {}).under || [];
+}
+
+/* The view-hashes each tab of the main panel was left with, by tab, the one in front last. They
+   are in the page's state too. */
+function viewsKept() {
+  return (history.state || {}).kept || {};
+}
+
+function keepViews(kept) {
+  history.replaceState({ ...history.state, kept }, "", location.href);
 }
 
 /* The part of a view-hash that names the view, without a PR's tab, the runner's device
@@ -839,6 +849,11 @@ function leaveView(hash) {
   if (viewId(at) !== viewId(hash)) { setViewHash(at, under); return; }
   // Before the view under it opens, which can wait on an answer of its own.
   BOARD_OPEN++;
+  goBack(under);
+}
+
+/* Shows the last of the view-hashes `under` whose session still runs, with the others under it. */
+function goBack(under) {
   const shown = h => viewId(h) === viewId(shownHash());
   let back = under.pop();
   while (back && !shown(back) && sessionEnded(back)) back = under.pop();
@@ -856,6 +871,23 @@ function showBoard() {
   hideIssue();
   hidePRView();
   navigate("", []);
+}
+
+/* Answers a press of one of the main panel's tabs. A tab comes back with the views it was left
+   with. The selected tab closes its views and shows its list. */
+function pressDeck(tab) {
+  const from = deckShown();
+  // The chat session and the coordinator are named in the hash before they show.
+  const front = shownHash() || location.hash.slice(1);
+  // Board tools have tabs of their own.
+  const views = [...viewsUnder(), front].filter(h => !DECK_HASHES.includes(h) && !boardTool(h));
+  const kept = { ...viewsKept(), [from]: views };
+  const back = tab === from && !boardTool(front) ? [] : kept[tab] || [];
+  delete kept[tab];
+  showBoard();
+  showDeck(tab);
+  keepViews(kept);
+  goBack(back);
 }
 
 /* Whether a view-hash names a session the board does not know to be running. Attaching to
@@ -1035,12 +1067,17 @@ function renderVitals() {
 }
 
 function closePRView() {
-  closeView(prViewHash());
+  const hash = prViewHash();
+  hidePRView();
+  leaveView(hash);
 }
 
-/* Closes the pull request or task session `hash` names. One waiting under another view is
-   only forgotten, so going back does not reopen it. */
+/* Closes the pull request or task session `hash` names, since it was removed or its session
+   ended. One waiting under another view or on another tab is only forgotten, so going back
+   does not reopen it. */
 function closeView(hash) {
+  keepViews(Object.fromEntries(Object.entries(viewsKept())
+    .map(([tab, views]) => [tab, views.filter(h => viewId(h) !== viewId(hash))])));
   if (PRVIEW && viewId(prViewHash()) === viewId(hash)) hidePRView();
   leaveView(hash);
 }
