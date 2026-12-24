@@ -50,7 +50,7 @@ A provider that is absent, still loading or failing is reported as exactly that.
 
 The snapshot is one JSON document: the board's name and features, every panel's reading with its timestamp, the pull requests with their columns, the worktrees, the task cards and the sessions. `pullman --dump-state` prints it.
 
-The page polls `/api/state` every two seconds. The server sends an `ETag`, so an unchanged board answers `304 Not Modified` and costs almost nothing. Some parts, such as review verdicts and a pull request's detail, have routes of their own.
+The page polls `/api/state` every two seconds. The server sends an `ETag`, so an unchanged board answers `304 Not Modified` and costs almost nothing. Some parts, such as the conversations that can be brought back and a pull request's detail, have routes of their own.
 
 ## The page
 
@@ -67,7 +67,7 @@ Sessions are named after the board:
 | Session | Name |
 |---------|------|
 | A pull request's main session | `<name>-pr-<n>` |
-| A pull request's review, converge or custom button session | `<name>-pr-<n>-<kind>` |
+| A pull request's converge, merge or custom button session | `<name>-pr-<n>-<kind>` |
 | A task started from a prompt | `<name>-work-<id>` |
 | A Chat conversation | `<name>-ask-<12 hex digits>` |
 | Earlier shared Chat history | `<name>-ask` |
