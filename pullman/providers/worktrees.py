@@ -28,7 +28,7 @@ MEMO_LIMIT = 512
 # The verdicts that say what a gate found on a tree. Any other leaves that open.
 SETTLED = ("mutated", "failed", "verified")
 CLEAN_WORKERS = 8
-# How long a clean worktree is not read again while neither git nor a run writes to it.
+# How long a clean worktree is not read again, unless git, a run or a gate writes to it.
 CLEAN_SECONDS = 300
 # Bounds what a gate's own words can put on a card.
 REASON_MAX = 200
@@ -171,9 +171,9 @@ class WorktreeProvider:
     def cleanliness(self, paths: list[str], last: dict[str, dict] | None = None) -> dict[str, dict]:
         """Returns each worktree's cleanliness, one `git status` each, run in parallel.
 
-        `last` is the previous answer. A worktree it found clean is read again only once git
-        or a run record was written in it, or after `CLEAN_SECONDS`, which is when an edit
-        alone shows up.
+        `last` is the previous answer. A worktree it found clean is read again only once git,
+        a run record or a gate record was written in it, or after `CLEAN_SECONDS`, which is
+        when an edit alone shows up.
         """
         if not paths:
             return {}
@@ -186,7 +186,7 @@ class WorktreeProvider:
     def _clean_one(self, path: str, last: dict | None) -> dict:
         now = time.time()
         # Taken before the read, so a write during it counts as a later one.
-        written = _last_written(path)
+        written = _last_written(path, self.gate.dir)
         recent = last and last["clean"] and now - last["at"] < CLEAN_SECONDS
         if recent and written and last["written"] == written:
             return last
@@ -625,18 +625,19 @@ def _git_dir(path: Path) -> Path:
     return path / dot_git.read_text("utf-8").strip().removeprefix("gitdir:").strip()
 
 
-def _last_written(path: str) -> tuple[int, int, int] | None:
-    """Returns when the index, HEAD's log and the newest run record at `path` were last written.
+def _last_written(path: str, gate_dir: str) -> tuple[int, int, int] | None:
+    """Returns when the index, HEAD's log and the newest run or gate record were last written.
 
-    A run record holds the hash of the tree it was written on, so an older answer about
-    that tree would make the run look stale.
+    Both kinds of record hold the hash of the tree they were written on, so an older answer
+    about the worktree at `path` would make a new record look stale.
     """
     try:
         git_dir = _git_dir(Path(path))
+        records = [*_run_records(path), *(Path(path) / gate_dir).glob("*.json")]
         return (
             (git_dir / "index").stat().st_mtime_ns,
             (git_dir / "logs/HEAD").stat().st_mtime_ns,
-            max((record.stat().st_mtime_ns for record in _run_records(path)), default=0),
+            max((record.stat().st_mtime_ns for record in records), default=0),
         )
     except (OSError, ValueError):
         return None
