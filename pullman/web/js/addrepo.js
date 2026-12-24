@@ -21,37 +21,48 @@ let ADD_TIMER = 0;
 let PLACE_TIMER = 0;
 // The repos seen on their way in, in lower case, so the page says so once they are there.
 const ADDING_SEEN = new Set();
+// The repos whose question was shown, in lower case, so the page asks once.
+const ADDING_ASKED = new Set();
 
 /* ---- the repos on their way in ---- */
 
-const underWay = one => one.step === "cloning" || one.step === "starting";
+const underWay = one => ["cloning", "asking", "starting"].includes(one.step);
 
 /* Every repo being added or added lately, once each, by the board of any repo this page reads.
+   `by` names that board, or is "" for the one on screen.
    A board lists an old failure until it restarts, so a try under way or one that worked counts first. */
 function repoAdds() {
   const rank = one => (underWay(one) ? 0 : one.step === "ready" ? 1 : 2), adds = new Map();
-  for (const one of [STATE, ...[...REPO_READS.values()].map(read => read.state)].flatMap(state => (state && state.adding) || [])) {
-    const key = one.repo.toLowerCase(), held = adds.get(key);
-    if (!held || rank(one) < rank(held)) adds.set(key, one);
+  for (const [by, state] of [["", STATE], ...[...REPO_READS].map(([name, read]) => [name, read.state])]) {
+    for (const one of (state && state.adding) || []) {
+      const key = one.repo.toLowerCase(), held = adds.get(key);
+      if (!held || rank(one) < rank(held)) adds.set(key, { ...one, by });
+    }
   }
   return [...adds.values()];
 }
 
-const addingWord = one => (one.step === "starting" ? "starting…" : one.new ? "checking out…" : "setting up…");
-const beingAdded = name => repoAdds().some(one => one.name === name && underWay(one));
+const addingWord = one => (one.step === "asking" ? "waits for you" : one.step === "starting" ? "starting…" : one.new ? "checking out…" : "setting up…");
+const beingAdded = name => repoAdds().some(one => one.name === name && one.step === "starting");
 const boardOfRepo = repo => HOST_BOARDS.find(b => sameName(repoSlug(b), repo));
 
-/* A tab for each repo on its way in, until its board has one of its own. */
+/* A tab for each repo on its way in, until its board has one of its own. One that waits for an
+   answer opens its question. */
 function addingTabs() {
-  return repoAdds().filter(one => underWay(one) && !boardOfRepo(one.repo))
-    .map(one => `<span class="seg adding" role="tab" aria-selected="false" aria-busy="true"><span class="id">${repoIdent({ name: one.repo, repo: one.repo })}</span>`
+  return repoAdds().filter(one => one.step === "asking" || (underWay(one) && !boardOfRepo(one.repo)))
+    .map(one => `<span class="seg adding" role="tab" aria-selected="false" ${one.step === "asking" ? `tabindex="0" data-add-ask="${esc(one.repo)}"` : `aria-busy="true"`}><span class="id">${repoIdent({ name: one.repo, repo: one.repo })}</span>`
       + `<span class="sw">${addingWord(one)}</span></span>`).join("");
 }
 
-/* Says once that a repo is there, or why it is not. */
+/* Says once that a repo is there, why it is not, or that it waits for an answer. */
 function noteAdding() {
   for (const one of repoAdds()) {
     const key = one.repo.toLowerCase();
+    if (one.step !== "asking") ADDING_ASKED.delete(key);
+    else if (!ADDING_ASKED.has(key)) {
+      ADDING_ASKED.add(key);
+      toast(`${one.repo} brings its own settings. Look at them before its board starts`, () => askAdding(one.repo), false, "Look");
+    }
     if (underWay(one)) { ADDING_SEEN.add(key); continue; }
     if (!ADDING_SEEN.delete(key)) continue;
     if (one.step === "failed") toast(`${one.repo} could not be added: ${one.error}`, () => openAddRepo(one.repo), true, "Try again");
@@ -59,10 +70,31 @@ function noteAdding() {
   }
 }
 
+/* Shows the commands a repo's own config names, and starts its board only once the user agrees. */
+async function askAdding(repo) {
+  const one = repoAdds().find(add => add.step === "asking" && sameName(add.repo, repo));
+  if (!one) return;
+  const file = `${one.path}/.pullman.toml`;
+  const op = await askChoice(one.runs.length
+    ? `${one.repo} brings its own settings in ${file}. Once its board starts, these commands can run as you, some of them without a click.`
+    : `${one.repo} brings its own settings in ${file}. They name no commands.`,
+  [{ label: "Don't add it", value: "drop" }, { label: "Start its board", value: "start" }], { cancel: "Later", list: one.runs });
+  if (!op) return;
+  if (FIXTURE) { toast("Fixture, so nothing ran."); return; }
+  try {
+    const { message } = await askRepos({ op, repo: one.repo }, one.by);
+    if (op === "drop") toast(message);
+  } catch (err) {
+    toast(err.message, null, true);
+  }
+  poll();
+}
+
 /* ---- the dialog ---- */
 
-async function askRepos(payload) {
-  const res = await fetch(`${API}repos`, {
+/* Asks the board on screen, or the one called `board`. */
+async function askRepos(payload, board = "") {
+  const res = await fetch(`${board ? repoUrl(board, "api/") : API}repos`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
   });
   const body = await res.json().catch(() => ({}));

@@ -6591,7 +6591,7 @@ const said = [];
 toast = (text, undo, bad, label) => said.push(`${text} [${label}]`);
 (async () => {
   startSysbar();
-  for (const [step, error] of [["cloning"], ["starting"], ["failed", "no such repo"], ["cloning"], ["ready"]]) {
+  for (const [step, error] of [["cloning"], ["asking"], ["starting"], ["failed", "no such repo"], ["cloning"], ["ready"]]) {
     adds(step, error);
     await poll();
     await new Promise(r => setTimeout(r, 0));
@@ -6603,9 +6603,10 @@ toast = (text, undo, bad, label) => said.push(`${text} [${label}]`);
 '
 OUT=$(printf '%s' "$ADDING_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "cloning checking out…" "its checkout shows on the bar, even before GitHub has answered with the pull requests"
+expect_bar "asking waits for you" "one with commands of its own waits for the user"
 expect_bar "starting starting…" "and so does the start of its board"
 expect_bar "ready -" "and the tab is gone once it is there"
-expect_bar "said acme/probe could not be added: no such repo [Try again] | acme/probe is ready [Open]" "a toast says once how each ended"
+expect_bar "said acme/probe brings its own settings. Look at them before its board starts [Look] | acme/probe could not be added: no such repo [Try again] | acme/probe is ready [Open]" "a toast says once that it waits, and how each ended"
 
 section "the dialog that adds a repo"
 OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
@@ -6661,6 +6662,19 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
   await addPicked();
   console.log("added", sent, el("addrepo").hidden);
 
+  // The board of shop checked this one out, and it waits for its answer.
+  REPO_READS.set("shop", { state: { adding: [{ repo: "acme/armed", path: "~/GIT/armed", step: "asking", name: "armed", runs: [{ name: "gate.run", note: "make <b>" }] }] } });
+  const tab = addingTabs().match(/data-add-ask="(.*?)"/)[1], answers = [];
+  for (const pick of [null, "start", "drop"]) {
+    sent = "";
+    const asked = askAdding(tab);
+    if (!pick) console.log("question", el("ask-text").textContent, el("ask-list").innerHTML.replace(/<[^>]*>/g, " ").replace(/ +/g, " "));
+    askClose(Boolean(pick), pick);
+    await asked;
+    answers.push(sent || "none");
+  }
+  console.log("answers", answers.join(" | "));
+
   offer = { ...offer, github: { state: "error", error: "offline" } };
   due = {};
   openAddRepo();
@@ -6684,6 +6698,8 @@ expect_bar "typed ~/GIT | Gets checked out to ~/GIT/probe | lands" "and gets its
 expect_bar "refused ~/GIT/handbook | ~/GIT/handbook is a checkout of something else | bad" "a refused folder says why, also once the list is drawn again"
 expect_bar "folder ~/GIT/handbook | Already here, and stays as it is | " "a pasted folder picks the repo checked out there"
 expect_bar 'added /b/rocket/api/repos {"op":"add","repo":"acme/handbook","path":"~/GIT/handbook","on_bar":false} true' "Add sends the pick and closes the dialog"
+expect_bar "question acme/armed brings its own settings in ~/GIT/armed/.pullman.toml. Once its board starts, these commands can run as you, some of them without a click.  gate.run make &lt;b&gt; " "a repo that waits shows the commands it brings"
+expect_bar 'answers none | /b/shop/api/repos {"op":"start","repo":"acme/armed"} | /b/shop/api/repos {"op":"drop","repo":"acme/armed"}' "the answer goes to the board that checked it out, and Later sends none"
 expect_bar "problem GitHub's repos could not be listed: offline false" "a failed list says why"
 expect_bar "again true true" "and Try again takes that away and waits for the new one"
 expect_bar "settled false" "until it is there"

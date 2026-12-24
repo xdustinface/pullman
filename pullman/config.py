@@ -17,6 +17,7 @@ import shlex
 import string
 import subprocess
 import tomllib
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -2087,6 +2088,34 @@ def _interactive_apps(entries: object) -> tuple[InteractiveApp, ...]:
     if len({app.name for app in apps}) != len(apps):
         raise ConfigError("[[processes.interactive_apps]] names two apps the same")
     return tuple(apps)
+
+
+# The keys that hold what Pullman runs or types into a session, or the variables it sets for one.
+RUN_KEYS = frozenset(
+    ("command", "control", "run", "runner", "script", "session_env", "terminal", "tier_script")
+    + ACTION_KEYS
+)
+
+
+def named_commands(path: Path) -> list[dict[str, str]]:
+    """Returns every command the config at `path` names, as its key's `name` and a `note`."""
+    return list(_commands_in(_decode(path.read_bytes(), path), "", ""))
+
+
+def _commands_in(value: object, where: str, key: str) -> Iterator[dict[str, str]]:
+    if isinstance(value, dict) and key != "session_env":
+        for name, inner in value.items():
+            yield from _commands_in(inner, f"{where}.{name}" if where else name, name)
+    elif isinstance(value, list) and any(isinstance(entry, dict) for entry in value):
+        for n, entry in enumerate(value, 1):
+            called = (entry.get("id") or entry.get("name")) if isinstance(entry, dict) else None
+            yield from _commands_in(entry, f"{where}.{called or n}", key)
+    elif key in RUN_KEYS and value and not isinstance(value, bool):
+        if isinstance(value, dict):
+            value = " ".join(f"{name}={shlex.quote(str(v))}" for name, v in value.items())
+        elif isinstance(value, list):
+            value = shlex.join(map(str, value))
+        yield {"name": where, "note": str(value)}
 
 
 def _command(table: dict, where: str) -> tuple[str, ...]:

@@ -17,7 +17,7 @@ import time
 import tomllib
 import traceback
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from . import checkouts, commands, config, github_login, hosting, restart, state
@@ -47,15 +47,17 @@ LOADING = "loading"
 READY = "ready"
 FAILED = "failed"
 CLONING = "cloning"
+ASKING = "asking"
 STARTING = "starting"
 
 
 @dataclass
 class Setup:
-    """One repo being set up. `step` is `CLONING`, `STARTING`, `READY` or `FAILED`.
+    """One repo being set up. `step` is `CLONING`, `ASKING`, `STARTING`, `READY` or `FAILED`.
 
     A repo with a checkout at `path` already is `CLONING` too while its config is written, and
-    is not `new`. `name` is its board's name, once it has one.
+    is not `new`. `name` is its board's name, once it has one. While it is `ASKING`, `runs`
+    holds the commands its own config names, and its board starts only once the user agrees.
     """
 
     repo: str
@@ -64,6 +66,8 @@ class Setup:
     new: bool = False
     error: str = ""
     name: str = ""
+    on_bar: bool = True
+    runs: list[dict[str, str]] = field(default_factory=list)
 
 
 def shown(path: Path | str) -> str:
@@ -404,18 +408,62 @@ class RepoAdder(RepoSetup):
         with self._lock:
             for held in self._setups.values():
                 same = held.repo.lower() == repo.lower() or held.path == str(path)
-                if same and held.step in (CLONING, STARTING):
+                if same and held.step in (CLONING, ASKING, STARTING):
                     raise ActionError(f"{held.repo} is already being added", 409)
-            one = self._setups[repo] = Setup(repo, str(path), CLONING, new)
-        background(lambda: self._add_one(one, path, on_bar))
+            one = self._setups[repo] = Setup(repo, str(path), CLONING, new, on_bar=on_bar)
+        background(lambda: self._add_one(one, path))
         return done(f"adding {repo}")
 
-    def _add_one(self, one: Setup, path: Path, on_bar: bool) -> None:
+    def start(self, payload: dict) -> ActionResult:
+        """Starts the board of a repo whose commands the user has read."""
+        with self._lock:
+            one = self._asking(payload)
+            one.step = STARTING
+        background(lambda: self._start_one(one))
+        return done(f"starting the board of {one.repo}")
+
+    def drop(self, payload: dict) -> ActionResult:
+        """Stops adding a repo whose commands the user does not want. Its checkout stays."""
+        with self._lock:
+            one = self._asking(payload)
+            del self._setups[one.repo]
+        return done(f"{one.repo} was not added. Its checkout is in {shown(one.path)}")
+
+    def _asking(self, payload: dict) -> Setup:
+        one = self._setups.get(_repo(payload.get("repo")))
+        if one is None or one.step != ASKING:
+            raise ActionError("that repo does not wait for an answer", 409)
+        return one
+
+    def _add_one(self, one: Setup, path: Path) -> None:
         try:
             self._prepare(one, path)
-            one.step = STARTING
+            runs = self._unread(one, path)
+        except Exception as exc:  # noqa: BLE001 - see `_fail`
+            _fail(one, exc)
+            return
+        if runs is not None:
+            one.runs = runs
+            one.step = ASKING
+            return
+        one.step = STARTING
+        self._start_one(one)
+
+    def _unread(self, one: Setup, path: Path) -> list[dict[str, str]] | None:
+        """Returns the commands the user has to read before the board of `one` starts.
+
+        None when the repo has no config of its own, or when its board ran from this checkout.
+        """
+        own = path / config.DEFAULT_FILENAME
+        root = None if one.new else state.last_root(one.name)
+        if not own.is_file() or (root and _same_folder(root, path)):
+            return None
+        return config.named_commands(own)
+
+    def _start_one(self, one: Setup) -> None:
+        try:
             self.start_board(one)
-            self._show(one.name, on_bar)
+            self._show(one.name, one.on_bar)
         except Exception as exc:  # noqa: BLE001 - see `_fail`
             _fail(one, exc)
         else:

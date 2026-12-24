@@ -1725,7 +1725,7 @@ in <code>{path}</code>.</p></main>
         self._json(HTTPStatus.OK, self._adder().offer())
 
     def _repos_post(self, payload: dict) -> None:
-        """Adds a repo to Pullman, says which folder it would use, or asks GitHub again."""
+        """Adds a repo, answers for one that waits, says its folder, or asks GitHub again."""
         repos, op = self._adder(), payload.get("op")
         if op == "place":
             self._json(HTTPStatus.OK, repos.place(payload))
@@ -1733,6 +1733,10 @@ in <code>{path}</code>.</p></main>
             self._reply(repos.github(payload))
         elif op == "add":
             self._reply(repos.add(payload))
+        elif op == "start":
+            self._reply(repos.start(payload))
+        elif op == "drop":
+            self._reply(repos.drop(payload))
         else:
             raise ActionError("unknown repo action")
 

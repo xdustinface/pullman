@@ -240,6 +240,8 @@ Opening a repo that is off the bar gives it a tab for now, at the end of the bar
 
 **Add a repo…** at the end of the menu, or Settings, Repos, adds one to Pullman. The dialog lists the checkouts it finds on this computer and what GitHub lists for you. You can also paste an `owner/name`, a GitHub link or a folder. A repo that is not on this computer is checked out into the folder you choose, and a checkout that is there stays as it is. It gets a personal config in `~/.config/pullman/`, as in the setup, unless it has one. Untick **Keep on the bar** to give it a tab only for now. Its tab says how far it got, and you can go on working meanwhile.
 
+A repo that brings its own `.pullman.toml` waits once it is checked out, and so does a checkout whose board never ran. Its tab says **waits for you** and opens a list of the commands that file names. **Start its board** goes on, and **Don't add it** leaves the checkout where it is.
+
 The host keeps the names that are off the bar in `.host/hidden.json` under the state root (`~/.local/state/pullman/` by default), as `{"hidden": ["name"]}`, which you can also edit by hand.
 
 Drag a tab to put the repos in your own order, or press ⌥← and ⌥→ while a tab has the focus. ⌘1 to ⌘9 follow the order, and so do the tabs of the New task dialog, where the same keys pick a repo. Every window shows the same order, except that a window of one repo keeps that repo first. The host keeps it in `.host/order.json` under the state root, as `{"order": ["name"]}`. A repo the list does not name comes after the others, by name.

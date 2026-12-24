@@ -898,6 +898,8 @@ button { font: inherit; color: inherit; }
 .repotabs .seg .tb:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
 .repotabs .seg .tb svg { width: 13px; height: 13px; }
 .repotabs .seg.adding { cursor: default; color: var(--mut); }
+.repotabs .seg.adding[data-add-ask] { cursor: pointer; }
+.repotabs .seg.adding[data-add-ask]:focus-visible { outline: 2px solid var(--accent); }
 .repotabs .seg .pop, .popbtn { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0;
   border: 0; border-radius: 7px; background: none; color: var(--mut); cursor: pointer; }
 .repotabs .seg .pop { width: 24px; height: 24px; border-radius: 6px; }
@@ -1258,7 +1260,7 @@ pre.picfile.sheet { font: calc(12.5px * var(--code-size-scale, 1))/1.6 var(--mon
   overflow-wrap: anywhere; }
 .asklist { margin: 0; max-height: min(52vh, 440px); overflow-y: auto; display: grid; gap: 10px; }
 .asklist dt { font-size: 13.5px; font-weight: 600; color: var(--ink); }
-.asklist dd { margin: 2px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--mut); text-wrap: pretty; }
+.asklist dd { margin: 2px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--mut); text-wrap: pretty; overflow-wrap: anywhere; }
 .askinput { width: 100%; box-sizing: border-box; background: var(--surf2); color: var(--ink);
   border: 1px solid var(--line2); border-radius: var(--r-sm); padding: 8px 11px;
   font-family: inherit; font-size: 13.5px; }

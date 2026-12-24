@@ -91,7 +91,7 @@ Resting on a mention, or reaching it with the keyboard, asks for its title, its 
 
 The config names commands the board runs as you: `[gate] run`, `[review] command`, `[[providers]] command`, `[trunk_red] script`, the `[appruns]` runner and a pool's `control` script. The `[actions]` commands are typed into sessions.
 
-Read the main checkout's `.pullman.toml` and the commands it calls before starting the board. Pullman can run review and provider commands when it refreshes, without a button press. A personal file in `~/.config/pullman/` [overrides individual settings](configuration.md#where-the-file-lives). Commands you leave in the project file still apply unless you override them.
+Read the main checkout's `.pullman.toml` and the commands it calls before starting the board. Pullman can run review and provider commands when it refreshes, without a button press. **Add a repo…** lists these commands and waits for your answer before it starts a board that never ran from that checkout. The list has what the file names, not what the scripts it calls do. A personal file in `~/.config/pullman/` [overrides individual settings](configuration.md#where-the-file-lives). Commands you leave in the project file still apply unless you override them.
 
 Values that reach a shell are checked against an allow-list rather than quoted and hoped for: the model, the effort level, the permission mode, session names, button ids and device ids. A command is one line, and its template names only `{pr}`, `{base}` and `{branch}`.
 

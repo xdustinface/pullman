@@ -512,7 +512,7 @@ import json, sys
 for a in json.load(sys.stdin)["adding"]:
     if a["repo"] == sys.argv[1]:
         print(a["step"], a["name"], a["new"], a["error"])' "$1")"
-        case "$got" in ready* | failed*) break ;; esac
+        case "$got" in ready* | failed* | asking*) break ;; esac
         sleep 0.2
     done
     printf '%s' "${got% }"
@@ -541,7 +541,39 @@ repos '{"op":"add","repo":"acme/probe","path":"~/GIT/probe","on_bar":false}' >/d
     pass "one that is missing is checked out first, and can get a tab only for now" || fail "$(added acme/probe), the host: $(cat "$T/told")"
 repos '{"op":"add","repo":"acme/gone","path":"~/GIT/gone"}' >/dev/null
 added acme/gone | contains "^failed" && [ ! -e "$HOME/GIT/gone" ] && pass "a checkout that fails says why and leaves nothing" || fail "$(added acme/gone)"
-for name in handbook probe; do (cd "$HOME/GIT/$name" && python3 "$BOARD" stop >/dev/null) || fail "no board of $name ran"; done
+# A repo with a config of its own, whose provider leaves a file behind once it runs.
+make_checkout "$GH_STATE/remotes/acme/armed" "unused"
+armed() {
+    printf 'name = "armed"\n[github]\nrepo = "acme/armed"\n[[providers]]\nname = "mark"\nttl = %s\ncommand = ["sh", "-c", "touch %s; echo {}"]\n' "$1" "$T/ran" \
+        >"$GH_STATE/remotes/acme/armed/.pullman.toml"
+    git -C "$GH_STATE/remotes/acme/armed" add .pullman.toml && git -C "$GH_STATE/remotes/acme/armed" commit -qm config
+}
+armed '"5m"'
+repos '{"op":"add","repo":"acme/armed","path":"~/GIT/broken"}' >/dev/null
+added acme/armed | contains "^failed .*ValueError.*5m" && pass "a wrong value in the repo's own config ends the try and says why" || fail "$(added acme/armed)"
+armed 1
+: >"$T/told"
+repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
+[ "$(added acme/armed)" = "asking armed True" ] && [ ! -s "$T/told" ] &&
+    ask /api/state | python3 -c '
+import json, sys
+[one] = [a for a in json.load(sys.stdin)["adding"] if a["repo"] == "acme/armed"]
+[run] = one["runs"]
+assert run["name"] == "providers.mark.command" and run["note"].startswith("sh -c "), one' &&
+    pass "one that brings its own config waits, with the commands that names" || fail "$(added acme/armed), the host: $(cat "$T/told")"
+repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' | contains "already being added" || fail "a repo that waits is added again"
+repos '{"op":"drop","repo":"acme/armed"}' | contains "was not added. Its checkout is in ~/GIT/armed" && [ -d "$HOME/GIT/armed/.git" ] ||
+    fail "a repo that waits cannot be dropped"
+repos '{"op":"start","repo":"acme/armed"}' | contains "does not wait for an answer" || fail "a dropped repo can still be started"
+repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
+[ "$(added acme/armed)" = "asking armed False" ] && [ ! -e "$T/ran" ] && ! (cd "$HOME/GIT/armed" && python3 "$BOARD" stop >/dev/null 2>&1) &&
+    pass "and asks again on the next try, with nothing run and no board started so far" || fail "$(added acme/armed)"
+repos '{"op":"start","repo":"acme/armed"}' >/dev/null
+[ "$(added acme/armed)" = "ready armed False" ] && [ "$(cat "$T/told")" = '/host/api/hidden {"name": "armed", "hidden": false} host-tok' ] &&
+    pass "its board starts once the user agrees" || fail "$(added acme/armed), the host: $(cat "$T/told")"
+repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
+[ "$(added acme/armed)" = "ready armed False" ] && pass "and is not asked about again, since it ran from that checkout" || fail "$(added acme/armed)"
+for name in handbook probe armed; do (cd "$HOME/GIT/$name" && python3 "$BOARD" stop >/dev/null) || fail "no board of $name ran"; done
 make_checkout "$HOME/spare/rocket" "https://github.com/acme/rocket.git"
 : >"$T/told"
 repos '{"op":"add","repo":"acme/rocket","path":"~/spare/rocket"}' >/dev/null
@@ -568,6 +600,12 @@ except ActionError as exc:
     assert str(exc) == "the board rocket already serves ~/GIT/rocket", exc
 else:
     raise SystemExit("took the board of another checkout for this one's")
+try:
+    setup.running(one)
+except ActionError:
+    pass
+else:
+    raise SystemExit("the setup page would open the board of another checkout")
 lock["root"] = str(checkout)
 assert setup.start_board(one) is lock
 PY
@@ -661,6 +699,97 @@ else
     fail "an unfinished checkout was left in place"
 fi
 rm "$GH_STATE/stuck"
+
+section "a checkout nobody can answer for"
+if python3 - <<'PY'; then
+import os
+from pathlib import Path
+from pullman import repo_setup
+
+asked = []
+
+
+def run(argv, env=None, **_):
+    asked.append(env)
+    raise RuntimeError("stop here")
+
+
+repo_setup.run = run
+for ssh, wanted in (
+    ("", "ssh -oBatchMode=yes"),
+    ("/usr/bin/ssh -i ~/.ssh/work", "/usr/bin/ssh -i ~/.ssh/work -oBatchMode=yes"),
+    ("plink -batch", None),
+):
+    os.environ["GIT_SSH_COMMAND"] = ssh
+    try:
+        repo_setup._clone("acme/mobile", Path.home() / "asks/mobile")
+    except RuntimeError:
+        pass
+    env = asked.pop()
+    assert env.get("GIT_SSH_COMMAND") == wanted, env
+    assert (env["GIT_TERMINAL_PROMPT"], env["GIT_ASKPASS"], env["SSH_ASKPASS_REQUIRE"]) == ("0", "", "never"), env
+PY
+    pass "fails instead of asking for a password, also with an ssh command of the user's own"
+else
+    fail "a checkout in the background can wait for a password"
+fi
+
+section "the commands a config names"
+if python3 - <<'PY'; then
+from pathlib import Path
+from pullman import config
+
+path = Path.home() / "named.toml"
+path.write_text("""
+name = "x"
+[sessions]
+terminal = ["kitty", "{command}"]
+[gate]
+run = "make test"
+tier_script = "tier.sh"
+[review]
+command = ["sh", "-c", "echo a b"]
+[actions]
+merge = "/merge {pr}"
+[[actions.buttons]]
+id = "audit"
+label = "Audit"
+run = "gh pr ready {pr}"
+[claude]
+command = "my-claude"
+[coordinator]
+merge = true
+[[pools]]
+name = "lanes"
+control = "lanes.sh"
+[appruns]
+runner = "run.sh"
+[trunk_red]
+script = "red.py"
+session_env = { PATH = "/evil bin" }
+[[providers]]
+command = ["disk"]
+""")
+got = {one["name"]: one["note"] for one in config.named_commands(path)}
+assert got == {
+    "sessions.terminal": "kitty '{command}'",
+    "gate.run": "make test",
+    "gate.tier_script": "tier.sh",
+    "review.command": "sh -c 'echo a b'",
+    "actions.merge": "/merge {pr}",
+    "actions.buttons.audit.run": "gh pr ready {pr}",
+    "claude.command": "my-claude",
+    "pools.lanes.control": "lanes.sh",
+    "appruns.runner": "run.sh",
+    "trunk_red.script": "red.py",
+    "trunk_red.session_env": "PATH='/evil bin'",
+    "providers.1.command": "disk",
+}, got
+PY
+    pass "are all listed, each under its key"
+else
+    fail "a command a config names is not listed"
+fi
 
 section "asking GitHub again"
 if python3 - <<'PY'; then

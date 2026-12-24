@@ -165,7 +165,9 @@ function startSysbar() {
   el("repo-segs").addEventListener("click", ev => {
     const pop = ev.target.closest("[data-pop]"), seg = ev.target.closest("[data-repo]");
     const pause = ev.target.closest("[data-pause]"), keep = ev.target.closest("[data-keep]"), close = ev.target.closest("[data-unpeek]");
+    const ask = ev.target.closest("[data-add-ask]");
     if (pause) changePause(pause);
+    else if (ask) askAdding(ask.dataset.addAsk);
     else if (keep) showOnBar(keep.dataset.keep, true);
     else if (close) closePeek(close.dataset.unpeek);
     else if (ev.target.closest(".pause-wait, .paused-mark")) return;
