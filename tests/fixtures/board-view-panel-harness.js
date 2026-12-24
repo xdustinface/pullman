@@ -46,6 +46,21 @@ for (const [name, flow, tone, word, next] of [
   const pr = show(409, flow, plain), state = convergeState(pr) || {};
   check(name, state.tone === tone && state.word === word && card().includes(word) && filled() === next, [state, filled(), words(card())]);
 }
+for (const [name, more, word, step] of [
+  ["a stopped run", { stop: "stopped", cycle: 1 }, "Converge stopped, check the worktree", "stopped"],
+  ["a run that left findings", { stop: "max-cycles", verdict: "ADDRESS" }, "Converge left findings", "needs you"],
+  ["a contested run", { stop: "not-converging" }, "Converge contested", "stopped"],
+]) {
+  for (const [when, since, ...expected] of [
+    ["gives way to the Converge that replaced it", 60, "Converge is working", "running", false],
+    ["written after the replacement stays", 180, word, step, true],
+  ]) {
+    const pr = show(409, { ...cv(more), converge_session: "running", superseded: { converge: ["c1", "c0"] },
+      superseded_at: { c0: now() - 900, c1: now() - since } }, plain);
+    const got = [convergeState(pr).word, reviewStep(pr).word, card().includes("pv-act-converge")];
+    check(`${name} ${when}`, JSON.stringify(got) === JSON.stringify(expected), got);
+  }
+}
 show(409, cv({ stop: "<b>odd</b>" }), plain);
 check("a stop the page does not know is named, escaped", card().includes("It ended with &lt;b&gt;odd&lt;/b&gt;."), card());
 show(409, { ...cv({ running: true, cycle: 2, budget: 5, phase: "fix" }), converge_session: "running" }, plain);

@@ -258,7 +258,7 @@ const GATE_WORD = {
 };
 
 function reviewStep(pr) {
-  const flow = WFLOW[String(pr.number)] || {}, cv = flow.converge || {};
+  const flow = WFLOW[String(pr.number)] || {}, cv = convergeRecord(flow) || {};
   const wf = wfDisplay(pr.number);
   const said = String(cv.verdict || "").toUpperCase();
   const step = (tone, word) => ({ key: "review", label: "Review", tone, word,

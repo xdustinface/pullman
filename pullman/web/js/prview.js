@@ -371,6 +371,15 @@ const CONVERGE_FAILED_CI = {
   "gate-failed": "converge stopped: CI agent died, check the worktree",
 };
 
+/* The converge run record a workflow entry goes by, or null. A new Converge leaves the record of the
+   conversation it replaced in place until it writes its own, so that record does not count while the
+   new session works. */
+function convergeRecord(wf) {
+  const cv = wf.converge || null, at = wf.superseded_at || {};
+  const replaced = cv && ((wf.superseded || {}).converge || []).some(cid => at[cid] > cv.at);
+  return replaced && wf.converge_session === "running" ? null : cv;
+}
+
 /* Why the run a record describes stopped, when only a person can clear it, or "". A dead agent
    leaves a dirty tree, which reads as stale, so only a commit past the run clears it. */
 function convergeFailure(cv) {
@@ -419,7 +428,7 @@ function wfDisplay(number) {
   if (wf.gate === "passed" && !wf.gate_stale) ticks.push("gate ✓");
   // Converge state from two sources: the session (live, but only running or ended)
   // and the artifact (the detail, and the only source for why a run stopped).
-  const cv = wf.converge || null;
+  const cv = convergeRecord(wf);
   const cs = wf.converge_session || null;
   // The task session, resolved by the server from the number it
   // labelled itself with.
