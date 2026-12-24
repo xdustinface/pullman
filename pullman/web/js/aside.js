@@ -63,7 +63,7 @@ function asideRow(row) {
 
 /* Draws the pane and its button, or hides both where nothing can be asked. */
 function asideDraw() {
-  const v = asideView(), pane = el("pv-aside"), button = el("pv-ask"), open = !!v && ASIDE_OPEN.has(v.session);
+  const v = asideView(), pane = el("pv-aside"), button = el("aside-toggle"), open = !!v && ASIDE_OPEN.has(v.session);
   button.hidden = !v;
   button.setAttribute("aria-expanded", String(open));
   pane.hidden = !open;
@@ -86,7 +86,7 @@ function asideDraw() {
     || (AGENT_BUSY.has(v.m.state) ? "Not in the session's context. It keeps working." : "Not in the session's context.");
   box.placeholder = rows.length ? "Ask a follow-up…" : "Ask about this session…";
   box.disabled = !!refusal;
-  el("aside-ask").disabled = !!refusal || waits;
+  el("aside-go").disabled = !!refusal || waits;
   growBox(box, 160);
 }
 
@@ -97,7 +97,7 @@ function asideToggle(open) {
   const next = open ?? !ASIDE_OPEN.has(v.session);
   if (next) ASIDE_OPEN.add(v.session); else ASIDE_OPEN.delete(v.session);
   asideDraw();
-  el(next ? "aside-in" : "pv-ask").focus();
+  el(next ? "aside-in" : "aside-toggle").focus();
   return true;
 }
 
@@ -147,7 +147,7 @@ function asideAct(act, data = {}) {
   }
 }
 
-el("pv-ask").addEventListener("click", () => asideToggle());
+el("aside-toggle").addEventListener("click", () => asideToggle());
 el("pv-aside").addEventListener("click", ev => {
   const button = ev.target.closest("[data-aside]");
   if (!button) return;
