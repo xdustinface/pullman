@@ -1109,7 +1109,7 @@ def _briefed(name: str) -> str:
     if _REPO is None:
         return brief
     try:
-        rules = extra_rules.text(Path(name).stem, todos.main_checkout(_REPO), sessions.board())
+        rules = extra_rules.text(Path(name).stem, _REPO, sessions.board())
     except (OSError, UnicodeDecodeError) as exc:
         raise ActionError(f"the extra rules for {name} could not be read: {exc}", 409) from exc
     return f"{brief.rstrip()}\n\n{rules}\n" if rules else brief
