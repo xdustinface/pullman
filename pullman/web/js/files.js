@@ -145,6 +145,7 @@ async function refreshPRFiles(pr, fresh = false) {
     old: request.old && !!asked && !!body.head && body.head === request.head && body.head !== asked };
   holdFiles(PR_FILES);
   if (String(PRVIEW) !== number) return;
+  if (request.head && PR_FILES.head !== request.head) REVIEW_POP.open = false;
   renderPRFiles(true);
   renderPRTabs(viewPull(PRVIEW));
 }

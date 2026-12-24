@@ -349,6 +349,15 @@ const under = mark => {
   renderPRView();
   console.log("closed by a move", REVIEW_POP.open, reviewDraft("review:412"));
   await settle();
+  // GitHub answers a push the board has not seen yet.
+  head = "ddddddd4";
+  const ahead = refreshPRFiles(pr, true);
+  const popped = press({ pvr: "pop" });
+  const openBefore = REVIEW_POP.open;
+  await Promise.all([ahead, popped]);
+  console.log("closed by an answer", openBefore, REVIEW_POP.open, PR_FILES.head, reviewDraft("review:412"));
+  head = pr.head_sha;
+  await refreshPRFiles(pr, true);
   await press({ pvr: "pop" });
   reply = "GitHub did not submit the review: no";
   await press({ pvr: "submit" });
@@ -451,6 +460,7 @@ JS
     expect "pop true true" "the popover counts the comments and says they are on an older push"
     expect "cancel true 1 summary REQUEST_CHANGES" "Cancel discards nothing"
     expect "closed by a move false summary" "a new base or head closes the popover and keeps its text"
+    expect "closed by an answer true false ddddddd4 summary" "and so does a newer head that only GitHub's answer names"
     expect "kept bad: GitHub did not submit the review: no 1 summary true" "a refused review keeps its comments and summary"
     expect 'submitted ["/api/pr/review",{"pr":"412","head":"aaaaaaa1","event":"REQUEST_CHANGES","body":"summary","comments":[{"path":"a.rs","line":3,"side":"RIGHT","body":"mind this <b>"}]}]' \
         "a review submits with its comments on their push"
