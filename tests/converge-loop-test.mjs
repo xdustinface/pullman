@@ -1842,6 +1842,7 @@ console.log('\n73. An approving bot skips every local reviewer, and CI is the ga
   check('the wait is one foreground Bash call', promptAt(calls, 'bot:wait:1').includes('Run this in ONE Bash call, in the foreground (do NOT use `run_in_background`), with `timeout: 600000`:'))
   check('the gate is CI less the bot and the skipped checks', /converge-ci --repo o\/r --pr 7 --root \/tmp\/fake-worktree --skip 'Manki' --skip 'PR Hygiene'/.test(promptAt(calls, 'gate:1')))
   check('the verdict is the approval', /manki-review approved abcdef123/.test(result.summaryBlock), result.summaryBlock)
+  check('and names the full commit it covers', result.verdict.head === 'abcdef1234' && result.source.head === 'abcdef1234', JSON.stringify([result.verdict, result.source]))
   check('no body report, since no verdict agent wrote one', result.readyReport === null)
   check('the CI gate is returned as ci for the closing stamp', result.gateKind === 'ci', 'gateKind=' + result.gateKind)
   check('and no prompt names it, since prompts key the resume cache', !calls.some((c) => /--gate-kind|gateKind/.test(c.prompt)))
@@ -2033,10 +2034,11 @@ console.log('\n78. A held review on a draft with nothing open is clean')
 {
   const { result } = await run({
     args: BOT_ARGS,
-    answer: botAnswer([{ state: 'held', head: 'abc', draft: true, items: [] }], { 'gate:': GREEN }),
+    answer: botAnswer([{ state: 'held', head: 'abcdef1234', draft: true, items: [] }], { 'gate:': GREEN }),
   })
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
   check('says the draft is the only hold', /only because the pull request is a draft/.test(result.summaryBlock))
+  check('and names the full commit it covers', result.verdict.head === 'abcdef1234' && result.source.head === 'abcdef1234', JSON.stringify([result.verdict, result.source]))
 }
 
 console.log('\n79. After a fix the run waits for the new review, and a thread back after a fix stops it')

@@ -2434,6 +2434,8 @@ let entry = 'review'
 
 // What the bot said on the lap that reached the verdict, in place of a verdict agent's summary.
 let botApproval = null
+// The full commit that approval covers.
+let botHead = null
 // Whether the next bot wait carries the review stamp: the first does, and one after a lap with no fixer.
 let botStampWait = true
 // Answered decisions a fixer has carried out, by item title, each with what the item asked for and the
@@ -2681,6 +2683,7 @@ while (cycle < budget) {
       history.push('cycle ' + cycle + ': ' + BOT.login + ' still ' + state + ', nothing left to act on')
       break
     }
+    botHead = read.head
     botApproval =
       BOT.login +
       (state === 'approved' ? ' approved ' + head : ' holds its approval of ' + head + ' only because the pull request is a draft')
@@ -2765,7 +2768,7 @@ while (cycle < budget) {
   if (startAt !== 'gate' && BOT) {
     // The bot's approval is the verdict. It carries no prose for the pull request body, so a bot run
     // leaves the body as it is.
-    verdict = { verdict: 'READY', summary: botApproval, blockers: [] }
+    verdict = { verdict: 'READY', head: botHead, summary: botApproval, blockers: [] }
   } else if (startAt !== 'gate') {
     phase('Verdict')
     log('Cycle ' + cycle + ': review clean, taking the verdict')
