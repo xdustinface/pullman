@@ -5640,8 +5640,10 @@ el("sysbar").hidden = true;
     console.log("went", location.href, el("repo-segs").innerHTML.includes("starting…"));
     location = { href: "" };
     await setPeek({ name: "rocket", from: "sandbox" });
+    notePopped("sandbox", true);
     await closePeek("rocket");
     console.log("back", location.href);
+    notePopped("sandbox", false);
     clearNavigation(false);
     const reopen = openRepo;
     openRepo = () => {};
@@ -5687,7 +5689,7 @@ expect_bar 'data-keep="old" aria-label="Keep on the bar"' "with a pin that keeps
 expect_bar 'data-unpeek="old" aria-label="Close this tab"' "and a way to close it"
 expect_bar "read true acme-web:key sandbox:key zz:key old:- rocket:-" "it is read like a repo on the bar, comes last and takes no key"
 expect_bar 'closed /host/api/peek {"peek":null} false true' "closing it from another repo only takes the tab away"
-expect_bar "back /b/sandbox/" "and closing the one on screen goes back to the repo it was opened from"
+expect_bar "back /b/sandbox/" "and closing the one on screen goes back to the repo it was opened from, even one with a window of its own"
 expect_bar "spared <i>" "but never takes away the tab another repo has for now"
 expect_bar "escaped true true" "a repo's name is escaped in the menu"
 expect_bar 'unhid /host/api/hidden {"name":"old","hidden":false} true true old is back on the bar' \

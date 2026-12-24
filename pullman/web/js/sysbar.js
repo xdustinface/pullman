@@ -841,7 +841,8 @@ async function closePeek(name) {
   hideTabCard();
   // The hidden repo on screen has a tab even while the one for now is another repo's.
   if (HOST_PEEK && HOST_PEEK.name === name) await setPeek(null);
-  if (back) openRepo(back.name); else readBoards();
+  // As a pick, so a repo with a window of its own still replaces the closed tab here.
+  if (back) openRepo(back.name, "", { name: back.name }); else readBoards();
 }
 
 /* Shows the repo picked in a list, which may be the one on screen under another view. */
