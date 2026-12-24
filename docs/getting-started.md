@@ -202,7 +202,7 @@ To use the skill in other repositories, link the clone's `.agents/skills/pr` dir
 
 ### Converge with Codex or Google Antigravity
 
-Link the provider in Settings → Accounts and put Node.js and Pullman on the board's PATH. Both built-in action presets include Converge. To enable just that button and select Google for this repo, use the following configuration.
+Link the provider in Settings → Accounts and put Node.js on the board's PATH. The Converge button needs no `pullman` command there. Only running `pullman` commands by hand does. Both built-in action presets include Converge. To enable just that button and select Google for this repo, use the following configuration.
 
 ```toml
 [actions]

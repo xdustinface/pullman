@@ -546,6 +546,17 @@ def controls():
         assert 'PULLMAN_CONVERGE {"base": "origin/release/2"}' in parent.sent[-1]
         refused(host, {"base": "origin/main"}, "origin/main, but this PR targets origin/release/2")
         assert host.arguments({"base": "origin/release/2"})["base"] == "origin/release/2"
+        # The board supplies what step 2 reads, so a session without a `pullman` command converges.
+        bot = SimpleNamespace(review_bot=object())
+        for github, push, mode in (
+            (None, "ready", "ready"),
+            (None, "each-fix", "each-fix"),
+            (bot, "ready", "each-fix"),
+        ):
+            cfg.github, cfg.converge.push = github, push
+            host.launch("main")
+            assert "skip step 2" in parent.sent[-1]
+            assert f"The push mode is `{mode}`" in parent.sent[-1]
 
 
 controls()

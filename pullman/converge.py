@@ -367,9 +367,18 @@ class Host:
             save_record(self.path, saved)
             self.saved = saved
         example = json.dumps({"base": self.saved.get("base", "origin/main")})
+        bot = self.cfg.github and self.cfg.github.review_bot
+        # A review bot reads only what is pushed, so its runs never hold a push back.
+        if self.cfg.converge.push == "ready" and not bot:
+            push = "`ready`, so step 3 leaves a coherent continuation for the run's one push"
+        else:
+            push = "`each-fix`, so step 3 pushes a coherent continuation"
         self.parent.send(f"""Run Pullman Converge for PR #{self.pr} in this worktree.
 Read {SKILL}. This is the board's dedicated converge session. Follow the prologue through
-step 6. Respect the repository instructions. Never merge. Stop and ask if blocked.
+step 6, but skip step 2: the board supplies the gate, the review bot and the push mode.
+The push mode is {push}.
+In step 6, say that the board supplies the gate.
+Respect the repository instructions. Never merge. Stop and ask if blocked.
 The model names in the skill describe Claude tiers. Each role here runs on {self.label}.
 Do not follow the Claude-specific launch, resume or reporting protocol.
 Pullman hosts the actual loop, including all roles, gates, stamps and the closing result.
