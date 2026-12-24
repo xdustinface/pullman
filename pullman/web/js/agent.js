@@ -2129,7 +2129,7 @@ function agentJump(id, by) {
   row.classList.add("landed");
 }
 
-/* Hides the status line's chip and words while the row that ends the running turn, which says the same, is in view. */
+/* Hides the status line's chip and words while the row or chip `agentFollowStatus` watches is in view. */
 function agentWatchStatus(v) {
   if (!window.IntersectionObserver) return;
   const note = el("agv-note");
@@ -2140,10 +2140,13 @@ function agentWatchStatus(v) {
 }
 
 /* Watches the row that ends the running turn, or the chip on the turn's line without one, as drawn
-   now. Without either, or unless the status line `repeats` it, the status line shows. */
+   now. Without either, or unless the status line `repeats` it, the status line shows. It also shows
+   while a command runs in a folded turn without a line, since the row does not name the command. */
 function agentFollowStatus(v, repeats) {
   const col = el("agv-col");
-  const chip = repeats ? col.querySelector(".agrow.now") || col.querySelector(".agturn.cur > .trow .got > .chip") : null;
+  const row = col.querySelector(".agrow.now"), line = col.querySelector(".agturn.cur > .trow .got > .chip");
+  const named = line || !agentStep(agentCurrent(v.m), v.m).tool;
+  const chip = repeats && named ? row || line : null;
   if (!v.statusWatch || chip === v.statusChip) return;
   v.statusWatch.disconnect();
   v.statusChip = chip;

@@ -2215,6 +2215,14 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("an idle agent's status line shows", !told() && !watch.on && text(note.innerHTML).startsWith("idle"), [note.className, text(note.innerHTML)]);
   chip = { chip: 3 };
   mount("claude", base);
+  scrolled(1);
+  col.querySelector = sel => (sel === ".agrow.now" ? chip : null);
+  agentEvents([E("tool.start", { turn: "t1", item: "c1", kind: "command", title: "make test", cwd: "/w" })]);
+  check("a command running in a folded turn without a line keeps the status line, which names it",
+    !told() && !watch.on && text(note.innerHTML).includes("make test"), [note.className, text(note.innerHTML)]);
+  agentEvents([E("tool.end", { turn: "t1", item: "c1", kind: "command", title: "make test", cwd: "/w", status: "completed", exit_code: 0 })]);
+  scrolled(1);
+  check("once the command ends, the row stands in for the status line again", told() && watch.on === chip, note.className);
   const left = watch;
   closeAgentView();
   check("closing the view stops the watch", left.on === null, left.on);
