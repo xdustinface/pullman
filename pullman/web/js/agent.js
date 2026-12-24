@@ -2140,13 +2140,15 @@ function agentWatchStatus(v) {
 }
 
 /* Watches the row that ends the running turn, or the chip on the turn's line without one, as drawn
-   now. Without either, or unless the status line `repeats` it, the status line shows. It also shows
-   while a command runs in a folded turn without a line, since the row does not name the command. */
+   now. Without either, or unless the status line `repeats` it, the status line shows. The row does not
+   name a running command, so the status line also shows whenever neither the turn's line nor an open
+   stretch of work does. */
 function agentFollowStatus(v, repeats) {
   const col = el("agv-col");
   const row = col.querySelector(".agrow.now"), line = col.querySelector(".agturn.cur > .trow .got > .chip");
-  const named = line || !agentStep(agentCurrent(v.m), v.m).tool;
-  const chip = repeats && named ? row || line : null;
+  const { tool } = agentStep(agentCurrent(v.m), v.m);
+  const shut = tool && col.querySelector(".agrow.work.live:not(.open)");
+  const chip = !repeats || (tool && !line) ? null : shut ? line : row || line;
   if (!v.statusWatch || chip === v.statusChip) return;
   v.statusWatch.disconnect();
   v.statusChip = chip;
