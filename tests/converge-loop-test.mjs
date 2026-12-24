@@ -1810,13 +1810,21 @@ const THREAD_ALSO = { key: 'thread:T2', source: 'also', author: 'coderabbitai', 
 const THREAD_THIRD = { key: 'thread:T3', source: 'bot', author: 'manki-review', lastSource: 'bot', lastAuthor: 'manki-review', lastId: 'C30', kind: 'thread' }
 const REVIEW_MAINT = { key: 'review:99', source: 'maintainer', author: 'zoco', lastSource: 'maintainer', lastAuthor: 'zoco', lastId: '99', kind: 'review' }
 
-// Each label answered by `table`, the bot wait by the next entry of `waits`.
+// Each label answered by `table`, the bot wait by the next entry of `waits`. The judge reads the same
+// last comment as that wait, unless its entry in `table` names another.
 const botAnswer = (waits, table) => {
   let w = 0
+  let read = {}
   return (label, prompt, calls) => {
-    if (label.startsWith('bot:wait:')) return waits[Math.min(w++, waits.length - 1)]
+    if (label.startsWith('bot:wait:')) return (read = waits[Math.min(w++, waits.length - 1)])
     const hit = Object.keys(table).find((k) => label.startsWith(k))
-    return hit === undefined ? undefined : typeof table[hit] === 'function' ? table[hit](prompt, calls) : table[hit]
+    const answer = hit === undefined ? undefined : typeof table[hit] === 'function' ? table[hit](prompt, calls) : table[hit]
+    if (hit !== 'bot:judge:' || !answer) return answer
+    const seen = (key) => {
+      const { lastSource, lastAuthor, lastId } = (read.items || []).find((it) => it.key === key) || {}
+      return { lastSource, lastAuthor, lastId }
+    }
+    return { ...answer, items: answer.items.map((j) => ({ ...seen(j.key), ...j })) }
   }
 }
 const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).prompt || ''
@@ -1909,15 +1917,16 @@ for (const order of [['fix', 'reject'], ['reject', 'fix'], ['ask', 'fix'], ['fix
 }
 
 console.log('\n74b. A bot thread somebody else spoke in is a question on the first cycle too')
-for (const verdict of ['fix', 'reject']) {
+const PASSERBY = { lastSource: 'other', lastAuthor: 'passerby' }
+for (const [verdict, waited, judged] of ['fix', 'reject'].flatMap((v) => [[v, PASSERBY, {}], [v, {}, { ...PASSERBY, lastId: 'C2' }]])) {
   const { result, labels } = await run({
     args: BOT_ARGS,
-    answer: botAnswer([{ state: 'changes', head: 'abc', draft: false, items: [{ ...THREAD_BOT, lastSource: 'other', lastAuthor: 'passerby' }] }], {
-      'bot:judge:': { items: [{ key: 'thread:T1', verdict, summary: 'drop the lock', rationale: 'r', reply: 'no' }] },
+    answer: botAnswer([{ state: 'changes', head: 'abc', draft: false, items: [{ ...THREAD_BOT, ...waited }] }], {
+      'bot:judge:': { items: [{ key: 'thread:T1', verdict, summary: 'drop the lock', rationale: 'r', reply: 'no', ...judged }] },
     }),
   })
   const q = result.needsInput[0] || {}
-  check('judged ' + verdict + ', it reaches no fixer and gets no reply', result.stop === 'needs-input' && labels.join() === 'bot:wait:1,bot:judge:1', result.stop + ' ' + labels.join())
+  check('judged ' + verdict + (judged.lastId ? ' after a comment the wait missed' : '') + ', it reaches no fixer and gets no reply', result.stop === 'needs-input' && labels.join() === 'bot:wait:1,bot:judge:1', result.stop + ' ' + labels.join())
   check('and the question names who spoke', q.finding === 'manki-review thread T1' && q.question.startsWith('passerby asks: drop the lock'), JSON.stringify(q))
 }
 

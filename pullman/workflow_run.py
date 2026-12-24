@@ -593,7 +593,10 @@ class Converge:
         for item in items.values():
             verdict = item["verdict"]
             key = str(item.get("key") or "")
-            origin = raised.get(item.get("key"), {})
+            # The judge reads the thread after the wait did, so its word on who spoke last counts.
+            # Runs recorded before it gave one go by the wait's.
+            spoke = {k: item[k] for k in ("lastSource", "lastAuthor", "lastId") if k in item}
+            origin = {**raised.get(item.get("key"), {}), **spoke}
             # A comment a fixer was already handed is no new case, whatever the judge says. Runs
             # recorded before `lastId` existed go by the judge alone.
             last = origin.get("lastId")

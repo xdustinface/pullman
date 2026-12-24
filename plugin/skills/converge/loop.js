@@ -1655,9 +1655,12 @@ const BOT_JUDGED = {
       type: 'array',
       items: {
         type: 'object',
-        required: ['key', 'verdict', 'summary', 'rationale'],
+        required: ['key', 'lastSource', 'lastAuthor', 'lastId', 'verdict', 'summary', 'rationale'],
         properties: {
           key: { type: 'string' },
+          lastSource: BOT_ITEM.properties.lastSource,
+          lastAuthor: { type: 'string' },
+          lastId: { type: 'string' },
           verdict: { enum: ['fix', 'reject', 'ask'] },
           newCase: { type: 'boolean' },
           summary: { type: 'string' },
@@ -1721,10 +1724,15 @@ Read the items with this command, which prints JSON:
 
   ${BOT_READ}
 
-Its \`items\` array holds each item's \`key\`, \`source\`, \`author\`, \`kind\`, \`path\`, \`line\`, \`body\` and the
-\`replies\` already in its thread. Judge exactly these keys and return one entry for each:
+Its \`items\` array holds each item's \`key\`, \`source\`, \`author\`, \`lastSource\`, \`lastAuthor\`, \`lastId\`,
+\`kind\`, \`path\`, \`line\`, \`body\` and the \`replies\` already in its thread. Judge exactly these keys and
+return one entry for each:
 
 ${items.map((it, i) => `${i + 1}. ${it.key} (${it.source}, ${it.author}, ${it.kind})`).join('\n')}
+
+In each entry, copy \`lastSource\`, \`lastAuthor\` and \`lastId\` exactly from the output you judged the item by.
+They record which comments you saw. Leave out an item the command no longer lists, since it was answered
+or closed in the meantime.
 
 Where an item comes from:
 - \`bot\`: ${BOT.login}, the reviewer this run follows.
@@ -2527,9 +2535,11 @@ while (cycle < budget) {
         const held = byKey.get(j.key)
         if (!held || calls.indexOf(j.verdict) < calls.indexOf(held.verdict)) byKey.set(j.key, j)
       }
-      for (const it of items) {
+      for (const waited of items) {
+        const j = byKey.get(waited.key)
+        // Somebody can comment between the wait's read and the judge's, so the judge's read counts.
+        const it = j ? { ...waited, lastSource: j.lastSource, lastAuthor: j.lastAuthor, lastId: j.lastId } : waited
         let title = caseTitle(it)
-        const j = byKey.get(it.key)
         const isNew = !!j && j.newCase === true && it.lastId !== botHanded.get(it.key)
         if (botDecided.has(title)) {
           if (!isNew) continue // still owed its reply
