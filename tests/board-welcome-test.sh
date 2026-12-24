@@ -575,6 +575,12 @@ repos '{"op":"add","repo":"acme/rocket","path":"~/spare/rocket"}' >/dev/null
 [ "$(added acme/rocket)" = "failed  False the board rocket already serves ~/GIT/rocket" ] && [ ! -s "$T/told" ] &&
     pass "a second checkout that would share a board's state is refused, and the bar stays as it is" ||
     fail "$(added acme/rocket), the host: $(cat "$T/told")"
+make_checkout "$HOME/GIT/fork" "https://github.com/sam/fork.git"
+git -C "$HOME/GIT/fork" remote add upstream https://github.com/acme/forked.git
+printf 'name = "forked"\n[github]\nrepo = "acme/forked"\n' >"$HOME/GIT/fork/.pullman.toml"
+repos '{"op":"add","repo":"sam/fork","path":"~/GIT/fork"}' >/dev/null
+[ "$(added sam/fork)" = "asking forked False" ] && pass "a fork is taken with a config that names the repo it was forked from" || fail "$(added sam/fork)"
+repos '{"op":"drop","repo":"sam/fork"}' >/dev/null
 mkdir -p "$HOME/moved" && mv "$HOME/GIT/handbook" "$HOME/moved/handbook"
 repos '{"op":"add","repo":"acme/handbook","path":"~/moved/handbook"}' >/dev/null
 [ "$(added acme/handbook)" = "ready handbook False" ] && pass "but one that was moved keeps its board" || fail "$(added acme/handbook)"
