@@ -20,12 +20,16 @@ from ..config import GateConfig, WorktreeConfig
 from ..model import VERDICT_ORDER, GateRun, Worktree
 from . import prruns, run
 
+# A plain `git status` holds the index lock, which fails a commit made meanwhile.
+STATUS = ("--no-optional-locks", "status", "--porcelain", "--untracked-files=all")
 # `git status --porcelain` prefixes an untracked path with this.
 UNTRACKED = "??"
 MEMO_LIMIT = 512
 # The verdicts that say what a gate found on a tree. Any other leaves that open.
 SETTLED = ("mutated", "failed", "verified")
 CLEAN_WORKERS = 8
+# How long a clean worktree is not read again while git has not written to it.
+CLEAN_SECONDS = 300
 # Bounds what a gate's own words can put on a card.
 REASON_MAX = 200
 
@@ -164,20 +168,29 @@ class WorktreeProvider:
 
     # -- cleanliness -------------------------------------------------------
 
-    def cleanliness(self, paths: list[str]) -> dict[str, dict]:
-        """Returns each worktree's cleanliness, one `git status` each, run in parallel."""
+    def cleanliness(self, paths: list[str], last: dict[str, dict] | None = None) -> dict[str, dict]:
+        """Returns each worktree's cleanliness, one `git status` each, run in parallel.
+
+        `last` is the previous answer. A worktree it found clean is read again only once git
+        has written to it, or after `CLEAN_SECONDS`, which is when an edit alone shows up.
+        """
         if not paths:
             return {}
+        last = last or {}
         workers = min(CLEAN_WORKERS, len(paths))
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="board-status") as pool:
-            return dict(zip(paths, pool.map(self._clean_one, paths), strict=True))
+            answers = pool.map(lambda path: self._clean_one(path, last.get(path)), paths)
+            return dict(zip(paths, answers, strict=True))
 
-    def _clean_one(self, path: str) -> dict:
+    def _clean_one(self, path: str, last: dict | None) -> dict:
+        now = time.time()
+        # Taken before the read, so a write during it counts as a later one.
+        written = _git_written(path)
+        recent = last and last["clean"] and now - last["at"] < CLEAN_SECONDS
+        if recent and written and last["written"] == written:
+            return last
         try:
-            status = run(
-                ["git", "-C", path, "status", "--porcelain", "--untracked-files=all"],
-                timeout=60,
-            )
+            status = run(["git", "-C", path, *STATUS], timeout=60)
         except RuntimeError as exc:
             return {"clean": None, "dirty": None, "untracked": None, "error": str(exc)}
         lines = [ln for ln in status.splitlines() if ln.strip()]
@@ -189,6 +202,8 @@ class WorktreeProvider:
             # A clean tree's hash comes from its HEAD alone. A dirty tree's costs a few git
             # calls, so it is taken only where a run record waits to be compared with it.
             "tree_hash": tree_hash(path) if lines and _holds_run_record(path) else None,
+            "written": written,
+            "at": now,
         }
 
     # -- gate artifacts ----------------------------------------------------
@@ -504,11 +519,10 @@ def tree_hash(path: str | Path) -> str | None:
     out, so build output never moves it. A clean tree hashes to `clean_tree_hash(HEAD)`.
     """
     root = Path(path)
-    status_args = ("--no-optional-locks", "status", "--porcelain", "--untracked-files=all")
     try:
         head = _git_bytes(root, "rev-parse", "HEAD")
-        status = _git_bytes(root, *status_args)
-        records = _git_bytes(root, *status_args, "-z")
+        status = _git_bytes(root, *STATUS)
+        records = _git_bytes(root, *STATUS, "-z")
         dirty = _dirty_lines(root, records) if status else []
     except RuntimeError:
         return None
@@ -607,6 +621,15 @@ def _git_dir(path: Path) -> Path:
         return dot_git
     # Joining an absolute path replaces the first one.
     return path / dot_git.read_text("utf-8").strip().removeprefix("gitdir:").strip()
+
+
+def _git_written(path: str) -> tuple[int, int] | None:
+    """Returns when git last wrote the index and moved HEAD in the worktree at `path`."""
+    try:
+        git_dir = _git_dir(Path(path))
+        return (git_dir / "index").stat().st_mtime_ns, (git_dir / "logs/HEAD").stat().st_mtime_ns
+    except OSError:
+        return None
 
 
 def rebasing_branch(path: Path) -> str | None:

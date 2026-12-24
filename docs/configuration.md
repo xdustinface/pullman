@@ -226,7 +226,7 @@ Which worktrees exist, and whether each is dirty. An empty `[worktrees]` turns i
 |-----|---------|---------|
 | `dirty_check` | `"background"` | `"background"` inspects each worktree off the request path. `"off"` skips it, and then no worktree is ever reported as gated |
 | `cache_seconds` | `15` | How long the worktree list is cached |
-| `dirty_cache_seconds` | `60` | How long each worktree's dirty state is cached |
+| `dirty_cache_seconds` | `60` | How long each worktree's dirty state is cached. A clean worktree that git has not written to since is read again only after five minutes |
 
 ## `[gate]`
 
