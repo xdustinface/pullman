@@ -379,7 +379,7 @@ function startCard(host, rest) {
     finally { PROMPTS_HELD--; }
     if (ok) { updateKept(""); return; }
     // A closed view leaves its markup in the page, so the box alone does not say the reader left.
-    if (text && (PRVIEW !== rest.pr || !box.isConnected)) { updateKept(""); agentGiveBack({ session }, text); }
+    if (text && (PRVIEW !== rest.pr || !box.isConnected)) { updateKept(""); agentGiveBack(session, text); }
     rest.starting = false;
     if (box.isConnected) { model.refreshAgent(); draw(); }
   };
