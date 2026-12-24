@@ -1042,7 +1042,11 @@ def _load_config(args: argparse.Namespace) -> config.BoardConfig:
         # That board found its config from the repo, so the session's own variable does not count.
         os.environ.pop(config.CONFIG_ENV, None)
     try:
-        return config.load(path if serves and isinstance(path, str) else None)
+        # The worktrees of a submodule or a bare clone cannot find the checkout with the config.
+        return config.load(
+            path if serves and isinstance(path, str) else None,
+            cwd=Path(record["root"]) if serves else None,
+        )
     except config.NoConfig as exc:
         if record.get("root") and not serves:
             raise

@@ -1221,6 +1221,18 @@ in_split null
 [ $? = 2 ] && printf '%s' "$out" | contains "the config of the board that started this session cannot be found" &&
     pass "and stops when that board's config cannot be found" ||
     fail "context with a separate git directory and no config: $out"
+printf 'name = "req"\n[gate]\nrun = "just board"\n' >"$SPLIT/.pullman.toml"
+printf 'name = "req"\n[gate]\nrun = "just branch"\n' >"$T/split-tree/.pullman.toml"
+in_split null && printf '%s\n' "$out" | contains -x "gate.run: just board" &&
+    pass "and reads the .pullman.toml of the board's checkout, not the worktree's own" ||
+    fail "context with a separate git directory and two configs: $out"
+rm -f "$SPLIT/.pullman.toml" "$T/split-tree/.pullman.toml"
+mkdir -p "$HOME/.config/pullman"
+printf '[gate]\nrun = "just personal"\n' >"$HOME/.config/pullman/split-repo.toml"
+in_split null && printf '%s\n' "$out" | contains -x "gate.run: just personal" &&
+    pass "and finds the personal file named after the board's checkout" ||
+    fail "context with a separate git directory and a personal config: $out"
+rm -f "$HOME/.config/pullman/split-repo.toml"
 printf 'name = "req"\n[gate]\nrun = "just default"\n' >"$NAMED/.pullman.toml"
 kill "$BOARD_PID"
 for _ in $(seq 100); do kill -0 "$BOARD_PID" 2>/dev/null || break; sleep 0.1; done
