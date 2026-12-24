@@ -624,7 +624,8 @@ echo "== a second writer is refused or parked, and the session on screen is name
 out=$(py "
 import pullman.actions.common
 import pullman.actions.pr_sessions
-from pullman import actions, todos
+import types
+from pullman import actions, drivers, settings, todos
 from pathlib import Path
 
 class Sess:
@@ -699,9 +700,11 @@ stack = [
     {'number': 9, 'branch': 'feat/top', 'base': 'feat/below'},
     {'number': 8, 'branch': 'feat/below', 'base': 'dev'},
 ]
-def act_in(pulls, action):
+def act_in(pulls, action, github=None):
+    cfg = types.SimpleNamespace(github=github, converge=types.SimpleNamespace(model=None))
+    held = drivers.Drivers(cfg=cfg) if github else None
     try:
-        r = actions.pr_sessions.session_action(Path('/main'), {'pr': '9', 'action': action}, cwd=Path('$WORK'), engine=Fake(), pulls=pulls, actions=TOOLBOX)
+        r = actions.pr_sessions.session_action(Path('/main'), {'pr': '9', 'action': action}, cwd=Path('$WORK'), engine=Fake(), pulls=pulls, actions=TOOLBOX, drivers=held)
         return 'ok:' + r.command[0]
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc)
@@ -710,6 +713,14 @@ print('stacked-open', act_in(stack, 'open'))
 print('retargeted', act_in([{'number': 9, 'branch': 'feat/top', 'base': 'dev'}, stack[1]], 'converge'))
 print('below-merged', act_in([stack[0], dict(stack[1], state='MERGED')], 'converge'))
 print('below-fork', act_in([stack[0], dict(stack[1], fork=True)], 'converge'))
+# A release pull request is open from the trunk itself.
+settings.session_view = lambda: 'terminal'
+trunks = config.GitHubConfig('mintkite/rocket', trunk='dev', trunk_patterns=('v*-dev',))
+def from_trunk(base):
+    return [dict(stack[0], base=base), {'number': 8, 'branch': base, 'base': 'main'}]
+print('below-trunk', act_in(from_trunk('dev'), 'converge', trunks))
+print('below-pattern', act_in(from_trunk('v2-dev'), 'converge', trunks))
+print('below-other', act_in(stack, 'converge', trunks))
 # With no worktree, a session opens in the main checkout, never the board's own tree.
 todos.main_checkout = lambda root: Path('/checkout')
 fake = Fake()
@@ -765,6 +776,12 @@ echo "$out" | contains "^below-merged ok:rocket-pr-9-converge" \
 	&& pass "and a base whose pull request is no longer open is not a stack" || fail "merged below: $out"
 echo "$out" | contains "^below-fork ok:rocket-pr-9-converge" \
 	&& pass "nor is a fork's branch of the same name" || fail "fork below: $out"
+for base in trunk pattern; do
+	echo "$out" | contains "^below-$base ok:rocket-pr-9-converge" \
+		&& pass "nor is a base that is the trunk ($base), with a release pull request open from it" || fail "$base below: $out"
+done
+echo "$out" | contains "^below-other refused:#9 is stacked on #8 (feat/below)" \
+	&& pass "while any other base stays a stack" || fail "other below: $out"
 echo "$out" | contains -x "no-worktree-opens-in /checkout" \
 	&& pass "a pull request with no worktree opens its session in the main checkout, not the board's own tree" \
 	|| fail "fallback: $out"

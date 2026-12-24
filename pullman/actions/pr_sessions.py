@@ -23,7 +23,7 @@ from .. import (
     workflow,
 )
 from ..agent_driver import BUSY_STATES, AgentError, deliver, load_meta
-from ..config import ActionsConfig, expand, template_fields
+from ..config import ActionsConfig, GitHubConfig, expand, template_fields
 from ..drivers import CHECK_MODES, Starting
 from ..model import find_pull
 from ..providers import UnreadableState
@@ -349,14 +349,15 @@ def refuse_replace(
         drivers.clear_converge(sessions.session_name(pr, "converge"), where, force)
 
 
-def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
+def stacked_on(pr: str, pulls: list[dict], github: GitHubConfig | None = None) -> dict | None:
     """Returns the open pull request whose branch is this one's base, or None.
 
-    A fork's branch belongs to another repo, so its name says nothing about the base.
+    A fork's branch belongs to another repo, so its name says nothing about the base. A base that
+    is a trunk of `github` is never stacked, even with a release pull request open from it.
     """
     mine = find_pull(pulls, pr)
     base = (mine or {}).get("base")
-    if not base:
+    if not base or (github and github.is_trunk(base)):
         return None
     return next(
         (
@@ -622,7 +623,8 @@ def session_action(
     # A stacked pull request's base keeps moving, so it converges only once it
     # targets the trunk. Reopening a saved converge conversation stays allowed.
     if action == "converge" and pulls:
-        below = stacked_on(pr, pulls)
+        cfg = getattr(drivers, "cfg", None)
+        below = stacked_on(pr, pulls, cfg and cfg.github)
         if below is not None:
             raise ActionError(
                 f"#{pr} is stacked on #{below.get('number')} ({below.get('branch')}). "

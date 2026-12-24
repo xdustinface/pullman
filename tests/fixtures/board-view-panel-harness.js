@@ -90,6 +90,11 @@ for (const [name, flow, word, offered] of [
     [convergeState(pr), button, tile, next]);
 }
 pull(409).base = "main";
+const trunkHeaded = pull(415), { branch: headedBranch } = trunkHeaded;
+trunkHeaded.branch = "main";
+show(409, {}, plain);
+check("a release pull request open from the trunk stacks nothing on it", card().includes("Not converged yet") && card().includes("pv-act-converge"), words(card()));
+trunkHeaded.branch = headedBranch;
 const { check_list, verdict, bucket } = pull(412);
 Object.assign(STATE.features, { gate_verdicts: false, check_verdicts: true });
 for (const [name, more, flow, word, next] of [
