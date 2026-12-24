@@ -8,7 +8,12 @@ How the board drives an agent inside a session is a separate document, [The agen
 
 This is version 1. A run record says which version it follows in its `schema` field.
 
-Within version 1, Pullman only adds. It may add a field to a file or a reply, a stop reason, a subcommand, a flag or a session kind. So a reader must ignore fields it does not know, and treat an unknown stop reason as "stopped" rather than fail. Two parts were dropped before the first release: the external accounts tool behind `[accounts] command`, which Pullman now does itself, and the accounts `claude` and `codex` for the logins in `~/.claude` and `~/.codex`.
+Within version 1, Pullman only adds. It may add a field to a file or a reply, a stop reason, a subcommand, a flag or a session kind. So a reader must ignore fields it does not know, and treat an unknown stop reason as "stopped" rather than fail. Four parts were dropped before the first release:
+
+- The external accounts tool behind `[accounts] command`, which Pullman now does itself.
+- The accounts `claude` and `codex` for the logins in `~/.claude` and `~/.codex`.
+- The `review`, `fix` and `reopen-review` actions of `/api/session`, which `converge` replaces.
+- The verdict lines the board read from a review session's screen, which the `verdict` of a run record replaces.
 
 Anything else is a new version: removing or renaming a field, changing what a field or an exit code means, moving a file, or changing a session name. A new version is announced in the changelog.
 
