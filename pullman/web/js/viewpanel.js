@@ -264,7 +264,7 @@ function convergeState(pr) {
   }
   // The stamp that closes any run sets the stage `publish`, so a cycle or a verdict shows that Converge ran.
   const ran = cv.stage === "converge" || cv.cycle != null || !!cv.verdict;
-  if (cv.stale && cv.stop && cv.verdict) {
+  if (cv.stale && cv.stop && ran) {
     return says("idle", cv.moved ? "Changed since Converge" : "Converge may be out of date",
       cv.moved || !cv.stale_reason ? RUN_AGAIN : esc(capitalised(cv.stale_reason)), cv.at, { due: true });
   }
