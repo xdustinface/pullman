@@ -92,7 +92,7 @@ Everything the board must not lose sits in one directory, `~/.local/state/pullma
 | `todos.json` | Saved task prompts, with the issues each was made from, the title typed for it, its automatic one, from Claude Haiku or its issue, and its category |
 | `todos-removed.json` | Removed prompts, for undo, and the board each moved one went to |
 | `backlog/` | Prompts queued behind a running session |
-| `workflow/` | Review verdicts, gate runs, conversation ids and who has it (the coordinator or the operator) per pull request, the pull requests each task card opened in `workflow/opened-prs.json`, the last `pullman stamp` of each task card's session in `workflow/stamps/`, and the coordinator's report and state in `workflow/coordinator/` |
+| `workflow/` | Gate runs, conversation ids and who has it (the coordinator or the operator) per pull request, the pull requests each task card opened in `workflow/opened-prs.json`, the last `pullman stamp` of each task card's session in `workflow/stamps/`, and the coordinator's report and state in `workflow/coordinator/` |
 | `launch-prompts/` | The prompt each session was started with |
 | `briefs/` | The briefs sessions start with: one per task or pull request session, which names its artifacts folder and, for a pull request's session, the pull request, and one each for Chat and the coordinator |
 | `artifacts/` | The files each task and pull request session saved, one folder per session. Never removed automatically |

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The merge-workflow tracker: review verdicts and gate runs, each keyed to the head it judged.
+# The merge-workflow tracker: converge verdicts, gate runs and the sessions a pull request's buttons open.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -19,131 +19,28 @@ TOOLBOX = config.ActionsConfig(config.ACTION_PRESETS['claude-toolbox'])
 $1" 2>&1
 }
 
-echo "== reading a verdict off the review's screen =="
+echo "== the review verdict is the one converge recorded =="
 out=$(py "
 from pullman import workflow
-ready = '''PR #389: some title
-READY TO MERGE
-**Verification:** not run by this review.'''
-address = '''PR #389: some title
-ADDRESS FIRST: the cache is rebuilt on every request
-**Verification:** not run by this review.'''
-midrun = '''I will answer READY TO MERGE or ADDRESS FIRST once I have read the diff.'''
-decorated = '''⏺ READY TO MERGE
-  **Verification:** not run by this review.'''
-both = ready + chr(10) + 'ADDRESS FIRST: on a second look'
-# Punctuation before the label still reads as a verdict.
-labelled = '''PR #364: some title
-  Verdict: READY TO MERGE
-  Verification: not run by this review.'''
-labelled_addr = '''PR #364: some title
-  Verdict: ADDRESS FIRST
-  Verification: not run by this review.'''
-# Bold around the label alone, around the word alone, or around the whole line.
-bold_label = '''PR #364: some title
-**Verdict:** READY TO MERGE
-**Verification:** not run by this review.'''
-bold_word = '''**Verdict**: ADDRESS FIRST
-**Verification:** not run by this review.'''
-bold_line = '''**Verdict: READY TO MERGE**
-**Verification:** not run by this review.'''
-bold_prose = '''**Verdict:** ready to merge once the nit is fixed
-**Verification:** not run by this review.'''
-# The label's case may vary but the verdict's may not, so prose never reads as one.
-prose ='''Reading the diff now.
-so I would say this is ready to merge once the nit is fixed
-Verification: not run by this review.'''
-print(workflow.parse_verdict(ready))
-print(workflow.parse_verdict(address))
-print(workflow.parse_verdict(midrun))
-print(workflow.parse_verdict(decorated))
-print(workflow.parse_verdict(both))
-print(workflow.parse_verdict(''))
-print(workflow.parse_verdict(labelled))
-print(workflow.parse_verdict(labelled_addr))
-print(workflow.parse_verdict(prose))
-print(workflow.parse_verdict(bold_label))
-print(workflow.parse_verdict(bold_word))
-print(workflow.parse_verdict(bold_line))
-print(workflow.parse_verdict(bold_prose))
+def verdict(number, **run):
+    return workflow.snapshot([{'number': number, 'head_sha': 'a1', 'pr_run': run}]).get(str(number), {}).get('review')
+print(verdict(42, stop='ready', verdict='READY'), verdict(42, stop='ready', verdict='ADDRESS_FIRST'))
+print(verdict(42, stop='ready', verdict='READY', stale=True), verdict(42, verdict='READY', running=True))
+# Older versions kept the verdict of a review session in the record.
+workflow._store('43', {'review': {'verdict': 'ready', 'sha': 'a1'}})
+print(workflow.snapshot([{'number': 43, 'head_sha': 'a1'}]))
 ")
-[ "$(echo "$out" | sed -n 1p)" = "ready" ] && pass "READY TO MERGE reads as ready" || fail "ready: $out"
-[ "$(echo "$out" | sed -n 2p)" = "address" ] && pass "ADDRESS FIRST reads as address" || fail "address: $out"
-[ "$(echo "$out" | sed -n 3p)" = "None" ] \
-	&& pass "the command talking about verdicts mid-run is not a verdict" || fail "midrun: $out"
-[ "$(echo "$out" | sed -n 4p)" = "ready" ] && pass "the CLI's decoration on the line does not hide it" || fail "decorated: $out"
-[ "$(echo "$out" | sed -n 5p)" = "address" ] && pass "the last verdict on the screen wins" || fail "both: $out"
-[ "$(echo "$out" | sed -n 6p)" = "None" ] && pass "an empty screen is no verdict" || fail "empty: $out"
-[ "$(echo "$out" | sed -n 7p)" = "ready" ] \
-	&& pass "a labelled 'Verdict: READY TO MERGE' is read, which is what /check prints" \
-	|| fail "labelled: $out"
-[ "$(echo "$out" | sed -n 8p)" = "address" ] \
-	&& pass "and the labelled address verdict too" || fail "labelled address: $out"
-[ "$(echo "$out" | sed -n 9p)" = "None" ] \
-	&& pass "prose about being ready to merge is still not a verdict" || fail "prose: $out"
-[ "$(echo "$out" | sed -n 10p)" = "ready" ] \
-	&& pass "a verdict with only its label in bold is read" || fail "bold label: $out"
-[ "$(echo "$out" | sed -n 11p)" = "address" ] \
-	&& pass "and one with only the word Verdict in bold" || fail "bold word: $out"
-[ "$(echo "$out" | sed -n 12p)" = "ready" ] \
-	&& pass "and one bold from end to end" || fail "bold line: $out"
-[ "$(echo "$out" | sed -n 13p)" = "None" ] \
-	&& pass "but prose after a bold label is still not a verdict" || fail "bold prose: $out"
-
-echo "== verdicts are keyed to the commit they judged =="
-out=$(py "
-from pullman import workflow
-workflow.record_review('42', 'ready', 'aaa111')
-snap = workflow.snapshot([{'number': 42, 'head_sha': 'aaa111'}], {})
-print(snap['42']['review'], snap['42'].get('review_stale'))
-snap = workflow.snapshot([{'number': 42, 'head_sha': 'bbb222'}], {})
-print(snap['42']['review'], snap['42'].get('review_stale'))
-workflow.clear_review('42')
-print(workflow.snapshot([{'number': 42, 'head_sha': 'bbb222'}], {}))
-")
-[ "$(echo "$out" | sed -n 1p)" = "ready None" ] && pass "a recorded verdict is reported for its own head" || fail "record: $out"
-[ "$(echo "$out" | sed -n 2p)" = "ready True" ] \
-	&& pass "the head moving marks the verdict stale rather than reusing it" || fail "stale: $out"
-[ "$(echo "$out" | sed -n 3p)" = "{}" ] && pass "a fresh review clears the old verdict" || fail "clear: $out"
-
-echo "== a live pane settles the verdict, and running is the honest default =="
-out=$(py "
-from pullman import workflow
-snap = workflow.snapshot([{'number': 7, 'head_sha': 'ccc333'}], {'7': 'still thinking...'})
-print(snap['7']['review'])
-pane = 'ADDRESS FIRST: one thing' + chr(10) + '**Verification:** not run.'
-snap = workflow.snapshot([{'number': 7, 'head_sha': 'ccc333'}], {'7': pane})
-print(snap['7']['review'])
-snap = workflow.snapshot([{'number': 7, 'head_sha': 'ccc333'}], {})
-print(snap['7']['review'], '(persisted after the session is gone)')
-")
-[ "$(echo "$out" | sed -n 1p)" = "running" ] && pass "no verdict yet reads as running" || fail "running: $out"
-[ "$(echo "$out" | sed -n 2p)" = "address" ] && pass "a verdict on the pane settles it" || fail "settle: $out"
-[ "$(echo "$out" | sed -n 3p)" = "address (persisted after the session is gone)" ] \
-	&& pass "and it survives the session being evicted" || fail "persist: $out"
-
-echo "== the findings outlive the session that printed them =="
-out=$(py "
-from pullman import workflow
-pane = 'ADDRESS FIRST: the cache rebuilds per frame' + chr(10) + '**Verification:** not run.'
-workflow.snapshot([{'number': 71, 'head_sha': 'fff666'}], {'71': pane})
-print(repr(workflow.review_text('71')[:13]))
-workflow.clear_review('71')
-print(repr(workflow.review_text('71')))
-print(repr(workflow.review_text('../../etc/passwd')))
-")
-[ "$(echo "$out" | sed -n 1p)" = "'ADDRESS FIRST'" ] \
-	&& pass "settling a verdict saves the review's own screen beside it" || fail "save: $out"
-[ "$(echo "$out" | sed -n 2p)" = "''" ] \
-	&& pass "a fresh review drops the old text with the old verdict" || fail "clear text: $out"
-[ "$(echo "$out" | sed -n 3p)" = "''" ] \
-	&& pass "a path where a number belongs reads as nothing, not as a file" || fail "traversal: $out"
+[ "$(echo "$out" | sed -n 1p)" = "ready address" ] && pass "a finished converge's verdict is the review verdict" || fail "verdict: $out"
+[ "$(echo "$out" | sed -n 2p)" = "None None" ] \
+	&& pass "but not a stale one's, or one a running converge took earlier" || fail "stale: $out"
+[ "$(echo "$out" | sed -n 3p)" = "{}" ] \
+	&& pass "and the verdict an older version recorded for a review session counts no more" || fail "old record: $out"
 
 echo "== what waits on the reader =="
 out=$(py "
 from pullman import workflow
 run = {'stop': 'needs-input', 'running': False, 'questions': ['Widen the gate?']}
-snap = workflow.snapshot([{'number': 11, 'head_sha': 'a1', 'pr_run': run}, {'number': 12, 'head_sha': 'b2'}], {}, choosing={'12': {'session': 'main', 'at': 5.0}})
+snap = workflow.snapshot([{'number': 11, 'head_sha': 'a1', 'pr_run': run}, {'number': 12, 'head_sha': 'b2'}], choosing={'12': {'session': 'main', 'at': 5.0}})
 print(snap['11']['converge']['questions'], snap['11'].get('choosing'), snap['12'].get('choosing'))
 ")
 [ "$out" = "['Widen the gate?'] None {'session': 'main', 'at': 5.0}" ] \
@@ -157,20 +54,20 @@ from pullman import workflow
 from pathlib import Path
 exit_file = Path('$WORK/state/workflow/gate-9.exit')
 workflow.record_gate('9', os.getpid(), 'ddd444', '$WORK/state/workflow/gate-9.log', str(exit_file), 70, 71)
-snap = workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})
+snap = workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}])
 print(snap['9']['gate'])
 exit_file.write_text('0')
-print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})['9']['gate'])
+print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}])['9']['gate'])
 exit_file.write_text('1')
-print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})['9']['gate'])
+print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}])['9']['gate'])
 exit_file.write_text('70')
-print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})['9']['gate'])
+print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}])['9']['gate'])
 exit_file.write_text('71')
-print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})['9']['gate'])
+print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}])['9']['gate'])
 workflow.record_gate('9', os.getpid(), 'ddd444', '$WORK/state/workflow/gate-9.log', str(exit_file))
-print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}], {})['9']['gate'], '(no codes)')
+print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}])['9']['gate'], '(no codes)')
 workflow.record_gate('10', 999999, 'eee555', '$WORK/state/workflow/gate-10.log', '$WORK/state/workflow/gate-10.exit')
-print(workflow.snapshot([{'number': 10, 'head_sha': 'eee555'}], {})['10']['gate'], '(killed run)')
+print(workflow.snapshot([{'number': 10, 'head_sha': 'eee555'}])['10']['gate'], '(killed run)')
 ")
 [ "$(echo "$out" | sed -n 1p)" = "running" ] && pass "a live pid with no exit file is running" || fail "gate running: $out"
 [ "$(echo "$out" | sed -n 2p)" = "passed" ] && pass "exit 0 is a pass" || fail "gate pass: $out"
@@ -297,8 +194,8 @@ store.mkdir(parents=True)
 resumed, where = actions.claude._claude_command('55', 'main', Path('/some/worktree'), fresh=False)
 print('resumes', '--resume ' + cid in resumed, where == Path('/some/worktree'))
 
-replaced, _ = actions.claude._claude_command('55', 'review', Path('/some/worktree'), fresh=True)
-replaced2, _ = actions.claude._claude_command('55', 'review', Path('/some/worktree'), fresh=True)
+replaced, _ = actions.claude._claude_command('55', 'converge', Path('/some/worktree'), fresh=True)
+replaced2, _ = actions.claude._claude_command('55', 'converge', Path('/some/worktree'), fresh=True)
 minted = lambda c: re.search(r'--session-id ([0-9a-f-]+)', c).group(1)
 print('fresh-mints-new', minted(replaced) != minted(replaced2))
 ")
@@ -309,7 +206,7 @@ print('fresh-mints-new', minted(replaced) != minted(replaced2))
 [ "$(echo "$out" | sed -n 3p)" = "resumes True True" ] \
 	&& pass "once the conversation is on disk, reopening resumes it there — eviction lost nothing" || fail "resume: $out"
 [ "$(echo "$out" | sed -n 4p)" = "fresh-mints-new True" ] \
-	&& pass "a fresh review replaces the conversation rather than resuming the old one" || fail "fresh: $out"
+	&& pass "a fresh converge replaces the conversation rather than resuming the old one" || fail "fresh: $out"
 
 echo "== the merge button's action =="
 out=$(py "
@@ -353,9 +250,9 @@ print(t.sent)
 print(t.cwd, t.kind)
 print(r.command[0])
 
-t = FakeEngine(kinds=['review'])
+t = FakeEngine(kinds=['main'])
 r = merge(t)
-print('review-reuse', t.kind, t.cwd == '$WORK', t.sent, r.command[0])
+print('main-reuse', t.kind, t.cwd == '$WORK', t.sent, r.command[0])
 
 # A merge reuses the open converge session rather than opening another.
 t = FakeEngine(kinds=['converge'])
@@ -363,12 +260,12 @@ r = merge(t)
 print('converge-reuse', t.kind, r.command[0])
 
 # With several open, the one the page has on screen wins over the order.
-t = FakeEngine(kinds=['review', 'converge', 'main'])
+t = FakeEngine(kinds=['converge', 'main'])
 print('screen-wins', merge(t, in_kind='main').command[0])
 
 # A stale page's claim is checked against the live sessions.
 t = FakeEngine(kinds=['converge'])
-print('stale-hint', merge(t, in_kind='review').command[0])
+print('stale-hint', merge(t, in_kind='main').command[0])
 
 # A task session belongs to a todo id, not to this pull request.
 t = FakeEngine(other=[Sess('abc123def456', 'work')])
@@ -381,8 +278,8 @@ print('work-ignored', merge(t).command[0])
 	|| fail "merge home: $out"
 [ "$(echo "$out" | sed -n 3p)" = "rocket-pr-9-merge" ] \
 	&& pass "with nothing open, it gets its own merge session" || fail "merge kind: $out"
-[ "$(echo "$out" | sed -n 4p)" = "review-reuse review True /merge 9 rocket-pr-9-review" ] \
-	&& pass "a live review session is reused — the merge runs where the review already is" \
+[ "$(echo "$out" | sed -n 4p)" = "main-reuse main True /merge 9 rocket-pr-9" ] \
+	&& pass "a live main session is reused, so the merge runs where the work was done" \
 	|| fail "merge reuse: $out"
 [ "$(echo "$out" | sed -n 5p)" = "converge-reuse converge rocket-pr-9-converge" ] \
 	&& pass "and so is a converge session, which is what the board actually has open now" \
@@ -693,7 +590,7 @@ import json
 from pullman import workflow
 pulls = [{'number': 4467, 'head_sha': 'abc'}, {'number': 3316, 'head_sha': 'def'}]
 def pins():
-    snap = workflow.snapshot(pulls, {}, {}, set(), {}, {})
+    snap = workflow.snapshot(pulls)
     return snap, sorted(p for p, e in snap.items() if e.get('pinned'))
 before = pins()[1]
 workflow.set_pinned('4467', True)
@@ -778,8 +675,8 @@ working = '⏵⏵ on' + chr(10) + '⏺ reading the diff'
 def parked(engine, action='converge', **extra):
     return act(engine, action, **extra) + ':killed=' + ','.join(engine.killed) + ':restarted=' + ','.join(engine.restarted)
 
-print('converge-on-review', parked(Fake(kinds=['review'])))
-print('converge-on-both', parked(Fake(kinds=['main', 'review'])))
+print('converge-on-main', parked(Fake(kinds=['main'])))
+print('converge-on-both', parked(Fake(kinds=['main', 'merge'])))
 print('converge-on-busy', parked(Fake(kinds=['main'], screen=working)))
 print('converge-on-all-busy', parked(Fake(kinds=['main', 'review', 'converge'], screen=working)))
 print('converge-forced', parked(Fake(kinds=['main'], screen=working), force=True))
@@ -788,8 +685,6 @@ print('converge-from-holder', parked(Fake(kinds=['main'], screen=working), **{'f
 print('converge-from-other', parked(Fake(kinds=['main'], screen=working), **{'from': 'rocket-pr-8'}))
 # Nothing is parked for a converge that is refused afterwards.
 print('converge-own-busy', parked(Fake(kinds=['main', 'converge'], screen=working), **{'from': 'rocket-pr-9'}))
-print('review-on-converge', act(Fake(kinds=['converge']), 'review'))
-print('review-on-main', act(Fake(kinds=['main']), 'review'))
 print('open-on-converge', act(Fake(kinds=['converge']), 'open'))
 # The same kind is the session itself, not a collision: opening it attaches.
 print('same-kind', act(Fake(kinds=['converge']), 'converge'))
@@ -798,7 +693,7 @@ print('work-ignored', act(Fake(other=[Sess('abc123def456', 'work')]), 'converge'
 print('nothing-live', act(Fake(), 'converge'))
 # A main session elsewhere holds nothing in this tree, but an unreadable directory counts.
 print('main-elsewhere', parked(Fake(kinds=['main'], dirs={'rocket-pr-9': '/elsewhere'})))
-print('main-unknown', act(Fake(kinds=['main'], dirs={'rocket-pr-9': ''}), 'review'))
+print('converge-unknown', act(Fake(kinds=['converge'], dirs={'rocket-pr-9-converge': ''}), 'open'))
 # A stacked pull request is not converged, but reopening a saved converge stays allowed.
 stack = [
     {'number': 9, 'branch': 'feat/top', 'base': 'feat/below'},
@@ -811,7 +706,7 @@ def act_in(pulls, action):
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc)
 print('stacked-converge', act_in(stack, 'converge'))
-print('stacked-review', act_in(stack, 'review'))
+print('stacked-open', act_in(stack, 'open'))
 print('retargeted', act_in([{'number': 9, 'branch': 'feat/top', 'base': 'dev'}, stack[1]], 'converge'))
 print('below-merged', act_in([stack[0], dict(stack[1], state='MERGED')], 'converge'))
 # With no worktree, a session opens in the main checkout, never the board's own tree.
@@ -824,9 +719,9 @@ audit = config.ActionsConfig({'audit': '/pr-audit {pr}'}, (config.ActionButton('
 print('button-beside-main', act(Fake(kinds=['main'], dirs={'rocket-pr-9': '/checkout'}), 'audit', cwd=None, acts=audit))
 print('main-beside-button', act(Fake(kinds=['audit'], dirs={'rocket-pr-9-audit': '/checkout'}), 'open', cwd=None, acts=audit))
 ")
-echo "$out" | contains -x "converge-on-review ok:rocket-pr-9-converge:killed=rocket-pr-9-review:restarted=converge" \
-	&& pass "converge parks an idle review in its worktree and starts" || fail "park: $out"
-echo "$out" | contains -x "converge-on-both ok:rocket-pr-9-converge:killed=rocket-pr-9,rocket-pr-9-review:restarted=converge" \
+echo "$out" | contains -x "converge-on-main ok:rocket-pr-9-converge:killed=rocket-pr-9:restarted=converge" \
+	&& pass "converge parks an idle session in its worktree and starts" || fail "park: $out"
+echo "$out" | contains -x "converge-on-both ok:rocket-pr-9-converge:killed=rocket-pr-9,rocket-pr-9-merge:restarted=converge" \
 	&& pass "and parks every session there, not only the first" || fail "park both: $out"
 echo "$out" | contains "^converge-on-all-busy refused:#9's main session is busy: it is working. #9's review session is busy: it is working. #9's converge session is busy: it is working. Press again to end them and start the converge, .*retry=True:killed=:" \
 	&& pass "the refusal names every busy session a second press would end" || fail "all busy: $out"
@@ -840,12 +735,8 @@ echo "$out" | contains "^converge-from-other refused:#9's main session is busy" 
 	&& pass "but another session asking is no consent for this one" || fail "from other: $out"
 echo "$out" | contains "^converge-own-busy refused:#9's converge session is busy.*:killed=:restarted=$" \
 	&& pass "a converge refused for its own busy session parks nothing" || fail "own busy: $out"
-echo "$out" | contains "^review-on-converge refused:#9's converge session is already" \
-	&& pass "review still refuses to stand beside a live converge, and names it" || fail "reverse: $out"
-echo "$out" | contains "^review-on-main refused:#9's main session is already.*retry=False" \
-	&& pass "and beside a live main session, with no override" || fail "review on main: $out"
-echo "$out" | contains "^open-on-converge refused:" \
-	&& pass "opening a second kind is refused too — it is a writer, not a window" || fail "open: $out"
+echo "$out" | contains "^open-on-converge refused:#9's converge session is already.*retry=False" \
+	&& pass "opening a session beside a live converge is refused, names it and offers no override, since it is a second writer" || fail "open: $out"
 echo "$out" | contains "^same-kind ok:rocket-pr-9-converge" \
 	&& pass "a live session of the same kind is not a collision" || fail "same: $out"
 echo "$out" | contains "^work-ignored ok:" \
@@ -854,12 +745,12 @@ echo "$out" | contains "^nothing-live ok:" \
 	&& pass "and an empty tree opens as it always did" || fail "empty: $out"
 echo "$out" | contains -x "main-elsewhere ok:rocket-pr-9-converge:killed=:restarted=converge" \
 	&& pass "a session standing in another directory does not hold this worktree, so it is not parked" || fail "elsewhere: $out"
-echo "$out" | contains "^main-unknown refused:#9's main session is already" \
+echo "$out" | contains "^converge-unknown refused:#9's converge session is already" \
 	&& pass "and one whose directory cannot be read is still counted" || fail "unknown: $out"
 echo "$out" | contains "^stacked-converge refused:#9 is stacked on #8 (feat/below)" \
 	&& pass "a stacked pull request is not converged, and the refusal names the one below" || fail "stacked: $out"
-echo "$out" | contains "^stacked-review ok:" \
-	&& pass "a review of a stacked pull request still opens" || fail "stacked review: $out"
+echo "$out" | contains "^stacked-open ok:" \
+	&& pass "a stacked pull request's own session still opens" || fail "stacked open: $out"
 echo "$out" | contains "^retargeted ok:rocket-pr-9-converge" \
 	&& pass "once it targets the trunk it converges as usual" || fail "retargeted: $out"
 echo "$out" | contains "^below-merged ok:rocket-pr-9-converge" \
@@ -947,7 +838,7 @@ echo "$out" | contains "^busy refused:#9's converge session is busy: it is worki
 echo "$out" | contains "^menu refused:.*waiting on a choice" \
 	&& pass "nor is one holding a question somebody still has to answer" || fail "menu: $out"
 echo "$out" | contains "^idle ok:converge" \
-	&& pass "an idle session is replaced silently, so re-review keeps its single press" \
+	&& pass "an idle session is replaced silently, so converging again keeps its single press" \
 	|| fail "idle: $out"
 echo "$out" | contains "^forced ok:converge" \
 	&& pass "and a second deliberate press replaces a working one" || fail "force: $out"
@@ -976,16 +867,16 @@ from pullman import workflow
 # A pull request no earlier snippet touched, since py() shares one state directory.
 for n in range(8):
     workflow.set_claude_id('77', 'converge', 'cid-%d' % n)
-workflow.set_claude_id('77', 'review', 'r-0')
-workflow.set_claude_id('77', 'review', 'r-1')
+workflow.set_claude_id('77', 'main', 'm-0')
+workflow.set_claude_id('77', 'main', 'm-1')
 # Writing the same id again is not a replacement and must not record one.
 workflow.set_claude_id('77', 'converge', 'cid-7')
 print(json.dumps({
     'current': workflow.claude_id('77', 'converge'),
     'past': workflow.superseded_ids('77', 'converge'),
     'bounded': len(workflow.superseded_ids('77', 'converge')) == workflow.SUPERSEDED_MAX,
-    'per_kind': workflow.superseded_ids('77', 'review'),
-    'none': workflow.superseded_ids('77', 'main'),
+    'per_kind': workflow.superseded_ids('77', 'main'),
+    'none': workflow.superseded_ids('77', 'merge'),
 }))
 ")
 [ "$(echo "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["current"])')" = "cid-7" ] \
@@ -995,8 +886,8 @@ print(json.dumps({
 	|| fail "past: $out"
 [ "$(echo "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["bounded"])')" = "True" ] \
 	&& pass "the list is bounded, because this is a way back and not an archive" || fail "bound: $out"
-[ "$(echo "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["per_kind"])')" = "['r-0']" ] \
-	&& pass "each kind keeps its own, so a review never offers a converge's conversation" \
+[ "$(echo "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["per_kind"])')" = "['m-0']" ] \
+	&& pass "each kind keeps its own, so the main session never offers a converge's conversation" \
 	|| fail "kind: $out"
 [ "$(echo "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["none"])')" = "[]" ] \
 	&& pass "and a kind that has replaced nothing offers nothing" || fail "none: $out"
@@ -1638,9 +1529,8 @@ def reopening(root, payload, **options):
         return fake_start(root, payload, **options)
     return real_session_action(root, payload, **options)
 server.session_action = reopening
-for kind in ('converge', 'review'):
-    workflow.set_claude_id('604', kind, 'deleted-' + kind)
-workflow.remember_dismissed('604', 'old merge without transcripts', ['converge', 'review'], '')
+workflow.set_claude_id('604', 'converge', 'deleted-converge')
+workflow.remember_dismissed('604', 'old merge without transcripts', ['converge'], '')
 opened.clear()
 server.BoardHandler._restore_pr(handler, {'pr': '604'})
 print('unlisted deleted', opened, removed('604'), replies[-1]['message'].count('there is no saved conversation to bring back'))
@@ -1741,7 +1631,7 @@ expect "unlisted ['open'] []" "a merged pull request the merged list does not ho
 expect "sibling [] [] [] True False" "a merged card whose sessions cannot reopen still comes back, and says why"
 expect "unverified [] ['603'] 409" "a folder outside the worktree directory keeps the removed entry while GitHub does not answer"
 expect "unlisted sibling [('open', True)] [] True False" "and an unlisted merged pull request gets a new main session, so its card is drawn"
-expect "unlisted deleted [('open', True)] [] 2" "and one whose saved conversations were deleted gets a new main session too"
+expect "unlisted deleted [('open', True)] [] 1" "and one whose saved conversation was deleted gets a new main session too"
 for state in closed open; do
 	for kinds in "['main']" "['converge']" "['main', 'converge']"; do
 		expect "$state sibling $kinds [('open', True)] [] True True False" "a $state pull request that ran outside the worktree directory comes back in a new conversation, and Restore says so ($kinds)"
@@ -2406,7 +2296,7 @@ class Drivers:
     def outdated(self, name): return False
     def unjoined(self): return self.rejoining
     def live(self):
-        return [sessions.Session(name=n, pr=n.split('-')[2], kind=n.split('-')[3], touched=0.0) for n in self.alive]
+        return [sessions.Session(name=n, pr=n.split('-')[2], kind=(n.split('-') + ['main'])[3], touched=0.0) for n in self.alive]
     def end(self, name):
         if name not in self.alive:
             return False
@@ -2467,13 +2357,13 @@ server.merged_checked_at = 0.0
 print('later', check(), cleaned())
 # 911 rests in one session while the board has yet to rejoin the other.
 drivers.alive.append('rocket-pr-911-converge')
-drivers.rejoining = [sessions.Session(name='rocket-pr-911-review', pr='911', kind='review', touched=0.0)]
-for n in ('rocket-pr-911-converge', 'rocket-pr-911-review'):
+drivers.rejoining = [sessions.Session(name='rocket-pr-911', pr='911', kind='main', touched=0.0)]
+for n in ('rocket-pr-911-converge', 'rocket-pr-911'):
     driver_facts[n] = ('idle', merged_cards.MERGED_REST_SECONDS + 1)
 filed = lambda: [e['kinds'] for e in workflow._dismissed() if e['pr'] == '911']
 server.merged_checked_at = 0.0
 print('rejoining', check(), 'rocket-pr-911-converge' in drivers.alive, filed())
-drivers.alive.append('rocket-pr-911-review')
+drivers.alive.append('rocket-pr-911')
 drivers.rejoining = []
 server.merged_checked_at = 0.0
 print('rejoined', check(), filed())
@@ -2505,7 +2395,7 @@ expect "no trash [] True" "a trash that could not be read ends nothing"
 expect "merged delegating []" "a session at its prompt whose subagent still writes keeps its card"
 expect "later ['rocket-pr-905-converge'] ['901', '909']" "a card at rest long enough is ended on a later check, and a merged card that stays keeps its worktrees"
 expect "rejoining [] True []" "a session the board has yet to rejoin keeps the whole card, and nothing is filed"
-expect "rejoined ['rocket-pr-911-converge', 'rocket-pr-911-review'] [['converge', 'review']]" \
+expect "rejoined ['rocket-pr-911-converge', 'rocket-pr-911'] [['converge', 'main']]" \
 	"once it has rejoined, both sessions end and both can be put back"
 expect "cleaned later ['901', '909', '911']" "and its worktrees are cleaned up then"
 expect "left running []" "an agent view session that still runs a command in the background keeps its card, on Claude and on Codex"

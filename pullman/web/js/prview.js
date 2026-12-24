@@ -1,9 +1,7 @@
 "use strict";
 
 /* --- one pull request ----------------------------------------------------
-   Every session button reaches the PR's own Claude session. Review replaces
-   its session so a second review judges the current diff, and Fix then runs in
-   that review session because it acts on what the review found. */
+   Every session button reaches the PR's own agent session. */
 let PRVIEW = null;
 // The pull request the markup was built for. A poll then updates only the text,
 // so the element the terminal lives in survives.
@@ -427,7 +425,7 @@ function wfDisplay(number) {
   const ticks = [];
   // A converge review covers only the areas it classified, so the tick shows the
   // share: READY across two areas is a weaker claim than READY across six.
-  if (wf.review === "ready" && !wf.review_stale) ticks.push(`review ✓${reviewScopeSuffix(wf)}`);
+  if (wf.review === "ready") ticks.push(`review ✓${reviewScopeSuffix(wf)}`);
   if (wf.gate === "passed" && !wf.gate_stale) ticks.push("gate ✓");
   // Converge state from two sources: the session (live, but only running or ended)
   // and the artifact (the detail, and the only source for why a run stopped).
@@ -530,12 +528,9 @@ function wfDisplay(number) {
     return { tone: "warn", label: `${cv.stage || "a run"} judged an older tree — ${cv.stale_reason || "re-run it"}`, ticks, rank: 4 };
   if (cs === "ended" && !cv)
     return { tone: "idle", label: "converge session ended — nothing recorded", ticks, rank: 4 };
-  if (wf.review === "running") return { tone: "warn", label: "review running…", ticks, rank: 3 };
-  if (wf.review === "idle")
-    return { tone: "idle", label: "review session open, not running", ticks, rank: 4 };
   if (wf.gate === "running")
     return { tone: "warn", label: [...ticks, "gate running…"].join(" · "), ticks, rank: 3 };
-  if (wf.review === "address" && !wf.review_stale)
+  if (wf.review === "address")
     return { tone: "bad", label: "review: address findings first", ticks, rank: 2, claim: "Findings to address" };
   if (wf.gate === "stopped" && !wf.gate_stale)
     return { tone: "warn", label: [...ticks, "gate stopped by pause — re-run it"].join(" · "), ticks, rank: 4 };
@@ -550,8 +545,6 @@ function wfDisplay(number) {
       : wf.gate === "blocked" ? "gate could not run, see its log" : "gate replaced by a newer run";
     return { tone: "warn", label: [...ticks, why].join(" · "), ticks, rank: 4 };
   }
-  if (wf.review_stale)
-    return { tone: "warn", label: "review is from an older commit — re-review?", ticks, rank: 4 };
   // A local gate and review cannot stand in for the project's named reviewers.
   const { missing_approvers: missing, approvals_error: error, merge_blockers: blockers } = prByNumber(number) || {};
   if (ticks.length === 2 && error) return { tone: "warn", label: error, ticks, rank: 1 };
@@ -648,8 +641,6 @@ function foldedRows(number) {
 // drawn on a board whose config gives it none.
 const PR_ACTIONS = [
   { id: "open", label: "Claude", hint: "Open this PR's session" },
-  { id: "review", label: "Review", hint: "Fresh review session" },
-  { id: "fix", label: "Fix", hint: "Fix the review's findings, in the review session" },
   { id: "converge", label: "Converge", hint: "Review-and-fix loop until the verdict is ready, in the branch's worktree" },
   { id: "rebase", label: "Rebase", hint: "Rebase onto the base branch" },
 ];
@@ -2095,7 +2086,7 @@ function renderPastSessions() {
   toggle.textContent = pane.hidden
     ? `Show earlier (${rows.length})`
     : `Hide earlier (${rows.length})`;
-  toggle.title = "Conversations a fresh Review or Converge replaced";
+  toggle.title = "Conversations a fresh Converge replaced";
   if (pane.hidden) return;
   pane.innerHTML = `<div class="blhead"><b>Earlier conversations</b></div>
     ${rows.map(r => `<div class="blrow">
@@ -2337,15 +2328,15 @@ function renderPRView() {
   const pvDismiss = el("pv-dismiss");
   if (pvDismiss) pvDismiss.hidden = !listed || !gone || exitWithheld(PRVIEW);
   // A button with no configured command is not drawn. Converge also needs the
-  // branch's worktree, so it is withheld without one. Fix and Rebase change the
-  // branch, so a finished pull request has neither.
+  // branch's worktree, so it is withheld without one. Rebase changes the
+  // branch, so a finished pull request has none.
   // A configured button with `when` shows only while the pull request is open in that state.
   for (const a of prActions()) {
     const b = el(`pv-act-${a.id}`);
     if (b && a.custom) b.hidden = !listed || !buttonFits(a, pr);
     else if (b && a.id !== "open")
-      b.hidden = (!listed && a.id !== "review") || !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree))
-        || (gone && ["fix", "rebase"].includes(a.id));
+      b.hidden = !listed || !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree))
+        || (gone && a.id === "rebase");
   }
   if (el("pv-agent")) el("pv-agent").hidden = !FIXTURE;
   labelViewSwitch();

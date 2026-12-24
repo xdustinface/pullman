@@ -149,7 +149,6 @@ const MODEL_JOBS = {
   "chat-question": ["Chat", "Read-only conversations and quick questions."],
   coordinator: ["Coordinator", "The next fresh coordinator conversation. Merge permissions stay separate."],
   main: ["PR sessions", "Opening a PR session, rebasing and starting a new conversation."],
-  review: ["Review & fix", "Fix resumes the reviewer’s conversation."],
   converge: ["Converge", "The session that runs the review and fix cycle."],
   merge: ["Merge session", "Only when an agent handles the merge."],
   trunkred: ["Broken trunk repair", "The lead session when the base branch fails."],
@@ -159,14 +158,14 @@ const MODEL_JOBS = {
 };
 const JOB_GROUPS = {
   main: ["work", "chat-question", "coordinator"],
-  pulls: ["main", "review", "converge"],
+  pulls: ["main", "converge"],
   more: ["merge", "trunkred", "titles", "filing", "remaining"],
 };
 // The jobs that exist only while one of their board features is set up. `converge` is always
 // offered, because `pullman context` reports its pick even without a Converge button.
-const JOB_FEATURES = { coordinator: ["coordinator"], trunkred: ["trunk_red"], review: ["review", "fix"], merge: ["merge"] };
+const JOB_FEATURES = { coordinator: ["coordinator"], trunkred: ["trunk_red"], merge: ["merge"] };
 // The jobs that work on pull requests, which a board without `[github]` has none of.
-const GITHUB_JOBS = ["main", "review", "merge"];
+const GITHUB_JOBS = ["main", "merge"];
 const jobOffered = job => (feature("github") || !GITHUB_JOBS.includes(job))
   && (!JOB_FEATURES[job] || JOB_FEATURES[job].some(feature));
 let SETTINGS_JOB = "chat-question";
@@ -179,14 +178,14 @@ function jobDefault(job, scope = "repo") {
   if (all[key]) return [all[key], "All repos"];
   const configured = ["coordinator","converge"].includes(job) && boardSetting(job + "_model");
   if (configured) return [configured, "Configuration"];
-  if (["review","merge","converge"].includes(job)) return [jobDefault("main",scope)[0], "PR sessions"];
+  if (["merge","converge"].includes(job)) return [jobDefault("main",scope)[0], "PR sessions"];
   if (["titles","filing","remaining"].includes(job)) return [job === "remaining" ? "sonnet" : "haiku", "Built-in"];
   let base = boardSetting("model") || boardSetting("config_model") || "";
   if (claudeJob(job) && modelAgent(base) !== "claude") return [boardSetting("config_model") || "", "Claude fallback"];
   return [base, "Default model"];
 }
 
-const claudeJob = job => !["work","main","review","converge","merge"].includes(job);
+const claudeJob = job => !["work","main","converge","merge"].includes(job);
 
 function jobSummary(job, scope) {
   const [id, source] = jobDefault(job, scope);

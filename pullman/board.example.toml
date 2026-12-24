@@ -47,8 +47,8 @@ name = "my-project"
 # API is never refused. Default: off. See docs/configuration.md.
 
 # Where the board keeps everything it must not lose: the saved task prompts and
-# their trash, each session's Claude conversation id, the review verdicts and the
-# gate logs. Default `~/.local/state/pullman/<name>`.
+# their trash, each session's Claude conversation id and the gate logs. Default
+# `~/.local/state/pullman/<name>`.
 #
 # It sits outside any checkout, so a board started from a worktree finds the same
 # state. Overridden per launch by `--state-dir`.
@@ -228,7 +228,7 @@ check_noise_seconds = 5.0
 # ---------------------------------------------------------------------------
 # A button with no command is not drawn, so with no section the PR view offers
 # only the plain session button. `{pr}` is the pull request's number, `{base}` the
-# branch it targets and `{branch}` its own branch. A preset fills all five, and
+# branch it targets and `{branch}` its own branch. A preset fills all three, and
 # a key set beside it replaces that one. An empty string removes it. The
 # `pullman` preset types the skills of Pullman's Claude Code plugin, so install
 # the plugin first. `claude-toolbox` types skills of the same names without the
@@ -237,8 +237,6 @@ check_noise_seconds = 5.0
 # same skills, so install each one for every agent you use.
 # [actions]
 # preset   = "pullman"
-# review   = "/pullman:check {pr}"
-# fix      = "/pullman:fix"
 # converge = "/pullman:converge"
 # rebase   = "/pullman:rebase {base}"
 # merge    = "/pullman:merge {pr}"

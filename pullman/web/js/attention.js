@@ -200,7 +200,6 @@ function prWorking(pr) {
   const detail = [cv && cv.cycle && `cycle ${cv.cycle} of ${cv.budget || "?"}`,
     wait ? `waiting for ${wait}` : PHASE_DOING[phase] || phase].filter(Boolean).join(", ");
   const word = wf.converge_session === "running" || (cv && cv.stage === "converge") ? "Converge is working"
-    : wf.review === "running" ? "Its review is running"
     : wf.gate === "running" ? "The gate is running" : "A session is working on it";
   return { tone: "run", word, detail: esc(capitalised(detail)), at: cv && cv.at };
 }
@@ -246,7 +245,7 @@ function prStanding(pr) {
   if (checks.tone === "run") return says("run", "Checks are running", esc(checks.detail));
   // A run also reads stale over uncommitted edits or an unread tree, where no commit arrived.
   if (review.word === "stale")
-    return wf.review_stale || cv.moved ? says("warn", "Changed since its review", "Converge has to run again.", cv.at)
+    return cv.moved ? says("warn", "Changed since its review", "Converge has to run again.", cv.at)
       : says("warn", "Review may be out of date", esc(capitalised(cv.stale_reason || "")), cv.at);
   if (review.tone === "warn") return says("warn", `${review.label}: ${review.word}`, esc(review.detail));
   if (review.tone === "idle")

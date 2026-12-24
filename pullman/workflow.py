@@ -1,14 +1,13 @@
-"""Where each pull request stands on the way to a merge: review verdicts and gate runs.
+"""Where each pull request stands on the way to a merge: converge verdicts and gate runs.
 
-Review verdicts are parsed from the review session's screen. Gate runs are records this module
-writes when the board starts one. Both are keyed to the head commit, and go stale when it moves.
+Verdicts come from the run records converge writes. Gate runs are records this module writes when
+the board starts one, keyed to the head commit, and go stale when it moves.
 """
 
 from __future__ import annotations
 
 import contextlib
 import os
-import re
 import threading
 import time
 from pathlib import Path
@@ -16,7 +15,7 @@ from pathlib import Path
 from . import agents
 from .providers import UnreadableState, read_state, write_json
 
-# Holds conversation ids, review verdicts and gate logs across reboots. A lost conversation id
+# Holds conversation ids and gate logs across reboots. A lost conversation id
 # orphans that pull request's transcript. Set by `state.adopt` at startup, and `None` until then
 # so an early write fails loudly instead of landing in the wrong place.
 WORKFLOW_DIR: Path | None = None
@@ -30,39 +29,8 @@ def directory() -> Path:
     return WORKFLOW_DIR
 
 
-# The verdict line as the review command prints it, after optional decoration (bullets, indent,
-# bold) and an optional `Verdict:` label, which may carry its own bold. The verdict words stay
-# case-sensitive, so prose saying "ready to merge" never counts as one.
-_VERDICT_LABEL = r"(?:[Vv]erdict[*_]*\s*:[*_\s]*)?"
-READY_RE = re.compile(rf"^[^A-Za-z0-9]*{_VERDICT_LABEL}READY TO MERGE\b", re.MULTILINE)
-ADDRESS_RE = re.compile(rf"^[^A-Za-z0-9]*{_VERDICT_LABEL}ADDRESS FIRST\b", re.MULTILINE)
-# Printed under every real verdict, unlike the command discussing verdicts while it works.
-VERIFICATION_RE = re.compile(r"\*?\*?Verification:", re.IGNORECASE)
-
-
-def parse_verdict(text: str) -> str | None:
-    """Returns `ready` or `address` from the review's screen, or None while there is none.
-
-    The last match wins, since the review may mention the verdict words before its summary.
-    """
-    if not text or not VERIFICATION_RE.search(text):
-        return None
-    last = None
-    for match in READY_RE.finditer(text):
-        if last is None or match.start() > last[0]:
-            last = (match.start(), "ready")
-    for match in ADDRESS_RE.finditer(text):
-        if last is None or match.start() > last[0]:
-            last = (match.start(), "address")
-    return last[1] if last else None
-
-
 def _record_path(pr: str) -> Path:
     return directory() / f"pr-{pr}.json"
-
-
-def _review_text_path(pr: str) -> Path:
-    return directory() / f"review-{pr}.txt"
 
 
 def _load(pr: str) -> dict:
@@ -232,35 +200,6 @@ def set_reasked(pr: str, stamp: float | None) -> None:
     record = _load(pr)
     record["reasked"] = stamp
     _store(pr, record)
-
-
-def record_review(pr: str, verdict: str, sha: str, text: str | None = None) -> None:
-    record = _load(pr)
-    record["review"] = {"verdict": verdict, "sha": sha, "at": time.time()}
-    _store(pr, record)
-    # Keeps the findings readable after the idle review session is reclaimed.
-    if text is not None:
-        with contextlib.suppress(OSError):
-            _review_text_path(pr).write_text(text, "utf-8")
-
-
-def review_text(pr: str) -> str:
-    """The saved output of the review that produced the verdict, or empty."""
-    if not str(pr).isdigit():
-        return ""
-    try:
-        return _review_text_path(str(pr)).read_text("utf-8")
-    except OSError:
-        return ""
-
-
-def clear_review(pr: str) -> None:
-    """Drops the recorded verdict and its saved output, as a fresh review starts."""
-    record = _load(pr)
-    record.pop("review", None)
-    _store(pr, record)
-    with contextlib.suppress(OSError):
-        _review_text_path(pr).unlink()
 
 
 def forget_question(key: str, kind: str) -> None:
@@ -457,9 +396,7 @@ def _gate_state(gate: dict) -> str:
 
 def snapshot(
     pulls: list[dict],
-    live_reviews: dict[str, str],
     converge_sessions: dict[str, str] | None = None,
-    idle_reviews: set[str] | None = None,
     work_sessions: dict[str, str] | None = None,
     attention_since: dict[str, float] | None = None,
     choosing: dict[str, dict] | None = None,
@@ -468,16 +405,14 @@ def snapshot(
 ) -> dict:
     """Returns workflow state per pull request number, for the page.
 
-    `live_reviews` maps a number to its running review pane's text. `converge_sessions` and
-    `work_sessions` map a number to its session's state (`running`, `idle`, `stalled` or
-    `ended`). `choosing` maps a number with a session waiting on a choice, such as a menu, to
-    what `Drivers.asked` says of it and the `session` kind. `errors` maps a number with a
-    session an API error stopped to what `error_retry` reports about it. `working` holds the
-    numbers with a session of any kind at work.
+    `converge_sessions` and `work_sessions` map a number to its session's state (`running`,
+    `idle`, `stalled` or `ended`). `choosing` maps a number with a session waiting on a choice,
+    such as a menu, to what `Drivers.asked` says of it and the `session` kind. `errors` maps a
+    number with a session an API error stopped to what `error_retry` reports about it.
+    `working` holds the numbers with a session of any kind at work.
     A pull request with nothing going on is absent.
     """
     converge_sessions = converge_sessions or {}
-    idle_reviews = idle_reviews or set()
     work_sessions = work_sessions or {}
     attention_since = attention_since or {}
     choosing = choosing or {}
@@ -491,31 +426,13 @@ def snapshot(
         try:
             record = _load(pr)
         except UnreadableState:
-            # Left out: its state is unknown, and `record_review` would refuse to write it.
+            # Left out, since its state is unknown.
             continue
         entry: dict = {}
 
         # A pin alone keeps an entry, since the page builds its pin list from this snapshot.
         if record.get("pinned"):
             entry["pinned"] = True
-
-        pane = live_reviews.get(pr)
-        review = record.get("review") or {}
-        if pane is not None:
-            verdict = parse_verdict(pane)
-            if verdict:
-                if review.get("verdict") != verdict or review.get("sha") != head:
-                    record_review(pr, verdict, head, text=pane)
-                entry["review"] = verdict
-                entry["review_sha"] = head
-            else:
-                # An idle session at its prompt will never print a verdict.
-                entry["review"] = "idle" if pr in idle_reviews else "running"
-        elif review:
-            entry["review"] = review.get("verdict")
-            entry["review_sha"] = review.get("sha")
-            if review.get("sha") and head and review["sha"] != head:
-                entry["review_stale"] = True
 
         gate = record.get("gate") or {}
         if gate:
@@ -585,18 +502,9 @@ def snapshot(
                     "questions",
                 )
             }
-            # A settled, fresh converge verdict fills in when the review has none or only a stale
-            # one, which is common after converge commits fixes.
             verdict = run.get("verdict")
-            if (
-                run.get("stop")
-                and not run.get("stale")
-                and verdict in ("READY", "ADDRESS_FIRST")
-                and (not entry.get("review") or entry.get("review_stale"))
-            ):
+            if run.get("stop") and not run.get("stale") and verdict in ("READY", "ADDRESS_FIRST"):
                 entry["review"] = "ready" if verdict == "READY" else "address"
-                entry["review_sha"] = head
-                entry.pop("review_stale", None)
 
         if entry:
             out[pr] = entry

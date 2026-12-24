@@ -269,11 +269,11 @@ function reviewStep(pr) {
   if (wf && wf.rank === 2 && !wf.fromGate)
     return step(wf.tone, wf.word || (wf.tone === "bad" ? "stopped" : "needs you"));
   const settled = cv.stop && !cv.running && cv.verdict && !cv.stale;
-  if (cv.running || (flow.converge_session === "running" && !settled) || flow.review === "running")
+  if (cv.running || (flow.converge_session === "running" && !settled))
     return step("run", cv.running && cv.cycle ? `cycle ${cv.cycle}/${cv.budget || "?"}` : "running");
-  const ready = (said === "READY" && !cv.stale) || (flow.review === "ready" && !flow.review_stale);
+  const ready = (said === "READY" && !cv.stale) || flow.review === "ready";
   // A review of an older tree is owed again, so it outranks what GitHub says.
-  if (!ready && (flow.review_stale || (cv.stale && cv.stop && cv.verdict))) return step("warn", "stale");
+  if (!ready && cv.stale && cv.stop && cv.verdict) return step("warn", "stale");
   if (pr.approvals_error && pr.review !== "CHANGES_REQUESTED") return { ...step("warn", "unknown"), detail: pr.approvals_error };
   if (pr.missing_approvers && pr.missing_approvers.length && pr.review !== "CHANGES_REQUESTED")
     return { ...step("warn", "waiting"), detail: `Waiting for approval on this commit from ${pr.missing_approvers.join(", ")}` };
@@ -718,12 +718,11 @@ function renderQueueColumns() {
   // Ranks 0 and 1 are done and wait only on a merge or a gate. Anything higher is a
   // run still going, a session open or an unanswered stop, and is not ready.
   const settled = p => ((wfDisplay(p.number) || {}).rank ?? 9) <= 1;
-  // Being judged rather than built: a converge session open or a review running.
-  // Next after Ready, since that is what is nearly there.
+  // Being judged rather than built, with a converge session open. Next after Ready, since
+  // that is what is nearly there.
   const judging = p => {
-    const wf = WFLOW[String(p.number)] || {};
-    const cs = wf.converge_session;
-    return wf.review === "running" || cs === "running" || cs === "idle" || cs === "stalled";
+    const cs = (WFLOW[String(p.number)] || {}).converge_session;
+    return cs === "running" || cs === "idle" || cs === "stalled";
   };
   const flowReady = flow.filter(settled);
   const flowJudging = flow.filter(p => !settled(p) && judging(p));

@@ -19,7 +19,7 @@ sessions.adopt("rocket")
 path = root / 'test.jsonl'
 cid = '12345678-1234-1234-1234-123456789abc'
 conversations._TRANSCRIPTS[cid] = path
-workflow.set_claude_id('412', 'review', cid)
+workflow.set_claude_id('412', 'converge', cid)
 drop = '/board/drops/123-aaaaaaaa/photo.png'
 def record(role, text):
     return json.dumps(dict(type=role, message=dict(content=text))) + '\n'
@@ -73,9 +73,9 @@ nested.touch()
 (folder / 'Mac.app').mkdir()
 (folder / 'Mac.app' / 'Contents').touch()
 claude._brief('work', 'abcd')
-other = claude._brief('review', '412')
-assert 'rocket-pr-412-review' in other.read_text() and 'they mean #412.' in other.read_text()
-pr_dir = folder.parent / 'rocket-pr-412-review'
+other = claude._brief('converge', '412')
+assert 'rocket-pr-412-converge' in other.read_text() and 'they mean #412.' in other.read_text()
+pr_dir = folder.parent / 'rocket-pr-412-converge'
 (pr_dir / 'notes.md').touch()
 server.BoardHandler._artifacts(h, {'work':['abcd', 'missing']})
 saved = {f['path']: f for f in h.body['files'] if 'folder' in f}

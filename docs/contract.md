@@ -97,7 +97,7 @@ The board hashes a dirty worktree only when it holds a run record, during its ba
 
 A stale record has also **moved** when the worktree's HEAD is no longer the record's `head_sha`: the branch was committed past the run. A record without `head_sha` counts any hash change as moved. A run that stopped on a failure keeps its warning until it has moved, since an agent that died mid-edit leaves a dirty tree behind.
 
-A fresh `READY` or `ADDRESS_FIRST` verdict in a finished record stands in for the pull request's review verdict when the review session has none, or only a stale one.
+A fresh `READY` or `ADDRESS_FIRST` verdict in a finished record is the pull request's review verdict.
 
 ### Stop reasons
 
@@ -129,25 +129,6 @@ It is the SHA-256, in lowercase hex, of these three parts, concatenated:
 A clean worktree has no parts 2 and 3, so its hash is `sha256("<HEAD sha>\n")`. Gitignored paths are left out, so build output never moves the hash. Run `git status` with `--no-optional-locks`, so hashing never takes the index lock from a concurrent commit.
 
 Pullman's implementation is `tree_hash` in `pullman/providers/worktrees.py`. The reference vectors, one per kind of change, are in [`tests/board-tree-hash-test.sh`](../tests/board-tree-hash-test.sh). Check another implementation against those, not against digests copied elsewhere.
-
-## Review verdicts
-
-A review session prints its verdict on its screen, and the board reads it from there. A verdict line is:
-
-```
-READY TO MERGE
-ADDRESS FIRST
-```
-
-- The line may start with decoration: bullets, indentation, `**` for bold, or anything else that is not a letter or digit.
-- `Verdict:` may come before the words, with any spacing around the colon, a capital or small `v`, and bold or italic markers (`*`, `_`) on the label, so `**Verdict:** READY TO MERGE` and `**Verdict**: READY TO MERGE` both count. Nothing else may sit between the label and the words.
-- The words are upper case, exactly as shown. Prose that says "ready to merge" never counts.
-- The screen must also show `Verification:` somewhere, optionally in bold, in any case. A review prints it under every real verdict, which tells a verdict apart from the review discussing verdicts while it works.
-- When several verdict lines show, the last one wins.
-
-`READY TO MERGE` reads as `ready`, and `ADDRESS FIRST` as `address`. The board records the verdict with the head commit it was given for, and marks it stale once the head moves.
-
-A converge run reports its verdict in its run record instead, as `READY` or `ADDRESS_FIRST` in `verdict`. See [Run records](#run-records).
 
 ## `board.lock`
 
@@ -197,12 +178,12 @@ X-Board-Token: <the t parameter of the URL>
 | Field | Default | Meaning |
 |-------|---------|---------|
 | `pr` | required | The pull request's number, as a number or a string, with or without a leading `#` |
-| `action` | `"open"` | `open`, `review`, `fix`, `converge`, `rebase`, `merge`, `reopen-review`, `reopen-converge`, or the `id` of a button in `[[actions.buttons]]` that has a `command` |
+| `action` | `"open"` | `open`, `converge`, `rebase`, `merge`, `reopen-converge`, or the `id` of a button in `[[actions.buttons]]` that has a `command` |
 | `attach` | `false` | Also open the session in a terminal window, as `[sessions] terminal` says. A tool should leave it false |
 | `force` | `false` | Replace the session even when it is busy or still runs something in the background. For `converge`, also start beside an agent of a crashed run that could not be stopped, once an earlier request was refused because of that agent. Until then a request with `force` is refused too, with `retry` |
 | `in_kind` | none | For `merge`: the live session kind to type the merge into, when it is live |
 | `cid` | none | A conversation id this session replaced earlier, to bring that conversation back |
-| `text` | none | For `open`, `reopen-review` and `reopen-converge`: the first message to start the session on. A running session gets it as a message |
+| `text` | none | For `open` and `reopen-converge`: the first message to start the session on. A running session gets it as a message |
 | `model` | none | For the same actions and `converge`: the model to start on, as the model pickers name it. The board's default, or the one the conversation last ran on, otherwise. `converge` also takes `antigravity:neon`. Its default is the Converge model picked in Settings, then `[converge] model`. A running session keeps its own |
 | `effort` | none | For the same actions: the effort level to start at, one the model takes, or an empty one for the default: the board's for a new conversation, the agent's own for a resumed one. The board's default, or the one the conversation last ran at, otherwise. A new conversation the board has no default for starts at the model's own default, where the board knows it. A level the model lacks is dropped |
 | `mode` | none | For the same actions: the permission mode to start in, `{"permission_mode": "plan"}` for Claude, or `{"approval_policy": "on-request", "sandbox": "read-only"}` for Codex. Settings decides otherwise |
@@ -210,7 +191,7 @@ X-Board-Token: <the t parameter of the URL>
 | `resume` | `false` | For `open`: refuse the request when nothing runs and the last conversation cannot continue, instead of starting a new one |
 | `from` | none | For `converge`: the session asking, by name. When it is one of the pull request's sessions holding the worktree, the board parks it to make way instead of refusing the request |
 
-`open` attaches to the pull request's main session, starting it if needed. The other actions type the command `[actions]` names for them. `review`, `converge` and a configured button start a fresh conversation, and `fix` and `rebase` resume the one there. `merge` types into a live session of the pull request when there is one, and starts a fresh one otherwise. It never types into an Antigravity session or a Codex Converge, and it is refused while a Codex or Antigravity Converge runs or its agent is busy. A session runs in the pull request's worktree when it has one, and in the main checkout otherwise. Every action that resumes a saved conversation (`open`, `fix`, `rebase`, `reopen-review` and `reopen-converge`) first checks the folder that conversation ran in, when it is under `.claude/worktrees/`. A conversation that ran in a folder elsewhere resumes there without this check while the folder exists. For a merged pull request, the action checks out the merge commit when the folder is gone. This can take minutes. When the folder cannot be used again, such as when another worktree occupies it, `open` starts a new conversation and `message` says so. The other actions are refused. An open or closed pull request is held to the same rule, and its new conversation starts in its own worktree when it has one. `converge` needs the worktree. `merge` and configured buttons always start in the main checkout.
+`open` attaches to the pull request's main session, starting it if needed. The other actions type the command `[actions]` names for them. `converge` and a configured button start a fresh conversation, and `rebase` resumes the one there. `merge` types into a live session of the pull request when there is one, and starts a fresh one otherwise. It never types into an Antigravity session or a Codex Converge, and it is refused while a Codex or Antigravity Converge runs or its agent is busy. A session runs in the pull request's worktree when it has one, and in the main checkout otherwise. Every action that resumes a saved conversation (`open`, `rebase` and `reopen-converge`) first checks the folder that conversation ran in, when it is under `.claude/worktrees/`. A conversation that ran in a folder elsewhere resumes there without this check while the folder exists. For a merged pull request, the action checks out the merge commit when the folder is gone. This can take minutes. When the folder cannot be used again, such as when another worktree occupies it, `open` starts a new conversation and `message` says so. The other actions are refused. An open or closed pull request is held to the same rule, and its new conversation starts in its own worktree when it has one. `converge` needs the worktree. `merge` and configured buttons always start in the main checkout.
 
 ### Reply
 
@@ -220,7 +201,7 @@ Success is `200` with:
 {"ok": true, "message": "converge on #412", "session": "rocket-pr-412-converge"}
 ```
 
-A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry": true` when sending the same request again with `"force": true` would override it. Nothing has run when the board refuses, except for four kinds of `409`. A zmx failure can come after the session was restarted and its review verdict cleared. A `text` that did not reach a running terminal session may still sit in its input box. An agent of a crashed Converge that cannot be stopped is found only after the board ended the pull request's converge session, if that ran in Agent view. The other sessions in the worktree keep running. When a recreated worktree cannot be moved to an open pull request's newest commit, its idle session may already have ended.
+A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry": true` when sending the same request again with `"force": true` would override it. Nothing has run when the board refuses, except for four kinds of `409`. A zmx failure can come after the session was restarted. A `text` that did not reach a running terminal session may still sit in its input box. An agent of a crashed Converge that cannot be stopped is found only after the board ended the pull request's converge session, if that ran in Agent view. The other sessions in the worktree keep running. When a recreated worktree cannot be moved to an open pull request's newest commit, its idle session may already have ended.
 
 | Status | Why |
 |--------|-----|

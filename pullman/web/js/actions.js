@@ -394,8 +394,7 @@ document.addEventListener("click", ev => {
   const past = ev.target.closest("[data-past]");
   if (past) {
     ev.stopPropagation();
-    prAction(past.dataset.past === "converge" ? "reopen-converge" : "reopen-review",
-      past.dataset.cid);
+    prAction(`reopen-${past.dataset.past}`, past.dataset.cid);
     return;
   }
   const bl = ev.target.closest("[data-bl]");

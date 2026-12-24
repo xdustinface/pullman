@@ -45,7 +45,7 @@ function coordRepeats(need) {
   if (!pr) return false;
   const ask = prNeed(pr), wf = WFLOW[String(need.pr)] || {};
   return (!!ask && ask.kind !== "merge") || !!wf.working || !!(wf.converge && wf.converge.running)
-    || wf.converge_session === "running" || wf.review === "running";
+    || wf.converge_session === "running";
 }
 
 /* The answer a question got, here or on another page, or undefined. */

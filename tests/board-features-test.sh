@@ -47,7 +47,7 @@ full = config.load(str(fixtures / "full-board.toml"), cwd=work / "repo")
 print("full", on(full))
 ')
 expect "minimal ['accounts', 'check_verdicts', 'github']" "a config with only a name and [github] turns on the merge queue, judged by its GitHub checks, beside the accounts every board has"
-expect "full ['accounts', 'app_pair', 'app_run', 'appruns', 'converge', 'coordinator', 'fix', 'gate', 'gate_verdicts', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'review', 'trunk_red', 'work_prefix', 'worktrees']" \
+expect "full ['accounts', 'app_pair', 'app_run', 'appruns', 'converge', 'coordinator', 'gate', 'gate_verdicts', 'github', 'lanes', 'leases', 'machine', 'merge', 'processes', 'providers', 'rebase', 'trunk_red', 'work_prefix', 'worktrees']" \
 	"a full config turns on every section it names"
 
 OUT=$(py '
@@ -362,12 +362,16 @@ print("preset", sorted(preset.actions.commands.items()))
 plugin = load("name = \"rocket\"\n[actions]\npreset = \"pullman\"\n")
 print("plugin", sorted(plugin.actions.commands.items()))
 print("named", preset.actions.preset, plugin.actions.preset, minimal.actions.preset)
-mixed = load("name = \"rocket\"\n[actions]\npreset = \"claude-toolbox\"\nmerge = \"\"\nfix = \"/fix-all {branch}\"\n[work]\nprefix = \"/plan \"\n")
-print("mixed", sorted(mixed.actions.commands), mixed.actions.command("fix"), repr(mixed.work.prefix))
+mixed = load("name = \"rocket\"\n[actions]\npreset = \"claude-toolbox\"\nmerge = \"\"\nrebase = \"/sync {branch}\"\n[work]\nprefix = \"/plan \"\n")
+print("mixed", sorted(mixed.actions.commands), mixed.actions.command("rebase"), repr(mixed.work.prefix))
 print("mixed on", on(mixed))
-only = load("name = \"rocket\"\n[actions]\nreview = \"/look {pr}\"\n")
+only = load("name = \"rocket\"\n[actions]\nmerge = \"/land {pr}\"\n")
 print("only", on(only))
-for bad, what in (("preset = \"nope\"", "preset"), ("review = \"/look {head}\"", "field"), ("review = 3", "type")):
+old = load("name = \"rocket\"\n[actions]\npreset = \"claude-toolbox\"\nreview = \"/look {pr}\"\nfix = \"/mend\"\n")
+print("old", old.actions == preset.actions)
+own = load("name = \"rocket\"\n[[actions.buttons]]\nid = \"review\"\nlabel = \"Review\"\ncommand = \"/look {pr}\"\n")
+print("own", own.actions.commands, [b.id for b in own.actions.buttons])
+for bad, what in (("preset = \"nope\"", "preset"), ("rebase = \"/look {head}\"", "field"), ("rebase = 3", "type")):
     try:
         load("name = \"rocket\"\n[actions]\n" + bad + "\n")
         print("accepted", what)
@@ -381,7 +385,7 @@ print("buttons on", on(custom) == on(load("name = \"rocket\"\n[actions]\npreset 
 ran = load("name = \"rocket\"\n[[actions.buttons]]\nid = \"ship\"\nlabel = \"Ship\"\nrun = \"gh pr ready {pr} && gh pr comment {pr} --body \\\"/self-reviewed {head}\\\"\"\nwhen = \"draft\"\nconfirm = \"Ship #{pr}?\"\n").actions
 print("run", ran.buttons[0].run, "|", ran.buttons[0].when, ran.buttons[0].confirm, "|", ran.commands)
 for bad, what in (
-    (button("review"), "built-in id"), (button("open"), "open id"), (button("main"), "main id"),
+    (button("rebase"), "built-in id"), (button("open"), "open id"), (button("main"), "main id"),
     (button("coordinator"), "board session id"), (button("Audit"), "uppercase id"), (button("pr-audit"), "hyphen id"),
     (button() + button(), "duplicate id"), (button(label=" "), "blank label"), (button(command="/a {head}"), "unknown field"),
     ("[[actions.buttons]]\nid = \"audit\"\nlabel = \"PR Audit\"\n", "missing command"), ("buttons = \"audit\"\n", "not a list"),
@@ -397,14 +401,16 @@ for bad, what in (
         print("refused", what)
 ')
 expect "none {} None" "with no [actions] or [work], no button types a command and no prefix is offered"
-expect "preset [('converge', '/converge'), ('fix', '/fix'), ('merge', '/merge {pr}'), ('rebase', '/rebase {base}'), ('review', '/check {pr}')]" \
-	"the claude-toolbox preset fills in the five commands, rebasing onto the PR's own base"
-expect "plugin [('converge', '/pullman:converge'), ('fix', '/pullman:fix'), ('merge', '/pullman:merge {pr}'), ('rebase', '/pullman:rebase {base}'), ('review', '/pullman:check {pr}')]" \
+expect "preset [('converge', '/converge'), ('merge', '/merge {pr}'), ('rebase', '/rebase {base}')]" \
+	"the claude-toolbox preset fills in the three commands, rebasing onto the PR's own base"
+expect "plugin [('converge', '/pullman:converge'), ('merge', '/pullman:merge {pr}'), ('rebase', '/pullman:rebase {base}')]" \
 	"the pullman preset types the plugin's skills, each with the arguments it takes"
 expect "named claude-toolbox pullman None" "and the config remembers which preset it used"
-expect "mixed ['converge', 'fix', 'rebase', 'review'] /fix-all {branch} '/plan '" "a key beside the preset overrides it, and an empty one removes its button"
-expect "mixed on ['accounts', 'converge', 'fix', 'rebase', 'review', 'work_prefix']" "and the features map follows"
-expect "only ['accounts', 'review']" "a single command turns on a single button"
+expect "mixed ['converge', 'rebase'] /sync {branch} '/plan '" "a key beside the preset overrides it, and an empty one removes its button"
+expect "mixed on ['accounts', 'converge', 'rebase', 'work_prefix']" "and the features map follows"
+expect "only ['accounts', 'merge']" "a single command turns on a single button"
+expect "old True" "a config that still names the Review and Fix commands of older versions loads, and they draw nothing"
+expect "own {'review': '/look {pr}'} ['review']" "and a button of your own can take either name"
 for what in preset field type; do
 	expect "refused $what" "an [actions] $what that cannot be typed is refused"
 done
@@ -440,7 +446,7 @@ class Engine:
 pulls = [{"number": 7, "branch": "feat/x", "base": "dev"}]
 toolbox = config.ActionsConfig(config.ACTION_PRESETS["claude-toolbox"])
 tree = work / "repo"
-for action in ("review", "fix", "rebase", "merge"):
+for action in ("converge", "rebase", "merge"):
     engine = Engine()
     actions.pr_sessions.session_action(tree, {"pr": "7", "action": action}, cwd=tree, engine=engine, pulls=pulls, actions=toolbox)
     print(action, engine.sent)
@@ -456,10 +462,9 @@ class Restarts(Engine):
 withbutton = load("name = \"rocket\"\n[actions]\npreset = \"claude-toolbox\"\n[[actions.buttons]]\nid = \"audit\"\nlabel = \"PR Audit\"\ncommand = \"/pr-audit {pr} {branch}\"\n").actions
 branch_tree = work / "wt-7"
 branch_tree.mkdir()
-workflow.record_review("7", "ready", "abc123", "no findings")
 engine = Restarts()
 res = actions.pr_sessions.session_action(tree, {"pr": "7", "action": "audit"}, cwd=branch_tree, engine=engine, pulls=pulls, actions=withbutton)
-print("button", engine.sent, "|", engine.where[1], engine.where[0] == todos.main_checkout(tree), "|", res.command[0], "|", workflow.review_text("7"))
+print("button", engine.sent, "|", engine.where[1], engine.where[0] == todos.main_checkout(tree), "|", res.command[0])
 for acts in (toolbox, withbutton):
     try:
         actions.pr_sessions.session_action(tree, {"pr": "7", "action": "lint"}, cwd=tree, engine=Engine(), pulls=pulls, actions=acts)
@@ -487,7 +492,7 @@ for prefix in ("/pr ", None):
 # With a Codex model the same skills are called the way Codex calls them.
 from pullman import settings
 settings.set_model("codex")
-for action in ("review", "fix", "merge"):
+for action in ("rebase", "merge"):
     engine = Engine()
     actions.pr_sessions.session_action(tree, {"pr": "7", "action": action}, cwd=tree, engine=engine, pulls=pulls, actions=toolbox)
     print("codex", action, engine.sent, "codex" in engine.cmd.split() if hasattr(engine, "cmd") else "restarted")
@@ -503,18 +508,17 @@ for prefix in ("/pr ", None):
 from pullman import workflow
 class Attached(Engine):
     def ensure(self, pr, cwd, cmd, kind): return (f"rocket-pr-{pr}-{kind}", False)
-workflow.set_claude_id("8", "review", "11111111-2222-3333-4444-555555555555")
+workflow.set_claude_id("8", "main", "11111111-2222-3333-4444-555555555555")
 engine = Attached()
-actions.pr_sessions.session_action(tree, {"pr": "8", "action": "fix"}, cwd=tree, engine=engine, pulls=pulls, actions=toolbox)
-print("codex attached", engine.sent, workflow.codex_launch("8", "review"))
+actions.pr_sessions.session_action(tree, {"pr": "8", "action": "rebase"}, cwd=tree, engine=engine, pulls=[{"number": 8, "branch": "feat/y", "base": "dev"}], actions=toolbox)
+print("codex attached", engine.sent, workflow.codex_launch("8", "main"))
 ')
-expect "review /check 7" "Review types the review command with the PR number"
-expect "fix /fix" "Fix types its command"
+expect "converge /converge" "Converge types its command"
 expect "rebase /rebase dev" "Rebase onto {base} types the PR's own base branch"
 expect "merge /merge 7" "Merge types its command"
 expect "branch /sync feat/x onto dev" "{branch} is the PR's own branch"
-expect "button /pr-audit 7 feat/x | audit True | rocket-pr-7-audit | no findings" \
-	"a configured button types its command into a fresh session of its own in the main checkout, and keeps the review verdict"
+expect "button /pr-audit 7 feat/x | audit True | rocket-pr-7-audit" \
+	"a configured button types its command into a fresh session of its own in the main checkout"
 expect "unknown 400 False" "an action no button names is refused"
 expect "unknown 400 True" "and the refusal lists the configured buttons with the built-in ones"
 expect "unset 404 None" "an action with no command is refused before anything is typed"
@@ -522,12 +526,11 @@ expect "unknown base 409 None" "a template naming a branch the board has not rea
 expect "open None" "the plain Claude button needs no command"
 expect "work '/pr ' /pr ship the search page | True None | started — /pr is planning" "a new task launches Claude on the configured prefix and the prompt, typing nothing"
 expect "work None ship the search page | True None | started — Claude has the prompt" "and with no prefix the prompt goes in verbatim"
-expect "codex review \$check 7 restarted" "with a Codex model, Review calls the same skill the way Codex does"
-expect "codex fix \$fix True" "Fix goes into the Codex session the review started"
+expect "codex rebase \$rebase dev True" "with a Codex model, Rebase calls the same skill the way Codex does"
 expect "codex merge \$merge 7 restarted" "and so does Merge"
 expect "codex work '/pr ' \$pr ship the search page | True | started — \$pr is planning" "a work prefix calling a skill is written for Codex"
 expect "codex work None ship the search page | True | started — Codex has the prompt" "and a plain prompt goes to Codex verbatim"
-expect "codex attached /fix None" "a Codex pick never records a launch for a running Claude session it only attaches to"
+expect "codex attached /rebase dev None" "a Codex pick never records a launch for a running Claude session it only attaches to"
 
 section "[[actions.buttons]] run: a command the board runs itself"
 
@@ -623,7 +626,7 @@ poll = () => {};
 })();
 JS
 )
-expect "order act-open act-review act-fix act-converge act-rebase act-audit gate act-ship merge" \
+expect "order act-open act-converge act-rebase act-audit gate act-ship merge" \
 	"a button that starts a session sits after Rebase, and one that runs a command sits beside Merge"
 expect "ready hidden" "a draft-only run button is not drawn on a pull request that is ready"
 expect "draft shown true" "on a draft it is, saying the command it runs"
@@ -732,10 +735,8 @@ let stopped = false;
 (document.listeners.click || []).forEach(fn => fn({ target, stopPropagation() { stopped = true; } }));
 console.log("click", ran.join(), stopped);
 const reviewWord = () => cardSteps(pull(412)).find(s => s.key === "review").word;
-WFLOW["412"] = { review: "ready", review_stale: true };
-const staleReview = reviewWord();
 WFLOW["412"] = { converge: { stale: true, stop: "ready", verdict: "READY", stage: "converge" } };
-console.log("stale", staleReview, reviewWord());
+console.log("stale", reviewWord());
 delete WFLOW["412"];
 JS
 )
@@ -753,7 +754,7 @@ JS
 	expect "labels false true" "the card's labels leave out the ones a step reads"
 	expect "press false true" "only a step with a fitting button is drawn as a press, naming the button and the pull request"
 	expect "click selfreview 407 true" "and pressing it runs that button without opening the card"
-	expect "stale stale stale" "a review or converge verdict of an older tree reads stale on the Review step, over GitHub's approval"
+	expect "stale stale" "a converge verdict of an older tree reads stale on the Review step, over GitHub's approval"
 
 	OUT=$(page_js - --search '?fixture=1' 2>&1 <<'JS'
 STATE = makeFixture(false);
@@ -1209,16 +1210,16 @@ if have node "the page cannot be drawn"; then
 STATE = makeFixture(false);
 PRVIEW = 412; el("pv-device").options = [];
 renderPRView();
-const ids = ["pv-act-review", "pv-act-fix", "pv-act-converge", "pv-act-rebase", "pv-merge", "pv-gate", "pv-devrun", "pv-device"];
+const ids = ["pv-act-converge", "pv-act-rebase", "pv-merge", "pv-gate", "pv-devrun", "pv-device"];
 console.log("pr", ids.filter(i => !el(i).hidden).join(" ") || "none");
 const body = el("prviewbody").innerHTML;
-console.log("typed", body.includes("Types /check 412"), body.includes("Types /rebase main"), el("pv-merge").title, "|", el("pv-gate").title);
+console.log("typed", body.includes("Types /converge 412"), body.includes("Types /rebase main"), el("pv-merge").title, "|", el("pv-gate").title);
 console.log("custom", body.includes('id="pv-act-audit"') && body.includes(">PR Audit</button>"), body.includes("Read-only audit of the pull request. Types /pr-audit 412"));
 const pr = STATE.pulls.find(p => p.number === 412);
 const drawn = (state, busy = []) => {
   pr.state = state; WF_BUSY = new Set(busy); renderPRView();
   const bar = [...el("pv-acts").innerHTML.matchAll(/id="(pv-[a-z]+)"/g)].map(m => m[1]);
-  return [...bar, "pv-act-review", "pv-act-fix", "pv-act-rebase", "pv-gate", "pv-merge"].filter(i => !el(i).hidden)
+  return [...bar, "pv-act-rebase", "pv-gate", "pv-merge"].filter(i => !el(i).hidden)
     .map(i => i.replace(/^pv-(act-)?/, "")).join(" ");
 };
 console.log("states", [drawn("OPEN"), drawn("MERGED"), drawn("CLOSED"), drawn("MERGED", ["412"]), drawn("OPEN")].join(" | "));
@@ -1238,7 +1239,7 @@ console.log("checks tab", PR_TAB, /All checks have passed|Some checks/.test(el("
 PRVIEW = "work:rocket-work-1"; renderPRView();
 console.log("work tabs", el("pv-tabs").hidden, PR_TAB, el("pv-acts").innerHTML === "", el("pv-num").classList.contains("ref"));
 PRVIEW = 412; PRVIEW_BUILT = null;
-WFLOW["412"] = { superseded: { audit: ["a1"], review: ["r1"] } };
+WFLOW["412"] = { superseded: { audit: ["a1"], review: ["r1"], converge: ["c1"] } };
 el("pv-past").hidden = false; renderPastSessions();
 console.log("past", el("pv-past-toggle").textContent, (el("pv-past").innerHTML.match(/data-past="[^"]*"/g) || []).join(" "));
 renderMachine(); todoAction("open");
@@ -1251,19 +1252,19 @@ console.log("device queue", /#401/.test(queued), /gives up in 1h\b/.test(queued)
 JS
 	}
 	OUT=$(draw_pr_view '?fixture=1')
-	expect "pr pv-act-review pv-act-fix pv-act-converge pv-act-rebase pv-merge pv-gate pv-devrun pv-device" \
+	expect "pr pv-act-converge pv-act-rebase pv-merge pv-gate pv-devrun pv-device" \
 		"with every feature on, the PR view draws every button and the device picker"
 	expect "custom true true" "a configured button is drawn after Rebase with its label, and says the command it types"
 	expect 'tabs false data-pv-tab="session" data-pv-tab="conversation" data-pv-tab="commits" data-pv-tab="checks" data-pv-tab="files" session true false true' \
 		"a pull request opens on its Session tab, with Merge in that tab's toolbar and Park in the bar"
-	expect "states hand stage park review fix rebase gate merge | dismiss park review | dismiss park review | park review | hand stage park review fix rebase gate merge" \
-		"a merged or closed pull request has no Merge, Fix, Rebase, gate or draft button, and has Remove beside Park"
+	expect "states hand stage park rebase gate merge | dismiss park | dismiss park | park | hand stage park rebase gate merge" \
+		"a merged or closed pull request has no Merge, Rebase, gate or draft button, and has Remove beside Park"
 	expect "pill ok Open | plain Draft | merged Merged | bad Closed | ok Open" \
 		"the PR view's bar marks the pull request open, draft, merged or closed in GitHub's colours"
 	expect "checks tab checks true true" "the Checks tab lists the checks under a summary, grouped by workflow"
 	expect "number #412 true" "a pull request's number is drawn as a reference, after its title"
 	expect "work tabs true session true false" "a task session has no tabs and no pull request actions in its bar, and its label stays a label"
-	expect 'past Hide earlier (1) data-past="review"' "and its replaced conversations get no Bring back, which no action could serve"
+	expect 'past Hide earlier (1) data-past="converge"' "and only a conversation some action can bring back is offered"
 	expect "typed true true Types /merge 412 | Runs make gate in the branch's worktree" "and each one says the command it types or runs"
 	expect "deck false false true false /pr false" "the machine panel, merge queue, work prefix command and demo switch are all drawn"
 	expect "machine false true" "and the machine panel says nothing about what is not configured"
@@ -1494,7 +1495,7 @@ class Engine:
     def send(self, name, text): self.sent = text
 tree = work / "repo"
 pulls = [{"number": 7, "branch": "feat/x", "base": "dev"}]
-for action in ("review", "fix", "rebase", "merge"):
+for action in ("rebase", "merge"):
     engine = Engine()
     actions.pr_sessions.session_action(tree, {"pr": "7", "action": action}, cwd=tree, engine=engine, pulls=pulls, actions=full.actions)
     print(action, engine.sent)
@@ -1536,8 +1537,6 @@ except config.ConfigError as exc:
     print("today", str(exc).split(": ", 1)[1])
 ')
 expect "buttons True" "every button the board drew is drawn"
-expect "review /check 7" "Review types /check with the PR number"
-expect "fix /fix" "Fix types /fix"
 expect "rebase /rebase dev" "Rebase types /rebase onto the PR's base, dev"
 expect "merge /merge 7" "Merge types /merge with the PR number"
 expect "converge /converge" "Converge types /converge"

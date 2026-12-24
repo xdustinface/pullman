@@ -650,7 +650,7 @@ PAUSE_READS = {
     "/api/term/history",
     "/api/backlog",
     "/api/saved",
-    "/api/review",
+    "/api/resumable",
     "/api/artifacts",
     "/api/artifact",
     "/api/pr-file",  # `_pr_file` drains its GitHub read itself, so an open video holds no pause.
@@ -1568,7 +1568,7 @@ in <code>{path}</code>.</p></main>
 
     # Session kind to the action that resumes it. `main`'s open already resumes,
     # and a kind absent here is not reopened on restore.
-    _RESTORE_ACTIONS = {"main": "open", "review": "reopen-review", "converge": "reopen-converge"}
+    _RESTORE_ACTIONS = {"main": "open", "converge": "reopen-converge"}
 
     def _park(self, payload: dict) -> None:
         """Ends a pull request's sessions, keeping its card and conversations.
@@ -1753,10 +1753,9 @@ in <code>{path}</code>.</p></main>
                 content_type = _TEXT
             self._send_file(source, os.fstat(source.fileno()).st_size, content_type)
 
-    def _review(self, query: dict) -> None:
-        """Returns a pull request's saved review, which outlives its session."""
+    def _resumable(self, query: dict) -> None:
+        """Returns the age of each conversation of a pull request that can be brought back."""
         pr = pr_number((query.get("pr") or [""])[0])
-        record = workflow._load(pr)
         # Every resumable kind is listed, since a reclaimed session's conversation is
         # otherwise unreachable. Claude files each one under the directory it ran in.
         pull = self.server.board.pull(pr) or {}
@@ -1768,8 +1767,6 @@ in <code>{path}</code>.</p></main>
             {
                 # The permission mode a new session of each agent starts in.
                 "modes": {agent: driver_mode(agent) for agent in (agents.CLAUDE, agents.CODEX)},
-                "review": record.get("review") or {},
-                "text": workflow.review_text(pr),
                 # Seconds since each conversation was last written.
                 "resumable": {
                     kind: round(age)
@@ -2740,7 +2737,7 @@ in <code>{path}</code>.</p></main>
         "/api/sessions": _sessions_list,
         "/api/coordinator/log": _coordinator_log,
         "/api/workflow": _workflow,
-        "/api/review": _review,
+        "/api/resumable": _resumable,
         "/api/artifacts": _artifacts,
         "/api/artifact": _artifact,
         "/api/saved": _saved,

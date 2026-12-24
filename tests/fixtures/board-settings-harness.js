@@ -476,7 +476,7 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   posted.length = 0;
 
   await savePersonal({ palette: "lagoon", reading_size: 16.5, labels: "flat" });
-  await savePersonal({ palette: "nord", job_review: "codex", job_coordinator: "haiku" }, "all");
+  await savePersonal({ palette: "nord", job_merge: "codex", job_coordinator: "haiku" }, "all");
   check("a repo can keep a theme while my default changes", THEME_PALETTE === "lagoon" &&
     personalValues("all").palette === "nord" && document.documentElement.getAttribute("data-labels") === "flat" &&
     document.documentElement.style["--reading-size"] === "16.5px", personalLayers());
@@ -486,7 +486,7 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("Coordinator links to the one picker and shows the effective model",
     pane().includes('data-job="coordinator"') && pane().includes("Haiku") && !pane().includes("data-job-model="), pane());
   openSettings("agents");
-  check("job models inherit separately", jobDefault("review")[0] === "codex" &&
+  check("job models inherit separately", jobDefault("merge")[0] === "codex" &&
     jobDefault("converge")[0] === "opus" && pane().includes('data-job="chat-question"'), personalLayers());
   const { settings: unconfigured } = STATE;
   STATE.settings = { ...unconfigured, converge_model: "sonnet" };
@@ -500,7 +500,7 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   STATE.settings = { ...unconfigured, models: [...boardModels(),
     { id: "antigravity:neon", label: "Gemini 4 Neon", agent: "antigravity", work_only: true }] };
   const [pickedJob, pickedProvider] = [SETTINGS_JOB, SETTINGS_PROVIDER];
-  for (const [job, offered] of [["work", true], ["converge", true], ["review", false]]) {
+  for (const [job, offered] of [["work", true], ["converge", true], ["merge", false]]) {
     [SETTINGS_JOB, SETTINGS_PROVIDER] = [job, "antigravity"];
     renderSettings();
     check(`${job} ${offered ? "offers" : "does not offer"} Gemini 4 Neon`,
@@ -530,14 +530,12 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     openSettings("agents");
     return [...pane().matchAll(/data-job="([^"]+)"/g)].map(m => m[1]).join();
   };
-  const noActions = { review: false, fix: false, converge: false, merge: false };
+  const noActions = { converge: false, merge: false };
   for (const [board, flags, wanted] of [
-    ["without review, fix, converge or merge commands offers no model but Converge's", noActions,
+    ["without converge or merge commands offers no model but Converge's", noActions,
       "work,chat-question,coordinator,main,converge,trunkred,titles,filing,remaining"],
-    ["with only a fix command offers the Review & fix model", { ...noActions, fix: true },
-      "work,chat-question,coordinator,main,review,converge,trunkred,titles,filing,remaining"],
     ["without a coordinator or trunk repair offers no model for them", { coordinator: false, trunk_red: false },
-      "work,chat-question,main,review,converge,merge,titles,filing,remaining"],
+      "work,chat-question,main,converge,merge,titles,filing,remaining"],
     ["without `[github]` offers no pull request model but Converge's", { github: false },
       "work,chat-question,coordinator,converge,trunkred,titles,filing,remaining"],
   ]) {

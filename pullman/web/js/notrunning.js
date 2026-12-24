@@ -3,12 +3,10 @@
    full, or where a new one starts, and opening it starts nothing by itself. The reader's
    first message starts the session. */
 
-/* Conversations that can be brought back, and the action that does it. `review` and
-   `converge` start a fresh conversation from their own button, so they need a way back to
-   the old one. */
+/* Conversations that can be brought back, and the action that does it. Converge starts a
+   fresh conversation from its own button, so it needs a way back to the old one. */
 const REOPENABLE = [
   { kind: "main", action: "open" },
-  { kind: "review", action: "reopen-review" },
   { kind: "converge", action: "reopen-converge" },
 ];
 
@@ -28,8 +26,6 @@ function reviveOnOpen(ages) {
   return last && ages[last.kind] <= REVIVE_WITHIN_SECONDS ? last : null;
 }
 
-const savedReview = text => `<pre class="savedreview">${esc(text)}</pre>`;
-
 /* Fills the session box of the open pull request, which has no live session. */
 async function showNoSession() {
   const pr = PRVIEW;
@@ -38,7 +34,7 @@ async function showNoSession() {
   if (!host) return;
   let saved = null;
   try {
-    const res = await fetch(`${API}review?pr=${encodeURIComponent(pr)}`);
+    const res = await fetch(`${API}resumable?pr=${encodeURIComponent(pr)}`);
     if (res.ok) saved = await res.json();
   } catch (err) { /* a new session can still be started */ }
   const unread = !saved;
@@ -46,7 +42,6 @@ async function showNoSession() {
   // The reader may have moved on, or a terminal mounted during the fetch.
   if (PRVIEW !== pr || shownSession() || !host.isConnected) return;
   const ages = saved.resumable && typeof saved.resumable === "object" ? saved.resumable : {};
-  const review = saved.text && (saved.review || {}).verdict ? saved.text : "";
 
   // Recent work is revived on sight, without a button. Once per pull request, so
   // the poll re-running this cannot stack a second launch.
@@ -57,7 +52,7 @@ async function showNoSession() {
   const revive = paused || merged ? null : reviveOnOpen(ages);
   if (revive && PRVIEW_REVIVED !== pr) {
     PRVIEW_REVIVED = pr;
-    host.innerHTML = `<div class="savednote">Bringing this pull request's session back…</div>${review ? savedReview(review) : ""}`;
+    host.innerHTML = `<div class="savednote">Bringing this pull request's session back…</div>`;
     // Only the reader starts a new conversation.
     if (!await prAction(revive.action, "", false, { resume: true }) && PRVIEW === pr && !shownSession()) showNoSession();
     return;
@@ -65,13 +60,13 @@ async function showNoSession() {
 
   // What the box starts: the `action`, the conversation's `age` when it has one, the `modes`
   // a new session starts in by agent, and what the reader picked.
-  const rest = { pr, review, modes: saved.modes || {}, action: "open", picks: {}, age: null, starting: false };
+  const rest = { pr, modes: saved.modes || {}, action: "open", picks: {}, age: null, starting: false };
   const last = newestSaved(ages);
   if (last && await showSaved(host, Object.assign({}, rest, { action: last.action, age: ages[last.kind] }), last.kind)) return;
   // A conversation may exist that could not be read. The start then says `new`, so the board
   // does not resume it unseen.
   if (PRVIEW === pr && !shownSession() && host.isConnected) {
-    showStart(host, last || unread ? Object.assign(restAnew(rest), { review, unread: true }) : rest);
+    showStart(host, last || unread ? Object.assign(restAnew(rest), { unread: true }) : rest);
   }
 }
 
@@ -137,7 +132,7 @@ function restBar(host, rest) {
 }
 
 /* `rest` for a new conversation beside the one it shows. */
-const restAnew = rest => Object.assign({}, rest, { action: "open", age: null, picks: {}, review: "", anew: true });
+const restAnew = rest => Object.assign({}, rest, { action: "open", age: null, picks: {}, anew: true });
 
 /* Why the start of an `unread` rest offers to try again. */
 const SAVED_UNREAD = "Saved conversations could not be read";
@@ -236,9 +231,7 @@ function restDraw(v) {
   el("agv-send").disabled = rest.starting;
   if (old) el("agv-in").placeholder = `Continue the conversation. Sending brings ${v.spec.name} back.`;
   if (v.m.turns.length || rest.starting) return;
-  el("agv-col").innerHTML = rest.review
-    ? `<div class="savednote">The finished review's output, kept after its session ended. Your first message starts a new session.</div>${savedReview(rest.review)}`
-    : `<div class="restempty"><div>${providerLogo(rest.agent, v.spec.name)}<h3>Nothing is running on #${esc(rest.pr)}</h3>
+  el("agv-col").innerHTML = `<div class="restempty"><div>${providerLogo(rest.agent, v.spec.name)}<h3>Nothing is running on #${esc(rest.pr)}</h3>
       <p>Your first message starts ${name} ${restWhere(rest)}. Pick its model and effort below first if you like.</p></div></div>`;
 }
 
@@ -303,7 +296,6 @@ function startCard(host, rest) {
   // The command the first message starts with, without its sigil, and the marked row of the list.
   let cmd = "", at = 0;
   host.innerHTML = `<div class="startstage">
-    ${rest.review ? `<div class="savednote">The finished review's output, kept after its session ended.</div>${savedReview(rest.review)}` : ""}
     <div class="composecard startcard" id="start-card">
     <div class="composehead">Start a session on #${esc(rest.pr)}<span>Runs ${restWhere(rest)}, in the terminal</span></div>
     <div class="composefield"><span class="composecmd" id="start-cmd" hidden><b class="mono" id="start-cmd-name"></b><button class="composecmd-x"

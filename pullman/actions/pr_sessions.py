@@ -46,21 +46,16 @@ from .claude import (
 )
 from .common import ActionError, ActionResult, PermanentRefusal, pr_number
 
-# A `typed` action types the command `[actions]` names for it. `review` starts
-# a fresh conversation so it judges the current diff, not its last findings.
-# `fix` resumes the review session because it acts on those findings.
+# A `typed` action types the command `[actions]` names for it.
 SESSION_ACTIONS = {
     "open": {"kind": "main", "fresh": False},
-    "review": {"kind": "review", "typed": True, "fresh": True},
-    "fix": {"kind": "review", "typed": True, "fresh": False},
     # Needs the branch's worktree: in the main checkout it would act on
     # whichever branch is checked out there.
     "converge": {"kind": "converge", "typed": True, "fresh": True, "needs_worktree": True},
     "rebase": {"kind": "main", "typed": True, "fresh": False},
     # Opens in the main checkout, because the merge command may remove the worktree.
     "merge": {"kind": "merge", "typed": True, "fresh": True, "home": "repo"},
-    # Resume a reclaimed session of a kind whose own button always starts fresh.
-    "reopen-review": {"kind": "review", "fresh": False},
+    # Resumes a reclaimed Converge, whose own button always starts fresh.
     "reopen-converge": {"kind": "converge", "fresh": False, "needs_worktree": True},
 }
 
@@ -69,8 +64,8 @@ SESSION_ACTIONS = {
 BUILTIN_KINDS = frozenset(spec["kind"] for spec in SESSION_ACTIONS.values())
 
 
-# These refuse when there is nothing to reopen, rather than open an empty session.
-REOPEN_ACTIONS = ("reopen-review", "reopen-converge")
+# Refuses when there is nothing to reopen, rather than open an empty session.
+REOPEN_ACTIONS = ("reopen-converge",)
 
 
 # The actions that type no command, so they can start a session on a first message.
@@ -78,12 +73,12 @@ STARTS = ("open", *REOPEN_ACTIONS)
 
 
 # Includes `main`, which needs no reopen action, so the page can still show its conversation exists.
-RESUMABLE_KINDS = ("main", "review", "converge")
+RESUMABLE_KINDS = ("main", "converge")
 
 
-# Live session kinds a merge is typed into, best first. The reviewing kinds
-# lead because their conversation already read the pull request.
-MERGE_HOSTS = ("converge", "review", "main")
+# Live session kinds a merge is typed into, best first. Converge leads because its
+# conversation already read the pull request.
+MERGE_HOSTS = ("converge", "main")
 
 
 # The board's own sessions that never leave a terminal. The coordinator and the trunk-red lead
@@ -366,17 +361,17 @@ def action_spec(action: str, actions: ActionsConfig, new: bool = False) -> dict:
 
     A configured button gets a fresh session of its own kind in the main checkout,
     so it never sits beside a converge in the branch's worktree. It may run beside
-    the pull request's other sessions there. It leaves the recorded review verdict alone.
-    `new` starts a new conversation where the built-in action would resume one.
+    the pull request's other sessions there. `new` starts a new conversation where the
+    built-in action would resume one.
     """
     if action in SESSION_ACTIONS:
         spec = SESSION_ACTIONS[action]
-        return {**spec, "fresh": True, "keeps_review": True} if new else spec
+        return {**spec, "fresh": True} if new else spec
     button = actions.button(action)
     if button is not None and button.run:
         raise ActionError(f"{action} runs a command, so it opens no session", 400)
     if button is not None:
-        return {"kind": action, "typed": True, "fresh": True, "home": "repo", "keeps_review": True}
+        return {"kind": action, "typed": True, "fresh": True, "home": "repo"}
     known = [*SESSION_ACTIONS, *(b.id for b in actions.buttons)]
     raise ActionError(f"action must be one of {', '.join(known)}")
 
@@ -703,9 +698,6 @@ def session_action(
                 refuse_replace(pr, spec, engine, bool(payload.get("force")), where, drivers)
             # Parked only once nothing can refuse.
             park_sessions(engine, lambda s: s.pr == pr and s.kind in holders, drivers)
-            # The recorded verdict belongs to the review being replaced.
-            if replacing and spec["fresh"] and not spec.get("keeps_review"):
-                workflow.clear_review(pr)
             if driven:
                 base = (find_pull(pulls or [], pr) or {}).get("base")
                 _open_in_driver(name, launch, wanted_cid, send, engine, drivers, base)

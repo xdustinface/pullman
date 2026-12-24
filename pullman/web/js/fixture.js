@@ -19,7 +19,7 @@ function makeFixture(calm) {
     theme: { day: {}, night: {} },
     sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" },
     actions: {
-      review: "/check {pr}", fix: "/fix", converge: "/converge {pr}", rebase: "/rebase {base}", merge: "/merge {pr}",
+      converge: "/converge {pr}", rebase: "/rebase {base}", merge: "/merge {pr}",
       audit: "/pr-audit {pr}",
     },
     buttons: [{ id: "audit", label: "PR Audit", hint: "Read-only audit of the pull request" }],
@@ -28,7 +28,7 @@ function makeFixture(calm) {
   // Every feature is on unless `?features=a,b` names a subset.
   const ALL_FEATURES = ["github", "worktrees", "lanes", "leases", "processes", "providers", "appruns",
     "app_run", "app_pair", "accounts", "trunk_red", "coordinator", "gate", "gate_verdicts", "work_prefix", "machine",
-    "to_review", "review", "fix", "converge", "rebase", "merge"];
+    "to_review", "converge", "rebase", "merge"];
   const only = qs("features");
   const wanted = only === null ? ALL_FEATURES : only.split(",").filter(Boolean);
   const features = Object.fromEntries(ALL_FEATURES.map(f => [f, wanted.includes(f)]));

@@ -2032,25 +2032,25 @@ PY
 
     # The page reads only `res.ok`, so a refusal it may insist past says so in the body.
     BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
-        -d '{"pr":"999999","action":"reopen-review","attach":false}' "$URL/api/session")
+        -d '{"pr":"999999","action":"reopen-converge","attach":false}' "$URL/api/session")
     case "$BODY" in
         *'"retry"'*) fail "a refusal nobody may override offered a retry: $BODY" ;;
         *) pass "an ordinary refusal carries no retry, so the page cannot re-offer it" ;;
     esac
 
     BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
-        -d '{"pr":"999999","action":"reopen-review","attach":false}' "$URL/api/session")
+        -d '{"pr":"999999","action":"reopen-converge","attach":false}' "$URL/api/session")
     case "$BODY" in
         *"no saved conversation to bring back"*)
             pass "bringing back a session nobody saved is refused, not faked" ;;
         *) fail "a reopen with no conversation was not refused (got: $BODY)" ;;
     esac
     # A list of kinds, since converge also mints a fresh conversation on every press.
-    BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/review?pr=999999")
+    BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/resumable?pr=999999")
     case "$BODY" in
         *'"resumable":{}'*)
-            pass "the review endpoint says when there is nothing to bring back" ;;
-        *) fail "the review endpoint did not report resumability (got: $BODY)" ;;
+            pass "the endpoint says when there is nothing to bring back" ;;
+        *) fail "the endpoint did not report resumability (got: $BODY)" ;;
     esac
     SAVED_CID=5e55a0d1-0099-4abc-8def-000000000099
     mkdir -p "$HOME/.claude/projects/saved"
@@ -2068,7 +2068,7 @@ state.adopt(Path('$SERVE_STATE'))
 agent_driver.save_meta('$SAVED_NAME', {'conversation': '$SAVED_CID', 'mode': {'permission_mode': 'plan'}, 'model': 'opus', 'model_picked': True, 'effort': 'high', 'effort_picked': True})"
     BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main")
     TERMINAL=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main&cols=80")
-    NONE=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=review")
+    NONE=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=converge")
     case "$BODY|$TERMINAL|$NONE" in
         *'"events":['*'Why does it stall?'*'"state":"exited"'*'"model":"opus","effort":"high","mode":{"permission_mode":"plan"}'*'|{"agent":"claude","text":'*'Why does it stall?'*'|{"error":"there is no saved conversation"}')
             pass "a saved conversation is served as events, with the model, effort and mode it comes back on, or as terminal text, and one that is not there is refused" ;;
@@ -4165,8 +4165,8 @@ const check = (name, got, want) => {
   let posted = null;
   fetch = async (url, init) => {
     if (url === "/api/session") posted = JSON.parse(init.body);
-    return { ok: true, json: async () => (url.startsWith("/api/review") ? { resumable: { review: 60 } }
-      : { ok: true, session: "rocket-pr-7-review", sessions: [] }) };
+    return { ok: true, json: async () => (url.startsWith("/api/resumable") ? { resumable: { converge: 60 } }
+      : { ok: true, session: "rocket-pr-7-converge", sessions: [] }) };
   };
   shownSession = () => "";
   el("pv-term").isConnected = true;
@@ -4182,9 +4182,9 @@ const check = (name, got, want) => {
   showSaved = showSavedPage;
   await showNoSessionPage();
   await new Promise(r => setTimeout(r, 0));
-  check("a session brought back by itself leaves the reader's tab", `${mounted} ${tabs}`, "rocket-pr-7-review ");
-  check("and never starts a new conversation", `${posted.action} ${posted.resume}`, "reopen-review true");
-  await prAction("review");
+  check("a session brought back by itself leaves the reader's tab", `${mounted} ${tabs}`, "rocket-pr-7-converge ");
+  check("and never starts a new conversation", `${posted.action} ${posted.resume}`, "reopen-converge true");
+  await prAction("converge");
   check("and one the reader starts comes to the front", String(tabs), "session");
   process.exit(fails ? 1 : 0);
 })();
@@ -7264,7 +7264,7 @@ if labels.pull_requests("../../etc/passwd"):
 # The run's own timestamp reaches the page, since its phase is stamped only at boundaries.
 workflow.WORKFLOW_DIR = pathlib.Path(tempfile.mkdtemp())
 pulls = [{"number": 7, "head_sha": "abc", "pr_run": {"phase": "implementing", "at": 1234.5, "gate_kind": "ci"}}]
-snap = workflow.snapshot(pulls, {}, {}, set(), {"7": "running"})
+snap = workflow.snapshot(pulls, {}, {"7": "running"})
 if snap["7"].get("work_session") != "running":
     raise SystemExit("a task session resolved to a pull request must reach that card")
 if snap["7"]["converge"].get("at") != 1234.5:
@@ -8422,7 +8422,7 @@ if 9 in [p.number for p in board._session_held_pulls([], blocking=True)]:
 
 # `--dump-state` has no later poll, so it waits for the answer.
 answers["10"] = "MERGED"
-board._sessions_live = lambda: [sessions.Session(name="s10", pr="10", kind="review", touched=0.0)]
+board._sessions_live = lambda: [sessions.Session(name="s10", pr="10", kind="converge", touched=0.0)]
 if [p.number for p in board._session_held_pulls([], blocking=True)] != [10]:
     bad.append("a blocking snapshot left out a merged pull it had not read yet")
 

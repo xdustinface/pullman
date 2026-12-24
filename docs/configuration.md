@@ -68,7 +68,7 @@ The repository the board reports on, relative to the config file. Default `.`, t
 
 ## `[state]`
 
-Where the board keeps everything it must not lose: saved prompts and their trash, prompt backlogs, each session's conversation id, review verdicts and gate logs.
+Where the board keeps everything it must not lose: saved prompts and their trash, prompt backlogs, each session's conversation id and gate logs.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
@@ -251,13 +251,11 @@ Without `blocked_exit` and `superseded_exit`, every non-zero exit is a failure.
 
 What the pull request view's buttons type into the pull request's session. A button with no command is not drawn, so with no section the view offers only the plain session button.
 
-`preset = "pullman"` types `/pullman:check {pr}`, `/pullman:fix`, `/pullman:converge`, `/pullman:rebase {base}` and `/pullman:merge {pr}`. These are skills of the Claude Code plugin in the repo's `plugin/`, so [install it first](getting-started.md#pull-request-skills). `pullman init` sets this preset and the work prefix below when the plugin is installed, and `pullman doctor` reports the plugin as broken when the preset is set and the plugin is not installed. The built-in Converge action also runs on [Codex and Antigravity](getting-started.md#converge-with-codex-or-google-antigravity) through the board. Other plugin skills require Claude Code. For new tasks, `[work] prefix = "/pullman:pr "` types each prompt after the plugin's `pr` skill.
+`preset = "pullman"` types `/pullman:converge`, `/pullman:rebase {base}` and `/pullman:merge {pr}`. These are skills of the Claude Code plugin in the repo's `plugin/`, so [install it first](getting-started.md#pull-request-skills). `pullman init` sets this preset and the work prefix below when the plugin is installed, and `pullman doctor` reports the plugin as broken when the preset is set and the plugin is not installed. The built-in Converge action also runs on [Codex and Antigravity](getting-started.md#converge-with-codex-or-google-antigravity) through the board. Other plugin skills require Claude Code. For new tasks, `[work] prefix = "/pullman:pr "` types each prompt after the plugin's `pr` skill.
 
 | Key | Meaning |
 |-----|---------|
-| `preset` | Fills all five buttons at once. `"pullman"` types the skills of Pullman's Claude Code plugin, `"claude-toolbox"` a set of skills of the same names without the `pullman:` prefix. A key set beside it replaces that one |
-| `review` | Review. Starts a fresh conversation, so it judges the current diff |
-| `fix` | Fix. Runs in the review's session, because it acts on what the review found |
+| `preset` | Fills all three buttons at once. `"pullman"` types the skills of Pullman's Claude Code plugin, `"claude-toolbox"` a set of skills of the same names without the `pullman:` prefix. A key set beside it replaces that one |
 | `converge` | Converge. Runs in the branch's worktree, so it needs one |
 | `rebase` | Rebase |
 | `merge` | Merge. Runs in the main checkout, since merging may remove the worktree |
@@ -266,9 +264,9 @@ A command can use `{pr}` (the number), `{base}` (the branch it targets) and `{br
 
 ```toml
 [actions]
-review = "/check {pr}"
-rebase = "/rebase {base}"
-merge  = "/merge {pr}"
+converge = "/converge"
+rebase   = "/rebase {base}"
+merge    = "/merge {pr}"
 ```
 
 ### `[[actions.buttons]]`
@@ -564,7 +562,7 @@ The editor covers common fields on configured features. Coordinator timing, devi
 
 Open **Settings → Appearance** to choose a palette, mode, fonts, text sizes, card spacing and label colours. **All repos** sets your personal defaults. The repo button changes only your view of the current board. Use **Use my default** to remove an override. Neither choice writes to the checkout.
 
-**Models** lists the jobs that can start a new conversation. A model on a card wins, followed by your choice for that job in this repo, then your choice for that job across repos. Review, Converge and Merge follow PR sessions unless you choose their own model. The coordinator and Converge use their configured model when you have not chosen one for that job, so `[converge] model` wins over your PR sessions choice. Chat, Coordinator, trunk repair and background requests currently support Claude. Google Antigravity is for tasks and Converge in Agent view. Resuming a conversation keeps its provider.
+**Models** lists the jobs that can start a new conversation. A model on a card wins, followed by your choice for that job in this repo, then your choice for that job across repos. Converge and Merge follow PR sessions unless you choose their own model. The coordinator and Converge use their configured model when you have not chosen one for that job, so `[converge] model` wins over your PR sessions choice. Chat, Coordinator, trunk repair and background requests currently support Claude. Google Antigravity is for tasks and Converge in Agent view. Resuming a conversation keeps its provider.
 
 | Setting | Where it applies |
 |---------|------------------|

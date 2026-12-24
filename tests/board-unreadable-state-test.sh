@@ -320,8 +320,6 @@ for how in shapes("dict"):
     before = contents(path)
     calls = {
         "pin": lambda: workflow.set_pinned("7", False),
-        "review": lambda: workflow.record_review("7", "READY TO MERGE", "abc"),
-        "clear": lambda: workflow.clear_review("7"),
         "conversation": lambda: workflow.set_claude_id("7", "main", "conv-2"),
         "gate": lambda: workflow.record_gate("7", 1, "abc", "log", "exit"),
         "read id": lambda: workflow.claude_id("7", "main"),
@@ -400,15 +398,15 @@ from pullman.actions.common import ActionError
 root = ROOT / "poll"
 state.adopt(root)
 workflow.set_claude_id("7", "main", "conv-7")
-workflow.record_review("8", "READY TO MERGE", "head8")
+workflow.set_pinned("8", True)
 workflow.set_claude_id(sessions.COORD_ID, sessions.COORD_KIND, "conv-coord")
 path = workflow.directory() / "pr-7.json"
 path.write_text("[{ not json")
 coord = workflow.directory() / f"pr-{sessions.COORD_ID}.json"
 coord.write_text("[]")
 
-got = workflow.snapshot([{"number": 7, "head_sha": "h"}, {"number": 8, "head_sha": "head8"}], {})
-check("7" not in got and got.get("8", {}).get("review") == "READY TO MERGE",
+got = workflow.snapshot([{"number": 7, "head_sha": "h"}, {"number": 8, "head_sha": "head8"}])
+check("7" not in got and got.get("8") == {"pinned": True},
       "the workflow snapshot leaves the unreadable pull request out and draws the others", got)
 
 conversations._scan = lambda: {}

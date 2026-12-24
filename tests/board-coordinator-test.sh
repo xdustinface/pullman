@@ -539,7 +539,7 @@ const general = { pr: null, question: "Swap is full. Stop <b>Docker</b>?", optio
 STATE.coordinator = { report: { needs_you: [own, repeat, general] } };
 STATE.todos = [];
 const asks = { converge: { stop: "needs-input", questions: ["Keep the redirect?"] }, choosing: { session: "converge", kind: "question", text: "Keep the redirect?" } };
-const flows = { asks, answered: { ...asks, choosing: null, converge_session: "running" }, reviewing: { review: "running" },
+const flows = { asks, answered: { ...asks, choosing: null, converge_session: "running" },
   "main at work": { working: true }, "hosted converge": { converge: { running: true, stage: "converge" } },
   "ready to merge": { review: "ready", gate: "passed" }, gone: {} };
 for (const [name, flow] of Object.entries(flows)) {
@@ -624,8 +624,7 @@ PAGEJS
 OUT=$(page_js "$JS" 2>&1)
 expect "asks Split #405, Swap is full. Stop <b>Docker</b>" "a question the pull request's session asks itself is not asked twice, while another on the same pull request stays"
 expect "answered Split #405, Swap is full. Stop <b>Docker</b>" "nor while the session works on the answer"
-expect "reviewing Split #405, Swap is full. Stop <b>Docker</b>" "or its review runs"
-expect "main at work Split #405, Swap is full. Stop <b>Docker</b>" "or any other of its sessions works"
+expect "main at work Split #405, Swap is full. Stop <b>Docker</b>" "or while any other of its sessions works"
 expect "hosted converge Split #405, Swap is full. Stop <b>Docker</b>" "or a converge runs quietly in its main session"
 expect "ready to merge Split #405, Keep the redirect, Swap is full. Stop <b>Docker</b>" "a pull request ready to merge asks nothing itself, so its question shows"
 expect "gone Split #405, Keep the redirect, Swap is full. Stop <b>Docker</b>" "and so does one whose session no longer asks"

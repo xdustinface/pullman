@@ -87,10 +87,6 @@ class Session:
     kind: str
     touched: float
 
-    @property
-    def is_review(self) -> bool:
-        return self.kind == "review"
-
 
 def scrolled_border(rows: list[str]) -> int | None:
     """Returns the row of a scrolled input box's top border, or None when its caret is in view.
