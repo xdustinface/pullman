@@ -884,7 +884,7 @@ function agentTurnBody(t, m, spec, prev) {
 }
 
 /* The card of turn `t` with what its workflows leave under it. The row that ends a running turn comes
-   after those. Without any, the card holds it. */
+   after those. Without any, `agentTurnHTML` draws it, inside an open card or under a folded one. */
 function agentTurnFlows(t, v) {
   const flows = flowsAfter(t, v);
   return agentTurnHTML(t, v.m, v.spec, t === agentCurrent(v.m)) + (flows && flows + agentNowRow(t, v.m));
@@ -998,16 +998,18 @@ function agentTurnAsk(t, spec, open) {
    An open turn's line is no `<button>`, since its prompt holds links and text to select. A turn
    with nothing more to show than its line has no fold. A turn nobody sent folds to
    `agentLineHTML` instead, and starts folded unless it is active. A folded turn's errors show
-   under its line. `under` draws the card open under the reader's own messages, which
-   `agentExchangeHTML` drew, so the line leaves out a prompt of theirs. */
+   under its line, and so does the row that ends a running turn. `under` draws the card open under
+   the reader's own messages, which `agentExchangeHTML` drew, so the line leaves out a prompt of
+   theirs. */
 function agentTurnHTML(t, m, spec, current, under) {
   const auto = agentAuto(t, spec);
   const bare = !under && !auto && !agentTurnItems(t, m).length && !t.notes.length && !(t.prompt && agentLong(t.prompt.text));
   const at = m.turns.indexOf(t);
   const dflt = agentActive(t, m) || (!auto && at >= m.turns.length - 2);
   const open = under || bare || agentOpen(t.id, dflt, t.items);
-  const errors = open ? "" : agentErrors([t]).join("");
-  if (auto && !open) return agentLineHTML(t, m) + errors;
+  // With workflow cards under the turn, `agentTurnFlows` adds the row after them.
+  const after = open ? "" : agentErrors([t]).join("") + (flowsUnder(t, m).length ? "" : agentNowRow(t, m));
+  if (auto && !open) return agentLineHTML(t, m) + after;
   const tag = open ? "div" : "button";
   const fold = bare ? "" : `${open ? ` role="button" tabindex="0"` : ""} data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"`;
   const files = agentFiles(t);
@@ -1024,7 +1026,7 @@ function agentTurnHTML(t, m, spec, current, under) {
     + `<span class="what">${ask}${got ? `<span class="got">${got}</span>` : ""}`
     + `${upnextFrom(t) ? `<span class="got upfrom">Sent from Up next</span>` : ""}</span>`
     + `<span class="facts">${esc(facts)}${files.length ? `<span class="files" title="${esc(files.join(", "))}">${esc(files.join(", "))}</span>` : ""}</span></${tag}>`
-    + `${body ? `<div class="tbody">${body}</div>` : ""}</div>${errors}`;
+    + `${body ? `<div class="tbody">${body}</div>` : ""}</div>${after}`;
 }
 
 /* A folded turn nobody sent, as one line: when, what started it, the first line of what the
