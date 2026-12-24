@@ -25,11 +25,13 @@ print("login", q(author="dependabot[bot]"), "|", q(author="app/renovate"))
 print("review", q(review="asks_you"), "|", q(review="changes"))
 print("checks", q(checks="failed"), "|", q(draft="hide"), "|", q(draft="only"))
 print("label", q(label="priority: high"))
-print("text", q(q="  invoice   export  "))
+print("text", q(q="  invoice   export  "), "|", q(q="fix(api): in"), "|", q(q="fix 24 is:merged"), "|", q(q="defaced"), "|", q(q="fix OR 24"), "|", q(q="fix -parser"))
+print("number", q(q="1723"), "|", q(q="#1723 1722"), "|", q(q="1723 is:merged"), "|", q(q='label:"needs work" #1723'), "|", q(q="e1109ab"), "|", q(q="1723 OR 1722"), "|", q(q="(1723 OR 1722)"), "|", q(q="1723, 1722"), "|", q(q='"1723"'), "|", q(q="1723 (is:merged)"), "|", q(q='label:"needs work","help wanted" 1723'), "|", q(q="1723 -1722"), "|", q(q="1723 -parser"), "|", q(q="1723 NOT parser"), "|", q(q='1723 -"a phrase"'), "|", q(q="NOT is:merged 1723"))
+print("where", q(q="ci in:body"), "|", q(q="IN:comments ci"), "|", q(q="login:in"), "|", q(q="fix in: parser"), "|", q(q="(in:body OR in:comments) ci"))
 print("bad state", q(state="all"))
 print("bad author", q(author="a b"))
 print("bad label", q(label='x" is:merged'))
-print("other repo", q(q="fix repo:x/y"), "|", q(q="Org:x"), "|", q(q="fix -repo:x/y"))
+print("other repo", q(q="fix repo:x/y"), "|", q(q="Org:x"), "|", q(q="fix OR (repo:x/y)"), "|", q(q="fix -repo:x/y"))
 PYSRC
 )
 expect() { echo "$out" | contains -F "$1" && pass "$2" || fail "$2: wanted '$1' in: $out"; }
@@ -42,11 +44,14 @@ expect "login repo:o/r is:pr is:open sort:updated-desc author:dependabot[bot] | 
 expect "review repo:o/r is:pr is:open review-requested:@me sort:updated-desc | repo:o/r is:pr is:open review:changes_requested sort:updated-desc" "the review filter asks GitHub for the review state"
 expect "checks repo:o/r is:pr is:open status:failure sort:updated-desc | repo:o/r is:pr is:open draft:false sort:updated-desc | repo:o/r is:pr is:open draft:true sort:updated-desc" "checks and drafts become their qualifiers"
 expect 'label repo:o/r is:pr is:open sort:updated-desc label:"priority: high"' "a label is quoted, so one with a space matches whole"
-expect "text repo:o/r is:pr is:open sort:updated-desc invoice export" "free text is searched, its spaces squeezed"
+open="repo:o/r is:pr is:open sort:updated-desc"
+expect "text $open invoice export in:title | $open fix(api): in in:title | $open fix 24 is:merged in:title | $open defaced in:title | $open fix OR 24 in:title | $open fix -parser in:title" "words are looked for in titles, their spaces squeezed"
+expect "number $open 1723 | $open #1723 1722 | $open 1723 is:merged | $open label:\"needs work\" #1723 | $open e1109ab | $open 1723 OR 1722 | $open (1723 OR 1722) | $open 1723, 1722 | $open \"1723\" | $open 1723 (is:merged) | $open label:\"needs work\",\"help wanted\" 1723 | $open 1723 -1722 | $open 1723 -parser | $open 1723 NOT parser | $open 1723 -\"a phrase\" | $open NOT is:merged 1723" "numbers and SHAs are not limited to titles, where GitHub would not find them"
+expect "where $open ci in:body | $open IN:comments ci | $open login:in in:title | $open fix in: parser in:title | $open (in:body OR in:comments) ci" "text that says where to look keeps its own place"
 expect "bad state refused: no such state: all" "an unknown value is refused"
 expect "bad author refused: not a GitHub login: a b" "an author that is not a login is refused"
 expect 'bad label refused: not a label: x" is:merged' "a label cannot close its quotes and add a qualifier"
-expect "other repo refused: the search stays in o/r: fix repo:x/y | refused: the search stays in o/r: Org:x | repo:o/r is:pr is:open sort:updated-desc fix -repo:x/y" "search text cannot add another repository, only leave one out"
+expect "other repo refused: the search stays in o/r: fix repo:x/y | refused: the search stays in o/r: Org:x | refused: the search stays in o/r: fix OR (repo:x/y) | repo:o/r is:pr is:open sort:updated-desc fix -repo:x/y in:title" "search text cannot add another repository, only leave one out"
 
 echo
 echo "== a page read from GitHub =="

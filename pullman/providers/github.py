@@ -84,7 +84,18 @@ PULL_FILTER_DEFAULTS = {"state": "open", "sort": "updated"}
 # underscore is in the logins of managed accounts.
 AUTHOR = re.compile(r"-?(?:@me|app/[A-Za-z0-9-]+|[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})(?:\[bot\])?)")
 # A qualifier in search text that would add another repository's pull requests to the results.
-OTHER_REPOS = re.compile(r"(?:^|\s)(?:repo|org|user):", re.IGNORECASE)
+OTHER_REPOS = re.compile(r"(?:^|[\s(])(?:repo|org|user):", re.IGNORECASE)
+# A qualifier in search text, such as `is:merged`, `label:"needs work"` or `NOT is:draft`.
+QUALIFIER = re.compile(r'(?:^|(?<=[\s(]))(?:NOT\s+)?-?[\w-]+:(?:"[^"]*"|[^\s"])+')
+# A qualifier that says where to look, such as `in:body`.
+IN_QUALIFIER = re.compile(r"(?:^|[\s(])in:\S", re.IGNORECASE)
+# A pull request number or a commit SHA. GitHub finds neither with `in:title`. A SHA needs a
+# digit here, so that a word such as `defaced` stays a word.
+PULL_ID = re.compile(r"#?\d+|(?=[a-f]*\d)[0-9a-f]{7,40}", re.IGNORECASE)
+# What is not a word to look for: an excluded term, operators (only in capitals), grouping, quotes.
+SEARCH_SYNTAX = re.compile(
+    r'(?:(?<![^\s(])-|\bNOT\b\s*)(?:"[^"]*"|[^\s()"]*)|[(),"]|\b(?:AND|OR)\b'
+)
 # The files of one pull request with the viewer's Viewed state. The patches come
 # from REST, since GraphQL has none.
 FILES_QUERY = """
@@ -1805,8 +1816,9 @@ def pull_query(repo: str, filters: dict[str, str]) -> str:
     """Returns the GitHub search for the Pull requests tab's filters, or raises ValueError.
 
     Each of `PULL_FILTERS` takes one of its values, `author` matches `AUTHOR`, `label` is a
-    label's name and `q` is free text that adds no other repository. A missing or empty
-    filter means any.
+    label's name and `q` is free text that adds no other repository. Its words are looked for
+    in titles, unless they are all numbers or SHAs (`PULL_ID`) or the text says where to look
+    (`IN_QUALIFIER`). A missing or empty filter means any.
     """
     parts = [f"repo:{repo}", "is:pr"]
     for name, values in PULL_FILTERS.items():
@@ -1830,6 +1842,11 @@ def pull_query(repo: str, filters: dict[str, str]) -> str:
         raise ValueError(f"the search stays in {repo}: {text}")
     if text:
         parts.append(text)
+        words = SEARCH_SYNTAX.sub(" ", QUALIFIER.sub(" ", text)).split()
+        by_id = bool(words) and all(PULL_ID.fullmatch(word) for word in words)
+        # GitHub also searches descriptions and comments, where a common word is in every one.
+        if not by_id and not IN_QUALIFIER.search(text):
+            parts.append("in:title")
     return " ".join(parts)
 
 
