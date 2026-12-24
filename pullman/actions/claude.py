@@ -237,7 +237,9 @@ def resumable_conversation(
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
     if launch is not None:
-        return launched_conversation(pr, kind, launch) is not None
+        found = launched_conversation(pr, kind, launch)
+        # Without its folder, the launch starts a new conversation.
+        return found is not None and conversation_cwd(found) is not None
     # Only the ACP server can tell whether a conversation still exists. Any other failed resume
     # may be temporary, so it never counts as missing.
     held = cid or workflow.claude_id(pr, kind)

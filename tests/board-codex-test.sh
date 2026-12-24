@@ -342,6 +342,22 @@ if workflow.claude_id("c0c0c0c0c0c0", "work") or workflow.codex_launch("c0c0c0c0
     raise SystemExit("the unprompted launch stopped waiting")
 print("ok")'
 
+probe "a launch still waiting for its id is not resumable once its folder is gone" '
+settings.set_model("codex")
+gone = tree / "gone"
+gone.mkdir()
+actions.claude._claude_command("e0e0e0e0e0e0", "work", gone, False, prompt="task e")
+held = rollout(gone, "task e")
+if not actions.claude.resumable_conversation("e0e0e0e0e0e0", "work", gone):
+    raise SystemExit("the waiting launch is not resumable in its folder")
+gone.rmdir()
+if actions.claude.resumable_conversation("e0e0e0e0e0e0", "work", tree):
+    raise SystemExit("resumable without the folder")
+line, _ = actions.claude._claude_command("e0e0e0e0e0e0", "work", tree, False)
+if agents.codex_id(held) in line:
+    raise SystemExit("the launch resumed the conversation after all: " + repr(run(line)))
+print("ok")'
+
 probe "a reply after merge resumes the saved agent in an isolated worktree until Remove" '
 import contextlib, shutil, threading
 from types import SimpleNamespace

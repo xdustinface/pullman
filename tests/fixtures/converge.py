@@ -57,7 +57,7 @@ def rollout():
     day = agents._sessions_dir() / time.strftime("%Y/%m/%d", time.localtime(now))
     day.mkdir(parents=True, exist_ok=True)
     line = json.dumps({"type": "session_meta", "payload": meta})
-    (day / f"rollout-{thread}.jsonl").write_text(line + "\n")
+    (day / f"rollout-{int(now)}-{thread}.jsonl").write_text(line + "\n")
     return agents.CODEX_PREFIX + thread
 
 
