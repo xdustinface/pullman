@@ -50,6 +50,7 @@ run("a contested converge is still named converge",
 
 for (const [stop, label] of [
   ["base-conflict", "converge stopped: conflicts with its base, rebase it"],
+  ["decision-unapplied", "converge stopped: an answer was not applied, check its session"],
   ["fix-failed", "converge stopped: fixer died, check the worktree"],
   ["gate-failed", "converge stopped: gate agent died, check the worktree"],
   ["verdict-failed", "converge stopped: verdict agent died, check the worktree"],

@@ -49,7 +49,7 @@ The file is rewritten whole on every update. Write it atomically (to a temporary
 | `review_scope` | string or null | What the run reviews, in words |
 | `areas_reviewed` | list of strings | The review areas the run covered |
 | `classification` | object or null | How the areas were chosen. See below |
-| `verdict` | string or null | The review verdict: `READY` or `ADDRESS_FIRST`. Null when the run stopped for anything but `ready` or `gate-blocked` and its `READY` covered an earlier commit |
+| `verdict` | string or null | The review verdict: `READY` or `ADDRESS_FIRST`. A `READY` becomes null when the run stopped with `needs-input` or `decision-unapplied`, or when its result lists an answer in `decisionsUnapplied`. It also does when the run stopped for anything but `ready` or `gate-blocked` and the `READY` covered an earlier commit |
 | `summary` | string or null | The verdict's summary |
 | `blockers` | list | What stands between the branch and `READY`, each `{"summary", "file", "line"}`. `file` and `line` may be null. The board reads them but does not show them |
 | `needs_input` | list | Questions the run needs a person to answer, each an object with a `title` or `question` |
@@ -443,6 +443,7 @@ The `--result` file is the workflow's result object. Every field is optional:
 | Field | Goes to |
 |-------|---------|
 | `verdict.verdict`, `verdict.summary`, `verdict.whatThisDoes`, `verdict.versions`, `verdict.whatToTest` | `verdict`, `summary`, `what_this_does`, `versions`, `what_to_test` |
+| `decisionsUnapplied` | Not recorded. When it is not empty, a `READY` in `verdict` becomes null |
 | `verdict.blockers` | `blockers`. A blocker may be an object `{"summary", "file", "line"}` (`title` stands in for `summary`) or a string, whose leading `path:line` becomes `file` and `line` |
 | `reviewScope` | `review_scope` |
 | `classification.areas` (each `{"key", "include", "why"}`), `classification.pairCorrectness`, `classification.summary` | `classification`, with `source` `"classifier"`. The included areas also become `areas_reviewed` |

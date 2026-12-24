@@ -380,6 +380,7 @@ const CONVERGE_FAILED = {
   failed: "converge failed, check its session",
   stopped: "converge stopped, check the worktree",
   "base-conflict": "converge stopped: conflicts with its base, rebase it",
+  "decision-unapplied": "converge stopped: an answer was not applied, check its session",
   "fix-failed": "converge stopped: fixer died, check the worktree",
   "gate-failed": "converge stopped: gate agent died, check the worktree",
   "verdict-failed": "converge stopped: verdict agent died, check the worktree",

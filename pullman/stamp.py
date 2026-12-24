@@ -336,6 +336,10 @@ def _apply_result(record: dict, result: dict) -> None:
             record["tree_hash"] = clean_tree_hash(covered)
         elif record["verdict"] == "READY":
             record["verdict"] = None
+    # An open question, or an answer the branch does not carry yet, holds back a READY.
+    unanswered = record["stop"] in ("needs-input", "decision-unapplied")
+    if record["verdict"] == "READY" and (unanswered or result.get("decisionsUnapplied")):
+        record["verdict"] = None
     record["summary"] = verdict.get("summary")
     record["what_this_does"] = verdict.get("whatThisDoes")
     record["versions"] = verdict.get("versions")

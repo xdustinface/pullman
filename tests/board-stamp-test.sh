@@ -148,6 +148,15 @@ printf '{"verdict": {"verdict": "READY", "head": "%s"}}' "$(git -C "$WT" rev-par
 pullman stamp --root "$WT" --phase "done" --stop gate-blocked --pid $$ --result "$T/current.json"
 [ "$(field "$RECORD" verdict)" = "'READY'" ] && pass "but keeps a READY for the current one" ||
     fail "record: $(cat "$RECORD")"
+for stop in needs-input decision-unapplied; do
+    pullman stamp --root "$WT" --phase "done" --stop "$stop" --pid $$ --result "$T/current.json"
+    [ "$(field "$RECORD" verdict)" = None ] && pass "unless the run stopped with $stop" ||
+        fail "record: $(cat "$RECORD")"
+done
+python3 -c 'import json, sys; print(json.dumps({**json.load(open(sys.argv[1])), "decisionsUnapplied": ["Keep the flag?"]}))' \
+    "$T/current.json" >"$T/unapplied.json"
+pullman stamp --root "$WT" --phase "done" --stop gate-blocked --pid $$ --result "$T/unapplied.json"
+[ "$(field "$RECORD" verdict)" = None ] && pass "or left an answer unapplied" || fail "record: $(cat "$RECORD")"
 pullman stamp --root "$WT" --phase "done" --stop ready --pid $$ --result "$T/result.json"
 board_view "$WT" feat/x | contains -Fx "stale=False" &&
     [ "$(field "$RECORD" head_sha)" = "'$(git -C "$WT" rev-parse HEAD)'" ] &&
