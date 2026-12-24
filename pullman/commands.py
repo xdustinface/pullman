@@ -1021,22 +1021,43 @@ def _session_board(
     return state_dir, held
 
 
+def _refuse_lost_checkout(root: Path) -> None:
+    """Raises `ConfigError` when `root` is a linked worktree whose main checkout cannot be found.
+
+    That checkout can hold a config the lookup missed. Only a shared git directory named `.git`
+    leads to it, which a bare clone, a submodule and a separate git directory do not have.
+    """
+    shared = todos.common_dir(root)
+    own = _output(["git", "rev-parse", "--absolute-git-dir"], root)
+    if shared and own and shared.name != ".git" and Path(own).resolve() != shared:
+        raise config.ConfigError(
+            "the main checkout of this worktree cannot be found, so its config may be out of "
+            f"reach. Name it with --config or {config.CONFIG_ENV}."
+        )
+
+
 def _load_config(args: argparse.Namespace) -> config.BoardConfig:
     """Loads the config of the board that started this session, or else the repo's own.
 
     The session cannot find a file that board was given by path from the repo alone. The session
     may outlive its board, so the board need not run. Raises `ConfigError` when the lock cannot
     be read, since the repo's own config can have another gate. Raises `NoConfig` only when that
-    board, if any, is for another repo, since a board of this repo has a config.
+    board, if any, is for another repo, since a board of this repo has a config, and never in a
+    worktree whose main checkout cannot be found.
     """
     state_dir = _session_dir(args)
+    here = config.git_root(Path.cwd())
     if state_dir is None:
-        return config.load(args.config)
+        try:
+            return config.load(args.config)
+        except config.NoConfig:
+            _refuse_lost_checkout(here)
+            raise
     try:
         record = state.last_record(state_dir)
     except (OSError, ValueError) as exc:
         raise config.ConfigError(f"the board lock could not be read: {exc}") from exc
-    serves = _serves(record, config.git_root(Path.cwd()))
+    serves = _serves(record, here)
     path = record.get("config")
     if serves and "config" in record and path is None:
         # That board found its config from the repo, so the session's own variable does not count.
@@ -1049,6 +1070,7 @@ def _load_config(args: argparse.Namespace) -> config.BoardConfig:
         )
     except config.NoConfig as exc:
         if record.get("root") and not serves:
+            _refuse_lost_checkout(here)
             raise
         raise config.ConfigError(
             "the config of the board that started this session cannot be found from here. "

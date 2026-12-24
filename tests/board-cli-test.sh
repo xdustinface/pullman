@@ -1233,6 +1233,22 @@ in_split null && printf '%s\n' "$out" | contains -x "gate.run: just personal" &&
     pass "and finds the personal file named after the board's checkout" ||
     fail "context with a separate git directory and a personal config: $out"
 rm -f "$HOME/.config/pullman/split-repo.toml"
+for dir in "" "$T/other-state"; do
+    out="$(cd "$T/split-tree" && PULLMAN_STATE_DIR="$dir" pullman context 2>&1)"
+    [ $? = 2 ] && printf '%s' "$out" | contains "the main checkout of this worktree cannot be found" &&
+        ! printf '%s' "$out" | contains "no board config found" &&
+        pass "without a board of this repo, a worktree that cannot find its main checkout says so (${dir:-no session})" ||
+        fail "context in a worktree with a separate git directory, state dir '$dir': $out"
+done
+for repo in "$SPLIT" "$NAMED"; do
+    out="$(cd "$repo" && pullman context 2>&1)"
+    [ $? = 2 ] && printf '%s' "$out" | contains "no board config found" &&
+        pass "and the main checkout of $(basename "$repo") has no config" || fail "context in $repo: $out"
+done
+printf 'name = "req"\n[gate]\nrun = "just branch"\n' >"$T/split-tree/.pullman.toml"
+out="$(cd "$T/split-tree" && pullman context 2>&1)" && printf '%s\n' "$out" | contains -x "gate.run: just branch" &&
+    pass "and the worktree's own .pullman.toml still loads" || fail "context with the worktree's config: $out"
+rm -f "$T/split-tree/.pullman.toml"
 printf 'name = "req"\n[gate]\nrun = "just default"\n' >"$NAMED/.pullman.toml"
 kill "$BOARD_PID"
 for _ in $(seq 100); do kill -0 "$BOARD_PID" 2>/dev/null || break; sleep 0.1; done
