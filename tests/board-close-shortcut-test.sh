@@ -142,6 +142,20 @@ JS
   openIssue(50); openIssue(51); openIssue(52, true);
   check("stepping through issues is no step back", [close(), close()].join(), [at("issue=50"), " #worktab"].join());
 
+  // The menu behind a split button lies outside the views, so each way out has to close it.
+  viewMenuHTML = () => "";
+  const menuLeft = act => {
+    openViewMenu({ dataset: { viewMenu: "merge" }, getBoundingClientRect: () => ({ bottom: 0, right: 0 }) });
+    const opened = !el("view-menu").hidden;
+    act();
+    return !opened || !el("view-menu").hidden;
+  };
+  openPRView(1);
+  check("the menu of a header closes with another pull request, a task, an issue, the next issue and each view closed",
+    [() => openPRView(2), () => openWorkSession("rocket-work-w"), () => openIssue(50), () => openIssue(51, true), close, close, close].map(menuLeft).join(),
+    Array(7).fill(false).join());
+  close();
+
   openPRView(1); openRunner(); RUNNER_DEV = "ios"; setViewHash("runner=ios"); openSettings("lanes");
   check("Settings closes to the runner on its device", close(), at("runner=ios"));
   check("and the runner to its pull request", close(), at("pr=1"));

@@ -483,6 +483,7 @@ function openIssue(number, step = false) {
   ISSUE_OPEN = String(number);
   ISSUE_AT = ISSUE_OPEN;
   closeIssueMenu();
+  closeViewMenu();
   el("issueview").hidden = false;
   el("iv-body").scrollTop = 0;
   drawIssue();
@@ -498,6 +499,7 @@ function closeIssue() {
 
 function hideIssue() {
   closeIssueMenu();
+  closeViewMenu();
   if (!ISSUE_OPEN) return;
   ISSUE_OPEN = null;
   // The draft can change while the view is closed, so the next open draws the box from it again.

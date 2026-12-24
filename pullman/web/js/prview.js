@@ -762,6 +762,7 @@ function enterView(hash) {
   // A reload opens the view its hash already names, with nothing shown yet.
   const reloads = !from && viewId(location.hash.slice(1)) === id;
   navigate(hash, replaces || reloads ? viewsUnder() : from ? [...viewsUnder(), from] : []);
+  closeViewMenu();
   if (id === "settings") return;
   hideSettings();
   if (id === "runner") hidePRView();
@@ -987,6 +988,7 @@ function hidePRView() {
   if (!PRVIEW) return;
   el("prview").hidden = true;
   RELATED = null;
+  closeViewMenu();
   closeArtifactMenu();
   hidePeek();
   if (el("picview").open) closePicture();
