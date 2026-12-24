@@ -1051,9 +1051,11 @@ def controls():
             raise CommandFailed("git -C root: fatal: bad revision")
         return b"a\r.py\0b\xff.py\0"
 
-    cfg = SimpleNamespace(
-        github=None, gate=None, converge=SimpleNamespace(push="ready", territories=("apps",))
-    )
+    pushed = SimpleNamespace(push="ready", territories=("apps",))
+    cfg = SimpleNamespace(github=None, gate=None, converge=pushed, repo_root=root, name="board")
+    rules = root / ".pullman/rules/converge.md"
+    rules.parent.mkdir(parents=True)
+    rules.write_text("Name the platform.")
     host = converge.Host(parent, root, "41", make, cfg)
     with patch("pullman.converge.run_bytes", side_effect=fake_git):
         host.launch()
@@ -1064,6 +1066,7 @@ def controls():
         assert args["territories"] == ["apps"]
         targeted = host.arguments({"base": "origin/main", "objective": "keep the field order"})
         assert targeted["objective"] == "keep the field order"
+        assert args["rules"].endswith("Name the platform.")
         host.launch("nope")
         refused(host, {"base": "origin/nope"}, "git diff failed: git -C root: fatal: bad revision")
         host.launch("release@2")
