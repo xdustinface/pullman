@@ -62,9 +62,9 @@ In the trusted main checkout, confirm `owner/repo` with `gh repo view --json nam
 pullman merge-check --repo <owner/repo> --pr <pr> --head <headRefOid>
 ```
 
-It checks the board's required checks and approvers, the reported checks and GitHub's live merge state, and it works the same with no requirement configured. On a missing command, an error or a nonzero exit, report the blockers and stop.
+It checks the board's required checks and approvers, the reported checks and GitHub's live merge state. On a missing command, an error or a nonzero exit, report the blockers and stop.
 
-A pull request with no checks at all passes it, so that a repository without CI can merge. Before relying on that, look at `gh pr checks <pr> --repo <owner/repo>`. If it reports no checks and a workflow in `.github/workflows` runs for this pull request, its checks have not started yet. Wait for them and run `pullman merge-check` again.
+A pull request with no checks at all passes it. Look at `gh pr checks <pr> --repo <owner/repo>` first. If it reports no checks and a workflow in `.github/workflows` runs for this pull request, its checks have not started yet. Wait for them and run `pullman merge-check` again.
 
 Never bypass a check, even on a documentation change. Repeat after any wait or push. Recheck ownership and approval if the head changes.
 
@@ -143,7 +143,7 @@ This runs last, because the session's own directory may be the worktree it remov
      - It fails: the local branch has commits that are not in the merge. Push them, keep the branch and the worktree, and report which commits they are: `git -C <MAIN> log <headRefOid>..refs/heads/<headRefName>`.
    - **The worktree is dirty**: `git worktree remove` refuses it. Never pass `--force`. Report the dirty paths and leave it.
    - `-D` is needed because a squash or rebase merge leaves the branch looking unmerged to git. It is safe only because the test just proved the branch is the merged head or an ancestor of it.
-   - **The removal failed halfway**: git forgets a worktree before it has deleted every file, so a folder that a build or an editor still writes to can stay behind. This is the case when `git -C <MAIN> worktree list` no longer shows `<path>` but the folder exists. Git had already found it clean, so only ignored files such as build output are left. Check that `<path>` is the worktree's path from item 1 and holds no `.git`, delete that folder, then run the head test and `branch -D` again.
+   - **The removal failed halfway**: `git -C <MAIN> worktree list` no longer shows `<path>`, but the folder exists because a build or an editor still wrote to it. Git had already found it clean, so only ignored files are left. Check that `<path>` is the worktree's path from item 1 and holds no `.git`, delete that folder, then run the head test and `branch -D` again.
 4. Run `git -C <MAIN> worktree prune`.
 
 ## Output

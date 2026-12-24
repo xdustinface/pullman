@@ -51,7 +51,6 @@ Then check the checkout:
 
 - `git -C <WORKDIR> status --porcelain` must be empty. If it is not, stop and tell the user. Never stash or discard their work.
 - If a rebase is already in progress there, stop and ask whether to continue it, abort it or do something else. Never resolve someone else's rebase on your own.
-
 - No other run may be working on the branch. Read the board's run record, `<WORKDIR>/.pr-runs/<FEATURE with every / replaced by __>.json`, or the file of the same name in `<WORKDIR>/.converge-runs/` when only that exists. The run is still going when `stop` is null and `owner_pid` is a live process (`kill -0 <owner_pid>`). If it is, and `owner_pid` is not this session's own process (`$PPID` in a shell command), stop and ask before rebasing. A rebase under a live run rewrites the commits its agents are building on and voids what it reviewed so far. Continue only once the user stopped that run or says to go on.
 
 Set `EARLIER_RUN` from the same record, for the report:
