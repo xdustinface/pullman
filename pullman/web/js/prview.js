@@ -387,6 +387,12 @@ const CONVERGE_FAILED_CI = {
   "gate-failed": "converge stopped: CI agent died, check the worktree",
 };
 
+/* Why the run a record describes stopped, when only a person can clear it, or "". A dead agent
+   leaves a dirty tree, which reads as stale, so only a commit past the run clears it. */
+function convergeFailure(cv) {
+  return cv && !cv.moved && ((cv.gate_kind === "ci" && CONVERGE_FAILED_CI[cv.stop]) || CONVERGE_FAILED[cv.stop]) || "";
+}
+
 /* The phase a run record names. A gate on the pull request's CI reads as CI, since
    "gate" reads as a local build. */
 function wfPhase(cv) {
@@ -468,9 +474,7 @@ function wfDisplay(number) {
     return { tone: "bad", label: `stopped on an API error: ${err.text}`, ticks, rank: 2 };
   if (err)
     return { tone: "warn", label: `stopped on an API error, ${apiRetryWhen(err)}`, ticks, rank: 2, word: "retrying" };
-  // A dead agent leaves a dirty tree, which reads as stale, so only a commit past the run clears it.
-  const failed = cv && !cv.moved
-    && ((cv.gate_kind === "ci" && CONVERGE_FAILED_CI[cv.stop]) || CONVERGE_FAILED[cv.stop]);
+  const failed = convergeFailure(cv);
   if (failed) return { tone: "bad", label: failed, ticks, rank: 2 };
   // A settled artifact outranks a live session, which stays open and printing long
   // after the verdict. Liveness can contradict a run that claims it died

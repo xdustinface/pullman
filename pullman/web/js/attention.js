@@ -193,15 +193,30 @@ const PHASE_DOING = { review: "reviewing", verify: "checking its findings", fix:
 
 const capitalised = words => words.charAt(0).toUpperCase() + words.slice(1);
 
+/* What a live run is at: its `cycle` and what it is `doing` in it, each "" when its record names none. */
+function runProgress(cv, number) {
+  const phase = cv && wfPhase(cv), wait = deviceWait(number);
+  return { cycle: cv && cv.cycle ? `cycle ${cv.cycle} of ${cv.budget || "?"}` : "",
+    doing: wait ? `waiting for ${wait}` : PHASE_DOING[phase] || phase || "" };
+}
+
 /* An agent's work in flight on a pull request, as `prStanding` answers. */
 function prWorking(pr) {
   const wf = WFLOW[String(pr.number)] || {}, cv = wf.converge && wf.converge.running ? wf.converge : null;
-  const phase = cv && wfPhase(cv), wait = deviceWait(pr.number);
-  const detail = [cv && cv.cycle && `cycle ${cv.cycle} of ${cv.budget || "?"}`,
-    wait ? `waiting for ${wait}` : PHASE_DOING[phase] || phase].filter(Boolean).join(", ");
+  const { cycle, doing } = runProgress(cv, pr.number);
+  const detail = [cycle, doing].filter(Boolean).join(", ");
   const word = wf.converge_session === "running" || (cv && cv.stage === "converge") ? "Converge is working"
     : wf.gate === "running" ? "The gate is running" : "A session is working on it";
   return { tone: "run", word, detail: esc(capitalised(detail)), at: cv && cv.at };
+}
+
+// What a need asks, with how many more it holds, as HTML.
+const needDetail = need => needWords(need) + (need.more ? ` +${need.more} more` : "");
+
+// A plain workflow label as `[claim, what to do about it]`, the second as HTML.
+function labelParts(label) {
+  const [claim, ...rest] = label.split(/ — |: /);
+  return [capitalised(claim), esc(capitalised(rest.join(", ")))];
 }
 
 /* Where an open pull request stands for the reader, as one answer: a short `word`, its `detail` in
@@ -215,8 +230,7 @@ function prStanding(pr) {
   const says = (tone, word, detail = "", at = null) => ({ tone, word, detail, at });
   if (need && need.kind !== "merge") {
     const { group, lead, word } = NEED_KINDS[need.kind];
-    return says(NEED_GROUPS[group][2], word || lead.replace(/[.:]$/, ""),
-      needWords(need) + (need.more ? ` +${need.more} more` : ""), need.since);
+    return says(NEED_GROUPS[group][2], word || lead.replace(/[.:]$/, ""), needDetail(need), need.since);
   }
   if (shown && shown.rank === 3 && shown.tone === "idle")
     return says("idle", shown.restarts ? "Converge restart pending" : `Waits for ${trunkRedName()}`, esc(capitalised(shown.label)));
@@ -233,10 +247,7 @@ function prStanding(pr) {
     return says("bad", `${failing.length} check${failing.length === 1 ? "" : "s"} failing`, esc(failing.join(", ")));
   }
   if (shown && shown.rank === 2 && !shown.fromGate) {
-    // The label is a short claim, then what to do about it.
-    const [claim, ...rest] = shown.label.split(/ — |: /);
-    return shown.claim ? says(shown.tone, shown.claim, "", cv.at)
-      : says(shown.tone, capitalised(claim), esc(capitalised(rest.join(", "))), cv.at);
+    return shown.claim ? says(shown.tone, shown.claim, "", cv.at) : says(shown.tone, ...labelParts(shown.label), cv.at);
   }
   if (gate && gate.tone === "bad") return says("bad", "Gate failed", esc(gate.detail));
   if (review.tone === "bad") return says("warn", "Changes requested");
