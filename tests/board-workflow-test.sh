@@ -2356,6 +2356,7 @@ server = types.SimpleNamespace(terminals=Terms(), board=Board(), merged_checked_
 engine = Engine()
 by_pr = {str(pr): {'number': pr, 'state': 'OPEN' if pr == 904 else 'MERGED', 'title': f'pull {pr}', 'branch': f'fix/{pr}'}
          for pr in range(901, 912)}
+by_pr['909']['fork'] = True
 workflow.set_pinned('906', True)
 workflow._record_path('908').write_text('{')
 facts = {n: (False, 0.0, os.environ['REST']) for n in names}
@@ -2372,7 +2373,7 @@ print('ended', check())
 print('alive', sorted(engine.alive), drivers.alive)
 print('cleaned', cleaned())
 trash = workflow._dismissed()
-print('trash', [(e['pr'], e['title'], e['kinds'], e['branch']) for e in trash[1:2]])
+print('trash', [(e['pr'], e['title'], e['kinds'], e['branch']) for e in trash[:2]])
 waiting['rocket-pr-905-converge'] = long_ago
 print('throttled', check())
 server.merged_checked_at = 0.0
@@ -2407,7 +2408,8 @@ print('survived', check(), cleaned().count('911'))
 expect "ended ['rocket-pr-901-converge', 'rocket-pr-909-converge']" "a merged pull request whose sessions are all at rest has them ended, in either view"
 expect "alive ['rocket-pr-902-converge', 'rocket-pr-902-merge', 'rocket-pr-903-review', 'rocket-pr-904-converge', 'rocket-pr-905-converge', 'rocket-pr-906-converge', 'rocket-pr-907-converge', 'rocket-pr-908-converge'] ['rocket-pr-910-review']" \
 	"one still running something, one open in the board, an open one, one only briefly at rest, a pinned one, one mid-turn, one whose record is unreadable and a driver mid-turn all keep their sessions"
-expect "trash [('901', 'pull 901', ['converge'], 'fix/901')]" "the ended card goes to the trash, so it can be put back"
+expect "trash [('909', 'pull 909', ['converge'], 'pr-909'), ('901', 'pull 901', ['converge'], 'fix/901')]" \
+	"the ended card goes to the trash, so it can be put back, and a fork's names its own local branch"
 expect "cleaned ['901', '909']" "a card that goes with its sessions has its rebuilt worktrees cleaned up"
 expect "throttled []" "the check does not run again within its interval"
 expect "blind []" "a process table that could not be read ends nothing"

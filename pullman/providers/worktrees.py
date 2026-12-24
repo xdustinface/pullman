@@ -61,7 +61,7 @@ class WorktreeProvider:
         branch is only fast-forwarded, so a local commit is never thrown away. `suffix` goes on
         the folder's name.
         """
-        local = f"pr-{number}" if fork else branch
+        local = local_branch(number, branch, fork)
         existing = self.path_of(local)
         if existing:
             return existing
@@ -530,6 +530,14 @@ def _git_bytes(root: Path, *args: str | bytes) -> bytes:
 
 def _holds_run_record(path: str) -> bool:
     return any(any((Path(path) / d).glob("*.json")) for d in prruns.RUN_DIRS)
+
+
+def local_branch(number: int | str, branch: str | None, fork: bool) -> str | None:
+    """Returns the local branch a pull request's head belongs on.
+
+    That is `pr-<number>` for a fork, since its own branch name can match one of ours.
+    """
+    return f"pr-{number}" if fork else branch
 
 
 def list_worktrees(root: Path) -> list[dict]:

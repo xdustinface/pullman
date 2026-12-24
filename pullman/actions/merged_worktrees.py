@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .. import agents, backends, sessions, todos, workflow
 from ..providers import CommandFailed, run
-from ..providers.worktrees import list_worktrees
+from ..providers.worktrees import list_worktrees, local_branch
 from .claude import launched_conversation, recorded_cwd
 from .common import ActionError, PermanentRefusal
 from .pr_sessions import busy_reason, session_ended, worktree_holders
@@ -82,7 +82,7 @@ def _on_pull(number: str, path: Path, tree: dict, pull: dict) -> bool:
         return True
     # Merged cards have no attached worktree. The original branch can still
     # be here, including a fork's local pr-N branch.
-    branch = f"pr-{number}" if pull.get("fork") else pull.get("branch")
+    branch = local_branch(number, pull.get("branch"), bool(pull.get("fork")))
     if branch and tree.get("branch") == branch:
         return True
     return _marker(path, number).is_file()

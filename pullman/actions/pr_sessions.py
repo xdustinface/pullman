@@ -1085,6 +1085,7 @@ def dismiss_sessions(
 ) -> list[str]:
     """Ends a merged or closed pull request's sessions and files it in the trash.
 
+    `branch` is the local one, from `local_branch`, since a restore looks for its worktree.
     Ends `held`, or every live session of the pull request when None. Returns the names ended.
     The kinds are recorded before the kill, so a restore can reopen them. With nothing to end,
     the trash entry already filed for the pull request keeps its kinds and branch. Raises

@@ -144,6 +144,7 @@ from .providers.github import (
     SEARCH_CAP,
 )
 from .providers.issues import CLOSE_REASONS
+from .providers.worktrees import local_branch
 from .saved_events import saved_events
 from .snapshot import Board
 
@@ -1375,12 +1376,13 @@ in <code>{path}</code>.</p></main>
         board = self.server.board
         engine = backends.current()
         pull = board.pull(number)
+        held = pull or {}
         drivers = self.server.drivers
         names = dismiss_sessions(
             engine,
             number,
             str(payload.get("title", "")).strip(),
-            (pull or {}).get("branch"),
+            local_branch(number, held.get("branch"), bool(held.get("fork"))),
             drivers=drivers,
         )
         if pull is None or pull.get("state") == "MERGED":

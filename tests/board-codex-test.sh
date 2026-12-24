@@ -805,6 +805,13 @@ assert not old.exists(), "a closed PR left its checkout behind"
 assert restored_in() == old and at() == pull["head_sha"]
 rested()
 assert not old.exists()
+# The branch name of a removed fork can match the one checked out here, which is not its own.
+with patch.dict(pull, fork=True, branch=git(tree, "branch", "--show-current")):
+    remove()
+    with patch.object(board, "pull", lambda n: None), contextlib.suppress(Started), \
+            patch.object(server.merged_worktrees, "for_reply", side_effect=Started) as restore:
+        handler._restore_pr({"pr": number})
+assert restore.call_args.kwargs["current"] is None, "a fork took the main checkout for its own"
 pull["state"] = "MERGED"
 send()
 del board.worktrees, pull["head_sha"]

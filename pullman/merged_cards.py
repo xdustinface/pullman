@@ -19,6 +19,7 @@ from .actions.claude import session_agent
 from .actions.common import ActionError
 from .actions.pr_sessions import dismiss_sessions, live_sessions
 from .providers import UnreadableState
+from .providers.worktrees import local_branch
 
 # Long enough to read what a `/merge` run reported at the end.
 MERGED_REST_SECONDS = 600.0
@@ -73,7 +74,7 @@ def end_finished(
                 engine,
                 pr,
                 str(pull.get("title") or ""),
-                pull.get("branch"),
+                local_branch(pr, pull.get("branch"), bool(pull.get("fork"))),
                 held=group,
                 drivers=server.drivers,
             )
