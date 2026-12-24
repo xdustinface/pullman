@@ -226,7 +226,7 @@ function convergeState(pr) {
     const { cycle, doing } = runProgress(cv.running ? cv : null, pr.number);
     return says("run", "Converge is working", esc(capitalised(doing)), null, { note: cycle });
   }
-  if (cv.stop === "base-broken") return says("idle", "Converge waits", shown ? esc(capitalised(unesc(shown.label))) : "", cv.at);
+  if (cv.stop === "base-broken") return says("idle", "Converge waits", shown ? esc(capitalised(shown.label)) : "", cv.at);
   if (failed) {
     const [word, why] = labelParts(failed);
     return says("warn", word, why && `${why}.`, cv.at);
