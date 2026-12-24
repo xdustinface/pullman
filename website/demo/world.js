@@ -413,7 +413,7 @@ const demoAgent = session => {
 HOSTED.name = new URLSearchParams(location.search).get("repo") || "rocket";
 setTheme(undefined, DEMO_REPOS[HOSTED.name].palette);
 document.head.insertAdjacentHTML("beforeend",
-  "<style>#pv-agent, #chrome { display: none !important } .rlogwrap.term > header #pv-live { max-width: none }</style>");
+  "<style>#pv-agent, #chrome { display: none !important }</style>");
 
 // `boot.js` loads the fixture and then builds the page's state from it. This runs in between.
 document.addEventListener("load", event => {
