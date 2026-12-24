@@ -365,6 +365,19 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
   check("an issue that cannot be read says so", el("iv-tl").innerHTML.includes("GitHub did not return issue #13"));
   closeInnermostView();
   check("closing lands back on the list", el("issueview").hidden && location.hash === "#issues", location.hash);
+  const alone = { ...full, ...ROWS[3], timeline: [], pulls: [] };
+  const list14 = pull => ({ issues: [...ROWS.slice(0, 3), { ...ROWS[3], pull }], version: "4", reading: false, complete: true, total: 4, closed: 7, error: null });
+  const says = (...words) => words.every(t => (el("iv-acts").innerHTML + el("iv-stand").innerHTML).includes(t));
+  reply = () => alone;
+  openIssue(14); await settle();
+  check("an open issue nobody works on says so in the header and the card", says("Start task", "Nobody works on this yet"), el("iv-stand").innerHTML);
+  reply = url => (url.startsWith("/api/issues") ? list14(ROWS[1].pull) : alone);
+  await loadIssues();
+  check("a pull request the list links to it changes both", says("Open #90", "A pull request works on this") && !says("Add to Tasks"),
+    el("iv-acts").innerHTML + el("iv-stand").innerHTML);
+  reply = url => (url.startsWith("/api/issues") ? list14(null) : alone);
+  await loadIssues();
+  closeInnermostView();
   const openPull = openPRView, pullsOpened = [];
   openPRView = number => { pullsOpened.push(number); enterView(`pr=${number}`); };
   reply = url => (url === "/api/issue?number=90" ? { ok: true, is_pull: true } : full);
