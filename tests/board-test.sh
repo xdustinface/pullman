@@ -4415,7 +4415,7 @@ else
   render = () => true;
   renderBand = refreshWorkflow = placeMagWarning = () => {};
   const run = fields => ({ platform: "board", pr: null, phase: "idle", step: "", live: false, since: null, notes: [], ...fields });
-  const board = runs => ({ appRunLanes: [{ id: "board", label: "This board" }, { id: "phone", label: "Phone" }],
+  const board = runs => ({ features: { app_run: true }, appRunLanes: [{ id: "board", label: "This board" }, { id: "phone", label: "Phone" }],
     panels: { appruns: { data: { runs } } } });
   let up = true, served = board([run({ pr: "155", phase: "running", live: true, since: 10 })]);
   const posted = [];
@@ -4502,7 +4502,6 @@ else
   fetch = realFetch;
 
   // The button in the pull request view. It runs on the first device until the reader picks another.
-  feature = () => true;
   const shows = () => {
     const html = runSplit(viewPull(155));
     return />(Run|Stop)</.exec(html)[1] + (html.includes('class="pvsplit stop"') ? " (stop)" : "");
