@@ -150,6 +150,13 @@ PR_ACTION_ARMED.add("412:merge");
 drawViewButtons();
 check("a refused Merge asks for the second press, and is no longer filled", words(head()).endsWith("Merge anyway?") && filled() === "nothing", words(head()));
 PR_ACTION_ARMED.delete("412:merge");
+show(412);
+const readyHead = words(head());
+PRVIEW = "9999";
+let undrawn = "";
+try { drawViewButtons(); } catch (err) { undrawn = String(err); }
+check("a pull request the board has no data for drops the buttons of the one before it",
+  readyHead.includes("Merge") && !undrawn && head() === "", [readyHead, undrawn, words(head())]);
 
 // --- stopping a run ------------------------------------------------------------
 let SEQ = 0;

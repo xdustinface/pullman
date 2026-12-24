@@ -437,7 +437,7 @@ function drawViewButtons() {
   const pr = viewPull(PRVIEW), [main, ...rest] = nextActions(pr);
   const working = canAct(pr) && (convergeState(pr) || {}).tone === "run";
   // Not always `main`, since a board can leave either button out.
-  const step = conflicts(pr) ? "rebase" : readyToMerge(pr) ? "merge" : "";
+  const step = !main ? "" : conflicts(pr) ? "rebase" : readyToMerge(pr) ? "merge" : "";
   const { label, armed, off, title } = main ? actionWords(main, pr) : {};
   const next = main ? splitButton(`${actionId(main)} ${actionAttrs(main)}`, label, rest.length ? "next" : "",
     { cls: armed ? "stop" : !working && main === step ? "go" : "", title, off }) : "";
