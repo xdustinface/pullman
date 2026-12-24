@@ -2373,19 +2373,55 @@ binary {'size': 3}
 large {'size': 230}" ] \
     && pass "a look at a log is its size, its line count and its last lines" || fail "a look at a drop: $OUT"
 
-# A drop older than the TTL goes on the next drop, since nothing else visits the directory.
-OUT=$(PYTHONPATH="$BOARD" python3 -c "
-import os, pathlib, time
-from pullman import state
-state.adopt(pathlib.Path('$STATE_HOME/drops-ttl'))
-old = state.store_drop('old.txt', [b'old'])
-stale = time.time() - state.DROP_TTL_SECONDS - 60
-os.utime(old.parent, (stale, stale))
-state.store_drop('new.txt', [b'new'])
-print('swept' if not old.exists() else 'kept')
+# Old drops go on the next upload, since nothing else visits the directory.
+OUT=$(PULLMAN_STATE_ROOT="$STATE_HOME/drops-kept" PYTHONPATH="$BOARD" python3 -c "
+import io, os, time
+from pullman import settings, state
+from pullman.actions import desktop
+from pullman.actions.common import ActionError
+from pullman.actions.preferences import settings_action
+state.adopt(state.state_root() / 'rocket')
+def kept():
+    aged = {}
+    for days in (6, 20, 60, 200, 400):
+        path = aged[days] = state.store_drop('old.txt', [b'old'])
+        then = time.time() - days * 24 * 3600
+        os.utime(path.parent, (then, then))
+    new = desktop.store_upload('new.txt', io.BytesIO(b'x'), 1)
+    assert new.read_bytes() == b'x'
+    left = [days for days, path in aged.items() if path.exists()]
+    state.sweep_drops(-60)
+    return left
+def choose(scope, value):
+    settings_action({'scope': scope, 'personal': {'keep_drops': value}})
+print('unset', kept())
+for value in settings.DROP_DAYS:
+    choose('all', value)
+    print(value, kept())
+for scope, value in (('all', 'decade'), ('repo', 'year')):
+    try:
+        choose(scope, value)
+        print('accepted', scope, value)
+    except ActionError:
+        print('refused', scope, value)
+stored = state.state_root() / state.HOST_DIR / 'preferences.json'
+for damage in ('{\"keep_drops\": \"decade\"}', '{\"keep_drops\": [7]}', '{'):
+    stored.write_text(damage)
+    print('unsure', kept())
 " 2>&1)
-[ "$OUT" = "swept" ] \
-    && pass "and a drop past its TTL is swept by the next one" || fail "drop sweep: $OUT"
+[ "$OUT" = "unset [6]
+week [6]
+month [6, 20]
+quarter [6, 20, 60]
+year [6, 20, 60, 200]
+forever [6, 20, 60, 200, 400]
+refused all decade
+refused repo year
+unsure [6, 20, 60, 200, 400]
+unsure [6, 20, 60, 200, 400]
+unsure [6, 20, 60, 200, 400]" ] \
+    && pass "an upload sweeps the drops older than the chosen time, and none when that time is not known" \
+    || fail "drop sweep: $OUT"
 
 section "a store write replaces the file whole, even with two writers"
 

@@ -712,7 +712,7 @@ function pickFiles(field) {
   input.click();
 }
 
-// A picture the board no longer has, since it keeps a dropped file for a week, or one in a
+// A picture the board no longer has, since it deletes a dropped file after a while, or one in a
 // format this browser cannot show.
 document.addEventListener("error", ev => {
   const img = ev.target;
@@ -747,7 +747,7 @@ async function fileLook(path) {
   return FILE_LOOKS.get(path);
 }
 
-const FILE_GONE = "The board keeps a dropped file for a week, so this one is gone.";
+const FILE_GONE = "The board no longer has this file. Settings, under Sessions, sets how long it keeps dropped files.";
 const FILE_UNREAD = "This file could not be read. It may have been moved or deleted.";
 const FILE_EMPTY = "This file is empty.";
 const PICTURE_UNSHOWN = "This browser cannot show this picture.";

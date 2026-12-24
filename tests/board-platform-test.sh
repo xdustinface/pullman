@@ -273,8 +273,11 @@ with patch.object(desktop, "MAX_DROP_BYTES", 8), patch.object(Path, "read_bytes"
     check("the board rejects oversized images before reading their bytes",
           "size limit" in (raises(lambda: clipboard_request("POST", {"store": True}), ActionError) or "")
           and not read.called)
+stale = state.store_drop("old.txt", [b"old"])
+os.utime(stale.parent, (0, 0))
 for store in (False, True):
     image, = clipboard_request("POST", {"store": store})
+    check("a pasted image sweeps the old drops too", not stale.exists())
     check(f"paste stores the clipboard image with store={store}", state.stored_drop(image).read_bytes() == b"png bytes")
 check("an image comes back as its bytes and suffix", platforms.read_clipboard() == ([], (b"png bytes", "png")))
 tool("osascript", 'for out; do :; done; : >"$out.png"; echo "{}"')
@@ -525,7 +528,7 @@ check("a machine with no editor offers no picker and says why",
     && el("settings-pane").innerHTML.includes("No editor the board can open") && boardEditor() === null);
 STATE = { settings: { editor: "cursor", editors: [{ id: "zed", label: "Zed" }, { id: "cursor", label: "Cursor" }] } };
 renderSettings();
-const picker = el("settings-pane").innerHTML;
+const picker = /data-setting="editor">.*?<\/select>/.exec(el("settings-pane").innerHTML)[0];
 check(
   "the picker offers each installed editor and shows the chosen one",
   (picker.match(/<option/g) || []).length === 2 && picker.includes('value="cursor" selected')

@@ -515,7 +515,7 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
     && peekHTML(LOG, { size: 5, lines: 1, tail: ["E/drive: <401>"] }, true).includes(`<span class="t-bad">E/drive: &lt;401&gt;</span>`));
   check("with Remove only where the file can be removed",
     peekHTML(LOG, { size: 5 }, true).includes("Remove") && !peekHTML(LOG, { size: 5 }, false).includes("Remove"));
-  check("and says when the board no longer has it", peekHTML(SHOT, { gone: true }, false).includes("this one is gone")
+  check("and says when the board no longer has it", peekHTML(SHOT, { gone: true }, false).includes(FILE_GONE)
     && !peekHTML(SHOT, { gone: true }, false).includes("<img"));
   const reply = (status, body) => ({ ok: status < 400, status, json: async () => JSON.parse(body) });
   const answers = [
