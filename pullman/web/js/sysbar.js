@@ -198,11 +198,11 @@ function startSysbar() {
     const pick = ev.target.closest("[data-needs-scope]");
     if (pick) setNeedsScope(pick.dataset.needsScope);
   });
-  // Another repo's ask opens that repo, on the view that asks.
+  // Another repo's ask opens that repo, on the view that asks. One to ask again first opens later.
   for (const list of [el("b-needs"), el("tabcard")]) {
     list.addEventListener("click", ev => {
       const row = ev.target.closest("[data-other-repo]");
-      if (row) openRepo(row.dataset.otherRepo, row.dataset.otherView);
+      if (row && !row.dataset.reask) openRepo(row.dataset.otherRepo, row.dataset.otherView);
     });
   }
   drawSysbar();
