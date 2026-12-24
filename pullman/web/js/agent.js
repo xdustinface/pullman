@@ -164,7 +164,7 @@ function agentFold(events, sent) {
   for (const ev of events) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
     if (m.held.length && ev.turn != null && !ev.backfill) claim(t);
-    if (t && agentBeats(ev, m)) { drop(t); Object.assign(t, { beat: ev.at, retry: null }); }
+    if (t && agentBeats(ev, t, m)) { drop(t); Object.assign(t, { beat: ev.at, retry: null }); }
     if (ev.type === "state") {
       // Notices still held when another start begins came from a start that served no turn.
       if (ev.state === "starting" && m.held.length) { (t ? t.items : m.notes).push(...m.held); m.held = []; }
@@ -266,8 +266,8 @@ function agentFold(events, sent) {
       m.skills = ev.skills || [];
     } else if (ev.type === "tasks") {
       const tasks = ev.tasks || [];
-      // A call that moves to the background hands the turn back to the agent here, since
-      // `agentBeats` skips the `tool.end` that follows.
+      // A call that moves to the background hands the turn back to the agent here. `agentBeats`
+      // skips the `tool.end` that follows when a call beside it started later.
       if (t && t.items.some(i => i.t === "tool" && i.status === "running" && !agentInBackground(i, m) && agentInBackground(i, { tasks }))) t.beat = ev.at;
       m.tasks = tasks;
     } else if (ev.type === "queued") {
@@ -295,10 +295,10 @@ function agentFold(events, sent) {
 
 /* Whether `ev` is the agent itself getting on with its turn. A subagent's steps, the answer to its
    request, a message sent to the agent and a notice are not. Nor is a call's output, which a command
-   in the background prints too, or the end of a background task or a `detached` subagent, which work
-   beside the agent. */
-const agentBeats = (ev, m) => ev.parent == null && (ev.type === "tool.start" || ev.type === "message.delta"
-  || (ev.type === "tool.end" && !ev.detached && !agentInBackground({ id: ev.item }, m))
+   in the background prints too, or the end of a background task the agent moved on from or of a
+   `detached` subagent, which work beside the agent. `t` is the turn of `ev`. */
+const agentBeats = (ev, t, m) => ev.parent == null && (ev.type === "tool.start" || ev.type === "message.delta"
+  || (ev.type === "tool.end" && !ev.detached && !agentLeftBehind({ id: ev.item }, t, m))
   || ev.type === "retry.over" || (ev.type === "approval.resolved" && (m.reqs[ev.request] || {}).parent == null) || (ev.type === "message" && ev.role !== "user") || (ev.type === "usage" && !!ev.last));
 
 /* What a user message says and, when the reader did not send it, who did: another session by
@@ -396,6 +396,12 @@ const agentToolWaiting = (tl, m) => !!tl.asked && !!m.reqs[tl.asked] && m.reqs[t
 const agentToolRunning = (tl, m) => tl.status === "running" && !agentToolWaiting(tl, m);
 /* Whether a tool call started a task that still runs in the background. */
 const agentInBackground = (tl, m) => m.tasks.some(task => task.item === tl.id);
+/* Whether the agent moved on from call `tl` of turn `t`, which runs in the background. Codex also
+   lists the commands it still waits on. Only a later step, a reply, a retried request or the end
+   of the turn shows that it does not wait. */
+const agentLeftBehind = (tl, t, m) => agentInBackground(tl, m) && (t.status !== "running"
+  || t.items.slice(t.items.findIndex(i => i.id === tl.id) + 1)
+    .some(i => i.t === "tool" || i.t === "msg" || (i.t === "note" && AGENT_RETRY.test(i.text))));
 
 /* The tool call `item` of the conversation itself, not of a subagent, or null. */
 function agentCall(m, item) {
@@ -423,8 +429,8 @@ function agentStep(t, m) {
   if (t && t.retry != null) return { word: "trying again", at: t.retry };
   if (t && t.writing) return { word: "writing", at: t.writing.at };
   // Codex logs no end for a command it moved to the background, or for a `detached` subagent, until
-  // that is over. The agent works on beside both.
-  const running = items.filter(i => i.t === "tool" && agentToolRunning(i, m) && !agentInBackground(i, m) && !i.detached);
+  // that is over. The agent works on beside a subagent, and beside a command once it moved on.
+  const running = items.filter(i => i.t === "tool" && agentToolRunning(i, m) && !agentLeftBehind(i, t, m) && !i.detached);
   if (!running.length) return { word: "thinking", at: t ? t.beat : null };
   // A call that needed approval runs from the answer on.
   const since = running.map(tl => (tl.asked && m.reqs[tl.asked].settled) || tl.at);
