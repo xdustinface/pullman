@@ -1021,19 +1021,36 @@ def _session_board(
     return state_dir, held
 
 
-def _refuse_lost_checkout(root: Path) -> None:
-    """Raises `ConfigError` when `root` is a linked worktree whose main checkout cannot be found.
+def _is_checkout(parent: Path) -> bool:
+    """Whether `parent`, which holds a `.git` directory, is a checkout of that repo.
 
-    That checkout can hold a config the lookup missed. Only a shared git directory named `.git`
-    leads to it, which a submodule and a separate git directory do not have. A bare clone's
-    can have that name too, but its parent is no work tree.
+    Git reports the parent of a separate git directory named `.git` as a work tree too, but
+    every tracked file is missing there.
+    """
+    top = _output(["git", "rev-parse", "--show-toplevel"], parent)
+    if not top or not os.path.samefile(top, parent):
+        return False
+    tracked = _output(["git", "ls-files"], parent)
+    return not tracked or tracked != _output(["git", "ls-files", "--deleted"], parent)
+
+
+def _refuse_lost_checkout(root: Path) -> None:
+    """Raises `ConfigError` when the lookup from `root` may have missed the repo's main checkout.
+
+    That checkout can hold a config the lookup did not see. `todos.main_checkout` takes the
+    parent of a shared git directory named `.git` for it. The git directory of a bare clone, or
+    a separate one, can have that name too, and then its parent is not the main checkout.
     """
     shared = todos.common_dir(root)
     own = _output(["git", "rev-parse", "--absolute-git-dir"], root)
-    if shared is None or own is None or Path(own).resolve() == shared:
+    if shared is None or own is None:
         return
-    toplevel = ["git", "rev-parse", "--show-toplevel"]
-    if shared.name != ".git" or _output(toplevel, shared.parent) is None:
+    parent = shared.parent
+    if Path(own).resolve() == shared:
+        lost = shared.name == ".git" and not os.path.samefile(root, parent)
+    else:
+        lost = shared.name != ".git" or not _is_checkout(parent)
+    if lost:
         raise config.ConfigError(
             "the main checkout of this worktree cannot be found, so its config may be out of "
             f"reach. Name it with --config or {config.CONFIG_ENV}."

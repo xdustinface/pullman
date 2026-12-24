@@ -1304,6 +1304,20 @@ for dir in "" "$T/other-state"; do
         pass "and so does a worktree of a bare clone in .git (${dir:-no session})" ||
         fail "context in a worktree of a bare clone in .git, state dir '$dir': $out"
 done
+# So can a separate git directory, which hides the main checkout even from itself.
+mkdir -p "$T/apart-data"
+git init -q --separate-git-dir "$T/apart-data/.git" "$T/apart-repo"
+printf 'name = "req"\n[gate]\nrun = "just apart"\n' >"$T/apart-repo/.pullman.toml"
+git -C "$T/apart-repo" add .pullman.toml
+git -C "$T/apart-repo" commit -q -m init
+git -C "$T/apart-repo" worktree add -q "$T/apart-tree" -b apart
+for tree in apart-repo apart-tree; do
+    out="$(cd "$T/$tree" && pullman context 2>&1)"
+    [ $? = 2 ] && printf '%s' "$out" | contains "the main checkout of this worktree cannot be found" &&
+        ! printf '%s' "$out" | contains "no board config found" &&
+        pass "and so does $tree, with a separate git directory named .git" ||
+        fail "context in $tree, with a separate git directory named .git: $out"
+done
 git -C "$NAMED" worktree add -q "$T/named-tree" -b named-tree
 for repo in "$SPLIT" "$NAMED" "$T/named-tree"; do
     out="$(cd "$repo" && pullman context 2>&1)"
