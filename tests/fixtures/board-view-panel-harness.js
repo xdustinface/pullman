@@ -30,11 +30,20 @@ for (const [name, flow, tone, word, next] of [
   ["a run that died says so", cv({ dead: true }), "bad", "Converge died mid-run", "nothing"],
   ["also with the dirty tree it left behind", cv({ dead: true, stale: true }), "bad", "Converge died mid-run", "nothing"],
   ["and with its session open again at the prompt", { ...cv({ dead: true }), converge_session: "idle" }, "bad", "Converge died mid-run", "nothing"],
+  ["an answer that was not applied stops a ready run", cv({ stop: "decision-unapplied", verdict: "READY" }), "warn", "Converge stopped", "nothing"],
+  ["and one without a verdict", cv({ stop: "decision-unapplied" }), "warn", "Converge stopped", "nothing"],
+  ["a gate that could not run is no clean finish", cv({ stop: "gate-blocked", verdict: "READY" }), "warn", "Converge could not run the gate", "nothing"],
+  ["nor is a CI that could not run", cv({ stop: "gate-blocked", verdict: "READY", gate_kind: "ci" }), "warn", "Converge could not run CI", "nothing"],
+  ["a bot that holds its approval outranks an earlier verdict", cv({ stop: "bot-held", verdict: "ADDRESS_FIRST" }), "warn", "Converge waits for the review bot", "Converge"],
+  ["a bot that did not review is waited for", cv({ stop: "bot-silent" }), "warn", "Converge waits for the review bot", "Converge"],
+  ["any other stop is named", cv({ stop: "odd-stop" }), "warn", "Converge stopped", "nothing"],
   ["a push after a run that died asks for another", cv({ dead: true, stale: true, moved: true }), "idle", "Changed since Converge", "Converge"],
 ]) {
   const pr = show(409, flow, plain), state = convergeState(pr) || {};
   check(name, state.tone === tone && state.word === word && card().includes(word) && filled() === next, [state, filled(), words(card())]);
 }
+show(409, cv({ stop: "<b>odd</b>" }), plain);
+check("a stop the page does not know is named, escaped", card().includes("It ended with &lt;b&gt;odd&lt;/b&gt;."), card());
 show(409, { ...cv({ running: true, cycle: 2, budget: 5, phase: "fix" }), converge_session: "running" }, plain);
 check("a run going on counts its cycles and has no Converge button", words(card()).includes("cycle 2 of 5") && !card().includes("pv-act-converge"), words(card()));
 show(405);
@@ -44,6 +53,12 @@ show(401);
 check("a conflict fills Rebase alone, though converge stopped on it", filled() === "Rebase" && card().includes("pv-act-converge"), [filled(), words(card())]);
 show(412);
 check("a pull request that is ready fills Merge alone, though it was never converged", filled() === "Merge" && card().includes("Not converged yet"), filled());
+const unconverged = WFLOW["412"];
+for (const [stop, next] of [["ready", "Merge"], ["decision-unapplied", "nothing"]]) {
+  show(412, { ...unconverged, ...cv({ stop, verdict: "READY" }) });
+  check(`with every check green, a run that stopped ${stop} fills ${next}`, filled() === next, [filled(), words(card())]);
+}
+show(412, unconverged);
 check("one without a worktree or a run of its own has no card", convergeState({ ...pull(412), worktree: null }) === null, null);
 STATE.features.converge = false;
 check("nor has a board without converge", convergeState(pull(412)) === null, null);

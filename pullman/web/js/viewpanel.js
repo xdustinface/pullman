@@ -193,6 +193,11 @@ function openViewMenu(button) {
 
 // What the card calls a converge that waits on the reader, by the kind of its need.
 const CONVERGE_WAITS = { approval: "Converge used up its cycles", contested: "Converge contested", error: "Converge stopped on an error" };
+// Why a converge waits on the review bot, by its stop. A fresh run picks up the bot's answer.
+const BOT_WAITS = {
+  "bot-held": "The bot holds its approval, and nothing it raised is left to fix. Run it again once the bot has answered.",
+  "bot-silent": "There is no review from the bot to act on. Run it again once the bot has answered.",
+};
 const RUN_AGAIN = "Run it again to review what changed.";
 
 /* The converge run that goes on in the shown agent session, or null. */
@@ -232,14 +237,23 @@ function convergeState(pr) {
       ? says("idle", "Changed since Converge", "The last run died before it finished. Look at the worktree, then run it again.", cv.at, { due: true })
       : says("bad", "Converge died mid-run", "Look at the worktree before you run it again.", cv.at);
   }
+  // Before the verdict, which can be left from an earlier cycle.
+  if (BOT_WAITS[cv.stop] && !cv.stale) return says("warn", "Converge waits for the review bot", BOT_WAITS[cv.stop], cv.at, { due: true });
   if (settled) {
-    return String(cv.verdict).toUpperCase() === "READY"
+    const ready = String(cv.verdict).toUpperCase() === "READY";
+    if (ready && cv.stop === "gate-blocked") {
+      return says("warn", `Converge could not run ${cv.gate_kind === "ci" ? "CI" : "the gate"}`, "Its review has nothing left to fix.", cv.at);
+    }
+    return ready
       ? says("ok", "Converge finished", "It reviewed the branch and has nothing left to fix.", cv.at)
       : says("warn", "Converge left findings", "Address them, or run it again.", cv.at);
   }
   if (cv.stale && cv.stop && cv.verdict) {
     return says("idle", cv.moved ? "Changed since Converge" : "Converge may be out of date",
       cv.moved || !cv.stale_reason ? RUN_AGAIN : esc(capitalised(cv.stale_reason)), cv.at, { due: true });
+  }
+  if (cv.stop && !cv.stale && !["ready", "pr-opened"].includes(cv.stop)) {
+    return says("warn", "Converge stopped", `It ended with ${esc(cv.stop)}. Check its session.`, cv.at);
   }
   return says("idle", "Not converged yet", "It reviews the branch and fixes what it finds, until it is ready.", null, { due: true });
 }
