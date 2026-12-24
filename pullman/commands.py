@@ -27,6 +27,7 @@ from . import (
     backends,
     checkouts,
     config,
+    converge,
     conversations,
     desktop,
     features,
@@ -495,7 +496,8 @@ def doctor(args: argparse.Namespace) -> int:
         }
     )
     checks.append(_plugin_check(cfg))
-    if cfg.actions.command("converge"):
+    # A custom command need not read the gate or the review bot.
+    if cfg.actions.command("converge") in converge.COMMANDS:
         checks.append(_converge_check(cfg))
     cannot = desktop.build_problem()
     checks.append(

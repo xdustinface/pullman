@@ -180,12 +180,14 @@ printf '%s\n' "$out" | contains -E '^on +github +acme/rocket on develop' && pass
     fail "github: $out"
 printf '%s\n' "$out" | contains -E '^off +lanes +not configured' && pass "lanes are off" || fail "lanes: $out"
 gate_line() {
-    printf 'name = "g"\n[github]\nrepo = "a/b"\n%b[actions]\nconverge = "/c"\n' "$1" >"$T/gate-board.toml"
+    printf 'name = "g"\n[github]\nrepo = "a/b"\n%b[actions]\nconverge = "%s"\n' "$1" "${2:-/pullman:converge}" >"$T/gate-board.toml"
     (cd "$REPO" && pullman doctor --config "$T/gate-board.toml" 2>&1) | grep converge_gate
 }
 [[ "$(gate_line '')" == off*"on the review alone"* ]] && [[ "$(gate_line '[gate]\nrun = "make test"\n')" == on*"make test"* ]] &&
     [[ "$(gate_line '[github.review_bot]\nlogin = "bot"\ncheck = "Bot"\n')" == on*"CI"* ]] &&
     pass "it says what a converge verifies, and when that is nothing" || fail "converge_gate: $(gate_line '')"
+[ -z "$(gate_line '[gate]\nrun = "make test"\n' /c)" ] &&
+    pass "and nothing about a converge command of the user's own" || fail "converge_gate: $(gate_line '' /c)"
 
 mkdir -p "$HOME/.claude/projects"
 out="$(cd "$REPO" && pullman doctor 2>&1)"
@@ -1182,7 +1184,7 @@ ctx_in "$T/other-state" && printf '%s\n' "$out" | contains -x "state_dir: $PULLM
 NAMED="$T/named-repo"
 make_repo "$NAMED" "" ""
 mkdir -p "$T/named-state"
-printf 'name = "req"\nrepo_root = "%s"\n[github]\nrepo = "acme/named"\n[gate]\nrun = "just named"\n[actions]\nconverge = "/c"\n' "$NAMED" >"$T/named.toml"
+printf 'name = "req"\nrepo_root = "%s"\n[github]\nrepo = "acme/named"\n[gate]\nrun = "just named"\n[actions]\nconverge = "/pullman:converge"\n' "$NAMED" >"$T/named.toml"
 HELD_CONFIG="$T/named.toml" fake_board "$T/named-state" "$NAMED"
 in_named() { out="$(cd "$NAMED" && PULLMAN_STATE_DIR="$1" pullman "${@:2}" 2>&1)"; }
 in_named "$T/named-state" context && printf '%s\n' "$out" | contains -x "gate.run: just named" &&
