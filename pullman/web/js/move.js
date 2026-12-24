@@ -79,9 +79,12 @@ function openMoveSheet(id) {
   el("todo-prompt").focus();
 }
 
-/* What moving a card that already started leaves behind, or "" for one that never did. */
+/* What moving a card takes along and leaves behind, or "" for one that never started and has no
+   queued prompts. */
 function moveWords(t) {
-  if (!t.session) return "";
+  const queued = backlogCount(`work-${t.id}`);
+  const along = queued ? `${countWord(queued, "queued prompt")} ${queued === 1 ? "moves" : "move"} along.` : "";
+  if (!t.session) return along;
   const { branch } = WORK_CARDS[t.id] || {}, facts = workFacts(t), here = repoLabel(HOSTED.name), there = repoLabel(COMPOSE_REPO);
   const own = branch && !isTrunk(branch)
     && (STATE.worktrees || []).some(w => w.branch === branch);
@@ -93,6 +96,7 @@ function moveWords(t) {
       : "The new session is told to read the earlier conversation and carry on from there.",
     own ? `The code on ${branch} stays in ${here}, so ${there} would need it built again.`
       : "Its branch and files stay where they are.",
+    along,
   ].filter(Boolean).join(" ");
 }
 

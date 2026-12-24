@@ -216,11 +216,21 @@ function markLongPrompts(host) {
   });
 }
 
+const WORK_QUEUED = "They wait behind this task. Its session lists them once it is started.";
 const WORK_GONE = "Its saved conversation was not found on this machine, so it cannot be resumed.";
+
+/* How many prompts wait behind a card that has not started, or "". A started one lists them in its
+   session. */
+function workQueued(t) {
+  const n = t.session ? 0 : backlogCount(`work-${t.id}`);
+  return n ? countWord(n, "queued prompt") : "";
+}
 
 function workFactLine(t) {
   const facts = workFacts(t), branch = (WORK_CARDS[t.id] || {}).branch;
+  const queued = workQueued(t);
   return [
+    queued && `<span title="${WORK_QUEUED}">${queued}</span>`,
     workShows("branch") && branch && !workOpenPRs(t).length && `<span class="mono br" title="The branch it worked on last">⎇ ${esc(branch)}</span>`,
     workShows("context") && facts.context && `<span title="How much the conversation holds. Every new message reads it again.">${Math.round(facts.context / 1000)}k tokens</span>`,
     workShows("turns") && workCount(facts.turns, "message"),
@@ -276,7 +286,7 @@ const workGroup = t => (WORK_HALTED[workStage(t)] ? "part" : t.session ? "done" 
 /* How far a quiet card got, in the words its group's heading leaves open. */
 function workGot(t) {
   const group = workGroup(t), prs = (WORK_CARDS[t.id] || {}).prs || [];
-  if (group === "saved") return "";
+  if (group === "saved") return workQueued(t) && `<b title="${WORK_QUEUED}">${workQueued(t)}</b>`;
   if (group === "part") return `<b>${WORK_HALTED[workStage(t)]}</b>`;
   if (!prs.length) return "<b>Answered</b>";
   const state = prs.some(p => p.state === "merged") ? "merged" : "closed", those = prs.filter(p => p.state === state);

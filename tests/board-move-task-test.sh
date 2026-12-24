@@ -248,6 +248,14 @@ const go = async (id, kind, failing = {}) => {
   console.log("closed", TODO_MOVING, TODO_EDITING, note());
   await todoAction("move", "run");
   console.log("running", note());
+  STATE.backlog_counts = { "work-run": 2, "work-new": 1 };
+  await todoAction("move", "run");
+  console.log("running queue", note());
+  await todoAction("move", "new");
+  console.log("saved queue", note());
+  const drawn = id => { const t = STATE.todos.find(c => c.id === id); return [workRow(t), workCard(t)].map(h => (h.match(/\d+ queued prompts?/) || ["-"])[0]).join(); };
+  console.log("card queue", drawn("new"), drawn("run"), drawn("cmd"));
+  STATE.backlog_counts = {};
   await todoAction("move", "own");
   console.log("own", el("todo-cmd-name").textContent, el("todo-prompt").value, note());
   await todoAction("move", "rel");
@@ -385,6 +393,10 @@ expect 'restarting true false true {"prompt":"do it","plain":false}' "a repo tha
 expect "closed null null -" "closing the sheet leaves nothing of the move behind"
 expect "running This ends the running session. The new session is told to read the earlier conversation and carry on from there. Its branch and files stay where they are." \
     "a running card says its session ends and what the next one knows"
+expect "running queue This ends the running session. The new session is told to read the earlier conversation and carry on from there. Its branch and files stay where they are. 2 queued prompts move along." \
+    "it also counts the queued prompts that come along"
+expect "saved queue 1 queued prompt moves along." "so does a card that was saved with a queue and never started"
+expect "card queue 1 queued prompt,1 queued prompt -,- -,-" "a card that has not started shows its count as a row and in full"
 expect "own /review the cart The new session is told to read the earlier conversation and carry on from there. The code on feat/here stays in mintkite/rocket, so shop would need it built again." \
     "a branch of this repo is said to stay, and the card keeps a command of its own"
 expect "release The new session is told to read the earlier conversation and carry on from there. Its branch and files stay where they are." \
