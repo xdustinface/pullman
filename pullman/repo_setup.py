@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import tomllib
+import traceback
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -257,9 +258,8 @@ class RepoSetup:
     def _set_up_one(self, one: Setup, path: Path) -> None:
         try:
             self._prepare(one, path)
-        except (RuntimeError, OSError, config.ConfigError) as exc:
-            one.error = str(exc)
-            one.step = FAILED
+        except Exception as exc:  # noqa: BLE001 - see `_fail`
+            _fail(one, exc)
         else:
             one.step = READY
 
@@ -409,9 +409,8 @@ class RepoAdder(RepoSetup):
             one.step = STARTING
             self.start_board(one)
             self._show(one.name, on_bar)
-        except (ActionError, RuntimeError, OSError, config.ConfigError) as exc:
-            one.error = str(exc)
-            one.step = FAILED
+        except Exception as exc:  # noqa: BLE001 - see `_fail`
+            _fail(one, exc)
         else:
             one.step = READY
 
@@ -435,6 +434,18 @@ def done(message: str) -> ActionResult:
 
 def background(work: Callable[[], object]) -> None:
     threading.Thread(target=work, name="welcome", daemon=True).start()
+
+
+def _fail(one: Setup, exc: Exception) -> None:
+    """Records why `one` could not be set up.
+
+    It takes any exception, since a repo left under way is refused until Pullman restarts.
+    """
+    one.error = str(exc)
+    if not isinstance(exc, ActionError | RuntimeError | OSError | config.ConfigError):
+        traceback.print_exception(exc)
+        one.error = f"{type(exc).__name__}: {exc}"
+    one.step = FAILED
 
 
 def _same_folder(one: Path | str, other: Path | str) -> bool:
