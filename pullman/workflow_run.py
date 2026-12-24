@@ -609,6 +609,7 @@ class Converge:
             source, author = origin.get("source"), origin.get("author")
             # Runs recorded before `lastSource` existed name only who started the thread.
             stranger = origin.get("lastSource") in strangers
+            unseen = None not in (last, waited.get("lastId")) and last != waited["lastId"]
             if "lastSource" in origin and new:
                 source, author = origin["lastSource"], origin.get("lastAuthor")
             case = self._cases.get(key, 1)
@@ -618,8 +619,9 @@ class Converge:
                     continue
                 case += 1
             # Converge leaves a maintainer's item to the person, whatever the judge said, and any
-            # thread somebody other than a review bot spoke in.
-            if origin.get("source") == "maintainer" or stranger:
+            # thread somebody other than a review bot spoke in. A last comment the wait did not see
+            # counts as one, since only the judge says who wrote it.
+            if origin.get("source") == "maintainer" or stranger or unseen:
                 verdict = "ask"
             # A question about an item already fixed is a case of its own, and so is a new case.
             if (verdict == "ask" or new) and (key, case) in self._handed:

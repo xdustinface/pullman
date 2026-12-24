@@ -1924,6 +1924,7 @@ const READS = [
   ['', PASSERBY, {}],
   [' after a comment the wait missed', {}, { ...PASSERBY, lastId: 'C2' }],
   [' by a judge that took the comment for the bot', PASSERBY, CLEARED],
+  [' by a judge that took a comment the wait missed for the bot', {}, { ...CLEARED, lastId: 'C2' }],
 ]
 for (const [verdict, when, waited, judged] of ['fix', 'reject'].flatMap((v) => READS.map((r) => [v, ...r]))) {
   const { result, labels } = await run({
@@ -1934,7 +1935,8 @@ for (const [verdict, when, waited, judged] of ['fix', 'reject'].flatMap((v) => R
   })
   const q = result.needsInput[0] || {}
   check('judged ' + verdict + when + ', it reaches no fixer and gets no reply', result.stop === 'needs-input' && labels.join() === 'bot:wait:1,bot:judge:1', result.stop + ' ' + labels.join())
-  check('and the question keeps the request apart from who spoke', q.finding === 'manki-review thread T1' && q.question.startsWith("manki-review's thread asks: drop the lock. passerby also commented there."), JSON.stringify(q))
+  const asks = [waited, judged].some((r) => r.lastAuthor === 'passerby') ? "manki-review's thread asks: drop the lock. passerby also commented there." : 'manki-review asks: drop the lock. What'
+  check('and the question keeps the request apart from who spoke', q.finding === 'manki-review thread T1' && q.question.startsWith(asks), JSON.stringify(q))
 }
 
 console.log('\n75. An answered maintainer question goes to the fixer, and its review left open is owed a reply, not a repeat')

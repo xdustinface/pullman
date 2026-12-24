@@ -258,6 +258,7 @@ same("a comment only the judge read counts", states(judged(late, comments=["C1"]
 for verdict in ("fix", "reject"):
     cleared = {"verdict": verdict, "lastSource": "bot", "lastAuthor": "bot", "lastId": "C2"}
     same("one the wait read is never cleared, judged " + verdict, states(judged(cleared, last=other)), {"First": "ask"})
+    same("nor is one it missed, judged " + verdict, states(judged(cleared, comments=["C1"])), {"First": "ask"})
 same("is decided as a case of its own", states(twice({"verdict": "fix"}, ask, "bot thread case 2 1")), {"First": "fixed", "Second": "fixing"})
 print("ok")'
 

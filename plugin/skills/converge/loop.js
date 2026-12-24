@@ -2541,9 +2541,11 @@ while (cycle < budget) {
       for (const waited of items) {
         const j = byKey.get(waited.key)
         // Somebody can comment between the wait's read and the judge's, so the judge's read counts. It
-        // never clears a commenter the wait saw, since the judge reads text anyone can write.
+        // never clears a commenter the wait saw, since the judge reads text anyone can write. For the
+        // same reason, a last comment the wait did not see is a question whoever the judge says wrote it.
         const spoke = j && saidByBot(j) && !saidByBot(waited) ? waited : j
         const it = j ? { ...waited, lastSource: spoke.lastSource, lastAuthor: spoke.lastAuthor, lastId: j.lastId } : waited
+        const unseen = !!j && j.lastId !== waited.lastId
         const held = caseTitle(it)
         const isNew = !!j && j.newCase === true && it.lastId !== botHanded.get(it.key)
         if (botDecided.has(held)) {
@@ -2556,7 +2558,7 @@ while (cycle < budget) {
         }
         // A maintainer's item is never acted on without the user's answer, whatever the judge said.
         // Neither is a thread anyone but a review bot spoke in, since anyone can comment there.
-        const asking = it.source === 'maintainer' || j.verdict === 'ask' || !saidByBot(it)
+        const asking = it.source === 'maintainer' || j.verdict === 'ask' || !saidByBot(it) || unseen
         const n = (botCase.get(it.key) || 1) + ((asking || isNew) && botFixed.has(held) ? 1 : 0)
         const title = botTitle(it, n)
         const f = {
