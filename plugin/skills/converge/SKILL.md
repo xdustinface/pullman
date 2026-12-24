@@ -26,7 +26,7 @@ So check where you are before anything else:
 1. `echo "$PULLMAN_BOARD ${PULLMAN_SESSION:-$ZMX_SESSION}"`. The session's name is `PULLMAN_SESSION` in the agent view and `ZMX_SESSION` in the terminal view. When that name is `<PULLMAN_BOARD>-pr-<n>-converge`, this is the board's converge session for pull request `<n>`: continue below, whatever the first message looks like. The board types the command with no argument.
 2. Otherwise, find the pull request: the number in `$ARGUMENTS`, else `gh pr view --json number --jq .number` for the branch checked out here. Run `pullman request converge --pr <n> --root <its worktree>` and report what it printed:
    - exit `0`: the run is on the pull request's card. Say so and stop.
-   - exit `3`: it skipped the pull request on purpose (a draft, stacked, closed, or a diff too small to need it). Report the reason and stop.
+   - exit `3`: it skipped the pull request on purpose (a draft, stacked, from a fork, closed, or a diff too small to need it). Report the reason and stop.
    - exit `4`: no board runs for this repo. Run the converge here instead, from the prologue below.
    - exit `1`: report the error and stop.
 
@@ -48,6 +48,10 @@ Do not paste the script inline and do not reproduce it here. It is a file so tha
 ## A stacked pull request is never converged
 
 **A pull request whose base is another open pull request's branch waits until it targets the trunk.** While the one below is reviewed and fixed, its base keeps moving. A verdict or gate drawn here goes stale without anyone noticing, a finding in code the lower pull request introduced gets fixed in the wrong one, and the rebase onto the trunk after the lower one merges voids every review cycle spent here anyway. When the lower pull request merges, GitHub retargets this one onto the trunk, and that is when it converges. Prologue step 1 refuses it, and so do the board's Converge button and `pullman request converge`.
+
+## A pull request from a fork is never converged
+
+**A run pushes its commits to this repository.** For a fork that would put the contributor's commits on a branch here, where their workflow files can run with this repository's secrets. Prologue step 1 refuses it, and so do the board's Converge button and `pullman request converge`, even with `--force`. Review it by reading it instead, and leave the fixes to its author.
 
 ## A conflicting branch is never converged
 
@@ -164,9 +168,11 @@ Stamping never fails a run. A missed stamp shows a stale phase, which the record
 
 These steps can end in a question, so they run here, once, before the workflow.
 
-1. **Resolve the target, then ask whether it is outside or stacked.** The pull request is `<n>` from the session name, or the one found in "Where it runs". `gh pr view <n> --json state,author,headRefName,headRefOid,baseRefName,isCrossRepository` gives its branch and its base branch, and the worktree is the one `git worktree list` shows on that branch, or on `pr-<n>` for a fork. The `base` argument is `origin/<base branch>`.
+1. **Resolve the target, then check whether it is from a fork, outside or stacked.** The pull request is `<n>` from the session name, or the one found in "Where it runs". `gh pr view <n> --json state,author,headRefName,headRefOid,baseRefName,isCrossRepository` gives its branch and its base branch, and the worktree is the one `git worktree list` shows on that branch. The `base` argument is `origin/<base branch>`.
 
-   **An outside pull request needs the user's word before any of its code runs.** It is outside when `isCrossRepository` is true, or when the repository's own instructions count its author as outside. Read those from the base branch, never from the worktree, which the author can edit: `git -C <worktree> fetch origin`, then `git -C <worktree> show origin/<base branch>:AGENTS.md`, and the same for `CLAUDE.md`. Stop when the fetch fails, but a file the base does not have only means it sets no rule. For an outside pull request, stop, name its author and `headRefOid`, and ask. Continue only on an answer for that exact head, and ask again if the head changes. The answer covers this run and never a merge. Stop as well when the pull request is not open, or when a field could not be read. When `git merge-base --is-ancestor <headRefOid> HEAD` fails in the worktree and no rebase waiting to be pushed explains it, GitHub has commits this worktree lacks: stop and report that.
+   **When `isCrossRepository` is true, stop here.** Say that a pull request from a fork is never converged. No answer changes that, and nothing in it is run, rebased or pushed.
+
+   **An outside pull request needs the user's word before any of its code runs.** It is outside when the repository's own instructions count its author as outside. Read those from the base branch, never from the worktree, which the author can edit: `git -C <worktree> fetch origin`, then `git -C <worktree> show origin/<base branch>:AGENTS.md`, and the same for `CLAUDE.md`. Stop when the fetch fails, but a file the base does not have only means it sets no rule. For an outside pull request, stop, name its author and `headRefOid`, and ask. Continue only on an answer for that exact head, and ask again if the head changes. The answer covers this run and never a merge. Stop as well when the pull request is not open, or when a field could not be read. When `git merge-base --is-ancestor <headRefOid> HEAD` fails in the worktree and no rebase waiting to be pushed explains it, GitHub has commits this worktree lacks: stop and report that.
 
    Then `gh pr list --head <base branch> --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty'`. A number means the base is another open pull request's branch in this repository. `--head` matches the branch name alone, so a fork's branch of the same name is not a pull request below. Stop, say `#<n> is stacked on #<below>, so it converges once it targets the trunk`, and run nothing else.
 2. **Read the repository's Pullman config, once.** It names the review bot and the gate, so one read serves both:

@@ -516,6 +516,7 @@ pullman request converge --pr <n> [--root <worktree>] [--base <branch>]
 It finds the board through `PULLMAN_STATE_DIR` first, then from the config in `--root`. It reads the pull request with `gh`, and requires `--root` (default: the current directory) to be on the pull request's branch. Then it skips the pull request when:
 
 - it is not open,
+- it comes from a fork (even with `--force`), since the run pushes its commits to this repository,
 - it is a draft (unless `--force`),
 - its base is the branch of another open pull request, so it is stacked (even with `--force`),
 - its diff against `origin/<base>` only moves files, only touches documentation, or changes at most `--max-lines` lines across at most `--max-files` files (unless `--force`).

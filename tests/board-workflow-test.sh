@@ -812,6 +812,9 @@ def act_in(pulls, action):
         return 'refused:' + str(exc)
 print('stacked-converge', act_in(stack, 'converge'))
 print('stacked-review', act_in(stack, 'review'))
+fork = [{'number': 9, 'branch': 'feat/top', 'base': 'dev', 'fork': True}]
+print('fork-converge', act_in(fork, 'converge'))
+print('fork-review', act_in(fork, 'review'))
 print('retargeted', act_in([{'number': 9, 'branch': 'feat/top', 'base': 'dev'}, stack[1]], 'converge'))
 print('below-merged', act_in([stack[0], dict(stack[1], state='MERGED')], 'converge'))
 # With no worktree, a session opens in the main checkout, never the board's own tree.
@@ -860,6 +863,10 @@ echo "$out" | contains "^stacked-converge refused:#9 is stacked on #8 (feat/belo
 	&& pass "a stacked pull request is not converged, and the refusal names the one below" || fail "stacked: $out"
 echo "$out" | contains "^stacked-review ok:" \
 	&& pass "a review of a stacked pull request still opens" || fail "stacked review: $out"
+echo "$out" | contains "^fork-converge refused:#9 comes from a fork" \
+	&& pass "a pull request from a fork is not converged" || fail "fork converge: $out"
+echo "$out" | contains "^fork-review ok:" \
+	&& pass "but its review still opens" || fail "fork review: $out"
 echo "$out" | contains "^retargeted ok:rocket-pr-9-converge" \
 	&& pass "once it targets the trunk it converges as usual" || fail "retargeted: $out"
 echo "$out" | contains "^below-merged ok:rocket-pr-9-converge" \

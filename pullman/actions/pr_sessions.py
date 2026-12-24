@@ -361,6 +361,21 @@ def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
     )
 
 
+def refuse_converge(pr: str, pulls: list[dict]) -> None:
+    """Refuses to converge a pull request that is from a fork or stacked on another one."""
+    # A converge pushes its fixes to this repository, which would put the fork's commits here.
+    if (find_pull(pulls, pr) or {}).get("fork"):
+        raise ActionError(f"#{pr} comes from a fork, so it is never converged", 409)
+    # A stacked pull request's base keeps moving until it targets the trunk.
+    below = stacked_on(pr, pulls)
+    if below is not None:
+        raise ActionError(
+            f"#{pr} is stacked on #{below.get('number')} ({below.get('branch')}). "
+            "It is converged once it targets the trunk, after that one merges.",
+            409,
+        )
+
+
 def action_spec(action: str, actions: ActionsConfig, new: bool = False) -> dict:
     """Returns how `action` runs: a built-in `SESSION_ACTIONS` entry or a configured button.
 
@@ -609,16 +624,9 @@ def session_action(
     spec = action_spec(action, actions, bool(payload.get("new")))
     text, model, mode, effort = start_picks(payload, action)
     send = typed_command(action, pr, actions, pulls or []) or prompt
-    # A stacked pull request's base keeps moving, so it converges only once it
-    # targets the trunk. Reopening a saved converge conversation stays allowed.
+    # Reopening a saved converge conversation stays allowed.
     if action == "converge" and pulls:
-        below = stacked_on(pr, pulls)
-        if below is not None:
-            raise ActionError(
-                f"#{pr} is stacked on #{below.get('number')} ({below.get('branch')}). "
-                "It is converged once it targets the trunk, after that one merges.",
-                409,
-            )
+        refuse_converge(pr, pulls)
     engine = engine if engine is not None else backends.current()
     # A session launched in the main checkout files its conversation there.
     home = todos.main_checkout(repo_root)

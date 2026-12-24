@@ -4,8 +4,8 @@ description: Start a pull request's review, fix and gate loop in its own Pullman
 ---
 
 Use the PR number after `$converge`, or get it with `gh pr view --json number --jq .number`.
-Read its head branch with `gh pr view <number> --json headRefName,isCrossRepository`. A pull
-request from a fork is checked out as `pr-<number>` instead. Find the checkout of that branch with
+Read its head branch with `gh pr view <number> --json headRefName,isCrossRepository`. When it comes
+from a fork, say that forks are never converged and stop. Find the checkout of that branch with
 `git worktree list`, and run the following commands from that worktree.
 
 When `pullman` is not on `PATH`, run `plugin/bin/pullman` from the Pullman checkout three levels

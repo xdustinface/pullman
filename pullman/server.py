@@ -1152,11 +1152,17 @@ in <code>{path}</code>.</p></main>
         if number and board.github is not None and not find_pull(pulls, number):
             board.cache.expire("github")
             if str(payload.get("action", "")).strip() == "converge":
-                # A converge is held to the pull request's base, and refused while stacked.
+                # A converge is held to the pull request's base, and refused while stacked
+                # or from a fork.
                 found = board.github.lookup(number) or {}
                 if base := found.get("baseRefName"):
                     pulls.append(
-                        {"number": number, "branch": found.get("headRefName"), "base": base}
+                        {
+                            "number": number,
+                            "branch": found.get("headRefName"),
+                            "base": base,
+                            "fork": bool(found.get("isCrossRepository")),
+                        }
                     )
         if (
             str(payload.get("action", "")).strip() == "merge"
