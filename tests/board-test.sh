@@ -4111,8 +4111,12 @@ const check = (name, got, want) => {
 
   const tabs = [];
   showPRTab = tab => tabs.push(tab);
-  fetch = async url => ({ ok: true, json: async () => (url.startsWith("/api/review") ? { resumable: { review: 60 } }
-    : { ok: true, session: "rocket-pr-7-review", sessions: [] }) });
+  let posted = null;
+  fetch = async (url, init) => {
+    if (url === "/api/session") posted = JSON.parse(init.body);
+    return { ok: true, json: async () => (url.startsWith("/api/review") ? { resumable: { review: 60 } }
+      : { ok: true, session: "rocket-pr-7-review", sessions: [] }) };
+  };
   shownSession = () => "";
   el("pv-term").isConnected = true;
   mounted = null;
@@ -4128,6 +4132,7 @@ const check = (name, got, want) => {
   await showNoSessionPage();
   await new Promise(r => setTimeout(r, 0));
   check("a session brought back by itself leaves the reader's tab", `${mounted} ${tabs}`, "rocket-pr-7-review ");
+  check("and never starts a new conversation", `${posted.action} ${posted.resume}`, "reopen-review true");
   await prAction("review");
   check("and one the reader starts comes to the front", String(tabs), "session");
   process.exit(fails ? 1 : 0);

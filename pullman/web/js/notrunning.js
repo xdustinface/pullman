@@ -58,7 +58,8 @@ async function showNoSession() {
   if (revive && PRVIEW_REVIVED !== pr) {
     PRVIEW_REVIVED = pr;
     host.innerHTML = `<div class="savednote">Bringing this pull request's session back…</div>${review ? savedReview(review) : ""}`;
-    if (!await prAction(revive.action, "", false) && PRVIEW === pr && !shownSession()) showNoSession();
+    // Only the reader starts a new conversation.
+    if (!await prAction(revive.action, "", false, { resume: true }) && PRVIEW === pr && !shownSession()) showNoSession();
     return;
   }
 
