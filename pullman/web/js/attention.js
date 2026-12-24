@@ -205,7 +205,7 @@ function prWorking(pr) {
   const wf = WFLOW[String(pr.number)] || {}, cv = wf.converge && wf.converge.running ? wf.converge : null;
   const { cycle, doing } = runProgress(cv, pr.number);
   const detail = [cycle, doing].filter(Boolean).join(", ");
-  const word = wf.converge_session === "running" || (cv && cv.stage === "converge") ? "Converge is working"
+  const word = converging(wf) || (cv && cv.stage === "converge") ? "Converge is working"
     : wf.gate === "running" ? "The gate is running" : "A session is working on it";
   return { tone: "run", word, detail: esc(capitalised(detail)), at: cv && cv.at };
 }

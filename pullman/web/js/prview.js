@@ -380,6 +380,10 @@ function convergeRecord(wf) {
   return replaced && wf.converge_session === "running" ? null : cv;
 }
 
+/* Whether the converge session is at work on a converge. One whose run the user stopped is not, even
+   while it edits or commits files. */
+const converging = wf => wf.converge_session === "running" && (convergeRecord(wf) || {}).stop !== "stopped";
+
 /* Why the run a record describes stopped, when only a person can clear it, or "". A dead agent
    leaves a dirty tree, which reads as stale, so only a commit past the run clears it. */
 function convergeFailure(cv) {
@@ -488,7 +492,7 @@ function wfDisplay(number) {
   const hostedConverge = !cs && cv && cv.running && cv.stage === "converge";
   // A run queued for a device writes nothing while it waits, which is not a stall.
   const queued = cs === "stalled" && cv && cv.running && deviceWait(number);
-  if (cs === "running" || hostedConverge || queued) {
+  if (converging(wf) || hostedConverge || queued) {
     // Detail from the artifact only while it agrees the run is live. Otherwise it
     // describes the previous run.
     const where = cv && cv.running && cv.cycle

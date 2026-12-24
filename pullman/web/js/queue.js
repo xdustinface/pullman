@@ -269,7 +269,7 @@ function reviewStep(pr) {
   if (wf && wf.rank === 2 && !wf.fromGate)
     return step(wf.tone, wf.word || (wf.tone === "bad" ? "stopped" : "needs you"));
   const settled = cv.stop && !cv.running && cv.verdict && !cv.stale;
-  if (cv.running || (flow.converge_session === "running" && !settled))
+  if (cv.running || (converging(flow) && !settled))
     return step("run", cv.running && cv.cycle ? `cycle ${cv.cycle}/${cv.budget || "?"}` : "running");
   const ready = (said === "READY" && !cv.stale) || flow.review === "ready";
   // A review of an older tree is owed again, so it outranks what GitHub says.

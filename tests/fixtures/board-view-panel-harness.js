@@ -189,6 +189,9 @@ for (const [agent, name] of [["claude", "Claude"], ["codex", "Codex"], ["antigra
   drawFacts();
   check(`a commit in that turn of ${name} asks for another run`, words(card()).startsWith("Changed since Converge")
     && card().includes("pv-act-converge"), words(card()));
+  const elsewhere = [reviewStep(pull(409)).word, (wfDisplay(409) || {}).label, prStanding(pull(409)).word];
+  check(`which the queue and the standing of ${name} do not call a converge at work`, elsewhere[0] !== "running"
+    && !/^converge running/.test(elsewhere[1]) && elsewhere[2] !== "Converge is working", elsewhere);
 }
 mountRun("antigravity");
 WFLOW["409"] = {};

@@ -226,7 +226,7 @@ function liveRun() {
    in HTML, when it got there as `at` or a `note` instead. `due` is whether it is owed a run. One
    owed to a stacked pull request waits for the one below it. */
 function convergeState(pr) {
-  const wf = (pr && WFLOW[String(pr.number)]) || {}, cv = convergeRecord(wf) || {}, session = wf.converge_session, live = liveRun();
+  const wf = (pr && WFLOW[String(pr.number)]) || {}, cv = convergeRecord(wf) || {}, live = liveRun();
   // Without a worktree of the branch it cannot run here.
   if (!canAct(pr) || !feature("converge") || !(pr.worktree || wf.converge || live)) return null;
   const below = stackedOn(pr);
@@ -240,10 +240,9 @@ function convergeState(pr) {
   if (err && err.session === "converge") return says("warn", "Converge stopped on an API error", esc(capitalised(apiRetryWhen(err))), err.at);
   if (live) return says("run", "Converge is working", esc(flowHead(live, AGENT_VIEW.m)[0]), null, { note: flowCount(live) });
   if (shown && shown.word === "stalled") return says("warn", "Converge has stopped moving", "Its session waits at its prompt.", cv.at);
-  // A session working after its question closed is acting on the answer. One whose run the user
-  // stopped is not converging, even while it edits or commits files.
+  // A session working after its question closed is acting on the answer.
   const settled = cv.stop && cv.stop !== "needs-input" && !cv.running && cv.verdict && !cv.stale;
-  if ((cv.running && cv.stage === "converge") || (session === "running" && !settled && cv.stop !== "stopped")) {
+  if ((cv.running && cv.stage === "converge") || (converging(wf) && !settled)) {
     const { cycle, doing } = runProgress(cv.running ? cv : null, pr.number);
     return says("run", "Converge is working", esc(capitalised(doing)), null, { note: cycle });
   }
