@@ -669,9 +669,12 @@ for rival in (start, reply):
         assert told in (["first"], ["second"]), told
 remove()
 git_run = server.merged_worktrees.run
+left = "half"
 def interrupted(argv, **options):
     if "checkout" in argv:
-        (old / "tracked").write_text("half")
+        (old / "tracked").write_text(left)
+        # A killed git leaves its lock behind.
+        (pathlib.Path(git(old, "rev-parse", "--absolute-git-dir")) / "index.lock").touch()
         raise RuntimeError("git timed out")
     out = git_run(argv, **options)
     if "add" in argv:
@@ -757,6 +760,11 @@ for state in ("MERGED", "CLOSED", "OPEN"):
     pull["state"] = state
     assert "was interrupted" in refused() and at() == merged, state
 git(old, "checkout", "-q", "--", "tracked")
+# One cut off before any file changed leaves nothing to discard.
+left = "merged"
+with patch.object(server.merged_worktrees, "run", interrupted):
+    assert "timed out" in refused() and at() == merged
+left = "half"
 newer = pull["head_sha"]
 send()
 assert (launched[-1].cwd, at(), git(old, "branch", "--show-current")) == (old, newer, "")

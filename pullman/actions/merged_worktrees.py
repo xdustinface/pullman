@@ -136,7 +136,7 @@ def _settle_move(path: Path) -> None:
     if not moved and run([*git, "status", "--porcelain"]):
         raise ActionError(
             f"An update of the worktree at {path} was interrupted. "
-            "Discard its changes or delete the folder, then try again",
+            "Discard its changes, then try again",
             409,
         )
     record.unlink()
@@ -201,6 +201,10 @@ def _catch_up(board, number: str, kind: str, home: Path, path: Path, tree: dict)
         # A failing `post-checkout` hook leaves the commit checked out.
         if not isinstance(exc, CommandFailed) or not _checked_out(home, path, oid):
             with contextlib.suppress(ActionError, OSError, RuntimeError):
+                # A timeout kills git, which leaves its lock behind. A lock found after git
+                # failed by itself, or once `HEAD` moved, can belong to another git.
+                if not isinstance(exc, CommandFailed) and not _checked_out(home, path, oid):
+                    (_private_dir(path) / "index.lock").unlink(missing_ok=True)
                 _settle_move(path)
             raise
     marker.write_text(oid, "ascii")
