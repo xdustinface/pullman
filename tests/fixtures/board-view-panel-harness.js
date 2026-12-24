@@ -97,6 +97,11 @@ el("pv-related").dispatchEvent({ type: "click", target: { closest: sel => (sel =
 check("its state opens the panel", !RELATED_FOLDED && facts().includes("<dl"), RELATED_FOLDED);
 
 // --- the sessions --------------------------------------------------------------
+const click = (sel, dataset = {}) => {
+  const target = { closest: s => (s === sel ? { dataset } : null) };
+  for (const fn of document.listeners.click) fn({ target, preventDefault() {}, stopPropagation() {} });
+};
+globalThis.Element = class {};
 const row = name => words((new RegExp(`<dt>${name}</dt>(<dd>[^]*?</dd>)`).exec(facts()) || ["", ""])[1]);
 show(409, { attention: now() - 720 });
 check("one session says how long it is idle and parks", row("Session") === "Idle for 12m Park", row("Session"));
@@ -105,6 +110,12 @@ check("or that it works", row("Session") === "Working Park", row("Session"));
 PRVIEW_LIVE = ["main", "converge"];
 show(409, {});
 check("several are a switch between them", row("Session") === "main converge Park" && facts().split("data-view-kind").length === 3, row("Session"));
+const realMount = mountTerminal, mounted = [];
+mountTerminal = name => mounted.push(name);
+PR_TAB = "files";
+click("[data-view-kind]", { viewKind: "converge" });
+check("and a press on one brings the Session tab forward with it", PR_TAB === "session" && mounted.join() === session, [PR_TAB, mounted]);
+mountTerminal = realMount;
 PRVIEW_LIVE = [];
 show(409, {});
 check("none offers to start one", row("Session") === "None open Start", row("Session"));
@@ -118,11 +129,6 @@ check("and has no pull request actions", head() === "" && !facts().includes("pvs
 STATE.worktrees = [...(STATE.worktrees || []), { branch: "feat/health-check", path: "/w/health" }];
 const posted = [];
 postJson = async (url, body) => { posted.push([url, body]); };
-const click = (sel, dataset = {}) => {
-  const target = { closest: s => (s === sel ? { dataset } : null) };
-  for (const fn of document.listeners.click) fn({ target, preventDefault() {}, stopPropagation() {} });
-};
-globalThis.Element = class {};
 click("[data-pv-editor]");
 check("its worktree opens in the editor by the card", JSON.stringify(posted) === `[["${API}pr/open-editor",{"work":"${task.id}"}]]`, posted);
 

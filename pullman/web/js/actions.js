@@ -398,7 +398,10 @@ document.addEventListener("click", ev => {
   if (viewKind) {
     const kind = viewKind.dataset.viewKind;
     const name = prSessionName(PRVIEW, kind);
-    if (name) mountTerminal(name, true);
+    if (name) {
+      if (PR_TAB !== "session") showPRTab("session");
+      mountTerminal(name, true);
+    }
     renderPRView();
     return;
   }
