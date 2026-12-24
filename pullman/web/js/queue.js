@@ -493,18 +493,18 @@ function headLine(label, head) {
   return `${label} ${head.sha.slice(0, 9)}${head.subject ? ": " + head.subject : ""}`;
 }
 
-/* The row that says when the branch was last pushed, from the newest commit in the worktree and
-   on the remote. They differ nearly always because work was committed and never pushed. */
+/* The row of the branch's newest commit and when it was made, from the worktree and the remote.
+   They differ nearly always because work was committed and never pushed. */
 function headsRow(pr) {
   const local = pr && pr.local_head && pr.local_head.sha ? pr.local_head : null;
   const remote = pr && pr.remote_head && pr.remote_head.sha ? pr.remote_head : null;
-  const row = (name, head, lines, word = "") => factRow(name,
+  const row = (head, lines, word = "") => factRow("Last commit",
     `<button class="pvhead" data-pv-history><span class="mono">${esc(head.sha.slice(0, 7))}</span> `
     + `${word || (head.ts ? `<span class="t-mut">${ageSpan(head.ts, "", true)} ago</span>` : "")}</button>`, "", [...lines, "Opens the history."].join("\n"));
   if (!local && !remote) return "";
-  if (!local) return row("Last push", remote, [headLine("Remote", remote)]);
-  if (local.sha === (remote && remote.sha)) return row("Last push", local, [headLine("Pushed", local)]);
-  return row("Last commit", local, [headLine("Local", local), ...(remote ? [headLine("Remote", remote)] : [])], `<b class="t-warn">not pushed</b>`);
+  if (!local) return row(remote, [headLine("Remote", remote)]);
+  if (local.sha === (remote && remote.sha)) return row(local, [headLine("Pushed", local)]);
+  return row(local, [headLine("Local", local), ...(remote ? [headLine("Remote", remote)] : [])], `<b class="t-warn">not pushed</b>`);
 }
 
 function renderStack(number) {

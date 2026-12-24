@@ -112,9 +112,9 @@ console.log("neither", headsRow({}) === "" && headsRow(null) === "");
 console.log("panel", pullFacts({ number: 7, remote_head: a }).includes("data-pv-history"));
 JS
 )
-    expect "agree Last push aaaaaaa 2m ago" "the panel says when the branch was pushed once both sides agree"
+    expect "agree Last commit aaaaaaa 2m ago" "the panel says when the newest commit was made once both sides agree"
     expect "ahead Last commit bbbbbbb not pushed true" "a local head that differs from the remote is marked, with the remote's on hover"
-    expect "remote Last push aaaaaaa 2m ago" "a branch with no worktree here shows the remote's"
+    expect "remote Last commit aaaaaaa 2m ago" "a branch with no worktree here shows the remote's"
     expect "neither true" "with no head known there is no row"
     expect "panel true" "the row opens the history"
 fi

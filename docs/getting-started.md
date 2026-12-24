@@ -148,7 +148,7 @@ The top row names the pull request and says when it is ready to merge or conflic
 
 The tabs below hold the session, the conversation, the commits, the checks and the changed files. **Checks** counts how many checks passed. The number is green when all did, orange while some still run and red once one failed.
 
-The side panel says how Converge went and has a row for each fact, with the button that changes it: the branch and its editor, the last push, whether it is a draft, the gate, the coordinator and the session. Your own [buttons](configuration.md#actionsbuttons) stand above the rows. The panel button in the top row folds it to a slim strip that keeps Converge, the gate, your buttons, the editor and Park. On narrow screens it starts folded.
+The side panel says how Converge went and has a row for each fact, with the button that changes it: the branch and its editor, the last commit, whether it is a draft, the gate, the coordinator and the session. Your own [buttons](configuration.md#actionsbuttons) stand above the rows. The panel button in the top row folds it to a slim strip that keeps Converge, the gate, your buttons, the editor and Park. On narrow screens it starts folded.
 
 A task has its branch, what the agent does right now and **Remove** in the same panel. An issue shows whether someone works on it, with **Start task** in the top row.
 
