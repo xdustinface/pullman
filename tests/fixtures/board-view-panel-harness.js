@@ -37,7 +37,7 @@ for (const [name, flow, tone, word, next] of [
   ["a bot that holds its approval outranks an earlier verdict", cv({ stop: "bot-held", verdict: "ADDRESS_FIRST" }), "warn", "Converge waits for the review bot", "Converge"],
   ["a bot that did not review is waited for", cv({ stop: "bot-silent" }), "warn", "Converge waits for the review bot", "Converge"],
   ["any other stop is named", cv({ stop: "odd-stop" }), "warn", "Converge stopped", "nothing"],
-  ["a push after a run that died asks for another", cv({ dead: true, stale: true, moved: true }), "idle", "Changed since Converge", "Converge"],
+  ["a push after a run that died asks for another", cv({ dead: true, stale: true, moved: true }), "bad", "Converge died mid-run", "Converge"],
 ]) {
   const pr = show(409, flow, plain), state = convergeState(pr) || {};
   check(name, state.tone === tone && state.word === word && card().includes(word) && filled() === next, [state, filled(), words(card())]);
