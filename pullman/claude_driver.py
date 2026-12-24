@@ -610,13 +610,16 @@ class ClaudeSession(Emitter):
     def stop(self) -> None:
         # A Claude that exited by itself was not stopped, so its converge still reads as died.
         gone = self.exited.is_set()
+        runs = [] if gone else self._runs.values()
+        live = [run for run in runs if run.name == CONVERGE and run.ended is None]
         self._stopping = True
         if self._alive():
             with contextlib.suppress(AgentError):
                 self.interrupt()
         self._close()
-        for run in list(self._runs.values()):
-            if not gone and run.name == CONVERGE and run.ended is None:
+        for run in live:
+            # Claude can report the run as stopped while it shuts down.
+            if run.ended is None or run.status == "stopped":
                 self._close_converge(run)
         self._end_turn("interrupted")
         self._set_state("exited")

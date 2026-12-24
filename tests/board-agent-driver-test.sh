@@ -1821,10 +1821,11 @@ driver.stop()
 from pullman import stamp
 from pullman.providers import prruns
 from pullman.providers.worktrees import tree_hash
-def stopped(session, name, args, park=False):
+def stopped(session, name, args, park=False, told=False):
     """Stops the recorded workflow as one called `name` that was started with `args`.
 
-    With `park` the session is ended while the workflow runs.
+    With `park` the session is ended while the workflow runs. With `told` a turn runs too, and
+    Claude reports the workflow as stopped once that turn is interrupted.
     """
     steps = [json.loads(line) for line in (CLAUDE / "workflow-stop.ndjson").read_text().splitlines()]
     for msg in (step["msg"] for step in steps):
@@ -1833,6 +1834,10 @@ def stopped(session, name, args, park=False):
         for block in (msg.get("message") or {}).get("content") or ():
             if isinstance(block, dict) and block.get("name") == "Workflow":
                 block["input"]["args"] = args
+        if told and msg.get("type") == "control_request" and msg["request"]["subtype"] == "stop_task":
+            msg["request"] = {"subtype": "interrupt"}
+    if told:
+        steps = [step for step in steps if step["msg"].get("type") != "result"]
     script = home / (session + ".ndjson")
     script.write_text("".join(json.dumps(step) + "\n" for step in steps))
     claude = fake("workflow-stop")
@@ -1841,9 +1846,12 @@ def stopped(session, name, args, park=False):
     driver.open(WORK)
     driver.send("Run it.")
     item = wait_for(driver, "an agent at work", lambda e: e["type"] == "workflow" and e["steps"])["item"]
-    wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+    if not told:
+        wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
     if park:
         driver.stop()
+        if told and of(driver, "workflow")[-1]["status"] != "stopped":
+            raise SystemExit("Claude did not report the stop: " + repr(of(driver, "workflow")[-1]))
     else:
         driver.stop_workflow(item)
         wait_for(driver, "the stopped run", lambda e: e["type"] == "workflow" and e["status"] == "stopped")
@@ -1870,6 +1878,9 @@ if (told := stopped("rocket-wf-7", "probe", args, park=True)) or record() != liv
     raise SystemExit("a session parked with a workflow that is no converge left " + repr((told, record())))
 if (told := stopped("rocket-wf-8", "converge", args, park=True)) or record() != ["converge", "done", 2, 5, "stopped", False, False]:
     raise SystemExit("a session parked during its converge left " + repr((told, record())))
+stamp.write_converge(args, tree, "fix", pid=os.getpid(), cycle=2)
+if (told := stopped("rocket-wf-9", "converge", args, park=True, told=True)) or record() != ["converge", "done", 2, 5, "stopped", False, False]:
+    raise SystemExit("a session parked while Claude reports the stop left " + repr((told, record())))
 linked = home / "linked-wt"
 linked.mkdir()
 (linked / ".pr-runs").symlink_to(tree)
