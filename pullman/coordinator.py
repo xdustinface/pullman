@@ -184,8 +184,14 @@ def left_alone(
 
 
 def _reviewed(run: dict) -> bool:
-    """Whether a converge found the current commit READY. Any commit since is unreviewed."""
-    return str(run.get("verdict") or "").upper() == "READY" and not run.get("moved")
+    """Whether a converge found the current commit READY and left no answer unapplied.
+
+    Any commit since is unreviewed. A `decision-unapplied` stop keeps its READY verdict,
+    but the operator's answer never reached the branch.
+    """
+    if run.get("moved") or run.get("stop") == "decision-unapplied":
+        return False
+    return str(run.get("verdict") or "").upper() == "READY"
 
 
 def held_back(pulls: list[dict], lines: dict[str, str]) -> list[dict]:
