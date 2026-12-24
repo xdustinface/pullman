@@ -1451,7 +1451,7 @@ print("enabled lines", len(re.findall(r"(?m)^#? *enabled *= *true", text)))
 ')
 expect "as shipped accounts check_verdicts github" "as shipped, the example turns on the merge queue, judged by its checks, and nothing else but the accounts every board has"
 expect "uncommented ['check_verdicts'] artifacts" "and every commented section in it is valid config that turns its feature on, the one verdict source it names among them"
-expect "held out ['PR Hygiene']" "and its step kept out of the verdict is valid config under the checks verdict"
+expect "held out ['Author checklist']" "and its step kept out of the verdict is valid config under the checks verdict"
 expect "enabled lines 0" "it never needs enabled = true, since a section turns its feature on"
 
 section "the full config's block offers the buttons, commands and verdicts"
