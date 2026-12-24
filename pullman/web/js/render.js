@@ -156,7 +156,6 @@ async function pollOnce() {
 /* Draws the snapshot in `STATE` once it is taken as current. */
 function drawState() {
   connection(true, "live", "");
-  tieStarts();
   settleRun();
   // Nothing the deck draws has moved, so only the freshness chips repaint. A
   // full repaint still runs every few seconds, for what the hash cannot see,

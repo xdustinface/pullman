@@ -289,7 +289,7 @@ el("pv-related").addEventListener("click", ev => {
   if (ev.target.closest("[data-pv-past]")) { togglePastSessions(); return; }
   // The converge card has the buttons of the session's own run.
   if (ev.target.closest("[data-agact]")) {
-    // The folded tile asks in the same place, so the second click of a double click must not confirm.
+    // The folded tile asks in the same place, so a double click must not confirm.
     if (!(ev.detail > 1)) agentClick(ev);
     drawFacts();
     return;

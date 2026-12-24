@@ -268,7 +268,8 @@ function reviewStep(pr) {
   // A failed gate is the Gate step's and the strip's to show, not a stopped review.
   if (wf && wf.rank === 2 && !wf.fromGate)
     return step(wf.tone, wf.word || (wf.tone === "bad" ? "stopped" : "needs you"));
-  if (cv.running || converging(flow))
+  const settled = cv.stop && !cv.running && cv.verdict && !cv.stale;
+  if (cv.running || (flow.converge_session === "running" && !settled))
     return step("run", cv.running && cv.cycle ? `cycle ${cv.cycle}/${cv.budget || "?"}` : "running");
   const ready = (said === "READY" && !cv.stale) || flow.review === "ready";
   // A review of an older tree is owed again, so it outranks what GitHub says.
@@ -440,12 +441,6 @@ function stackPulls(pull) {
   const byNumber = new Map(cards.filter(Boolean).map(p => [String(p.number), p]));
   return [...byNumber.values()].filter(p => p.branch && !finishedPull(p));
 }
-
-/* The open pull request on whose branch `pr` is based, or undefined. The board refuses to converge
-   `pr` until that one merges. A base that is the trunk is never stacked, even with a release pull
-   request open from it. */
-const stackedOn = pr => (isTrunk(pr.base) ? undefined
-  : stackPulls().find(p => p.branch === pr.base && p.number !== pr.number && !p.fork));
 
 /* The whole stack a pull request belongs to, as a tree from the bottom. Rooted at
    the pull that lands on the trunk, so siblings based on the same branch are shown:

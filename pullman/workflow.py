@@ -244,17 +244,6 @@ def set_claude_id(pr: str, kind: str, cid: str) -> None:
     _store(pr, record)
 
 
-def set_launched(pr: str, kind: str) -> None:
-    """Records that a session of this kind starts its work anew now.
-
-    A replaced conversation id cannot tell that, since `/clear` and a brought-back conversation
-    replace one too.
-    """
-    record = _load(pr)
-    record.setdefault("launched", {})[kind] = time.time()
-    _store(pr, record)
-
-
 def codex_launch(pr: str, kind: str) -> dict | None:
     """The Codex launch still waiting to learn its conversation id: `at`, `cwd` and `probe`."""
     held = (_load(pr).get("codex_launch") or {}).get(kind)
@@ -413,7 +402,6 @@ def snapshot(
     choosing: dict[str, dict] | None = None,
     errors: dict[str, dict] | None = None,
     working: set[str] | None = None,
-    own: dict[str, dict] | None = None,
 ) -> dict:
     """Returns workflow state per pull request number, for the page.
 
@@ -421,8 +409,7 @@ def snapshot(
     `idle`, `stalled` or `ended`). `choosing` maps a number with a session waiting on a choice,
     such as a menu, to what `Drivers.asked` says of it and the `session` kind. `errors` maps a
     number with a session an API error stopped to what `error_retry` reports about it.
-    `working` holds the numbers with a session of any kind at work. `own` maps a number to what
-    its own sessions do, as `workflow_poll.own_sessions` says it.
+    `working` holds the numbers with a session of any kind at work.
     A pull request with nothing going on is absent.
     """
     converge_sessions = converge_sessions or {}
@@ -472,7 +459,6 @@ def snapshot(
             ("converge_session", converge_sessions.get(pr)),
             ("work_session", work_sessions.get(pr)),
             ("working", pr in working),
-            ("own_sessions", (own or {}).get(pr)),
         ):
             if value:
                 entry[key] = value
@@ -488,13 +474,6 @@ def snapshot(
             entry["api_error"] = errors[pr]
 
         run = pull.get("pr_run") or {}
-        launched = (record.get("launched") or {}).get("converge")
-        # A new Converge leaves the record of the run before it in place until it writes its own,
-        # so that record does not count while the new session works or asks something.
-        if launched and run.get("at") and launched > run["at"]:
-            asks = (choosing.get(pr) or {}).get("session") == "converge"
-            if asks or converge_sessions.get(pr) == "running":
-                run = {}
         if run:
             entry["converge"] = {
                 key: run.get(key)

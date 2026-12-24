@@ -275,10 +275,10 @@ def paused(server) -> dict:
         if not server.attention.choosing(name, now):
             waiting[name] = None
     asks = open_asks(server, driven, waiting, now)
-    listed = {str(p["number"]): p for p in pulls}
-    attention, choosing = pr_waits(live, folded, listed, waiting, asks)
-    own = own_sessions(live, listed, waiting, asks)
-    snapshot = workflow.snapshot(pulls, attention_since=attention, choosing=choosing, own=own)
+    attention, choosing = pr_waits(
+        live, folded, {str(p["number"]): p for p in pulls}, waiting, asks
+    )
+    snapshot = workflow.snapshot(pulls, attention_since=attention, choosing=choosing)
     joined = [s for s in live if s not in joining]
     # `Board.work_facts` can be older than the last scan, since the pause blocks its refresh.
     try:
@@ -397,31 +397,6 @@ def pr_waits(
     return attention, choosing
 
 
-def own_sessions(
-    live_sessions: list,
-    by_pr: dict,
-    waiting: dict,
-    asks: dict,
-    working: frozenset[str] | set[str] = frozenset(),
-) -> dict[str, dict]:
-    """Returns what each pull request's own sessions do, without the task session shown on it.
-
-    `asks` and `working` are set when one of them does that. `attention` is since when they all
-    wait on the reader, by the rules of `pr_waits`.
-    """
-    own = [s for s in live_sessions if s.kind != sessions.WORK_KIND]
-    attention, choosing = pr_waits(own, {}, by_pr, waiting, asks)
-    found: dict[str, dict] = {}
-    for pr in attention.keys() | choosing.keys() | working:
-        fields = {
-            "asks": pr in choosing,
-            "working": pr in working,
-            "attention": attention.get(pr),
-        }
-        found[pr] = {key: value for key, value in fields.items() if value}
-    return found
-
-
 def lost_cards(server, live_sessions: list, driver_facts: dict) -> dict[str, str]:
     """Returns why the board could not reconnect to a task session after a restart, by todo id."""
     # A start can still fail, so a session is forgotten only once its agent runs.
@@ -448,8 +423,6 @@ def poll(server) -> dict:
     work: dict[str, str] = {}
     # What each pull request's sessions of any kind do, as `session_state` says.
     states: dict[str, set[str]] = {}
-    # The pull requests with a session of their own at work, whatever a task session does.
-    own_working: set[str] = set()
     printed_before = server.printed_last
     by_pr = {str(p.get("number")): p for p in pulls}
     watch = server.attention
@@ -538,8 +511,6 @@ def poll(server) -> dict:
                     cid = None
                 state_now = quiet_run_state(cid, now)
             converge[pr] = state_now
-        if state_now == "running":
-            own_working.add(pr)
     server.printed_last = printing
     reask_lost_questions(
         server, engine, live_sessions, facts, by_pr, ended, waiting, set(asks), driven
@@ -554,9 +525,8 @@ def poll(server) -> dict:
     ]
     attention_by_pr, pr_choosing = pr_waits(live_sessions, folded, by_pr, waiting, asks)
     at_work = {pr for pr, found in states.items() if "running" in found}
-    own = own_sessions(live_sessions, by_pr, waiting, asks, own_working)
     snapshot = workflow.snapshot(
-        pulls, converge, work, attention_by_pr, pr_choosing, errors, at_work, own
+        pulls, converge, work, attention_by_pr, pr_choosing, errors, at_work
     )
     server.board.stopped_on_error = {
         pr: error["text"] for pr, error in errors.items() if error["needs_you"]

@@ -63,9 +63,6 @@ function withPending(pending, fromBoard) {
 let DEVICES = {};
 let DEVICE_ERRORS = {};
 let RUN_DEVICE = {};
-/* The last start this page asked for on each lane: its `device` and `pr`, `before` as the `since` of
-   the run the lane showed then, and the `since` of the run it led to once that one shows. */
-let RUN_STARTED_ON = {};
 
 function appRunLanes() {
   return (STATE && STATE.appRunLanes) || [];
@@ -364,22 +361,11 @@ const CONVERGE_FAILED = {
   "fix-failed": "converge stopped: fixer died, check the worktree",
   "gate-failed": "converge stopped: gate agent died, check the worktree",
   "verdict-failed": "converge stopped: verdict agent died, check the worktree",
-  "decision-unapplied": "converge stopped: an answer was not applied, check its session",
 };
 // The same stops for a run whose gate is the pull request's CI.
 const CONVERGE_FAILED_CI = {
   "gate-failed": "converge stopped: CI agent died, check the worktree",
 };
-
-// The stops a converge goes on from in the same session, once the reader answered.
-const CONVERGE_RESUMES = ["needs-input", "needs-approval"];
-
-/* Whether the converge session is at work on a converge. After any other stop the run is over, even
-   while its session goes on with another turn. */
-function converging(wf) {
-  const { stop } = wf.converge || {};
-  return wf.converge_session === "running" && (!stop || CONVERGE_RESUMES.includes(stop));
-}
 
 /* Why the run a record describes stopped, when only a person can clear it, or "". A dead agent
    leaves a dirty tree, which reads as stale, so only a commit past the run clears it. */
@@ -470,9 +456,6 @@ function wfDisplay(number) {
     return { tone: "warn", label: `stopped on an API error, ${apiRetryWhen(err)}`, ticks, rank: 2, word: "retrying" };
   const failed = convergeFailure(cv);
   if (failed) return { tone: "bad", label: failed, ticks, rank: 2 };
-  // The bot has not approved this commit, and a verdict here can be left from an earlier cycle.
-  if (cv && BOT_WAITS[cv.stop] && !cv.stale && !cv.running)
-    return { tone: "warn", label: BOT_WAITS[cv.stop].label, ticks, rank: 2 };
   // A settled artifact outranks a live session, which stays open and printing long
   // after the verdict. Liveness can contradict a run that claims it died
   // (`workAlive` below), never one that finished.
@@ -489,7 +472,7 @@ function wfDisplay(number) {
   const hostedConverge = !cs && cv && cv.running && cv.stage === "converge";
   // A run queued for a device writes nothing while it waits, which is not a stall.
   const queued = cs === "stalled" && cv && cv.running && deviceWait(number);
-  if (converging(wf) || hostedConverge || queued) {
+  if (cs === "running" || hostedConverge || queued) {
     // Detail from the artifact only while it agrees the run is live. Otherwise it
     // describes the previous run.
     const where = cv && cv.running && cv.cycle

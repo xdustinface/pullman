@@ -19,7 +19,6 @@ from .common import (
     ActionError,
     ActionResult,
     _detach,
-    live_runs,
     pr_number,
     record_run_stopped,
     stop_group,
@@ -424,30 +423,22 @@ def _end_previous_run(run_dir: Path, platform: str) -> None:
     A run's log stream outlives its build. Left running, it would see the new
     install close the app and mark the new run as finished.
     """
-    # A runner that has not written its status file yet is known only to the board. It was
-    # started in its own session, so its pid is its group.
-    groups = set(live_runs(run_dir / f"run-{platform}"))
     owner = _recorded_owner(run_dir, platform)
-    if owner is not None:
-        with contextlib.suppress(OSError):
-            groups.add(os.getpgid(owner))
-    for group in groups:
-        with contextlib.suppress(OSError):
-            stop_group(group)
-    # Wait for them to actually go, so no two runs write the same file at once.
+    if owner is None:
+        return
+    try:
+        group = os.getpgid(owner)
+    except OSError:
+        return
+    with contextlib.suppress(OSError):
+        stop_group(group)
+    # Wait for it to actually go, so the two never write the same file at once.
     for _ in range(20):
-        groups = {group for group in groups if _group_alive(group)}
-        if not groups:
+        try:
+            os.killpg(group, 0)
+        except OSError:
             return
         time.sleep(0.1)
-
-
-def _group_alive(group: int) -> bool:
-    try:
-        os.killpg(group, 0)
-    except OSError:
-        return False
-    return True
 
 
 def stop_run(run_dir: Path, platforms: tuple, payload: dict) -> ActionResult:

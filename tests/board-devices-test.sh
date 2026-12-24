@@ -181,7 +181,6 @@ JSON
     esac
     exit 0
 fi
-[ "${RUNNER_MODE:-ok}" != late ] || sleep 30
 printf '%s\n' "$*" "lane=${PULLMAN_RUN_LANE:-}" "dir=${PULLMAN_RUN_DIR:-}" \
     "home=${PULLMAN_RUN_HOME:-}" "attached=${PULLMAN_RUN_LOG_ATTACHED:-}" >"$RUN_RECORD.tmp"
 mv "$RUN_RECORD.tmp" "$RUN_RECORD"
@@ -272,26 +271,6 @@ expect "rec home=$REPO/scripts" "and where it really lives, since it runs from a
 expect "rec attached=1" "and that its output is already the run's log"
 expect "log True" "its output goes to the lane's own log"
 expect "staged True" "from a copy staged under a neutral name"
-
-OUT=$(RUN_RECORD="$WORK/late-record" py '
-import os
-cfg = load((work / "runner.toml").read_text())
-def start(mode, lane):
-    os.environ["RUNNER_MODE"] = mode
-    actions.runs.start_run(cfg.appruns, repo, {"platform": lane, "ref": "feat/x"})
-def running():
-    return [b["pid"] for b in actions.common.running_builds()]
-start("late", "phone")
-start("late", "tablet")
-phone, tablet = running()
-print("recorded", (repo / "runs" / "run-tablet").exists())
-start("ok", "tablet")
-left = running()
-print("ended", tablet not in left, phone in left)
-actions.common.stop_group(phone)
-')
-expect "recorded False" "a runner can be slow to write its status file"
-expect "ended True True" "and a second start on its lane still ends it, and leaves the other lanes alone"
 
 section "[appruns] config"
 

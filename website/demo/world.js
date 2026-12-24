@@ -22,17 +22,17 @@ const READY = {
     stage: "publish", area_total: 3, classified: true, areas: ["api", "index", "docs"] },
 };
 const cycling = cycle => ({
-  converge_session: "running", own_sessions: { working: true },
+  converge_session: "running",
   converge: { stage: "converge", running: true, stale: false, cycle, budget: 5, at: AGO(M(1)) },
 });
 const asks = (text, ago) => ({
-  attention: AGO(ago), converge_session: "idle", own_sessions: { asks: true, attention: AGO(ago) },
+  attention: AGO(ago), converge_session: "idle",
   choosing: { session: "converge", kind: "question", at: AGO(ago), text },
   converge: { stage: "publish", stop: "needs-input", running: false, stale: false, moved: false, at: AGO(ago),
     questions: [text] },
 });
 const wantsToRun = (text, reason, ago) => ({
-  attention: AGO(ago), work_session: "idle", own_sessions: { asks: true, attention: AGO(ago) },
+  attention: AGO(ago), work_session: "idle",
   choosing: { session: "main", kind: "command", at: AGO(ago), text, titled: false, reason },
 });
 
@@ -48,7 +48,7 @@ const DEMO_REPOS = {
     merged: { 371: "refactor(billing): split the invoice query", 366: "docs: publish the changelog as a page" },
     pulls: [
       pull(412, "feat(api): paginate the search endpoint", "feat/api-search-pagination", 63, 7,
-        { labels: ["backend"], ago: M(40), run: { ...READY, attention: AGO(M(38)), own_sessions: { attention: AGO(M(38)) } } }),
+        { labels: ["backend"], ago: M(40), run: { ...READY, attention: AGO(M(38)) } }),
       pull(417, "feat(web): load more results as you scroll", "feat/web-load-more", 96, 21,
         { labels: ["web"], checks: "running", ago: M(22), run: asks("When the next page fails to load, what should people see?", M(4)) }),
       pull(409, "fix(ui): keep the sidebar width on reload", "fix/ui-sidebar-width", 64, 12,

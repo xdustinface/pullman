@@ -36,29 +36,6 @@ print(workflow.snapshot([{'number': 43, 'head_sha': 'a1'}]))
 [ "$(echo "$out" | sed -n 3p)" = "{}" ] \
 	&& pass "and the verdict an older version recorded for a review session counts no more" || fail "old record: $out"
 
-out=$(py "
-import time
-from pullman import workflow
-workflow.set_launched('44', 'converge')
-def told(at, session, asks=None):
-    run = {'stop': 'needs-approval', 'verdict': 'READY', 'at': time.time() + at}
-    snap = workflow.snapshot([{'number': 44, 'head_sha': 'a1', 'pr_run': run}],
-                             converge_sessions={'44': session},
-                             choosing={'44': {'session': asks, 'at': 5.0}} if asks else {})
-    entry = snap.get('44', {})
-    return (entry.get('converge') or {}).get('stop'), entry.get('review')
-print('before', told(-60, 'running'), told(-60, 'idle', 'converge'))
-print('after', told(60, 'running'), told(60, 'idle', 'converge'))
-print('rests', told(-60, 'idle'), told(-60, 'ended'), told(-60, 'idle', 'main'))
-")
-kept="('needs-approval', 'ready')"
-echo "$out" | contains -xF "before (None, None) (None, None)" \
-	&& pass "the record of the run before a new Converge does not count while that one works or asks" || fail "before: $out"
-echo "$out" | contains -xF "after $kept $kept" \
-	&& pass "the new one's own record does" || fail "after: $out"
-echo "$out" | contains -xF "rests $kept $kept $kept" \
-	&& pass "and the old one shows again once the new session rests without asking" || fail "rests: $out"
-
 echo "== what waits on the reader =="
 out=$(py "
 from pullman import workflow
@@ -647,8 +624,7 @@ echo "== a second writer is refused or parked, and the session on screen is name
 out=$(py "
 import pullman.actions.common
 import pullman.actions.pr_sessions
-import types
-from pullman import actions, drivers, settings, todos
+from pullman import actions, todos
 from pathlib import Path
 
 class Sess:
@@ -723,11 +699,9 @@ stack = [
     {'number': 9, 'branch': 'feat/top', 'base': 'feat/below'},
     {'number': 8, 'branch': 'feat/below', 'base': 'dev'},
 ]
-def act_in(pulls, action, github=None):
-    cfg = types.SimpleNamespace(github=github, converge=types.SimpleNamespace(model=None))
-    held = drivers.Drivers(cfg=cfg) if github else None
+def act_in(pulls, action):
     try:
-        r = actions.pr_sessions.session_action(Path('/main'), {'pr': '9', 'action': action}, cwd=Path('$WORK'), engine=Fake(), pulls=pulls, actions=TOOLBOX, drivers=held)
+        r = actions.pr_sessions.session_action(Path('/main'), {'pr': '9', 'action': action}, cwd=Path('$WORK'), engine=Fake(), pulls=pulls, actions=TOOLBOX)
         return 'ok:' + r.command[0]
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc)
@@ -735,15 +709,6 @@ print('stacked-converge', act_in(stack, 'converge'))
 print('stacked-open', act_in(stack, 'open'))
 print('retargeted', act_in([{'number': 9, 'branch': 'feat/top', 'base': 'dev'}, stack[1]], 'converge'))
 print('below-merged', act_in([stack[0], dict(stack[1], state='MERGED')], 'converge'))
-print('below-fork', act_in([stack[0], dict(stack[1], fork=True)], 'converge'))
-# A release pull request is open from the trunk itself.
-settings.session_view = lambda: 'terminal'
-trunks = config.GitHubConfig('mintkite/rocket', trunk='dev', trunk_patterns=('v*-dev',))
-def from_trunk(base):
-    return [dict(stack[0], base=base), {'number': 8, 'branch': base, 'base': 'main'}]
-print('below-trunk', act_in(from_trunk('dev'), 'converge', trunks))
-print('below-pattern', act_in(from_trunk('v2-dev'), 'converge', trunks))
-print('below-other', act_in(stack, 'converge', trunks))
 # With no worktree, a session opens in the main checkout, never the board's own tree.
 todos.main_checkout = lambda root: Path('/checkout')
 fake = Fake()
@@ -753,13 +718,6 @@ print('no-worktree-opens-in', fake.ensured_in)
 audit = config.ActionsConfig({'audit': '/pr-audit {pr}'}, (config.ActionButton('audit', 'PR Audit'),))
 print('button-beside-main', act(Fake(kinds=['main'], dirs={'rocket-pr-9': '/checkout'}), 'audit', cwd=None, acts=audit))
 print('main-beside-button', act(Fake(kinds=['audit'], dirs={'rocket-pr-9-audit': '/checkout'}), 'open', cwd=None, acts=audit))
-# A review session from an older version can still run in the worktree.
-print('converge-on-review', parked(Fake(kinds=['review'])))
-print('converge-on-busy-review', parked(Fake(kinds=['review'], screen=working)))
-print('open-on-review', act(Fake(kinds=['review']), 'open'))
-print('review-unknown', act(Fake(kinds=['review'], dirs={'rocket-pr-9-review': ''}), 'open'))
-own = config.ActionsConfig({'review': '/look {pr}'}, (config.ActionButton('review', 'Review'),))
-print('main-beside-review-button', act(Fake(kinds=['review'], dirs={'rocket-pr-9-review': '/checkout'}), 'open', cwd=None, acts=own))
 ")
 echo "$out" | contains -x "converge-on-main ok:rocket-pr-9-converge:killed=rocket-pr-9:restarted=converge" \
 	&& pass "converge parks an idle session in its worktree and starts" || fail "park: $out"
@@ -797,14 +755,6 @@ echo "$out" | contains "^retargeted ok:rocket-pr-9-converge" \
 	&& pass "once it targets the trunk it converges as usual" || fail "retargeted: $out"
 echo "$out" | contains "^below-merged ok:rocket-pr-9-converge" \
 	&& pass "and a base whose pull request is no longer open is not a stack" || fail "merged below: $out"
-echo "$out" | contains "^below-fork ok:rocket-pr-9-converge" \
-	&& pass "nor is a fork's branch of the same name" || fail "fork below: $out"
-for base in trunk pattern; do
-	echo "$out" | contains "^below-$base ok:rocket-pr-9-converge" \
-		&& pass "nor is a base that is the trunk ($base), with a release pull request open from it" || fail "$base below: $out"
-done
-echo "$out" | contains "^below-other refused:#9 is stacked on #8 (feat/below)" \
-	&& pass "while any other base stays a stack" || fail "other below: $out"
 echo "$out" | contains -x "no-worktree-opens-in /checkout" \
 	&& pass "a pull request with no worktree opens its session in the main checkout, not the board's own tree" \
 	|| fail "fallback: $out"
@@ -812,16 +762,6 @@ echo "$out" | contains "^button-beside-main ok:rocket-pr-9-audit" \
 	&& pass "a configured button opens beside the pull request's session in the main checkout" || fail "button: $out"
 echo "$out" | contains "^main-beside-button ok:rocket-pr-9$" \
 	&& pass "and a live button session does not hold the main checkout against it" || fail "beside button: $out"
-echo "$out" | contains -x "converge-on-review ok:rocket-pr-9-converge:killed=rocket-pr-9-review:restarted=converge" \
-	&& pass "converge parks an idle review session an older version left in the worktree" || fail "leftover review: $out"
-echo "$out" | contains "^converge-on-busy-review refused:#9's review session is busy.*retry=True:killed=:restarted=$" \
-	&& pass "and leaves a busy one alone until a second press" || fail "busy leftover review: $out"
-echo "$out" | contains "^open-on-review refused:#9's review session is already.*retry=False" \
-	&& pass "which opening another session beside is refused too" || fail "open beside leftover review: $out"
-echo "$out" | contains "^review-unknown ok:rocket-pr-9$" \
-	&& pass "but one whose directory cannot be read holds nothing, since it can be a button's" || fail "unknown review: $out"
-echo "$out" | contains "^main-beside-review-button ok:rocket-pr-9$" \
-	&& pass "and neither does a configured review button in the main checkout" || fail "review button: $out"
 
 echo
 echo "== replacing a busy session is refused, and can be insisted past =="
@@ -1003,10 +943,6 @@ from pathlib import Path
 from pullman import account_moves
 account_moves.process_table = lambda: [{'pid': 1, 'ppid': 0, 'command': 'zsh'}, {'pid': 2, 'ppid': 1, 'command': 'claude'}]
 
-class Sess:
-    def __init__(self, pr, kind):
-        self.pr, self.kind, self.name = pr, kind, f'rocket-pr-{pr}-{kind}'
-
 class Fake:
     def __init__(self, view): self.view, self.calls = view, []
     def available(self): return True
@@ -1042,20 +978,6 @@ print('restarted', kind, '--resume older' in cmd)
 print('current', workflow.claude_id('79', 'converge'), workflow.superseded_ids('79', 'converge'))
 at = workflow._load('79').get('superseded_at') or {}
 print('when', sorted(at) == ['current', 'newer'], at['current'] >= before)
-from pullman import conversations
-def launched():
-    return (workflow._load('79').get('launched') or {}).get('converge')
-conversations._scan = lambda: {workflow.claude_id('79', 'converge'): [1]}
-conversations._current_id = lambda pids: 'cleared' if pids else None
-conversations.has_transcript = lambda cid: True
-conversations.follow([Sess('79', 'converge')])
-print('moved', workflow.claude_id('79', 'converge'), launched())
-actions.pr_sessions.session_action(Path('/main'), {'pr': '79', 'action': 'converge'}, cwd=tree, engine=idle, actions=TOOLBOX)
-at = launched()
-print('fresh', at >= before)
-actions.pr_sessions.session_action(Path('/main'), {'pr': '79', 'action': 'reopen-converge', 'cid': 'older'},
-                       cwd=tree, engine=idle)
-print('kept', launched() == at)
 ")
 echo "$out" | contains -x "busy refused True \[\] current" \
 	&& pass "bringing one back over a busy session asks first, and changes nothing" \
@@ -1069,10 +991,6 @@ echo "$out" | contains -x "current older \['current', 'newer'\]" \
 echo "$out" | contains -x "when True True" \
 	&& pass "each listed conversation carries when it was replaced, and only listed ones do" \
 	|| fail "replaced-at: $out"
-echo "$out" | contains -x "moved cleared None" \
-	&& pass "neither bringing one back nor a cleared conversation counts as a new Converge" || fail "moved: $out"
-echo "$out" | contains -x "fresh True" && echo "$out" | contains -x "kept True" \
-	&& pass "a press on Converge does, and a conversation brought back later leaves its time" || fail "launched: $out"
 
 echo "== a converge question no session asks is asked again on the reader's click =="
 

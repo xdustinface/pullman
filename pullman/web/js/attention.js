@@ -205,7 +205,7 @@ function prWorking(pr) {
   const wf = WFLOW[String(pr.number)] || {}, cv = wf.converge && wf.converge.running ? wf.converge : null;
   const { cycle, doing } = runProgress(cv, pr.number);
   const detail = [cycle, doing].filter(Boolean).join(", ");
-  const word = converging(wf) || (cv && cv.stage === "converge") ? "Converge is working"
+  const word = wf.converge_session === "running" || (cv && cv.stage === "converge") ? "Converge is working"
     : wf.gate === "running" ? "The gate is running" : "A session is working on it";
   return { tone: "run", word, detail: esc(capitalised(detail)), at: cv && cv.at };
 }
@@ -264,12 +264,6 @@ function prStanding(pr) {
       shown ? esc(capitalised(shown.label.replace(" — ", ", "))) : "No converge has run on it.");
   const left = [gate, ...own].find(s => s && s.tone !== "ok" && !s.heldOut);
   if (left) return says(left.tone, `Reviewed, ${left.label.toLowerCase()} ${left.word}`, esc(left.detail), cv.at);
-  // Converge judged the branch ready without its gate, so something else has to verify this commit.
-  // With the verdict `none`, the green bucket says nothing about checks or a gate.
-  const verified = (wf.gate === "passed" && !wf.gate_stale)
-    || (pr.verdict === "none" ? checks.tone === "ok" : pr.bucket === "green");
-  if (cv.stop === "gate-blocked" && !cv.stale && !verified)
-    return says("warn", `Reviewed, ${cv.gate_kind === "ci" ? "CI" : "the gate"} could not run`, "Nothing has verified this commit yet.", cv.at);
   if (pr.draft) return says("idle", "Reviewed, still a draft", "", cv.at);
   if (merge.tone !== "ok") return says(merge.tone, `Reviewed, ${merge.word}`, esc(merge.detail), cv.at);
   return says("ok", "Ready to merge", `Reviewed${gate ? ", and the gate passed" : checks.tone === "ok" ? ", and the checks passed" : ""}`, cv.at);

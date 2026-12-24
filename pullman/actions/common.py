@@ -80,17 +80,6 @@ def running_builds() -> list[dict]:
         ]
 
 
-def live_runs(run_status: Path) -> list[int]:
-    """Returns the pids of the runs that record into `run_status` and were not told to stop."""
-    reap_detached()
-    with _detached_lock:
-        return [
-            proc.pid
-            for proc, build in _detached.items()
-            if build.run_status == run_status and not build.signalled
-        ]
-
-
 def adopt_builds(builds: list[dict]) -> None:
     """Tracks again the `running_builds` of the board before its restart."""
     for build in builds:

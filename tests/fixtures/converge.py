@@ -295,9 +295,6 @@ def integrated(provider):
             actions=cfg.actions,
         )
 
-    def fresh():
-        return (workflow._load(number).get("launched") or {}).get("converge")
-
     # A crashed run on another account, whose role this board cannot stop.
     lost = [{"conversation": "codex:lost", "home": "/elsewhere"}]
     converge.record_path(name).parent.mkdir(exist_ok=True)
@@ -319,8 +316,7 @@ def integrated(provider):
                 assert "Press again" in str(error) and "Press again" not in error.reason, error
             else:
                 raise AssertionError("started beside a role that could not be stopped")
-            assert board.running(name) is None and fresh() is None
-            pressed = time.time()
+            assert board.running(name) is None
             press(force=True)
             parent = board.get(name)
             if isinstance(parent, drivers.Starting):
@@ -349,7 +345,6 @@ def integrated(provider):
             assert not board.runs_background(name)
             assert json.loads(converge.record_path(name).read_text())["roles"] == lost
             assert prruns.load(str(cwd), "topic", None)["stop"] == "ready"
-            assert fresh() >= pressed
             assert sessions.board() == "rocket"
             assert not list(log_path(name).parent.glob("role-*"))
         finally:

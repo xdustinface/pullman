@@ -48,8 +48,6 @@ for (const [stop, label] of [
   ["fix-failed", "converge stopped: fixer died, check the worktree"],
   ["gate-failed", "converge stopped: gate agent died, check the worktree"],
   ["verdict-failed", "converge stopped: verdict agent died, check the worktree"],
-  ["bot-held", "converge waits for the review bot: run it again once the bot has answered"],
-  ["bot-silent", "converge found no bot review to act on: check its session for the reason, then run it again"],
 ])
   run(`a ${stop} stop says what the reader does`,
     { converge: { stage: "converge", stop, stale: false, moved: false } }, label);
@@ -158,19 +156,6 @@ run("nor when that session is merely parked",
   { converge_session: "idle",
     converge: { running: false, stop: "ready", verdict: "READY", stale: false } },
   "converge ✓ ready · session open");
-
-for (const [stop, more, label] of [
-  ["base-conflict", {}, "converge stopped: conflicts with its base, rebase it"],
-  ["fix-failed", {}, "converge stopped: fixer died, check the worktree"],
-  ["bot-silent", {}, BOT_WAITS["bot-silent"].label],
-  ["ready", { verdict: "READY", stale: true, stale_reason: "2 commits since" }, "converge judged an older tree — 2 commits since"],
-]) run(`nor is one that ended with ${stop}${more.stale ? " on an older tree" : ""}`,
-  { converge_session: "running", converge: { stage: "converge", running: false, stop, stale: false, ...more } }, label);
-
-run("but one that goes on after its question was answered is",
-  { converge_session: "running",
-    converge: { stage: "converge", running: false, stop: "needs-input", stale: true } },
-  "converge running…");
 
 // The rank decides the card's column, so it is checked directly.
 (function () {

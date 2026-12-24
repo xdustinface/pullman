@@ -59,9 +59,7 @@ function nextActions(pr) {
   return conflicts(pr) ? acts.reverse() : acts;
 }
 
-/* Whether nothing is left to do but merge. A converge that died can leave work behind in the
-   worktree, which GitHub's approval of the pull request does not show. */
-const readyToMerge = pr => canAct(pr) && !conflicts(pr) && prStanding(pr).tone === "ok" && (convergeState(pr) || {}).tone !== "bad";
+const readyToMerge = pr => canAct(pr) && !conflicts(pr) && prStanding(pr).tone === "ok";
 
 /* What stands out about merging the pull request, or "". */
 function mergeWord(pr) {
@@ -81,74 +79,49 @@ let RUN_PICK = { pr: "", id: "" };
 
 const offeredDevices = () => deviceLanes().flatMap(lane => DEVICES[lane] || []);
 const offeredDevice = id => offeredDevices().find(d => d.id === id);
-
-/* The device the reader picked for the open pull request while it is offered, or undefined. */
 const pickedDevice = () => (RUN_PICK.pr === String(PRVIEW) ? offeredDevice(RUN_PICK.id) : undefined);
 
-/* The device a pull request's labels point to, else the first one offered, or null. */
-function defaultDevice(pr) {
-  return offeredDevice(defaultRunTarget(pr && pr.labels)) || offeredDevices()[0] || null;
-}
-
-/* Where a run of the open pull request goes: the reader's pick, else where it runs already, else
-   where its labels point. */
+/* Where a run of the open pull request goes: the reader's pick while it is offered, else where it
+   runs already, else where its labels point. */
 function runTarget(pr) {
-  const picked = pickedDevice(), run = picked ? null : prViewRun();
-  return picked || (run && (offeredDevice(runDevice(run)) || laneTarget(run.platform))) || defaultDevice(pr);
+  return pickedDevice() || offeredDevice((prViewRun() || {}).device)
+    || offeredDevice(defaultRunTarget(pr && pr.labels)) || offeredDevices()[0] || null;
 }
 
-/* The live run of the open pull request the button stops, or null. After a pick only a run on that
-   lane counts. Without one any lane does, the default lane first. */
+/* The live run of the open pull request, or null. After a pick only one on that lane counts. */
 function prViewRun() {
-  if (!PRVIEW) return null;
-  const live = appRuns().filter(r => r.live && String(r.pr) === String(PRVIEW));
-  const picked = pickedDevice(), target = picked || defaultDevice(viewPull(PRVIEW));
-  const lane = target && deviceLane(target.id);
-  return live.find(r => r.platform === lane) || (!picked && live[0]) || null;
+  const picked = pickedDevice(), lane = picked && deviceLane(picked.id);
+  return appRuns().find(r => r.live && String(r.pr) === String(PRVIEW) && (!picked || r.platform === lane)) || null;
 }
 
 function runSplit(pr) {
   if (!prByNumber(PRVIEW) || !feature("app_run")) return "";
   const target = runTarget(pr), run = prViewRun();
   const title = run ? `${run.step || run.phase}. Stops the run on ${runLabel(run.platform)}` : target ? `Runs it on ${target.name}` : "";
-  const several = offeredDevices().length > 1;
-  return splitButton(`id="pv-devrun" data-pv-devrun`, run ? "Stop" : "Run", several ? "run" : "",
+  return splitButton(`id="pv-devrun" data-pv-devrun`, run ? "Stop" : "Run", offeredDevices().length > 1 ? "run" : "",
     { cls: run ? "stop" : "", icon: run ? VIEW_ICONS.stop : VIEW_ICONS.play, title });
 }
 
-/* Runs the open pull request on `target`, a device. */
-function runOn(target) {
-  const lane = deviceLane(target.id);
-  RUN_DEVICE[lane] = target.id;
+function runOn(id) {
+  const lane = deviceLane(id);
+  RUN_DEVICE[lane] = id;
   RUNNER_DEV = lane;
   // `choosePR` starts the run, and the view stays open.
   choosePR(PRVIEW);
 }
 
-/* Runs the open pull request on the device the button names, or stops its run there. */
+/* Runs the open pull request on the device the button names, or stops its run. */
 function pressRun() {
   const running = prViewRun(), target = runTarget(viewPull(PRVIEW));
-  if (running) { stopRun(running.platform); return; }
-  if (!target) { toast("no device is available to run on", null, true); return; }
-  runOn(target);
-}
-
-/* The id of the device a live run is on, or undefined when it is unknown. A start this page asked
-   for replaces the run, so until its own run shows, the answer is the device of that start. A runner
-   may record something other than an offered id. Then only a run this page started is known. */
-function runDevice(run) {
-  const { platform, pr, device } = run, since = run.since || null, last = RUN_STARTED_ON[platform];
-  const coming = (RUN_STARTS[platform] || {}).next || (last && last.before === since ? last : null);
-  if (coming) return String(coming.pr) === String(pr) ? coming.device : undefined;
-  if ((DEVICES[platform] || []).some(d => d.id === device)) return device;
-  return last && last.since === since ? last.device : undefined;
+  if (running) stopRun(running.platform);
+  else if (target) runOn(target.id);
+  else toast("no device is available to run on", null, true);
 }
 
 /* Picks where the open pull request runs, and runs it there unless it already does. */
 function pickRun(id) {
   RUN_PICK = { pr: String(PRVIEW), id };
-  const run = prViewRun(), target = runTarget(viewPull(PRVIEW));
-  if (target && !(run && runDevice(run) === target.id)) runOn(target);
+  if ((prViewRun() || {}).device !== id) runOn(id);
   drawViewButtons();
 }
 
@@ -199,40 +172,22 @@ function openViewMenu(button) {
 
 // What the card calls a converge that waits on the reader, by the kind of its need.
 const CONVERGE_WAITS = { approval: "Converge used up its cycles", contested: "Converge contested", error: "Converge stopped on an error" };
-// What a converge that stopped over the review bot says, by its stop: the queue card's `label`, and the
-// panel's `word` and `why`. `bot-held` clears by waiting. `bot-silent` can be a review that still runs or need
-// action, such as fixes that were not pushed.
-const BOT_WAITS = {
-  "bot-held": {
-    label: "converge waits for the review bot: run it again once the bot has answered",
-    word: "Converge waits for the review bot",
-    why: "The bot holds its approval, and nothing it raised is left to fix. Run it again once the bot has answered.",
-  },
-  "bot-silent": {
-    label: "converge found no bot review to act on: check its session for the reason, then run it again",
-    word: "Converge found no bot review",
-    why: "Its session says why, such as fixes that were not pushed. Clear that, then run it again.",
-  },
-};
 const RUN_AGAIN = "Run it again to review what changed.";
 
-/* The converge run that goes on in the shown agent session, or null. */
-function liveRun() {
+/* The shown agent session's converge run that is at `status`, or null. */
+function shownRun(status) {
   const v = AGENT_VIEW, run = v && !v.rest && openSessionKind(PRVIEW) ? flowPinned(v.m) : null;
-  return run && run.status === "running" ? run : null;
+  return run && run.status === status ? run : null;
 }
+const liveRun = () => shownRun("running");
 
 /* Where converge stands on a pull request, or null where it does not run: a `tone`, a `word`, `why`
-   in HTML, when it got there as `at` or a `note` instead. `due` is whether it is owed a run. One
-   owed to a stacked pull request waits for the one below it. */
+   in HTML, when it got there as `at` or a `note` instead. `due` is whether it is owed a run. */
 function convergeState(pr) {
-  const wf = (pr && WFLOW[String(pr.number)]) || {}, cv = wf.converge || {}, live = liveRun();
+  const wf = (pr && WFLOW[String(pr.number)]) || {}, cv = wf.converge || {}, session = wf.converge_session, live = liveRun();
   // Without a worktree of the branch it cannot run here.
   if (!canAct(pr) || !feature("converge") || !(pr.worktree || wf.converge || live)) return null;
-  const below = stackedOn(pr);
-  const says = (tone, word, why = "", at = null, rest = {}) => (below && rest.due
-    ? says("idle", `Converge waits for #${below.number}`, "It runs once this targets the trunk, after that one merges.")
-    : { tone, word, why, at, ...rest });
+  const says = (tone, word, why = "", at = null, rest = {}) => ({ tone, word, why, at, ...rest });
   const need = prNeed(pr), shown = wfDisplay(pr.number), failed = convergeFailure(cv), err = wf.api_error;
   if (need && need.session === "converge") {
     return says(NEED_GROUPS[NEED_KINDS[need.kind].group][2], CONVERGE_WAITS[need.kind] || "Converge asks you", needDetail(need), need.since);
@@ -240,41 +195,31 @@ function convergeState(pr) {
   if (err && err.session === "converge") return says("warn", "Converge stopped on an API error", esc(capitalised(apiRetryWhen(err))), err.at);
   if (live) return says("run", "Converge is working", esc(flowHead(live, AGENT_VIEW.m)[0]), null, { note: flowCount(live) });
   if (shown && shown.word === "stalled") return says("warn", "Converge has stopped moving", "Its session waits at its prompt.", cv.at);
-  if ((cv.running && cv.stage === "converge") || converging(wf)) {
-    const { cycle, doing } = runProgress(cv.running ? cv : null, pr.number);
-    return says("run", "Converge is working", esc(capitalised(doing)), null, { note: cycle });
-  }
-  if (cv.stop === "base-broken") return says("idle", "Converge waits", shown ? esc(capitalised(shown.label)) : "", cv.at);
   if (failed) {
     const [word, why] = labelParts(failed);
     return says("warn", word, why && `${why}.`, cv.at);
   }
-  // A restart of the task session leaves the record of the converge it ran without a live owner.
-  if (cv.dead && cv.stage === "converge" && wf.work_session === "running") {
-    return says("run", "A task is working on this", "Its session goes on after a run that was cut off.");
+  // Stop ends the run at once, while its record still reads as running.
+  const stopped = shownRun("stopped");
+  if (stopped && !cv.stop) return says("warn", "Converge stopped", "Look at the worktree before you run it again.", stopped.ended);
+  // A session working after its question closed is acting on the answer.
+  const settled = cv.stop && cv.stop !== "needs-input" && !cv.running && cv.verdict && !cv.stale;
+  if ((cv.running && cv.stage === "converge") || (session === "running" && !settled)) {
+    const { cycle, doing } = runProgress(cv.running ? cv : null, pr.number);
+    return says("run", "Converge is working", esc(capitalised(doing)), null, { note: cycle });
   }
-  // The commits past a dead run can be its own, so it still reads as died.
-  if (cv.dead && cv.stage === "converge") return says("bad", "Converge died mid-run", "Look at the worktree before you run it again.", cv.at, { due: cv.moved });
-  // Before the verdict, which can be left from an earlier cycle.
-  const bot = !cv.stale && BOT_WAITS[cv.stop];
-  if (bot) return says("warn", bot.word, bot.why, cv.at, { due: true });
-  if (cv.stop && !cv.running && cv.verdict && !cv.stale) {
-    const ready = String(cv.verdict).toUpperCase() === "READY";
-    if (ready && cv.stop === "gate-blocked") {
-      return says("warn", `Converge could not run ${cv.gate_kind === "ci" ? "CI" : "the gate"}`, "Its review has nothing left to fix.", cv.at);
+  if (cv.stop === "base-broken") return says("idle", "Converge waits", shown ? esc(capitalised(shown.label)) : "", cv.at);
+  if (cv.dead && cv.stage === "converge") return says("bad", "Converge died mid-run", "Look at the worktree before you run it again.", cv.at);
+  // A `/pr` run records its stop here too, without a cycle or a verdict.
+  if (cv.stop && (cv.cycle != null || cv.verdict)) {
+    if (cv.stale) {
+      return says("idle", cv.moved ? "Changed since Converge" : "Converge may be out of date",
+        cv.moved || !cv.stale_reason ? RUN_AGAIN : esc(capitalised(cv.stale_reason)), cv.at, { due: true });
     }
-    return ready
-      ? says("ok", "Converge finished", "It reviewed the branch and has nothing left to fix.", cv.at)
-      : says("warn", "Converge left findings", "Address them, or run it again.", cv.at);
-  }
-  // The stamp that closes any run sets the stage `publish`, so a cycle or a verdict shows that Converge ran.
-  const ran = cv.stage === "converge" || cv.cycle != null || !!cv.verdict;
-  if (cv.stale && cv.stop && ran) {
-    return says("idle", cv.moved ? "Changed since Converge" : "Converge may be out of date",
-      cv.moved || !cv.stale_reason ? RUN_AGAIN : esc(capitalised(cv.stale_reason)), cv.at, { due: true });
-  }
-  if (ran && cv.stop && !cv.stale && cv.stop !== "ready") {
-    return says("warn", "Converge stopped", `It ended with ${esc(cv.stop)}. Check its session.`, cv.at);
+    if (cv.verdict && String(cv.verdict).toUpperCase() !== "READY")
+      return says("warn", "Converge left findings", "Address them, or run it again.", cv.at);
+    return cv.stop === "ready" ? says("ok", "Converge finished", "It reviewed the branch and has nothing left to fix.", cv.at)
+      : says("warn", "Converge stopped", `It ended with ${esc(cv.stop)}. Its session says why.`, cv.at);
   }
   return says("idle", "Not converged yet", "It reviews the branch and fixes what it finds, until it is ready.", null, { due: true });
 }
@@ -287,11 +232,8 @@ function stoppableRun() {
   return run && agentHostTakes(AGENT_VIEW, "stop_workflow") ? run : null;
 }
 
-// Whether Converge can start on a pull request whose converge stands at `state`.
-const canConverge = (pr, state) => !!pr.worktree && state.tone !== "run" && !stackedOn(pr);
-
 function convergeCard(pr, state) {
-  const run = stoppableRun(), again = canConverge(pr, state);
+  const run = stoppableRun(), again = pr.worktree && state.tone !== "run";
   const act = run ? flowButtons(run, AGENT_VIEW)
     : again ? actionButton("converge", pr, `rbtn${state.due && !conflicts(pr) && !readyToMerge(pr) ? " go" : ""}`) : "";
   const age = state.note ? esc(state.note) : state.at ? `${ageSpan(state.at, "", true)} ago` : "";
@@ -353,11 +295,10 @@ function handRow(pr) {
 /* The sessions the pull request has open: what the one does, or a switch between several. */
 function sessionRow(pr) {
   if (!PRVIEW_LIVE.length) return factRow("Session", "None open", quietButton(`${actionId("open")} ${actionAttrs("open")}`, "Start", actionWords("open", pr).title));
-  // The card's `working`, `choosing` and `attention` also tell of a task session, which Park leaves open.
-  const own = (WFLOW[String(PRVIEW)] || {}).own_sessions || {}, shown = openSessionKind(PRVIEW);
+  const wf = WFLOW[String(PRVIEW)] || {}, shown = openSessionKind(PRVIEW);
   const word = PRVIEW_LIVE.length > 1 ? `<span class="pvkinds">${PRVIEW_LIVE.map(kind =>
       `<button data-view-kind="${esc(kind)}" aria-pressed="${kind === shown}">${esc(kind)}</button>`).join("")}</span>`
-    : own.asks ? "Waits for you" : own.working ? "Working" : own.attention ? `Idle for ${ageSpan(own.attention, "", true)}` : "Open";
+    : wf.choosing ? "Waits for you" : wf.working ? "Working" : wf.attention ? `Idle for ${ageSpan(wf.attention, "", true)}` : "Open";
   return factRow("Session", word, quietButton(`id="pv-park" data-pr-park="${esc(PRVIEW)}"`, "Park", PARK_HINT));
 }
 
@@ -412,7 +353,7 @@ function pullTiles(pr) {
     ? toolTile(`data-agact="flowstop" data-sure="1" data-item="${esc(run.item)}"`, VIEW_ICONS.stop, "Stop it", "The step in progress is lost")
     : run ? toolTile(`data-agact="flowstop" data-item="${esc(run.item)}"`, VIEW_ICONS.stop, "Stop", "Stop this converge") : "";
   return (state ? `<button class="pvtile s-${state.tone}" data-view-fold title="${esc(state.word)}. Shows the panel">${CONVERGE_ICONS[state.tone]}<span>${esc(state.word)}</span></button>` : "")
-    + `<div class="pvtools">${stop || (state && canConverge(pr, state) ? act("converge", VIEW_ICONS.loop) : "")}`
+    + `<div class="pvtools">${stop || (state && state.tone !== "run" && pr.worktree ? act("converge", VIEW_ICONS.loop) : "")}`
     + `${canAct(pr) && feature("gate") ? toolTile("data-pv-gate", VIEW_ICONS.gate, "Gate", `Runs ${STATE.project.gate_run} in the branch's worktree`) : ""}`
     + `${ownButtons(pr).map(a => act(a.id, VIEW_ICONS.play)).join("")}${pr && prByNumber(PRVIEW) ? editorButton(pr.worktree, true) : ""}`
     + `${PRVIEW_LIVE.length ? toolTile(`data-pr-park="${esc(PRVIEW)}"`, VIEW_ICONS.pause, "Park", PARK_HINT) : ""}</div>`;
@@ -434,11 +375,9 @@ function drawViewButtons() {
   if (!PRVIEW || String(PRVIEW).startsWith("work:")) return;
   const pr = viewPull(PRVIEW), [main, ...rest] = nextActions(pr);
   const working = canAct(pr) && (convergeState(pr) || {}).tone === "run";
-  // Not always `main`, since a board can leave either button out.
-  const step = !main ? "" : conflicts(pr) ? "rebase" : readyToMerge(pr) ? "merge" : "";
   const { label, armed, off, title } = main ? actionWords(main, pr) : {};
   const next = main ? splitButton(`${actionId(main)} ${actionAttrs(main)}`, label, rest.length ? "next" : "",
-    { cls: armed ? "stop" : !working && main === step ? "go" : "", title, off }) : "";
+    { cls: armed ? "stop" : !working && (main === "rebase" ? conflicts(pr) : readyToMerge(pr)) ? "go" : "", title, off }) : "";
   issueWrite(el("pv-acts"), mergeWord(pr) + runSplit(pr) + next, patchHTML);
   drawFacts();
 }

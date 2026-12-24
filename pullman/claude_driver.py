@@ -26,7 +26,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from . import agents, config, conversations, efforts, restart, settings, stamp, todos
+from . import agents, config, conversations, efforts, restart, settings, todos
 from .agent_driver import (
     DECISIONS,
     LIMIT_WINDOWS,
@@ -64,7 +64,7 @@ from .agent_driver import (
     start_child,
     unified_diff,
 )
-from .workflow_run import CONVERGE, STOPPED_BY_USER, WorkflowRun
+from .workflow_run import STOPPED_BY_USER, WorkflowRun
 
 CLAUDE_ARGV = ("claude",)
 # The longest line that goes over the host's socket. The host shortens what is longer.
@@ -608,19 +608,11 @@ class ClaudeSession(Emitter):
         return _models(self.info)
 
     def stop(self) -> None:
-        # A Claude that exited by itself was not stopped, so its converge still reads as died.
-        gone = self.exited.is_set()
-        runs = [] if gone else self._runs.values()
-        live = [run for run in runs if run.name == CONVERGE and run.ended is None]
         self._stopping = True
         if self._alive():
             with contextlib.suppress(AgentError):
                 self.interrupt()
         self._close()
-        for run in live:
-            # Claude can report the run as stopped while it shuts down.
-            if run.ended is None or run.status == "stopped":
-                self._close_converge(run)
         self._end_turn("interrupted")
         self._set_state("exited")
         self.exited.set()
@@ -1119,8 +1111,6 @@ class ClaudeSession(Emitter):
         run.take(listed)
         if ended:
             run.finish(message.get("status"), time.time())
-            if run.status == "stopped" and run.outcome == STOPPED_BY_USER and run.name == CONVERGE:
-                self._close_converge(run)
         if listed or ended or run.owes():
             self._draw_workflow(run)
         calls = message.get("workflow_agent_tool_calls")
@@ -1129,28 +1119,6 @@ class ClaudeSession(Emitter):
             if text and text != self._doing.get(run.item):
                 self._doing[run.item] = text
                 self._emit("workflow.now", turn=run.turn, item=run.item, run=run.key, text=text)
-
-    def _close_converge(self, run: WorkflowRun) -> None:
-        """Writes the stop of a converge the user stopped into its branch's run record.
-
-        Claude itself writes it only in its next turn, which never comes once the session ends.
-        Without a stop the board takes the run for a live one, or for one that died.
-        """
-        root = run.args.get("cwd")
-        if not isinstance(root, str) or not root:
-            return
-        try:
-            failed = stamp.write_converge(
-                run.args,
-                Path(root),
-                "done",
-                pid=run.args.get("ownerPid"),
-                result={"stop": "stopped"},
-            )
-        except (OSError, ValueError):
-            failed = 1
-        if failed:
-            self._emit("notice", level="error", text="Converge: Could not write the run record.")
 
     def _draw_workflow(self, run: WorkflowRun) -> None:
         fields = run.event()

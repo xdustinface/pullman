@@ -23,7 +23,7 @@ from .. import (
     workflow,
 )
 from ..agent_driver import BUSY_STATES, AgentError, deliver, load_meta
-from ..config import ActionsConfig, GitHubConfig, expand, template_fields
+from ..config import ActionsConfig, expand, template_fields
 from ..drivers import CHECK_MODES, Starting
 from ..model import find_pull
 from ..providers import UnreadableState
@@ -62,10 +62,6 @@ SESSION_ACTIONS = {
 
 # Any other kind is a configured button's session.
 BUILTIN_KINDS = frozenset(spec["kind"] for spec in SESSION_ACTIONS.values())
-
-
-# No action opens this kind, but one from an older version can still run in a PR's worktree.
-LEFTOVER_KIND = "review"
 
 
 # Refuses when there is nothing to reopen, rather than open an empty session.
@@ -147,11 +143,10 @@ def live_sessions(engine: object, drivers=None) -> list[sessions.Session]:
 def live_kinds(pr: str, engine: object, drivers=None) -> set[str]:
     """Returns the session kinds live for this pull request, task sessions excluded.
 
-    Refuses while the board has yet to rejoin a built-in or leftover session of the pull request.
+    Refuses while the board has yet to rejoin a built-in session of the pull request.
     """
     # Checked first, so a session rejoined between the two reads counts as live.
-    kinds = {*BUILTIN_KINDS, LEFTOVER_KIND}
-    refuse_rejoining(lambda s: s.pr == pr and s.kind in kinds, drivers)
+    refuse_rejoining(lambda s: s.pr == pr and s.kind in BUILTIN_KINDS, drivers)
     return {
         s.kind
         for s in live_sessions(engine, drivers)
@@ -167,26 +162,20 @@ def worktree_holders(pr: str, kind: str, engine: object, where: Path, drivers=No
     worktree nor is refused by one, because it opens in the main checkout, which
     every pull request's button sessions share anyway. A session whose directory
     cannot be read counts as in `where`, since a second writer is the worse mistake.
-    One of `LEFTOVER_KIND` counts only when it is known to run in a worktree, since
-    a configured button can have that id.
-    Refuses while the board has yet to rejoin a built-in or leftover session of the pull request.
+    Refuses while the board has yet to rejoin a built-in session of the pull request.
     """
     if kind not in BUILTIN_KINDS:
         return []
     target = where.resolve()
     held = []
     for other in sorted(live_kinds(pr, engine, drivers)):
-        if other == kind or other not in {*BUILTIN_KINDS, LEFTOVER_KIND}:
+        if other == kind or other not in BUILTIN_KINDS:
             continue
         name = sessions.session_name(pr, other)
         if drivers is not None and drivers.running(name) is not None:
             launched = drivers.launched(name)
         else:
             launched, _ = engine.launched(name)
-        if other == LEFTOVER_KIND and (
-            launched is None or todos.main_checkout(target).resolve() == target
-        ):
-            continue
         if launched is None or launched.resolve() == target:
             held.append(other)
     return held
@@ -349,22 +338,17 @@ def refuse_replace(
         drivers.clear_converge(sessions.session_name(pr, "converge"), where, force)
 
 
-def stacked_on(pr: str, pulls: list[dict], github: GitHubConfig | None = None) -> dict | None:
-    """Returns the open pull request whose branch is this one's base, or None.
-
-    A fork's branch belongs to another repo, so its name says nothing about the base. A base that
-    is a trunk of `github` is never stacked, even with a release pull request open from it.
-    """
+def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
+    """Returns the open pull request whose branch is this one's base, or None."""
     mine = find_pull(pulls, pr)
     base = (mine or {}).get("base")
-    if not base or (github and github.is_trunk(base)):
+    if not base:
         return None
     return next(
         (
             p
             for p in pulls
             if p.get("branch") == base
-            and not p.get("fork")
             and str(p.get("number")) != pr
             and str(p.get("state") or "OPEN") == "OPEN"
         ),
@@ -623,8 +607,7 @@ def session_action(
     # A stacked pull request's base keeps moving, so it converges only once it
     # targets the trunk. Reopening a saved converge conversation stays allowed.
     if action == "converge" and pulls:
-        cfg = getattr(drivers, "cfg", None)
-        below = stacked_on(pr, pulls, cfg and cfg.github)
+        below = stacked_on(pr, pulls)
         if below is not None:
             raise ActionError(
                 f"#{pr} is stacked on #{below.get('number')} ({below.get('branch')}). "
@@ -894,9 +877,6 @@ def _open_in_driver(
     def started(driver) -> None:
         if wanted_cid:
             workflow.set_claude_id(launch.pr, launch.kind, wanted_cid)
-        elif launch.kind == "converge" and not launch.resume:
-            # After the old session ended, which can write a stop, and before the new run writes.
-            workflow.set_launched(launch.pr, launch.kind)
         if send in converge.COMMANDS and converge.of(driver):
             driver.converge.launch(base)
         elif send:
@@ -931,8 +911,6 @@ def _open_in_terminal(
         started = True
         if wanted_cid:
             workflow.set_claude_id(pr, kind, wanted_cid)
-        elif kind == "converge":
-            workflow.set_launched(pr, kind)
     else:
         # `ensure` relaunches an idle session so Claude reprints at this
         # terminal's size. A busy session or a drafted prompt is attached instead.

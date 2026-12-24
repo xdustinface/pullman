@@ -1817,75 +1817,6 @@ if (end["status"], end["outcome"], end["item"]) != ("stopped", "user", item) or 
 if [c["task_id"] for c in controls("stop_task")] != ["whpu10b91"]:
     raise SystemExit("asked " + repr(controls("stop_task")))
 driver.stop()
-
-from pullman import stamp
-from pullman.providers import prruns
-from pullman.providers.worktrees import tree_hash
-def stopped(session, name, args, park=False, told=False):
-    """Stops the recorded workflow as one called `name` that was started with `args`.
-
-    With `park` the session is ended while the workflow runs. With `told` a turn runs too, and
-    Claude reports the workflow as stopped once that turn is interrupted.
-    """
-    steps = [json.loads(line) for line in (CLAUDE / "workflow-stop.ndjson").read_text().splitlines()]
-    for msg in (step["msg"] for step in steps):
-        if isinstance(msg.get("tool_use_result"), dict):
-            msg["tool_use_result"]["workflowName"] = name
-        for block in (msg.get("message") or {}).get("content") or ():
-            if isinstance(block, dict) and block.get("name") == "Workflow":
-                block["input"]["args"] = args
-        if told and msg.get("type") == "control_request" and msg["request"]["subtype"] == "stop_task":
-            msg["request"] = {"subtype": "interrupt"}
-    if told:
-        steps = [step for step in steps if step["msg"].get("type") != "result"]
-    script = home / (session + ".ndjson")
-    script.write_text("".join(json.dumps(step) + "\n" for step in steps))
-    claude = fake("workflow-stop")
-    claude["claude"][2] = str(script)
-    driver = ClaudeDriver(session, **claude)
-    driver.open(WORK)
-    driver.send("Run it.")
-    item = wait_for(driver, "an agent at work", lambda e: e["type"] == "workflow" and e["steps"])["item"]
-    if not told:
-        wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
-    if park:
-        driver.stop()
-        if told and of(driver, "workflow")[-1]["status"] != "stopped":
-            raise SystemExit("Claude did not report the stop: " + repr(of(driver, "workflow")[-1]))
-    else:
-        driver.stop_workflow(item)
-        wait_for(driver, "the stopped run", lambda e: e["type"] == "workflow" and e["status"] == "stopped")
-    errors = [e["text"] for e in of(driver, "notice") if e["level"] == "error"]
-    driver.stop()
-    return errors
-tree = home / "stopped-wt"
-subprocess.run(["git", "init", "-q", "-b", "feat/x", str(tree)], check=True)
-subprocess.run(["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one"], check=True)
-args = {"cwd": str(tree), "ownerPid": os.getpid(), "cycleCap": 5, "gate": "none"}
-def record():
-    run = prruns.load(str(tree), "feat/x", tree_hash(tree))
-    return [run[key] for key in ("stage", "phase", "cycle", "budget", "stop", "running", "stale")]
-stamp.write_converge(args, tree, "fix", pid=os.getpid(), cycle=2)
-live = ["converge", "fix", 2, 5, None, True, False]
-if (told := stopped("rocket-wf-4", "probe", args)) or record() != live:
-    raise SystemExit("a stopped workflow that is no converge left " + repr((told, record())))
-if (told := stopped("rocket-wf-5", "converge", args)) or record() != ["converge", "done", 2, 5, "stopped", False, False]:
-    raise SystemExit("a stopped converge left " + repr((told, record())))
-stamp.write_converge(args, tree, "fix", pid=os.getpid(), cycle=2)
-if record() != live:
-    raise SystemExit("a resumed run cannot stamp over the stop: " + repr(record()))
-if (told := stopped("rocket-wf-7", "probe", args, park=True)) or record() != live:
-    raise SystemExit("a session parked with a workflow that is no converge left " + repr((told, record())))
-if (told := stopped("rocket-wf-8", "converge", args, park=True)) or record() != ["converge", "done", 2, 5, "stopped", False, False]:
-    raise SystemExit("a session parked during its converge left " + repr((told, record())))
-stamp.write_converge(args, tree, "fix", pid=os.getpid(), cycle=2)
-if (told := stopped("rocket-wf-9", "converge", args, park=True, told=True)) or record() != ["converge", "done", 2, 5, "stopped", False, False]:
-    raise SystemExit("a session parked while Claude reports the stop left " + repr((told, record())))
-linked = home / "linked-wt"
-linked.mkdir()
-(linked / ".pr-runs").symlink_to(tree)
-if stopped("rocket-wf-6", "converge", {**args, "cwd": str(linked)}) != ["Converge: Could not write the run record."]:
-    raise SystemExit("a record that cannot be written went unsaid")
 try:
     CodexDriver("rocket-wf-3", **argvs("turn")).stop_workflow("x")
 except AgentError:
@@ -4057,9 +3988,6 @@ if card("3").get("attention") or card("3").get("choosing"):
     raise SystemExit("a working session waits on a person")
 if card("3").get("working") is not True or "working" in card("2"):
     raise SystemExit("only the session at work must say so: " + repr((card("3"), card("2"))))
-own = card("2").get("own_sessions") or {}
-if card("3").get("own_sessions") != {"working": True} or own.keys() != {"asks", "attention"}:
-    raise SystemExit("the own sessions read " + repr((card("3").get("own_sessions"), own)))
 work = Stub()
 work.now = "waiting_approval"
 httpd.drivers.add(sessions.session_name("1a2b3c4d5e6f", sessions.WORK_KIND), work)
@@ -4111,31 +4039,6 @@ if polled["work_folded"] != {c["id"]: ["5", "4"] for c in cards}:
     raise SystemExit("the cards are linked to " + repr(polled["work_folded"]))
 if polled["workflow"]["5"].get("work_session") != "running" or polled["workflow"].get("4", {}).get("work_session"):
     raise SystemExit("the live session shows on " + repr(polled["workflow"]))
-# A task session shown on a pull request is none of its own, whether it works or asks.
-board.opened_prs = lambda: {"1a2b3c4d5e6f": {"3": [[39.0, 41.0]]}}
-pulls[1]["created_ts"] = 40.0
-stub.now = "idle"
-for now, told in (("working", "working"), ("waiting_approval", "choosing")):
-    work.now = now
-    shown = card("3")
-    if not shown.get(told) or (shown.get("own_sessions") or {}).keys() != {"attention"}:
-        raise SystemExit("an idle session beside a task that is " + now + " reads " + repr(shown))
-stub.now = "waiting_approval"
-if card("3")["own_sessions"].keys() != {"asks", "attention"}:
-    raise SystemExit("its own question is hidden by the one of the task: " + repr(card("3")))
-# A Claude converge rests between turns while its workflow goes on.
-stub.now = "idle"
-quiet = Stub()
-quiet.now = "idle"
-httpd.drivers.add("rocket-pr-3-converge", quiet)
-for run, want in (({"running": True}, {"attention", "working"}), ({"running": False}, {"attention"})):
-    pulls[1]["pr_run"] = run
-    if card("3")["own_sessions"].keys() != want:
-        raise SystemExit("a quiet converge session with the run " + repr(run) + " reads " + repr(card("3")))
-del pulls[1]["pr_run"]
-httpd.drivers.end("rocket-pr-3-converge")
-stub.now = work.now = "working"
-board.opened_prs = lambda: {c["id"]: spans for c in cards}
 drivers.lost_path().write_text(json.dumps({name: "why" for name in (*(c["session"] for c in cards), "rocket-pr-3-converge")}))
 work.now = "starting"
 workflow_poll.poll(httpd)
@@ -4495,18 +4398,12 @@ try:
 except ActionError as exc:
     if not exc.retry or "waits for an approval" not in str(exc):
         raise SystemExit("the refusal was " + str(exc))
-pressed = time.time()
 press("converge", force=True, board=board)
 converge = board.running("rocket-pr-7-converge")
 if board.running("rocket-pr-7") or not released("rocket-pr-7"):
     raise SystemExit("the converge left main running in its worktree")
 if converge is None or said(2)[-1] != "/converge" or converge.conversation == cid:
     raise SystemExit("the converge said " + repr(said()))
-def launched():
-    return (workflow._load("7").get("launched") or {}).get("converge")
-launch = launched()
-if not launch or launch < pressed:
-    raise SystemExit("the converge was launched at " + repr(launch))
 if flag(started()[-1]["argv"], "--permission-mode") != "bypassPermissions":
     raise SystemExit("the converge started with " + repr(started()[-1]["argv"]))
 if engine.killed:
@@ -4520,8 +4417,6 @@ pr_sessions.switch_view(WORK, "rocket-pr-7-converge", "agent", engine, board)
 back = board.running("rocket-pr-7-converge")
 if back is None or back.conversation != ran or flag(started()[-1]["argv"], "--resume") != ran:
     raise SystemExit("a message to the exited converge started " + repr(started()[-1]["argv"]))
-if launched() != launch:
-    raise SystemExit("a resumed converge counts as a new one")
 if not granted(started()[-1]["argv"], "rocket-pr-7-converge"):
     raise SystemExit("the resumed converge cannot write to its folder: " + repr(started()[-1]["argv"]))
 saved = launching._conversation_path(WORK, cid)
