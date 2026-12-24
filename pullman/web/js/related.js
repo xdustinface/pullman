@@ -288,7 +288,12 @@ el("pv-related").addEventListener("click", ev => {
   if (ev.target.closest("[data-pv-history]")) { showPRTab("commits"); return; }
   if (ev.target.closest("[data-pv-past]")) { togglePastSessions(); return; }
   // The converge card has the buttons of the session's own run.
-  if (ev.target.closest("[data-agact]")) { agentClick(ev); drawFacts(); return; }
+  if (ev.target.closest("[data-agact]")) {
+    // The folded tile asks in the same place, so the second click of a double click must not confirm.
+    if (!(ev.detail > 1)) agentClick(ev);
+    drawFacts();
+    return;
+  }
   const more = ev.target.closest("[data-artifact-menu]");
   if (more) { openArtifactMenu(more); return; }
   const folder = ev.target.closest("[data-folder]")?.dataset.folder;

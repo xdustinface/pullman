@@ -123,17 +123,17 @@ agentCommand = c => sent.push(c);
 const session = prSessionName(409, "converge");
 const mountRun = agent => mountAgentView(el("pv-term"), { session, agent, model: "m1", models: [["m1", "One"]],
   events: [{ seq: ++SEQ, at: 1000, session, type: "state", state: "working" }, { seq: ++SEQ, at: 1001, session, type: "workflow", turn: "a", ...run }] });
+const press = (html, detail) => {
+  const [, attrs] = /<button class="(?:rbtn tiny stop|pvtool)" (data-agact="flowstop"[^>]*)>/.exec(html);
+  const dataset = Object.fromEntries([...attrs.matchAll(/data-([a-z]+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
+  const button = { dataset, tagName: "BUTTON" };
+  el("pv-related").dispatchEvent({ type: "click", detail, target: { closest: sel => (sel === "[data-agact]" ? button : null) } });
+};
 for (const [agent, name] of [["claude", "Claude"], ["codex", "Codex"], ["antigravity", "Antigravity"]]) {
   sent.length = 0;
   AGENT_SESSIONS = { [session]: { view: "agent", agent } };
   show(409, { ...cv({ running: true, cycle: 1, budget: 5 }), converge_session: "running" }, plain);
   mountRun(agent);
-  const press = html => {
-    const [, attrs] = /<button class="(?:rbtn tiny stop|pvtool)" (data-agact="flowstop"[^>]*)>/.exec(html);
-    const dataset = Object.fromEntries([...attrs.matchAll(/data-([a-z]+)="([^"]*)"/g)].map(m => [m[1], m[2]]));
-    const button = { dataset, tagName: "BUTTON" };
-    el("pv-related").dispatchEvent({ type: "click", target: { closest: sel => (sel === "[data-agact]" ? button : null) } });
-  };
   press(card());
   const asked = words(card()).includes("Stop it Keep going") && !sent.length;
   press(card());
@@ -156,6 +156,12 @@ check("the card follows the run the session shows, before the board reports it",
 RELATED_FOLDED = true;
 drawFacts();
 check("the folded strip has the state and Stop", /class="pvtile s-run" data-view-fold/.test(facts()) && words(facts()).includes("Converge is working Stop"), words(facts()));
+sent.length = 0;
+press(facts(), 1);
+press(facts(), 2);
+const doubled = words(facts()).includes("Stop it") && !sent.length;
+press(facts(), 1);
+check("a double click on its Stop only asks, and a later click stops the run", doubled && JSON.stringify(sent) === '[{"command":"stop_workflow","item":"w1"}]', [doubled, sent]);
 closeTerminal();
 drawFacts();
 check("a run in a terminal has no Stop", !facts().includes("flowstop") && !words(facts()).includes("Stop"), words(facts()));
