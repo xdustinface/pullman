@@ -1821,8 +1821,11 @@ driver.stop()
 from pullman import stamp
 from pullman.providers import prruns
 from pullman.providers.worktrees import tree_hash
-def stopped(session, name, args):
-    """Stops the recorded workflow as one called `name` that was started with `args`."""
+def stopped(session, name, args, park=False):
+    """Stops the recorded workflow as one called `name` that was started with `args`.
+
+    With `park` the session is ended while the workflow runs.
+    """
     steps = [json.loads(line) for line in (CLAUDE / "workflow-stop.ndjson").read_text().splitlines()]
     for msg in (step["msg"] for step in steps):
         if isinstance(msg.get("tool_use_result"), dict):
@@ -1839,8 +1842,11 @@ def stopped(session, name, args):
     driver.send("Run it.")
     item = wait_for(driver, "an agent at work", lambda e: e["type"] == "workflow" and e["steps"])["item"]
     wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
-    driver.stop_workflow(item)
-    wait_for(driver, "the stopped run", lambda e: e["type"] == "workflow" and e["status"] == "stopped")
+    if park:
+        driver.stop()
+    else:
+        driver.stop_workflow(item)
+        wait_for(driver, "the stopped run", lambda e: e["type"] == "workflow" and e["status"] == "stopped")
     errors = [e["text"] for e in of(driver, "notice") if e["level"] == "error"]
     driver.stop()
     return errors
@@ -1860,6 +1866,10 @@ if (told := stopped("rocket-wf-5", "converge", args)) or record() != ["converge"
 stamp.write_converge(args, tree, "fix", pid=os.getpid(), cycle=2)
 if record() != live:
     raise SystemExit("a resumed run cannot stamp over the stop: " + repr(record()))
+if (told := stopped("rocket-wf-7", "probe", args, park=True)) or record() != live:
+    raise SystemExit("a session parked with a workflow that is no converge left " + repr((told, record())))
+if (told := stopped("rocket-wf-8", "converge", args, park=True)) or record() != ["converge", "done", 2, 5, "stopped", False, False]:
+    raise SystemExit("a session parked during its converge left " + repr((told, record())))
 linked = home / "linked-wt"
 linked.mkdir()
 (linked / ".pr-runs").symlink_to(tree)

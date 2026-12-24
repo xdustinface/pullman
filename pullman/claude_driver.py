@@ -608,11 +608,16 @@ class ClaudeSession(Emitter):
         return _models(self.info)
 
     def stop(self) -> None:
+        # A Claude that exited by itself was not stopped, so its converge still reads as died.
+        gone = self.exited.is_set()
         self._stopping = True
         if self._alive():
             with contextlib.suppress(AgentError):
                 self.interrupt()
         self._close()
+        for run in list(self._runs.values()):
+            if not gone and run.name == CONVERGE and run.ended is None:
+                self._close_converge(run)
         self._end_turn("interrupted")
         self._set_state("exited")
         self.exited.set()
@@ -1125,8 +1130,8 @@ class ClaudeSession(Emitter):
     def _close_converge(self, run: WorkflowRun) -> None:
         """Writes the stop of a converge the user stopped into its branch's run record.
 
-        Claude itself writes it only once its next turn gets to it. Without a stop the board
-        takes the run for a live one.
+        Claude itself writes it only in its next turn, which never comes once the session ends.
+        Without a stop the board takes the run for a live one, or for one that died.
         """
         root = run.args.get("cwd")
         if not isinstance(root, str) or not root:
