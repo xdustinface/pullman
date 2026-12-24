@@ -12,6 +12,9 @@ cat > "$CASES/bin/gh" <<'GH'
 case "$*" in
   "pr view 42 --repo acme/rocket --json "*) [ -z "${GH_REPO:-}" ] && cat "$CASES/pr" ;;
   "pr list --repo acme/rocket "*) printf '[%s]' "$(cat "$CASES/pr")" ;;
+  "api "*"repos/acme/rocket/pulls/42/commits?per_page=100")
+    echo first
+    case "$*" in *--paginate*) echo last ;; esac ;;
   "api graphql --input -")
     read -r request || :
     case "$request" in
@@ -75,6 +78,13 @@ assert hold() is None
 def review_card():
     return github.to_pull_request(provider.view("42"), settings.github)
 assert review_card().missing_approvers == ()
+assert provider.commits("42") == ["first", "last"], "only the first page of commits was read"
+try:
+    provider.commits("43")
+except RuntimeError:
+    pass
+else:
+    raise SystemExit("commits GitHub did not answer read as none")
 def blocked():
     return merge_check.blockers(settings.github, "42", sha)
 
