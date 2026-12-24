@@ -739,20 +739,27 @@ from pathlib import Path
 from pullman import repo_setup
 
 asked = []
+parent = Path.home().resolve() / "asks"
 
 
 def run(argv, env=None, **_):
+    if argv[-1] == "core.sshCommand":
+        assert argv[:3] == ["git", "-C", str(parent)], f"read the config of another folder: {argv}"
+        return f"{configured}\n"
     asked.append(env)
     raise RuntimeError("stop here")
 
 
 repo_setup.run = run
-for ssh, wanted in (
-    ("", "ssh -oBatchMode=yes"),
-    ("/usr/bin/ssh -i ~/.ssh/work", "/usr/bin/ssh -i ~/.ssh/work -oBatchMode=yes"),
-    ("plink -batch", None),
+for command, configured, program, wanted in (
+    ("", "", "", "ssh -oBatchMode=yes"),
+    ("/usr/bin/ssh -i ~/.ssh/work", "ssh -i ~/.ssh/home", "", "/usr/bin/ssh -i ~/.ssh/work -oBatchMode=yes"),
+    ("plink -batch", "", "", None),
+    ("", "ssh -i ~/.ssh/home", "/opt/plink", "ssh -i ~/.ssh/home -oBatchMode=yes"),
+    ("", "plink -batch", "", None),
+    ("", "", "/opt/plink", None),
 ):
-    os.environ["GIT_SSH_COMMAND"] = ssh
+    os.environ["GIT_SSH_COMMAND"], os.environ["GIT_SSH"] = command, program
     try:
         repo_setup._clone("acme/mobile", Path.home() / "asks/mobile")
     except RuntimeError:
