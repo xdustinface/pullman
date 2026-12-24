@@ -246,8 +246,8 @@ function landChip(id, path) {
   Object.assign(c, { state: "landed", path, file: null });
   c.field.drawChip(id);
   // The text has the file's path now, so whatever keeps or reads the text looks again.
-  // `landed` tells this from typing, and is what the text has for the file.
-  if (c.field.chip(id)) c.field.dispatchEvent(Object.assign(new Event("input", { bubbles: true }), { landed: shellQuote(path) }));
+  // `landed` tells this from typing.
+  if (c.field.chip(id)) c.field.dispatchEvent(Object.assign(new Event("input", { bubbles: true }), { landed: true }));
   c.field.filesMoved();
 }
 
@@ -704,17 +704,11 @@ const awaitsFiles = (field, go) => !!field && !!field.holdFor && field.holdFor(n
    out, and writing the field takes the file out. */
 const unfinishedFiles = field => ["sending", "failed"].some(state => !!field?.files?.(state).length);
 
-/* The chip ids of those files. */
-const unfinishedChips = field => field.chips().map(node => node.dataset.chip)
-  .filter(id => ["sending", "failed"].includes(CHIPS.get(id)?.state));
-
-/* Writes `text` in `field`, followed by the files `ids` names, which can come from another field.
-   Any other file that is not in the text yet is dropped. */
-function writeFieldText(field, text, ids = unfinishedChips(field)) {
+/* Writes `text` in `field`, followed by those files. */
+function writeFieldText(field, text) {
   // The spaces keep the text before and after a file apart from its path.
-  const marks = ids.map(id => `${chipMark(id)} `).join("");
-  // Before the write, which stops the uploads of `field` that it does not find in the text.
-  for (const id of ids) CHIPS.get(id).field = field;
+  const marks = field.chips().map(node => node.dataset.chip)
+    .filter(id => ["sending", "failed"].includes(CHIPS.get(id)?.state)).map(id => `${chipMark(id)} `).join("");
   field.value = marks && /\S$/.test(text) ? `${text} ${marks}` : text + marks;
 }
 

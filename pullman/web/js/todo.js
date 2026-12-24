@@ -482,7 +482,7 @@ async function openBoardSession(route, what, fresh, hash = "") {
   }
 }
 
-function openWorkSession(session, questions, chips) {
+function openWorkSession(session, questions) {
   el("compose").hidden = true;
   composeReset();
   enterView(`work=${session}`);
@@ -493,7 +493,7 @@ function openWorkSession(session, questions, chips) {
   el("prview").hidden = false;
   if (isAskSession(session)) {
     closeTerminal();
-    mountAskTab(session, questions, chips);
+    mountAskTab(session, questions);
     return;
   }
   renderPRView();
@@ -679,7 +679,6 @@ async function refreshCompose() {
 // Only a change made by another tab is heard here.
 window.addEventListener("storage", ev => {
   if (ev.key === COMPOSE_DRAFT_KEY) refreshCompose();
-  if (ev.key === ASK_DRAFT_KEY) refreshAskBoxes();
 });
 
 /* --- the command a prompt is typed after ------------------------------------ */

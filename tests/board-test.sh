@@ -7409,11 +7409,11 @@ const field = (value, { shown = true, drafts = false, chip = null } = {}) => ({ 
   lost.agent = isWriting();
   boxes = [];
   console.log("hidden failed file", JSON.stringify(lost), isWriting());
-  localStorage.setItem(ASK_DRAFT_KEY, JSON.stringify({ [repoKey("chat")]: { text: "typed elsewhere" } }));
-  keepAskDraft("chat", { text: "/tmp/a.png", model: "" }, "");
-  const landedChat = isWriting();
-  dropSentAskDraft("chat", "/tmp/a.png");
-  console.log("landed in Chat", landedChat, isWriting());
+  ASK_DRAFTS.set("chat", { text: "an unsent question", model: "" });
+  const unsentChat = isWriting();
+  ASK_DRAFTS.set("chat", { text: "", model: "opus" });
+  console.log("unsent in Chat", unsentChat, isWriting());
+  ASK_DRAFTS.delete("chat");
   AGENT_VIEW.session = "rocket-pr-412";
   const keepComposer = text => agentSaveDraft(AGENT_VIEW.session, text);
   const keepReview = text => localStorage.setItem(REVIEW_DRAFT_KEY, JSON.stringify(text ? { [repoKey("new:412")]: text } : {}));
@@ -7480,7 +7480,7 @@ expect_bar "hidden start card 0" "nor one with a first message on a start card b
 expect_bar "hidden pv-backlog 0 false true" "nor one with a backlog prompt behind another tab or in a closed drawer, unless it is unchanged"
 expect_bar "hidden agv-upnext 0 false false" "nor one with an edited Up next prompt behind another tab, unless nothing is up next"
 expect_bar 'hidden failed file {"tab":true,"todo-prompt":true,"agv-in":true,"cv-msg":true,"chat":true,"quick chat":true,"coordinator":true,"answered":false,"agent answered":false,"agent":true} false' "nor one with a file that did not arrive in a box out of sight or in the agent composer, unless its question is answered"
-expect_bar "landed in Chat true false" "nor one with a file that landed in Chat beside another tab's draft, until it is sent"
+expect_bar "unsent in Chat true false" "nor one with an unsent Chat question, while a model picked for an empty box does not hold it"
 expect_bar "draft in composer false true true false" "nor one with a message to an agent whose stored draft another tab replaced or removed"
 expect_bar "draft in review false true true false" "nor one with such a review comment"
 expect_bar "closed review box false true false" "also once its view is closed, but not with one that is stored or was not typed in this page"

@@ -869,12 +869,6 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   chatDefault("haiku");
   check("with text typed too, which stays", picked.value === "haiku" && ASK_TAB.field.value === "Half a question",
     [picked.value, ASK_TAB.field.value]);
-  ASK_DRAFTS.clear();
-  ASK_SYNCED.clear();
-  ASK_TAB.show(askNew(), [question]);
-  chatDefault("opus");
-  check("and after a reload brought that text back", picked.value === "opus" && ASK_TAB.field.value === "Half a question",
-    [picked.value, ASK_TAB.field.value]);
   STATE.settings.personal = { all: { "job_chat-question": "sonnet" }, repo: {} };
   renderModels();
   check("a poll brings a default changed in another window", picked.value === "sonnet", picked.value);
@@ -890,278 +884,24 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
     check(`a picked ${model || "Claude default"} stays when the Chat default changes`, picked.value === model, picked.value);
     chatDefault("sonnet");
   }
-  keepAskDraft(askNew());
+  ASK_DRAFTS.delete(askNew());
   ASK_TAB.show(ask, [question]);
   chatDefault("opus");
   check("an existing conversation keeps its model", picked.value === "sonnet", picked.value);
   setBoardSetting = recordSetting;
 
-  // What a new page has: the storage alone.
-  const storedDrafts = () => Object.entries(JSON.parse(localStorage.getItem("board.askdrafts")));
-  ASK_DRAFTS.clear();
-  ASK_SYNCED.clear();
-  ASK_TAB.show(askNew(), [question]);
-  ASK_TAB.show(ask, [question]);
-  check("a reload brings the reply back", ASK_TAB.field.value === "Draft reply", ASK_TAB.field.value);
-  ASK_TAB.sendButton.disabled = false;
-  answer = { ok: true, status: 200, body: { ...listed, session: ask } };
-  await ASK_TAB.send();
-  check("a sent reply leaves no draft in this browser", posts.some(([, sent]) => sent.text === "Draft reply") && !askDraft(ask)
-    && !storedDrafts().length, storedDrafts());
-  ASK_TAB.field.value = "Sent here";
-  ASK_TAB.field.oninput();
-  const storeElsewhere = (text, model = "") => localStorage.setItem("board.askdrafts",
-    JSON.stringify(text ? { [repoKey(ask)]: { text, model } } : {}));
-  const pickedModel = pane => /value="([^"]*)" selected/.exec(pane.select.innerHTML)?.[1];
-  const storedText = () => storedDrafts().map(([, draft]) => draft.text).join();
-  const hear = () => windowListeners.storage.forEach(fn => fn({ type: "storage", key: "board.askdrafts" }));
-  storeElsewhere("Unsent elsewhere");
-  ASK_TAB.sendButton.disabled = false;
-  await ASK_TAB.send();
-  check("a sent reply leaves the draft another tab stored and shows it", ASK_TAB.field.value === "Unsent elsewhere"
-    && askDraft(ask).text === "Unsent elsewhere" && storedText() === "Unsent elsewhere", [ASK_TAB.field.value, storedDrafts()]);
-  storeElsewhere("");
-  hear();
-  storeElsewhere("Unsent elsewhere");
-  ASK_TAB.select.onchange();
-  check("a model picked for an empty box leaves that draft too", storedText() === "Unsent elsewhere", storedDrafts());
-  ASK_TAB.show(ask, [question]);
-  check("and the next look at the question shows it", ASK_TAB.field.value === "Unsent elsewhere", ASK_TAB.field.value);
-  storeElsewhere("Newer elsewhere");
-  await openQuickAsk();
-  closeQuickAsk();
-  check("closing the popup shows the newest draft in the box under it", ASK_TAB.field.value === "Newer elsewhere", ASK_TAB.field.value);
-  storeElsewhere("Newest elsewhere");
-  ASK_TAB.show(ask, [question]);
-  check("a newer draft from another tab is shown", ASK_TAB.field.value === "Newest elsewhere", ASK_TAB.field.value);
-  storeElsewhere("");
-  ASK_TAB.show(ask, [question]);
-  check("a reply another tab sent does not come back", !ASK_TAB.field.value, ASK_TAB.field.value);
-  storeElsewhere("Open elsewhere");
-  hear();
-  check("an open box shows the draft another tab stores", ASK_TAB.field.value === "Open elsewhere", ASK_TAB.field.value);
-  storeElsewhere("Open elsewhere", "opus");
-  hear();
-  check("and the model picked for it there", pickedModel(ASK_TAB) === "opus" && ASK_TAB.field.value === "Open elsewhere", pickedModel(ASK_TAB));
-  storeElsewhere("Later elsewhere");
-  ASK_TAB.sending = true;
-  hear();
-  ASK_TAB.sending = false;
-  ASK_TAB.field.held = {};
-  hear();
-  delete ASK_TAB.field.held;
-  check("but not while it sends or waits for a file to be sent", ASK_TAB.field.value === "Open elsewhere", ASK_TAB.field.value);
-  const type = (pane, text) => { pane.field.value = text; pane.field.oninput(); };
-  const holding = wanted => state => (state === wanted ? [{}] : []);
-  for (const state of ["sending", "failed"]) {
-    ASK_TAB.field.files = holding(state);
-    storeElsewhere(`Beside a ${state} file`);
-    hear();
-    const heard = ASK_TAB.field.value;
-    type(ASK_TAB, `${heard}, typed on`);
-    check(`a box with a ${state} file shows it too, and the next key adds to it`, storedText() === `Beside a ${state} file, typed on`,
-      [heard, storedDrafts()]);
-  }
-  delete ASK_TAB.field.files;
-  ASK_TAB.field.value = "Newer here";
-  hear();
-  check("nor over text not stored yet", ASK_TAB.field.value === "Newer here", ASK_TAB.field.value);
-  ASK_TAB.show(ask, [question]);
-  ASK_TAB.field.files = holding("failed");
-  await openQuickAsk();
-  QUICK_ASK.show(ask, [question]);
-  QUICK_ASK.field.value = "Typed in the popup";
-  QUICK_ASK.field.oninput();
-  closeQuickAsk();
-  delete ASK_TAB.field.files;
-  check("closing the popup shows its text in a box with a file that did not arrive", ASK_TAB.field.value === "Typed in the popup", ASK_TAB.field.value);
-  ASK_TAB.show(ask, [question]);
-  await openQuickAsk();
-  QUICK_ASK.show(ask, [question]);
-  storeElsewhere("In both boxes");
-  hear();
-  const popup = QUICK_ASK.field.value;
-  QUICK_ASK.select.value = "retired";
-  QUICK_ASK.select.onchange();
-  closeQuickAsk();
-  check("the popup shows it too, and the box under it once the popup closes", popup === "In both boxes"
-    && ASK_TAB.field.value === "In both boxes", [popup, ASK_TAB.field.value]);
-  check("a model picked in the popup reaches the box under it, even one no longer listed", pickedModel(ASK_TAB) === "retired", pickedModel(ASK_TAB));
-  await openQuickAsk();
-  QUICK_ASK.show(ask, [question]);
-  localStorage.setItem("board.askdrafts", JSON.stringify({ [repoKey(ask)]: { text: "No model picked" } }));
-  hear();
-  closeQuickAsk();
-  check("a draft without a pick puts the conversation's own model back", pickedModel(ASK_TAB) === "sonnet"
-    && ASK_TAB.field.value === "No model picked", [pickedModel(ASK_TAB), ASK_TAB.field.value]);
-  storeElsewhere("");
-  hear();
-  check("an open box empties when another tab sends its reply", !ASK_TAB.field.value, ASK_TAB.field.value);
-  const sendFromPopup = (text, reply, model = "sonnet") => {
-    QUICK_ASK.show(ask, [question]);
-    QUICK_ASK.field.value = text;
-    QUICK_ASK.select.value = model;
-    QUICK_ASK.select.onchange();
-    QUICK_ASK.sendButton.disabled = false;
-    answer = reply;
-    return QUICK_ASK.send();
-  };
   const taken = { ok: true, status: 200, body: { ...listed, session: ask } };
-  for (const [what, reply, left] of [
-    ["taken after the popup closed leaves the box under it empty", taken, ""],
-    ["refused after the popup closed stays in the box under it", { ok: false, status: 409, body: { error: "Refused" } }, "From the popup"],
-  ]) {
-    ASK_TAB.show(ask, [question]);
-    await openQuickAsk();
-    const replying = sendFromPopup("From the popup", reply);
-    closeQuickAsk();
-    const under = ASK_TAB.field.value;
-    await replying;
-    check(`a reply ${what}`, under === "From the popup" && ASK_TAB.field.value === left, [under, ASK_TAB.field.value]);
-  }
-  keepAskDraft(ask);
   ASK_TAB.show(ask, [question]);
   await openQuickAsk();
-  await sendFromPopup("On another model", { ...taken, body: { ...taken.body, questions: [{ ...question, model: "opus" }] } }, "opus");
+  QUICK_ASK.show(ask, [question]);
+  answer = taken;
+  QUICK_ASK.sendButton.disabled = false;
+  const popupReply = QUICK_ASK.send();
   closeQuickAsk();
-  check("a model sent from the popup reaches the box under it", posts.some(([, sent]) => sent.text === "On another model" && sent.model === "opus")
-    && pickedModel(ASK_TAB) === "opus" && !ASK_TAB.field.value, [pickedModel(ASK_TAB), ASK_TAB.field.value]);
-  // Another tab's reply shows only in the next list of questions.
-  const listWith = async model => {
-    answer = { ...taken, body: { ...listed, questions: [{ ...question, model }] } };
-    await ASK_TAB.refresh();
-    return ASK_TAB.select.value;
-  };
-  check("a model another tab replied with is selected here too", await listWith("haiku") === "haiku", ASK_TAB.select.value);
-  ASK_TAB.select.value = "opus";
-  ASK_TAB.select.onchange();
-  check("unless one was picked here", await listWith("sonnet") === "opus", ASK_TAB.select.value);
-  // A reply that came and went while the stream was cut leaves the conversation idle on both sides.
-  const cuts = {
-    "the page was out of sight": () => { pauseSessionStream(); resumeSessionStream(); },
-    "the connection dropped": () => { const cut = streams.at(-1); cut.onerror(); cut.listeners.ready(); },
-  };
-  for (const [when, cut] of Object.entries(cuts)) {
-    for (const query of ["", "another"]) {
-      ASK_DRAFTS.clear();
-      ASK_SYNCED.clear();
-      ASK_TAB.show(ask, [question]);
-      await later(5);
-      ASK_TAB.search.value = query;
-      const reply = { ...taken, body: { ...listed, questions: [{ ...question, model: "haiku" }] } };
-      const found = [{ ...question, session: `${ask.slice(0, -1)}c`, title: "Another question" }];
-      const plainFetch = fetch;
-      fetch = (url, opts) => {
-        answer = JSON.parse(opts?.body || "{}").query ? { ...taken, body: { ...listed, questions: found } } : reply;
-        return plainFetch(url, opts);
-      };
-      cut();
-      await later(5);
-      fetch = plainFetch;
-      check(`a model another tab replied with while ${when} is selected${query ? " beside a search, which stays" : ""}`,
-        ASK_TAB.select.value === "haiku" && ASK_TAB.visibleQuestions[0].title === (query ? "Another question" : "My question"),
-        [ASK_TAB.select.value, ASK_TAB.visibleQuestions]);
-    }
-  }
-  answer = taken;
-  ASK_TAB.show(ask, [question]);
-  ASK_TAB.select.value = "opus";
-  ASK_TAB.select.onchange();
-  cuts["the page was out of sight"]();
-  await later(5);
-  check("a model picked here stays through a cut stream", ASK_TAB.select.value === "opus", ASK_TAB.select.value);
-  ASK_DRAFTS.clear();
-  ASK_SYNCED.clear();
-  answer = { ...taken, body: { ...listed, questions: [{ ...question, model: "haiku" }] } };
-  const early = ASK_TAB.refresh();
-  ASK_TAB.questions = [{ ...question, model: "sonnet" }];
-  ASK_TAB.pickModel("sonnet");
-  await early;
-  check("and a list asked for before a reply was sent here does not bring the old model back", ASK_TAB.select.value === "sonnet", ASK_TAB.select.value);
-  answer = taken;
-  storeElsewhere("Emptied here");
-  ASK_TAB.show(ask, [question]);
-  ASK_TAB.field.value = "";
-  ASK_TAB.field.oninput();
-  check("emptying the box removes the draft it showed", !storedDrafts().length, storedDrafts());
-  const land = (pane, path) => { pane.field.value += ` ${path}`; pane.field.oninput({ landed: path }); };
-  ASK_TAB.field.value = "Typed here";
-  ASK_TAB.field.oninput();
-  land(ASK_TAB, "/tmp/a.png");
-  check("a file landing in the stored draft joins it", storedText() === "Typed here /tmp/a.png" && !ASK_DRAFTS.has(repoKey(ask)), storedDrafts());
-  storeElsewhere("Typed elsewhere");
-  land(ASK_TAB, "/tmp/b.png");
-  hear();
-  ASK_TAB.show(askNew(), [question]);
-  ASK_TAB.show(ask, [question]);
-  check("one landing beside another tab's draft joins that draft", storedText() === "Typed elsewhere /tmp/b.png"
-    && ASK_TAB.field.value === "Typed elsewhere /tmp/b.png", [storedDrafts(), ASK_TAB.field.value]);
-  ASK_TAB.sendButton.disabled = false;
-  await ASK_TAB.send();
-  check("and is sent with it", posts.some(([, sent]) => sent.text === "Typed elsewhere /tmp/b.png") && !ASK_TAB.field.value
-    && !ASK_DRAFTS.has(repoKey(ask)) && !storedDrafts().length, [posts.at(-1), storedDrafts()]);
-  type(ASK_TAB, "Refused here");
-  storeElsewhere("Kept elsewhere");
-  answer = { ok: false, status: 409, body: { error: "Refused" } };
-  ASK_TAB.sendButton.disabled = false;
-  const refusing = ASK_TAB.send();
-  land(ASK_TAB, "/tmp/d.png");
-  await refusing;
-  check("one landing in a text that is refused stays with it, and leaves the draft another tab stored", storedText() === "Kept elsewhere"
-    && ASK_TAB.field.value === "Refused here /tmp/d.png" && askDraft(ask).text === ASK_TAB.field.value, [storedDrafts(), ASK_TAB.field.value]);
-  const refused = answer;
-  for (const [what, reply, left] of [["accepted", taken, "/tmp/e.png /tmp/f.png"], ["refused", refused, "Sent with a file /tmp/e.png /tmp/f.png"]]) {
-    for (const leaving of ["closing the popup", "showing another question", "leaving Chat"]) {
-      keepAskDraft(ask);
-      ASK_TAB.show(ask, [question]);
-      if (leaving !== "leaving Chat") await openQuickAsk();
-      const pane = QUICK_ASK || ASK_TAB;
-      pane.show(ask, [question]);
-      type(pane, "Sent with a file");
-      pane.sendButton.disabled = false;
-      answer = reply;
-      const replying = pane.send();
-      land(pane, "/tmp/e.png");
-      if (leaving === "closing the popup") closeQuickAsk();
-      else if (leaving === "showing another question") pane.show(askNew(), [question]);
-      else { closeAskTab(); mountAskTab(ask, [question]); }
-      const kept = storedText();
-      if (QUICK_ASK) QUICK_ASK.show(ask, [question]);
-      land(QUICK_ASK || ASK_TAB, "/tmp/f.png");
-      await replying;
-      closeQuickAsk();
-      check(`files landing around ${leaving} before a message is ${what} leave ${what === "accepted" ? "only the files" : "all of it"}`,
-        kept === "Sent with a file /tmp/e.png" && storedText() === left && !ASK_DRAFTS.has(repoKey(ask)) && ASK_TAB.field.value === left,
-        [kept, storedDrafts(), ASK_TAB.field.value]);
-    }
-  }
-  keepAskDraft(ask);
-  ASK_TAB.show(ask, [question]);
-  type(ASK_TAB, "Sent beside another");
-  answer = taken;
-  ASK_TAB.sendButton.disabled = false;
-  const beside = ASK_TAB.send();
-  land(ASK_TAB, "/tmp/g.png");
-  ASK_TAB.show(askNew(), [question]);
-  storeElsewhere("Written elsewhere");
-  await beside;
-  check("a draft with other text stays when the message is accepted", storedText() === "Written elsewhere", storedDrafts());
-  for (const when of ["under the popup", "after the popup closed"]) {
-    keepAskDraft(ask);
-    storeElsewhere("With a file");
-    ASK_TAB.show(ask, [question]);
-    await openQuickAsk();
-    QUICK_ASK.show(ask, [question]);
-    QUICK_ASK.field.value = "Typed in the popup";
-    QUICK_ASK.field.oninput();
-    if (when !== "under the popup") closeQuickAsk();
-    land(ASK_TAB, "/tmp/c.png");
-    const during = storedText();
-    closeQuickAsk();
-    check(`a file landing ${when} joins what was typed there`, during.startsWith("Typed in the popup")
-      && storedText() === "Typed in the popup /tmp/c.png" && ASK_TAB.field.value === storedText(), [during, storedDrafts(), ASK_TAB.field.value]);
-  }
-  keepAskDraft(ask);
+  const during = [ASK_TAB.field.value, PROMPTS_HELD].join();
+  await popupReply;
+  check("a popup reply still on its way holds the reload, and leaves the box under it once it is taken",
+    during === "Draft reply,1" && !ASK_TAB.field.value && !PROMPTS_HELD && !ASK_DRAFTS.has(ask), [during, ASK_TAB.field.value]);
   ASK_TAB.show(askNew(), [question]);
   ASK_TAB.field.value = "A new question";
   const asking = ASK_TAB.send();
