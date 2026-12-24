@@ -503,9 +503,11 @@ def _clone(repo: str, path: Path) -> None:
     path = path.resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     # Nobody can answer a question in the background, so git must fail instead of asking.
-    env = {"GIT_TERMINAL_PROMPT": "0"}
-    if not os.environ.get("GIT_SSH_COMMAND"):
-        env["GIT_SSH_COMMAND"] = "ssh -oBatchMode=yes"
+    env = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"}
+    ssh = os.environ.get("GIT_SSH_COMMAND", "").strip() or "ssh"
+    # Only OpenSSH knows the option.
+    if Path(ssh.split()[0]).name == "ssh":
+        env["GIT_SSH_COMMAND"] = f"{ssh} -oBatchMode=yes"
     with tempfile.TemporaryDirectory(
         dir=path.parent, prefix=f".{path.name}.", ignore_cleanup_errors=True
     ) as tmp:
