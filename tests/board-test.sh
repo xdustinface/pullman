@@ -6631,6 +6631,13 @@ toast = (text, undo, bad, label) => said.push(`${text} [${label}]`);
   }
   await poll();
   console.log("said", said.join(" | "));
+  // Dropped after its second reading, then added again.
+  for (const waits of [true, true, false, true]) {
+    FIXTURE_STATE.adding = waits ? [{ repo: "acme/armed", path: "~/GIT/armed", step: "asking", new: false, error: "", name: "" }] : [];
+    await poll();
+    await new Promise(r => setTimeout(r, 0));
+  }
+  console.log("asked", said.filter(text => text.startsWith("acme/armed")).length);
 })();
 '
 OUT=$(printf '%s' "$ADDING_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
@@ -6639,6 +6646,7 @@ expect_bar "asking waits for you" "one with commands of its own waits for the us
 expect_bar "starting starting…" "and so does the start of its board"
 expect_bar "ready -" "and the tab is gone once it is there"
 expect_bar "said acme/probe brings its own settings. Look at them before its board starts [Look] | acme/probe could not be added: no such repo [Try again] | acme/probe is ready [Open]" "a toast says once that it waits, and how each ended"
+expect_bar "asked 2" "and says so again for one that was not added and is tried again"
 
 section "the dialog that adds a repo"
 OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'

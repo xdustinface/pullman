@@ -56,10 +56,12 @@ function addingTabs() {
 
 /* Says once that a repo is there, why it is not, or that it waits for an answer. */
 function noteAdding() {
-  for (const one of repoAdds()) {
+  const adds = repoAdds(), asks = (one, key) => one.step === "asking" && one.repo.toLowerCase() === key;
+  // A repo the user did not want is no longer listed, and asks again when it is added again.
+  for (const key of ADDING_ASKED) if (!adds.some(one => asks(one, key))) ADDING_ASKED.delete(key);
+  for (const one of adds) {
     const key = one.repo.toLowerCase();
-    if (one.step !== "asking") ADDING_ASKED.delete(key);
-    else if (!ADDING_ASKED.has(key)) {
+    if (asks(one, key) && !ADDING_ASKED.has(key)) {
       ADDING_ASKED.add(key);
       toast(`${one.repo} brings its own settings. Look at them before its board starts`, () => askAdding(one.repo), false, "Look");
     }
