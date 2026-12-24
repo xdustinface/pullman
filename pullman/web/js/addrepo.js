@@ -59,7 +59,7 @@ function noteAdding() {
     if (ADD_STEPS.get(key) === step) continue;
     ADD_STEPS.set(key, step);
     if (one.step === "asking") toast(`${one.repo} brings its own settings. Look at them before its board starts`, () => askAdding(one.repo), false, "Look");
-    else if (known && one.step === "failed") toast(`${one.repo} could not be added: ${one.error}`, () => openAddRepo(one.repo), true, "Try again");
+    else if (known && one.step === "failed") toast(`${one.repo} could not be added: ${one.error}`, () => openAddRepo(one), true, "Try again");
     else if (known && one.step === "ready") readBoards().then(() => toast(`${one.repo} is ready`, () => openRepo(one.name), false, "Open"));
   }
 }
@@ -93,15 +93,20 @@ async function askRepos(payload, board = "") {
   return body;
 }
 
-function openAddRepo(repo = "") {
+/* Opens the dialog, with the repo, folder and tab choice of `again`, a failed try, when given. */
+function openAddRepo(again = null) {
   ADD_PICK = null;
   ADD_ERROR = "";
-  el("addrepo-find").value = repo;
-  el("addrepo-bar").checked = true;
+  el("addrepo-find").value = again ? again.repo : "";
+  el("addrepo-bar").checked = !again || again.on_bar !== false;
   el("addrepo").hidden = false;
-  drawAddRepo();
+  if (again) {
+    const pick = { repo: again.repo, path: again.path, new: again.new };
+    takePick(pick);
+    placePick(pick);
+  } else drawAddRepo();
   el("addrepo-find").focus();
-  readOffer().then(() => { if (repo && !ADD_PICK) pickRepo(repo); });
+  readOffer();
 }
 
 function closeAddRepo() {

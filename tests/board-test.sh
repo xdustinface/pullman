@@ -6623,6 +6623,7 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
   const places = {
     "acme/probe ~/GIT/probe": { ok: true, path: "~/GIT/probe/probe", new: true },
     "acme/handbook ~/handbook": { ok: true, path: "~/handbook", new: true },
+    "acme/probe ~/code/probe": { ok: true, path: "~/code/probe", new: false },
     "acme/probe ~/GIT": { ok: true, path: "~/GIT/probe", new: true },
     "acme/probe ~/GIT/handbook": { ok: false, error: "~/GIT/handbook is a checkout of something else" },
     " ~/GIT/handbook/docs": { ok: true, repo: "acme/handbook", path: "~/GIT/handbook", new: false },
@@ -6682,6 +6683,17 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
   await due[OFFER_POLL_MS]();
   console.log("looked", where(), off());
 
+  // A try that failed after its checkout was made.
+  let retry;
+  toast = (_text, act) => { retry = act; };
+  for (const step of ["cloning", "failed"]) {
+    STATE = { adding: [{ repo: "acme/probe", path: "~/code/probe", step, new: true, on_bar: false, error: "offline", at: 1 }] };
+    noteAdding();
+  }
+  retry();
+  await tick();
+  console.log("retry", el("addrepo-find").value, where(), el("addrepo-bar").checked);
+
   // The board of shop checked this one out, and it waits for its answer.
   REPO_READS.set("shop", { ...shop, tags: {} });
   const tab = addingTabs().match(/data-add-answer="(.*?)"/)[1], answers = [];
@@ -6722,6 +6734,7 @@ expect_bar 'added /b/rocket/api/repos {"op":"add","repo":"acme/handbook","path":
 expect_bar "guess ~/handbook | Gets checked out to |  true" "a repo picked before the board looked through this computer cannot be added yet"
 expect_bar "own folder false" "unless its folder was typed"
 expect_bar "looked ~/GIT/handbook | Already here, and stays as it is |  false" "and is picked again once its checkout was found"
+expect_bar "retry acme/probe ~/code/probe | Already here, and stays as it is |  false" "Try again keeps the folder and the tab choice of the try that failed"
 expect_bar "question acme/armed brings its own settings in ~/GIT/armed/.pullman.toml. Once its board starts, they can run commands as you or change how its sessions start, some of them without a click.  gate.run make &lt;b&gt; " "a repo that waits shows the settings it brings"
 expect_bar 'answers none | /b/shop/api/repos {"op":"start","repo":"acme/armed","settings":[{"name":"gate.run","note":"make <b>"}]} | /b/shop/api/repos {"op":"drop","repo":"acme/armed"}' "the answer goes to the board that checked it out, a start with the settings shown, and Later sends none"
 expect_bar "problem GitHub's repos could not be listed: offline false" "a failed list says why"
