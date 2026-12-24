@@ -968,7 +968,7 @@ const COMPOSE_CMD_ACTS = {
   },
   cmdset(name) {
     // A command picked while typing replaces what was typed to find it.
-    if (!TODO_SKILLS_ALL) el("todo-prompt").value = "";
+    if (!TODO_SKILLS_ALL) writeFieldText(el("todo-prompt"), "");
     TODO_CMD = `/${name}`;
     TODO_SKILLS_ALL = false;
     renderCompose();

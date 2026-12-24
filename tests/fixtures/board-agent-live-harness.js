@@ -902,6 +902,16 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   await popupReply;
   check("a popup reply still on its way holds the reload, and leaves the box under it once it is taken",
     during === "Draft reply,1" && !ASK_TAB.field.value && !PROMPTS_HELD && !ASK_DRAFTS.has(ask), [during, ASK_TAB.field.value]);
+  ASK_TAB.field.value = "Beside a lost file";
+  ASK_TAB.field.files = state => (state === "failed" ? [{}] : []);
+  await openQuickAsk();
+  QUICK_ASK.show(ask, [question]);
+  QUICK_ASK.field.value = "Typed in the popup";
+  QUICK_ASK.field.oninput();
+  closeQuickAsk();
+  delete ASK_TAB.field.files;
+  check("closing the popup leaves a box with a file that did not arrive", ASK_TAB.field.value === "Beside a lost file", ASK_TAB.field.value);
+  ASK_DRAFTS.delete(ask);
   ASK_TAB.show(askNew(), [question]);
   ASK_TAB.field.value = "A new question";
   const asking = ASK_TAB.send();

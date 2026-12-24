@@ -363,8 +363,7 @@ function startCard(host, rest) {
   };
   const setCmd = (name, text) => {
     cmd = name;
-    // Setting an equal text would drop a file still on its way.
-    if (box.value !== text) box.value = text;
+    if (box.value !== text) writeFieldText(box, text);
     draw();
     updateKept(message());
     box.focus();

@@ -6935,6 +6935,13 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   const storedAlone = composeDraft();
   await openCompose();
   const whileSending = JSON.stringify(sheet());
+  CHIPS.set("900", { state: "sending" });
+  box.chips = () => [{ dataset: { chip: "900" } }];
+  await todoAction("cmdset", "review");
+  console.log("command beside a file", box.value.includes("900"));
+  CHIPS.delete("900");
+  delete box.chips;
+  type(" ");
   await todoAction("close");
   yes = false;
   asked = 0;
@@ -7228,6 +7235,7 @@ expect_bar "removed elsewhere /tmp/c.png - null" "nor when a file lands in it af
 expect_bar "refused after leaving shut Open the prompt null" "a prompt refused after the reader opened something else is offered, not opened over it"
 expect_bar "unanswered after leaving shut Open the prompt null" "and so is one the board did not answer"
 expect_bar 'refused over a file true 1 " "' "a prompt given back asks before it replaces a sheet that holds only a file"
+expect_bar "command beside a file true" "picking a command keeps a file on its way in New task"
 expect_bar 'only a file null "shop /review opus c1  " / /tmp/d.png  / shop /review opus c1 /tmp/d.png  / shop /review opus c1 /tmp/d.png ' "a sheet that holds only a file keeps it and its picks when shut, and a file landing then outlives a reload with them"
 expect_bar "sent here unsent elsewhere / unsent elsewhere" "sending a prompt leaves the draft another tab stored meanwhile, and the next open shows it"
 expect_bar "open sheet open elsewhere / open elsewhere / later elsewhere" "an open sheet shows the draft another tab stores, but not while a file is on its way into it"

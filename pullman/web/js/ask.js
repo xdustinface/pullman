@@ -429,7 +429,7 @@ function closeQuickAsk() {
   QUICK_ASK = null;
   if (ASK_TAB) {
     const draft = ASK_DRAFTS.get(ASK_TAB.key);
-    if (!ASK_TAB.field.files?.("sending").length && ASK_TAB.field.value !== (draft?.text || "")) {
+    if (!unfinishedFiles(ASK_TAB.field) && ASK_TAB.field.value !== (draft?.text || "")) {
       ASK_TAB.field.value = draft?.text || "";
     }
     if (FIXTURE) ASK_TAB.update(agentFold(askFixtureEvents(ASK_TAB.key)));
