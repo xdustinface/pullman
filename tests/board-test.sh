@@ -6921,6 +6921,76 @@ PROBE
 [ "$OUT" = "ok" ] && pass "a finished run on its own dirty tree is current, stale once the tree changes, and moved once committed past" ||
     fail "dirty-tree staleness: $OUT"
 
+section "a clean worktree is read again once git, a run or a gate writes to it, and never locked"
+
+OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/clean-reads" 2>&1 <<'PROBE'
+import os, pathlib, subprocess, sys
+from pullman import config
+from pullman.providers import worktrees
+
+repo, tree = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[1] + "-linked")
+repo.mkdir(parents=True)
+git = lambda *a, at=tree: subprocess.run(["git", "-C", str(at), *a], check=True, capture_output=True)
+git("init", "-q", "-b", "main", at=repo)
+(repo / "a.txt").write_text("one\n")
+git("add", "-A", at=repo)
+git("commit", "-qm", "one", at=repo)
+git("worktree", "add", "-q", "-b", "feat/x", str(tree), at=repo)
+
+provider, path, last = worktrees.WorktreeProvider(repo, config.WorktreeConfig(), "main"), str(tree), None
+
+def expect(clean, why):
+    global last
+    last = provider.cleanliness([path], last)
+    if last[path]["clean"] is not clean:
+        raise SystemExit(f"{why}, but it read clean={last[path]['clean']}: {last[path]['error']}")
+
+# Git writes the refreshed time of a touched file back only under the index lock.
+index = repo / ".git/worktrees" / tree.name / "index"
+written = index.stat().st_mtime_ns
+os.utime(tree / "a.txt", (1, 1))
+expect(True, "a touched file is no change")
+if index.stat().st_mtime_ns != written:
+    raise SystemExit("reading a worktree wrote its index, so it held the lock a commit needs")
+
+(tree / "a.txt").write_text("two\n")
+expect(True, "an edit alone waits for the longer interval")
+last[path]["at"] -= worktrees.CLEAN_SECONDS
+expect(False, "an edit shows once the interval is over")
+(tree / "a.txt").write_text("one\n")
+expect(True, "a dirty worktree is read every time")
+(tree / "a.txt").write_text("two\n")
+git("add", "-A")
+expect(False, "a staged edit shows at once")
+git("commit", "-qm", "two")
+expect(True, "a commit shows at once")
+(repo / ".git/info/exclude").write_text(".pr-runs/\n.gate-runs/\n")
+(tree / ".pr-runs").mkdir()
+(tree / "a.txt").write_text("three\n")
+(tree / ".pr-runs/feat__x.json").write_text("{}")
+expect(False, "an edit shows at once when a run record is written after it")
+(tree / "a.txt").write_text("two\n")
+expect(True, "a dirty worktree is read every time")
+(tree / ".gate-runs").mkdir()
+(tree / "a.txt").write_text("three\n")
+(tree / ".gate-runs/x.json").write_text("{}")
+expect(False, "an edit shows at once when a gate record is written after it")
+(tree / "a.txt").write_text("two\n")
+expect(True, "a dirty worktree is read every time")
+git("reset", "-q", "--soft", "HEAD~1")
+expect(False, "a HEAD that moved without the index shows at once")
+
+for damage in (b"\xff\xfe\n", b"gitdir: /\xff\xfe\n", b"gitdir: /\0\n"):
+    (tree / ".git").write_bytes(damage)
+    both = provider.cleanliness([path, str(repo)])
+    if not both[path]["error"] or both[str(repo)]["clean"] is not True:
+        raise SystemExit(f"a .git file holding {damage} must fail its own worktree alone: {both}")
+print("ok")
+PROBE
+)
+[ "$OUT" = "ok" ] && pass "git's own writes, run records and gate records show at once, an edit alone within the longer interval, no read takes the index lock, and a damaged worktree fails alone" ||
+    fail "clean worktree reads: $OUT"
+
 section "every pull request lands in exactly one column"
 
 if ! command -v node >/dev/null 2>&1; then
@@ -8080,7 +8150,7 @@ fi
 section "the costly reads all happen off the request thread"
 # The worktree read is slow on a large repo, so it runs off the poll.
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1
-import pathlib, sys, threading, time
+import dataclasses, pathlib, sys, threading, time
 from pullman import config, state
 from pullman.snapshot import Board
 
@@ -8119,13 +8189,26 @@ if board._cleanliness([], blocking=False) != {}:
 if board.cache.peek("worktrees.clean") is not None:
     bad.append("an empty cleanliness scan was cached, and would outlive its cause")
 
+# The next scan gets the last answer, to skip what it can. A Refresh must skip nothing.
+known = []
+# No interval, so every scan reads again.
+board.cfg = dataclasses.replace(cfg, worktrees=dataclasses.replace(cfg.worktrees, dirty_ttl=0))
+board.worktrees.cleanliness = lambda paths, last: known.append(last) or dict.fromkeys(paths, {})
+trees = [{"path": "/w", "branch": "b"}]
+board._cleanliness(trees, blocking=True)
+board._cleanliness(trees, blocking=True)
+board.cache.expire("worktrees.clean")
+board._cleanliness(trees, blocking=True)
+if known != [None, {"/w": {}}, None]:
+    bad.append(f"the scans were told {known}, not the last answer alone and nothing after a Refresh")
+
 board.close()
 if bad:
     sys.exit("; ".join(bad))
 print("ok")
 PY
     ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
-    pass "the worktree fleet is read off the poll, and an empty scan is not banked"
+    pass "the worktree fleet is read off the poll, an empty scan is not banked, and a Refresh skips nothing"
 else
     fail "worktree panel: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
 fi
@@ -8147,7 +8230,7 @@ trees = [{"path": f"/w/{b}", "branch": f"feat/{b}", "head": "h", "detached": Fal
          for b in ("pr", "plan", "idle")]
 board.worktrees.read = lambda: {"worktrees": trees}
 asked = []
-def cleanliness(paths):
+def cleanliness(paths, last):
     asked.extend(paths)
     return {p: {"clean": False, "dirty": False, "untracked": True, "error": None} for p in paths}
 board.worktrees.cleanliness = cleanliness
