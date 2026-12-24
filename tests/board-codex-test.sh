@@ -799,7 +799,6 @@ assert (old / "local.env").read_text() == "mine"
 send()
 assert at() == pull["head_sha"]
 # Bringing an earlier conversation back must not move the files under a session mid-turn.
-pull["head_sha"] = commit(origin, "during a turn")
 def recorded(argv, **options):
     if "fetch" in argv:
         state.append(fetched)
@@ -808,14 +807,21 @@ def recorded(argv, **options):
     return git_run(argv, **options)
 @contextlib.contextmanager
 def beside_session(run):
-    # The session is in the last state of `state`, and `steps` gets its end.
+    # The session is in the last state of `state`, and `steps` gets its end. `behind` is one at
+    # rest that left a command running.
+    agent = SimpleNamespace(agent="claude", state=lambda: "idle" if state[-1] == "behind" else state[-1])
     with patch.object(board, "drivers", drivers), \
-            patch.object(drivers, "running", return_value=SimpleNamespace(state=lambda: state[-1])), \
+            patch.object(drivers, "running", return_value=agent), \
+            patch.object(drivers, "runs_background", lambda s: state[-1] == "behind"), \
+            patch.object(drivers, "outdated", return_value=False), \
             patch.object(drivers, "end", lambda s, hand_over: steps.append((s, hand_over))), \
             patch.object(server.merged_worktrees, "run", run):
         yield
-# The second one gets a message during the fetch.
-for before, fetched, moved in (("working", "working", False), ("idle", "working", False), ("idle", "idle", True)):
+# Some get a message or start a command during the fetch.
+for before, fetched, moved in (("working", "working", False), ("behind", "behind", False), ("idle", "working", False),
+                               ("idle", "behind", False), ("idle", "idle", True)):
+    # Only a commit the repo does not have yet is fetched.
+    pull["head_sha"] = commit(origin, f"{before} then {fetched}")
     state, steps = [before], []
     with beside_session(recorded):
         assert started_in(cid=first) == old
