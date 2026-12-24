@@ -106,6 +106,9 @@ print("blocked", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, verdi
 print("blocked-ci", line(pr_run={"stop": "gate-blocked", "verdict": "READY", "gate_kind": "ci"}, verdict="unverified"))
 print("regated", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green"))
 print("ready", line(pr_run={"verdict": "READY"}, bucket="green"))
+for stop in ("ready", "gate-blocked"):
+    past, dirty = (line(pr_run={"stop": stop, "verdict": "READY", "stale": True, "moved": moved}, bucket="green") for moved in (True, False))
+    print("past", stop, past, "|", dirty)
 def held(why, **kw):
     return line(pr_run={"verdict": "READY"}, bucket="green", hold=why, **kw)
 held_line = held("too far behind the trunk")
@@ -165,6 +168,9 @@ expect "blocked-ci #1 @abcdef123 converge READY but its CI could not run: re-run
 expect "regated #1 @abcdef123 merge-ready" "and once the re-gate is green it reads merge-ready over the stale stop"
 expect "held-line #1 @abcdef123 converge READY but held False False True" "a missing approval cannot trigger a merge heartbeat"
 expect "ready #1 @abcdef123 merge-ready" "READY on a green, pushed head is merge-ready"
+for stop in ready gate-blocked; do
+	expect "past $stop #1 @abcdef123 not converged yet | #1 @abcdef123 merge-ready" "a commit past a $stop run needs a new converge, uncommitted edits do not"
+done
 expect "unpushed #1 @abcdef123 converge READY with unpushed commits: have its session push them" "but never with commits only on the disk"
 expect "fresh #1 @abcdef123 not converged yet" "a pull request with no run asks for one"
 expect "behind True" "falling further behind dev changes nothing, so a merge to dev wakes nobody"
@@ -207,7 +213,7 @@ pulls = [pull(1, pr_run={"verdict": "READY"}, hold="no checks ran"), pull(2, hol
          pull(5, worktree=None), pull(6, updated_ts=now - 8 * 86400), pull(7, draft=True), pull(8, state="MERGED"),
          pull(9, handed=False, pr_run={"verdict": "READY"}, hold="no checks ran"),
          pull(10, base="feat/parent", handed=True, pr_run={"verdict": "READY"}, hold="it is stacked on feat/parent"),
-         pull(11, fork=True)]
+         pull(11, fork=True), pull(12, pr_run={"stop": "ready", "verdict": "READY", "moved": True}, hold="no checks ran")]
 lines = coordinator.digest(pulls, "dev", now)
 print("alone", sorted(lines), coordinator.left_alone(pulls, "dev", now))
 print("held", coordinator.held_back(pulls, lines))
@@ -222,8 +228,8 @@ expect "conflict it conflicts with the trunk" "a conflict holds it"
 expect "unknown GitHub has not said whether it merges cleanly" "and so does GitHub not knowing yet"
 expect "review a review is still required None" "a required review holds it under a GitHub verdict, never under artifacts"
 expect "behind it is too far behind the trunk for its gate to count None" "and trunk distance only under artifacts"
-expect "alone ['1', '2', '3'] {'draft': 2, 'no worktree': 1, 'dormant': 1, 'taken back': 1, 'stacked': 1, 'fork': 1}" "open pull requests out of scope are counted by reason, a closed one never"
-expect "held [{'pr': 1, 'why': 'no checks ran'}]" "only an in-scope pull request found READY is named as unable to merge"
+expect "alone ['1', '12', '2', '3'] {'draft': 2, 'no worktree': 1, 'dormant': 1, 'taken back': 1, 'stacked': 1, 'fork': 1}" "open pull requests out of scope are counted by reason, a closed one never"
+expect "held [{'pr': 1, 'why': 'no checks ran'}]" "only an in-scope pull request found READY, with no commit since, is named as unable to merge"
 
 JS="$WORK/coord-line.js"
 cat >"$JS" <<'PAGEJS'

@@ -183,11 +183,16 @@ def left_alone(
     return counts
 
 
+def _reviewed(run: dict) -> bool:
+    """Whether a converge found the current commit READY. Any commit since is unreviewed."""
+    return str(run.get("verdict") or "").upper() == "READY" and not run.get("moved")
+
+
 def held_back(pulls: list[dict], lines: dict[str, str]) -> list[dict]:
     """The in-scope pull requests a converge found READY that still cannot merge, each with why."""
     out = []
     for pull in pulls:
-        reviewed = str((pull.get("pr_run") or {}).get("verdict") or "").upper() == "READY"
+        reviewed = _reviewed(pull.get("pr_run") or {})
         if reviewed and pull.get("hold") and str(pull.get("number")) in lines:
             out.append({"pr": pull.get("number"), "why": pull["hold"]})
     return out
@@ -219,7 +224,7 @@ def classify(
         return f"{tag} converge died mid-run: restart it"
     if run.get("running"):
         return f"#{pull.get('number')} converging"
-    ready = str(run.get("verdict") or "").upper() == "READY"
+    ready = _reviewed(run)
     pushed = (pull.get("local_head") or {}).get("sha") == (pull.get("remote_head") or {}).get("sha")
     # Ahead of the stops, so a gate re-run by hand that went green reads as
     # ready even while the card still carries the stop it was blocked on.
@@ -235,6 +240,8 @@ def classify(
                 return f"{tag}{WAITING}"
             return f"{tag}{HELD}"
         return f"{tag}{MERGE_READY}"
+    if run.get("moved") and stop in ("ready", "gate-blocked"):
+        return f"{tag} not converged yet"
     if stop == "base-broken":
         return f"{tag} converge waits on a red {trunk}: the board restarts it once fixed"
     unasked = UNASKED if run.get("stale") else ""
