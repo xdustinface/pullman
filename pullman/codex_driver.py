@@ -1974,7 +1974,9 @@ class CodexDriver(Emitter):
             self._emit("tool.start", **fields)
 
     def _item_started(self, turn: str | None, item: dict, parent: str | None = None) -> None:
-        if self._retrying and not parent:
+        # Codex reports a subagent's end on the main thread, although the main agent did nothing.
+        agent_over = item.get("type") == "subAgentActivity" and item.get("kind") in AGENT_ENDS
+        if self._retrying and not parent and not agent_over:
             self._retrying = False
             self._emit("retry.over", turn=turn)
         self._adopt_live(turn, item, parent)

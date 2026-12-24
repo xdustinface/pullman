@@ -2311,7 +2311,8 @@ def hear(method, turn="t1", thread=TH, **params):
     codex._on_notification(method, {"threadId": thread, "turnId": turn, "turn": {"id": turn, "status": "completed"}, **params})
 begun = lambda *where: hear("item/started", *where, item={"type": "reasoning", "id": "r"})
 retries = lambda: hear("error", willRetry=True, error={"message": "Reconnecting... 1/5"})
-hear("turn/started"), begun(), retries(), retries(), begun("t1", "child"), begun(), begun()
+agent_over = lambda: hear("item/started", item={"type": "subAgentActivity", "id": "subagent-completed-1", "kind": "completed", "agentThreadId": "child"})
+hear("turn/started"), begun(), retries(), agent_over(), retries(), begun("t1", "child"), begun(), begun()
 retries(), hear("turn/completed"), hear("turn/started", "t2"), begun("t2")
 hear("warning", "t2", message="Falling back from WebSockets to HTTPS transport"), begun("t2"), begun("t2")
 if told(codex) != ["retry", "retry", "t1", "retry", "retry", "t2"]:
