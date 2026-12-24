@@ -568,6 +568,22 @@ repos '{"op":"start","repo":"acme/armed"}' | contains "does not wait for an answ
 repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
 [ "$(added acme/armed)" = "asking armed False" ] && [ ! -e "$T/ran" ] && ! (cd "$HOME/GIT/armed" && python3 "$BOARD" stop >/dev/null 2>&1) &&
     pass "and asks again on the next try, with nothing run and no board started so far" || fail "$(added acme/armed)"
+if python3 - <<'PY'; then
+from pathlib import Path
+from pullman import repo_setup
+
+repo_setup.background = lambda work: work()
+adder = repo_setup.RepoAdder(Path.home(), "rocket")
+armed = {"repo": "acme/armed", "path": "~/GIT/armed"}
+adder.add(armed)
+assert [one["step"] for one in adder.adding()] == [repo_setup.ASKING] and adder.busy(), adder.adding()
+adder.drop(armed)
+assert not adder.busy()
+PY
+    pass "a restart is told of a repo that waits, which it would forget"
+else
+    fail "a repo that waits does not count as busy"
+fi
 repos '{"op":"start","repo":"acme/armed"}' >/dev/null
 [ "$(added acme/armed)" = "ready armed False" ] && [ "$(cat "$T/told")" = '/host/api/hidden {"name": "armed", "hidden": false} host-tok' ] &&
     pass "its board starts once the user agrees" || fail "$(added acme/armed), the host: $(cat "$T/told")"

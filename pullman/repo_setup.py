@@ -49,6 +49,7 @@ FAILED = "failed"
 CLONING = "cloning"
 ASKING = "asking"
 STARTING = "starting"
+UNDER_WAY = (CLONING, ASKING, STARTING)
 
 
 @dataclass
@@ -384,7 +385,8 @@ class RepoAdder(RepoSetup):
             return [{**asdict(one), "path": shown(one.path)} for one in self._setups.values()]
 
     def busy(self) -> bool:
-        return any(one["step"] in (CLONING, STARTING) for one in self.adding())
+        """Whether a restart would forget a repo, also one that waits for an answer."""
+        return any(one["step"] in UNDER_WAY for one in self.adding())
 
     def place(self, payload: dict) -> dict:
         """Returns the folder a repo would use, or the repo checked out in a folder alone."""
@@ -411,7 +413,7 @@ class RepoAdder(RepoSetup):
         with self._lock:
             for held in self._setups.values():
                 same = held.repo.lower() == repo.lower() or held.path == str(path)
-                if same and held.step in (CLONING, ASKING, STARTING):
+                if same and held.step in UNDER_WAY:
                     raise ActionError(f"{held.repo} is already being added", 409)
             one = self._setups[repo] = Setup(repo, str(path), CLONING, new, on_bar=on_bar)
         background(lambda: self._add_one(one, path))
