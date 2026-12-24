@@ -339,10 +339,18 @@ const go = async (id, kind, failing = {}) => {
     await todoAction("move", id);
     console.log("issues", id, JSON.stringify(el("todo-prompt").value).replace(/`/g, "~"));
   }
-  along = { queue: ["then comment on #12, not #123"] };
+  along = { queue: ["then comment on #12, not #123, and run gh issue close 12"] };
   await go("one", "add");
   console.log("issues sent", sent.last.add.prompt.includes("Closes mintkite/rocket#12"), JSON.stringify(sent.last.add.queue));
+  STATE.todos.push({ id: "check", prompt: "- #12 One", plain: true });
+  for (const [id, queued] of [["check", "next"], ["new", "then do #15"], ["new", "gh pr view 15"], ["new", "a/b#15, gh issue view 15 --repo a/b"], ["one", "gh issue close 12"]]) {
+    along = { note: "", queue: [queued] };
+    await go(id, "add");
+    console.log("bare number", id, queued, sent.last.add.prompt.includes("This task was written for"));
+  }
   along = {};
+  await go("check", "add");
+  console.log("bare number note", JSON.stringify(sent.last.add.prompt).replace(/`/g, "~"));
 
   sent.length = 0;
   await todoAction("move", "run");
@@ -420,7 +428,15 @@ expect 'issues two "- mintkite/rocket#12 One\n- mintkite/rocket#7 Two\nnot #123,
     "so does one made from several, and other numbers stay as they are"
 expect 'issues none "- #12 One\n- #7 Two\nnot #123, ~gh issue view 123~ or a/b#12\n~gh issue view <number> --comments~, ~Closes #<number>~"' \
     "a card made from no issue keeps its text"
-expect 'issues sent true ["then comment on mintkite/rocket#12, not #123"]' "and the new card gets the full name, in its queued prompts too"
+expect 'issues sent true ["then comment on mintkite/rocket#12, not #123, and run gh issue close 12 --repo mintkite/rocket"]' \
+    "and the new card gets the full name, in its queued prompts and any command on the issue too"
+expect "bare number check next true" "a card with a bare number is told which repo it belongs to, also one that never started"
+expect "bare number new then do #15 true" "so is one with a bare number only in a queued prompt"
+expect "bare number new gh pr view 15 true" "or in a command there"
+expect "bare number new a/b#15, gh issue view 15 --repo a/b false" "numbers that name their repo need no such note"
+expect "bare number one gh issue close 12 false" "nor do the card's own issues once named in full"
+expect 'bare number note "- #12 One\n\nNOTE\n\nThis task was written for ~mintkite/rocket~. An issue or pull request number without a repo, here or in a message queued after this one, means one of that repo unless I say otherwise."' \
+    "the note goes after the one on the old session"
 expect "twice handover@/ add@/b/shop/ remove@/ start@/b/shop/" "a second press while a move runs does nothing"
 expect "trash moved to shop,moved to shop" "Recently deleted says where a card went"
 expect "asked 1 -" "putting back one that had a session asks first"
