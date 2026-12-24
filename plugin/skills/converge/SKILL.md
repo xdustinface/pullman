@@ -112,7 +112,7 @@ What counts as a review item:
 
 A thread counts while it is unresolved, not outdated, and its last comment is not yours or the author's, so a thread already answered drops out. When the bot answers a fixed thread again, a new case is fixed like any other item, and the same complaint stops the run as `not-converging`. In a thread you already decided, a new case is judged on its own and can raise a new question, while the same complaint is only listed in `pending` as a reply for you to post. The bot's state is read from its check run alone, never from review text.
 
-**An answered maintainer item is handed to the fixer once.** It stays open on GitHub until someone replies there, and the run never comments on the pull request itself, so it would come back on the next read. The run leaves it out of the review and lists it in `pending` as a reply for you to post, with the fixer's draft when it wrote one.
+**An answered maintainer item is handed to the fixer once.** It stays open on GitHub until someone replies there, and the run never comments on the pull request itself, so it comes back on the next read. The run lists it in `pending` as a reply for you to post, with the fixer's draft when it wrote one. A decided review body is not judged again. A decided thread is, and a new case in it becomes a question of its own.
 
 What it posts: after its push, the fixer replies "Fixed in `<sha>`" in each thread it fixed. A reject is answered in its thread only when the judge is certain, and anything less certain is asked. Threads are never resolved, and the only comment on the pull request itself is the table's `request`.
 

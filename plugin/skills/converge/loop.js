@@ -2477,8 +2477,8 @@ while (cycle < budget) {
     }
     const open = (read.items || []).filter((it) => it && it.key)
     botOwed = open.map(caseTitle).filter((t) => botDecided.has(t))
-    // A bot can raise a new case in a decided thread, so those are judged again.
-    const items = open.filter((it) => !botDecided.has(caseTitle(it)) || (it.source !== 'maintainer' && it.kind === 'thread'))
+    // A decided thread can hold a new case, so it is judged again. A review body never changes.
+    const items = open.filter((it) => !botDecided.has(caseTitle(it)) || it.kind === 'thread')
     const clean = state === 'approved' || (state === 'held' && read.draft)
     log('Cycle ' + cycle + ': ' + BOT.login + ' ' + state + ' on ' + head + ', ' + items.length + ' open item(s)')
 

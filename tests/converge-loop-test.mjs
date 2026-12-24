@@ -2101,14 +2101,14 @@ console.log('\n79c. In a thread the user decided, only a new case is work, and i
 {
   const FIRST = 'manki-review thread T1'
   const SECOND = 'manki-review thread case 2 T1'
-  const decidedThread = (second, decisions = {}) => {
+  const decidedThread = (second, decisions = {}, thread = THREAD_BOT, first = FIRST) => {
     let n = 0
     return run({
-      args: { ...BOT_ARGS, decisions: { [FIRST]: 'Keep the order', ...decisions } },
+      args: { ...BOT_ARGS, decisions: { [first]: 'Keep the order', ...decisions } },
       answer: botAnswer(
         [
-          { state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] },
-          { state: 'approved', head: 'a2', draft: false, items: [THREAD_BOT] },
+          { state: 'changes', head: 'a1', draft: false, items: [thread] },
+          { state: 'approved', head: 'a2', draft: false, items: [thread] },
           { state: 'approved', head: 'a3', draft: false, items: [] },
         ],
         {
@@ -2138,6 +2138,13 @@ console.log('\n79c. In a thread the user decided, only a new case is work, and i
   check('a new case judged ask is a question of its own', asked.result.stop === 'needs-input' && asked.result.needsInput[0].finding === SECOND, asked.result.stop + ' ' + JSON.stringify(asked.result.needsInput))
   const answered = await decidedThread(asks, { [SECOND]: 'Swap them' })
   check('and its answer reaches the fixer on a resume', answered.result.stop === 'ready' && promptAt(answered.calls, 'fix:review:2').includes(SECOND + ' => Swap them'), 'stop=' + answered.result.stop)
+
+  const THREAD_MAINT = { ...THREAD_BOT, source: 'maintainer', author: 'zoco' }
+  const maintainer = (newCase) => decidedThread({ verdict: 'fix', summary: 'pop-out then tab', newCase }, {}, THREAD_MAINT, 'zoco thread T1')
+  const raised = await maintainer(true)
+  check('a new case in a decided maintainer thread is a question', raised.result.stop === 'needs-input' && raised.result.needsInput[0].finding === 'zoco thread case 2 T1', raised.result.stop + ' ' + JSON.stringify(raised.result.needsInput))
+  const repeated = await maintainer(false)
+  check('the same complaint in one stays owed, with no second fixer', repeated.result.stop === 'ready' && owed(repeated) && !repeated.labels.includes('fix:review:2'), repeated.result.stop + ' ' + repeated.labels.join())
 }
 
 console.log('\n80. A fix that was not pushed stops, since the bot cannot review it')
