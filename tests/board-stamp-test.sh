@@ -139,8 +139,13 @@ pullman stamp --root "$WT" --phase "done" --stop ready --pid $$ --result "$T/cov
 board_view "$WT" feat/x | contains -Fx "stale=True" && [ "$(field "$RECORD" head_sha)" = "'$covered'" ] &&
     pass "a commit made between the verdict and the stamp is stale too" || fail "record: $(cat "$RECORD")"
 pullman stamp --root "$WT" --phase "done" --stop needs-approval --pid $$ --result "$T/covered.json"
-board_view "$WT" feat/x | contains -Fx "stale=False" && pass "but only a ready run is tied to its verdict's commit" ||
-    fail "board view: $(board_view "$WT" feat/x)"
+board_view "$WT" feat/x | contains -Fx "stale=False" && [ "$(field "$RECORD" verdict)" = None ] &&
+    pass "a run that stopped short of ready stays current and drops a READY for an earlier commit" ||
+    fail "record: $(cat "$RECORD")"
+printf '{"verdict": {"verdict": "READY", "head": "%s"}}' "$(git -C "$WT" rev-parse HEAD)" >"$T/current.json"
+pullman stamp --root "$WT" --phase "done" --stop gate-blocked --pid $$ --result "$T/current.json"
+[ "$(field "$RECORD" verdict)" = "'READY'" ] && pass "but keeps a READY for the current one" ||
+    fail "record: $(cat "$RECORD")"
 pullman stamp --root "$WT" --phase "done" --stop ready --pid $$ --result "$T/result.json"
 board_view "$WT" feat/x | contains -Fx "stale=False" &&
     [ "$(field "$RECORD" head_sha)" = "'$(git -C "$WT" rev-parse HEAD)'" ] &&

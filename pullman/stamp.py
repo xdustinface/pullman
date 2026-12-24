@@ -327,11 +327,14 @@ def _apply_result(record: dict, result: dict) -> None:
     record.pop("result_error", None)
     verdict = result.get("verdict") if isinstance(result.get("verdict"), dict) else {}
     record["verdict"] = verdict.get("verdict")
-    # The verdict covers its own commit only, so a later one must read as stale.
+    # The verdict covers its own commit only, so it never stands for a later one.
     covered = verdict.get("head")
-    if record["stop"] == "ready" and covered and covered != record["head_sha"]:
-        record["head_sha"] = covered
-        record["tree_hash"] = clean_tree_hash(covered)
+    if covered and covered != record["head_sha"]:
+        if record["stop"] == "ready":
+            record["head_sha"] = covered
+            record["tree_hash"] = clean_tree_hash(covered)
+        elif record["verdict"] == "READY":
+            record["verdict"] = None
     record["summary"] = verdict.get("summary")
     record["what_this_does"] = verdict.get("whatThisDoes")
     record["versions"] = verdict.get("versions")
