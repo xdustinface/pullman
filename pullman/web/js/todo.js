@@ -549,10 +549,11 @@ function unsentPrompt() {
   return el("todo-prompt").value.trim() || (composeDraft() || { text: "" }).text.trim();
 }
 
-/* Gives the open sheet the draft's picks, and its text unless the box still has the prompt. */
+/* Fills the open sheet with the draft. Other text in the box stays and becomes the draft, without
+   the picks made for the old one. */
 function restoreCompose() {
   const draft = composeDraft(), text = el("todo-prompt").value;
-  if (draft) { fillCompose(text.trim() ? { ...draft, text } : draft); return; }
+  if (draft && (!text.trim() || text === draft.text)) { fillCompose(draft); return; }
   renderCompose();
   keepComposeDraft();
 }
@@ -747,6 +748,8 @@ function fillCompose(kept) {
   pickComposeRepo(kept.repo);
   // A repo that stopped meanwhile leaves the sheet on this one, where its picks mean nothing.
   if (COMPOSE_REPO !== kept.repo) return;
+  // Rebuilt for the prompt's model, since a list without it would fall back to the default.
+  renderModels(kept.model || "");
   TODO_CMD = kept.cmd;
   setComposePicks(kept.model, kept.effort);
   el("todo-category").value = kept.category || "";
@@ -861,6 +864,9 @@ el("todo-prompt").addEventListener("input", () => {
   TODO_SKILLS_ALL = false;
   renderComposeSkills();
   keepComposeDraft();
+  // A file can land after the sheet was closed, when only the draft still has the prompt's picks.
+  const draft = el("compose").hidden && composeDraft();
+  if (draft) storeComposeDraft({ ...draft, text: el("todo-prompt").value });
 });
 el("compose").addEventListener("change", keepComposeDraft);
 el("todo-model").addEventListener("change", () => {
@@ -1040,7 +1046,11 @@ async function todoAction(kind, id, confirmed = null) {
     await poll();
     // The whole board: the overview cards may show the removed prompt too.
     render(true);
-    if (res.ok && body.session && kind !== "addstart") openWorkSession(body.session);
+    if (res.ok && body.session && kind !== "addstart") {
+      // Opening it would drop the changes to a card being edited meanwhile.
+      if (TODO_EDITING) toast(said, () => openWorkSession(body.session), !body.ok, "Open it");
+      else openWorkSession(body.session);
+    }
     if (res.ok && body.ok && editedId && kind === "addstart") {
       await todoAction("start", editedId);
     }

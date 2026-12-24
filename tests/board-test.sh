@@ -6699,9 +6699,19 @@ const sheet = () => el("compose").hidden ? "shut"
   console.log("shut and opened", written, sheet());
   await todoAction("close");
   text = "half a thought /tmp/a.png";
+  box.dispatchEvent({ type: "input" });
   await openCompose();
-  console.log("file landed", sheet());
+  console.log("file landed", sheet(), "/", composeDraft().text);
   Object.defineProperty(box, "value", { configurable: true, writable: true, enumerable: true, value: text });
+  el("todo-model").value = "retired";
+  el("compose").dispatchEvent({ type: "change" });
+  reload();
+  await openCompose();
+  console.log("unlisted", el("todo-model").value, /value="retired" selected disabled>[^<]* not available</.test(el("todo-model").innerHTML));
+  await todoAction("close");
+  box.value = "left in this tab";
+  await openCompose();
+  console.log("other text", sheet(), "/", composeDraft().text);
   fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, message: "Saved" }) });
   await todoAction("add");
   reload();
@@ -6737,6 +6747,16 @@ const sheet = () => el("compose").hidden ? "shut"
   console.log("declined", await press());
   yes = true;
   console.log("replaced", await press());
+  let started;
+  fetch = () => new Promise(done => { started = done; });
+  const starting = todoAction("start", "a");
+  await todoAction("edit", "a");
+  type("an edit in progress");
+  started({ ok: true, status: 200, json: async () => ({ ok: true, session: "rocket-work-a", message: "started" }) });
+  await starting;
+  console.log("started meanwhile", TODO_EDITING, el("compose").hidden ? "shut" : box.value, "/", el("toast-undo").textContent);
+  await todoAction("close");
+  await openCompose();
   type("");
   reload();
   await openCompose();
@@ -6761,13 +6781,16 @@ const sheet = () => el("compose").hidden ? "shut"
 OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "reloaded shop /review opus c1 half a thought" "a reload brings the prompt back with its repo, command, model and category"
 expect_bar "shut and opened 0 shop /review opus c1 half a thought" "and so does opening the sheet again, which leaves a file on its way in the box"
-expect_bar "file landed shop /review opus c1 half a thought /tmp/a.png" "and keeps one that landed while it was shut"
+expect_bar "file landed shop /review opus c1 half a thought /tmp/a.png / half a thought /tmp/a.png" "and one that landed while it was shut joins the draft"
+expect_bar "unlisted retired true" "a model the board no longer lists stays picked, shown as not available"
+expect_bar "other text - /pr - - left in this tab / left in this tab" "text the draft does not hold stays, without the draft's repo and picks"
 expect_bar "sent - /pr - - |" "a prompt that was sent does not come back"
 expect_bar "after an edit - /pr - - for this repo" "editing a card in between neither replaces the prompt nor leaves the card's text"
 expect_bar "unanswered true - /pr - - for this repo / the board did not answer" "a prompt being sent holds the reload, and is given back when this repo's board does not take it"
 expect_bar "given back - /pr - - for this repo" "and then outlives a reload too"
 expect_bar "declined shut, for this repo, Open the prompt" "a refused prompt replaces a newer draft only after a yes, and is offered again after a no"
 expect_bar "replaced -  - - an older prompt, an older prompt, no offer" "and becomes the draft after a yes"
+expect_bar "started meanwhile a an edit in progress / Open it" "a session that finishes starting is offered, not opened over a card being edited"
 expect_bar "emptied - /pr - - |" "an emptied prompt leaves no draft"
 expect_bar "before the first snapshot - /pr - - early" "a sheet opened before the first snapshot gets its draft with it"
 expect_bar "no repo - for one" "boards without a GitHub repo each keep their own draft"
