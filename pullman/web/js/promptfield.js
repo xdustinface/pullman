@@ -325,12 +325,13 @@ class PromptField extends HTMLElement {
   /* Puts `text` and a blank line ahead of what is in here, and keeps the files that are not in
      the text yet. Starts a new undo history. */
   putAhead(text) {
-    const rest = this.contents(true), here = this.selected(), caret = this.range() && this.selectionStart;
+    const rest = this.contents(true), here = this.selected();
+    const marked = this.range() && [this.selectionStart, this.selectionEnd];
     const ahead = rest.trim() ? `${text}\n\n` : text;
     this.show(rest.trim() ? ahead + rest : text);
     this.dropHistory();
-    if (caret === null) return;
-    const moved = this.rangeOf(ahead.length + caret, ahead.length + caret);
+    if (!marked) return;
+    const moved = this.rangeOf(...marked.map(at => ahead.length + at));
     if (here) this.select(moved); else this.caret = moved;
   }
 
