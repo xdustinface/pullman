@@ -1031,6 +1031,9 @@ def _load_config(args: argparse.Namespace) -> config.BoardConfig:
         raise config.ConfigError(f"the board lock could not be read: {exc}") from exc
     serves = _serves(record, config.git_root(Path.cwd()))
     path = record.get("config")
+    if serves and "config" in record and path is None:
+        # That board found its config from the repo, so the session's own variable does not count.
+        os.environ.pop(config.CONFIG_ENV, None)
     try:
         return config.load(path if serves and isinstance(path, str) else None)
     except config.NoConfig as exc:

@@ -1217,6 +1217,16 @@ printf '%s\n' "$out" | contains -E '^on +converge_gate +just named$' &&
     pass "and doctor names that config's gate" || fail "doctor with a named config: $out"
 in_named "$T/no-such-dir" context && printf '%s\n' "$out" | contains -x "gate.run: just default" &&
     pass "and a directory with no lock reads the repo's" || fail "context with a default config: $out"
+mkdir -p "$T/found-state"
+fake_board "$T/found-state" "$NAMED"
+PULLMAN_CONFIG="$T/named.toml" in_named "$T/found-state" context &&
+    printf '%s\n' "$out" | contains -x "gate.run: just default" &&
+    pass "PULLMAN_CONFIG does not replace a config the board found from the repo" ||
+    fail "context with PULLMAN_CONFIG set and a found config: $out"
+PULLMAN_CONFIG="$T/named.toml" in_named "$T/configless-state" context &&
+    printf '%s\n' "$out" | contains -x "gate.run: just named" &&
+    pass "and still counts with the lock of an older board, which names no config" ||
+    fail "context with PULLMAN_CONFIG set and an older lock: $out"
 # A directory in the lock's place cannot be read, not even by root.
 mkdir -p "$T/unreadable-state/board.lock" "$T/empty-state"
 touch "$T/empty-state/board.lock"

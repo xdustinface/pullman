@@ -124,7 +124,7 @@ A running board holds an exclusive lock on `board.lock` for its whole life, and 
 | `home` | The folder of the Pullman code it runs, which `pullman restart --from` changes |
 | `launch_home` | The folder of the Pullman code it was launched with, which the host starts it from again |
 | `repo` | The repo's `org/repo` on GitHub, when the board has `[github]` |
-| `config` | The config file the board was started with, when `--config` or `PULLMAN_CONFIG` named one |
+| `config` | The config file `--config` or `PULLMAN_CONFIG` named when the board started, or null when it found its config from the repo |
 
 The kernel releases the lock when the process dies, so a crash never leaves the directory stuck. A second board on the same directory, or for the same name, is refused and told who holds it. The file is readable only by you, because the URL carries the token.
 
