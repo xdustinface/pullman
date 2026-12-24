@@ -339,7 +339,7 @@ It passes when the run finished `ready`, the pull request is open, not from a fo
 
 **Then undraft it: `cd <worktree> && gh pr ready <n>`, on every `ready` finish** except a review-bot run's. A draft says the work is not ready for review, and what it was waiting on was a verdict and a green gate. It needs no confirmation: undrafting proposes the change for review, it does not merge it.
 
-Then update the body, from the result the check printed and the pull request's current body. Pass it through standard input (`gh pr edit <n> --body-file -`), never through a file another run may have written:
+Then update the body, from the result the check printed and the pull request's current body. In a run the board hosts, the check prints nothing, so take the result from the board's report. Pass it through standard input (`gh pr edit <n> --body-file -`), never through a file another run may have written:
 
 1. Replace the body's summary, versions note and testing guide with the verdict's `whatThisDoes`, `versions` and `whatToTest`, the same fields `readyReport` printed. When `readyReport` carries a `## Follow-ups` section, add it too, verbatim. Keep every other section, such as a changelog entry, and correct it where the fixes made it untrue.
 2. Replace any "not yet reviewed" line with one stating the verdict, the cycles spent and the gate result.
