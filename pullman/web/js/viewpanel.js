@@ -197,10 +197,19 @@ function openViewMenu(button) {
 
 // What the card calls a converge that waits on the reader, by the kind of its need.
 const CONVERGE_WAITS = { approval: "Converge used up its cycles", contested: "Converge contested", error: "Converge stopped on an error" };
-// Why a converge waits on the review bot, by its stop. A fresh run picks up the bot's answer.
+// What a converge that stopped over the review bot says, by its stop: the queue card's `label`, and the
+// panel's `word` and `why`. Only `bot-held` clears by waiting. `bot-silent` can also mean fixes that were not pushed.
 const BOT_WAITS = {
-  "bot-held": "The bot holds its approval, and nothing it raised is left to fix. Run it again once the bot has answered.",
-  "bot-silent": "There is no review from the bot to act on. Run it again once the bot has answered.",
+  "bot-held": {
+    label: "converge waits for the review bot: run it again once the bot has answered",
+    word: "Converge waits for the review bot",
+    why: "The bot holds its approval, and nothing it raised is left to fix. Run it again once the bot has answered.",
+  },
+  "bot-silent": {
+    label: "converge found no bot review to act on: check its session for the reason, then run it again",
+    word: "Converge found no bot review",
+    why: "Its session says why, such as fixes that were not pushed. Clear that, then run it again.",
+  },
 };
 const RUN_AGAIN = "Run it again to review what changed.";
 
@@ -238,7 +247,8 @@ function convergeState(pr) {
   // The commits past a dead run can be its own, so it still reads as died.
   if (cv.dead && cv.stage === "converge") return says("bad", "Converge died mid-run", "Look at the worktree before you run it again.", cv.at, { due: cv.moved });
   // Before the verdict, which can be left from an earlier cycle.
-  if (BOT_WAITS[cv.stop] && !cv.stale) return says("warn", "Converge waits for the review bot", BOT_WAITS[cv.stop], cv.at, { due: true });
+  const bot = !cv.stale && BOT_WAITS[cv.stop];
+  if (bot) return says("warn", bot.word, bot.why, cv.at, { due: true });
   if (settled) {
     const ready = String(cv.verdict).toUpperCase() === "READY";
     if (ready && cv.stop === "gate-blocked") {

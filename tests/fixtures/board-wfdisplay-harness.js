@@ -48,6 +48,8 @@ for (const [stop, label] of [
   ["fix-failed", "converge stopped: fixer died, check the worktree"],
   ["gate-failed", "converge stopped: gate agent died, check the worktree"],
   ["verdict-failed", "converge stopped: verdict agent died, check the worktree"],
+  ["bot-held", "converge waits for the review bot: run it again once the bot has answered"],
+  ["bot-silent", "converge found no bot review to act on: check its session for the reason, then run it again"],
 ])
   run(`a ${stop} stop says what the reader does`,
     { converge: { stage: "converge", stop, stale: false, moved: false } }, label);

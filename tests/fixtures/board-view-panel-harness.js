@@ -35,7 +35,7 @@ for (const [name, flow, tone, word, next] of [
   ["a gate that could not run is no clean finish", cv({ stop: "gate-blocked", verdict: "READY" }), "warn", "Converge could not run the gate", "nothing"],
   ["nor is a CI that could not run", cv({ stop: "gate-blocked", verdict: "READY", gate_kind: "ci" }), "warn", "Converge could not run CI", "nothing"],
   ["a bot that holds its approval outranks an earlier verdict", cv({ stop: "bot-held", verdict: "ADDRESS_FIRST" }), "warn", "Converge waits for the review bot", "Converge"],
-  ["a bot that did not review is waited for", cv({ stop: "bot-silent" }), "warn", "Converge waits for the review bot", "Converge"],
+  ["a missing bot review is not waited for", cv({ stop: "bot-silent" }), "warn", "Converge found no bot review", "Converge"],
   ["any other stop is named", cv({ stop: "odd-stop" }), "warn", "Converge stopped", "nothing"],
   ["a push after a run that died asks for another", cv({ dead: true, stale: true, moved: true }), "bad", "Converge died mid-run", "Converge"],
 ]) {
