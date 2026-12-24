@@ -678,7 +678,7 @@ def parked(engine, action='converge', **extra):
 print('converge-on-main', parked(Fake(kinds=['main'])))
 print('converge-on-both', parked(Fake(kinds=['main', 'merge'])))
 print('converge-on-busy', parked(Fake(kinds=['main'], screen=working)))
-print('converge-on-all-busy', parked(Fake(kinds=['main', 'review', 'converge'], screen=working)))
+print('converge-on-all-busy', parked(Fake(kinds=['main', 'merge', 'converge'], screen=working)))
 print('converge-forced', parked(Fake(kinds=['main'], screen=working), force=True))
 # The holder asking for the converge itself consents to being parked, however busy it is.
 print('converge-from-holder', parked(Fake(kinds=['main'], screen=working), **{'from': 'rocket-pr-9'}))
@@ -730,7 +730,7 @@ echo "$out" | contains -x "converge-on-main ok:rocket-pr-9-converge:killed=rocke
 	&& pass "converge parks an idle session in its worktree and starts" || fail "park: $out"
 echo "$out" | contains -x "converge-on-both ok:rocket-pr-9-converge:killed=rocket-pr-9,rocket-pr-9-merge:restarted=converge" \
 	&& pass "and parks every session there, not only the first" || fail "park both: $out"
-echo "$out" | contains "^converge-on-all-busy refused:#9's main session is busy: it is working. #9's review session is busy: it is working. #9's converge session is busy: it is working. Press again to end them and start the converge, .*retry=True:killed=:" \
+echo "$out" | contains "^converge-on-all-busy refused:#9's main session is busy: it is working. #9's merge session is busy: it is working. #9's converge session is busy: it is working. Press again to end them and start the converge, .*retry=True:killed=:" \
 	&& pass "the refusal names every busy session a second press would end" || fail "all busy: $out"
 echo "$out" | contains "^converge-on-busy refused:#9's main session is busy: it is working. Press again to park it and start the converge.*retry=True:killed=:restarted=$" \
 	&& pass "a busy holder is left alone, and the refusal offers a second press" || fail "busy holder: $out"

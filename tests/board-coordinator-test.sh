@@ -722,6 +722,7 @@ hand(pr="2", handed=None)
 hand(pr="1", handed=None)
 print("dropped", held(), workflow.handed("1"), workflow.handed("2"))
 handler.server.drivers = drivers.Drivers()
+handler.server.autosend = types.SimpleNamespace(cancel=lambda _subject: None)
 handler._pull_worktree = lambda _board, number: pathlib.Path(f"/w/{number}")
 handler._reply = lambda result, extra: sent.append(result.message)
 def session(pr, action="converge", **fields):

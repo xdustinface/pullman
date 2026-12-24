@@ -4513,7 +4513,7 @@ else
   PRVIEW = 155;
   eq("Run", draw([run({ pr: "155", phase: "closed", since: 50 })]), "a finished run of the pull request leaves the button as Run");
   eq("Run", draw([run({ pr: "156", phase: "running", live: true, since: 50 })]), "and so does a live run of another pull request");
-  eq("Stop (stop)", draw([run({ pr: "155", phase: "running", step: "the board runs #155", live: true, since: 50 })]),
+  eq("Stop (stop)", draw([run({ pr: "155", device: "board", phase: "running", step: "the board runs #155", live: true, since: 50 })]),
      "a live run of the pull request turns the button into Stop");
   eq(true, runSplit(viewPull(155)).includes('title="the board runs #155. Stops the run on This board"'), "which says what is running where");
   posted.length = 0;
