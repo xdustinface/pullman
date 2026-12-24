@@ -686,8 +686,10 @@ function pickComposeRepo(name) {
   if (TODO_MOVING) TODO_MOVING.state = (REPO_READS.get(name) || {}).state;
   TODO_CMD = (TODO_MOVING && TODO_MOVING.cmd) ?? (STATE ? workPrefixCommand() : null);
   TODO_SKILLS_ALL = false;
-  renderModels();
-  setComposePicks();
+  // A moved card keeps its own picks, also those this repo does not list.
+  const { model, effort } = TODO_MOVING || {};
+  renderModels(model);
+  setComposePicks(model, effort);
   el("todo-category").value = "";
   renderCompose();
 }

@@ -175,6 +175,7 @@ STATE.todos = [
   { id: "path", prompt: "/etc/hosts is wrong", plain: false },
   { id: "bare", prompt: "just look", plain: true, session: "rocket-work-bare" },
   { id: "lost", prompt: "look again", plain: true, session: "rocket-work-lost" },
+  { id: "pick", prompt: "tidy up", plain: false, model: "codex:gpt-6", effort: "high" },
   { id: "prd", prompt: "has a pr", plain: false, session: "rocket-work-prd" },
 ];
 STATE.skills = { claude: [{ name: "review" }] };
@@ -256,6 +257,17 @@ const go = async (id, kind, failing = {}) => {
   console.log("unlisted add", sent.last.add.prompt, sent.last.add.plain);
   along = {};
   STATE.project.work_prefix = prefix;
+  const picks = () => `${COMPOSE_REPO} ${el("todo-model").value} ${el("todo-effort").value} ${/value="codex:gpt-6"[^>]*disabled/.test(el("todo-model").innerHTML)}`;
+  REPO_READS.get("shop").state.settings.models = [{ id: "codex:gpt-6", label: "GPT-6" }];
+  await todoAction("move", "pick");
+  console.log("picks", picks());
+  await todoAction("repo", "cursors");
+  console.log("picks", picks());
+  await todoAction("move", "new");
+  console.log("no picks", JSON.stringify([el("todo-model").value, el("todo-effort").value]));
+  await todoAction("close");
+  await go("pick", "add");
+  console.log("picks add", sent.last.add.model, sent.last.add.effort);
   await todoAction("move", "bare");
   console.log("bare", el("todo-cmd").hidden, note());
   await todoAction("move", "lost");
@@ -333,6 +345,10 @@ expect "unprefixed /create do it" "and one without a command takes the other rep
 expect "unprefixed /create /etc/hosts is wrong" "a path at its start is no command"
 expect "unlisted true /deploy the cart" "a command the board never listed gets no prefix in front"
 expect "unlisted add /deploy the cart true" "and the new card runs it as written"
+expect "picks shop codex:gpt-6 high false" "a card keeps the model and effort picked for it"
+expect "picks cursors codex:gpt-6 high true" "also in a repo that does not list the model, which says it is not available"
+expect 'no picks ["",""]' "a card without picks follows the defaults of the other repo"
+expect "picks add codex:gpt-6 high" "and the new card gets the picks"
 expect "bare true The new session starts without the earlier conversation, since a Gemini one can't be read. Its branch and files stay where they are." \
     "a Gemini card says its conversation does not come along, and one without a command gets none"
 expect "lost The new session starts without the earlier conversation, since its file was not found. Its branch and files stay where they are." \
