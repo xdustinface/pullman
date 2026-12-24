@@ -40,10 +40,22 @@ function qualifyIssues(text, issues) {
    reviewer. */
 const NAMED_REPO_RE = /\bgh (?:issue|pr) (?:(?!gh )[^\n`;&|,])*?(?:--repo[ =]|-R[ =]?(?=[\w.-]+\/))\S+(?: \d+)*/g;
 
-/* A number that names no repo. It can be a plain count too, which only adds a harmless note. A `#`
-   counts after anything but a name, as in `a/b#15`, and covers a range or list like `#12/13`. A
-   number without one counts only after the characters listed here. */
-const BARE_NUMBER_RE = /(?<=(?:(?<![a-z\d])|\b(?:issues?|prs?))#(?:\d+[/–—-])*|\b(?:issues?|prs?)[-:]|^|[\s([{,;=`'"*~<|])(\d+)(?![a-z\d%]|[.:]\d|(?<!#[\d/-]+)(?:\/\d|-\d+-))/gim;
+/* A word that can be joined to an issue or pull request number, as in `PR15` or `Closes#15`. */
+const NUMBER_WORD = "(?:gh|prs?|pulls?|issues?|close[sd]?|fix(?:es|ed)?|resolve[sd]?)";
+
+/* The numbers that are clearly no bare issue number: they name their repo, or are part of a version,
+   date, time, percentage or word. Every other number counts, however it is written. A plain count
+   then only adds a harmless note, while a missed number would point at the wrong repo. Names are
+   bounded, since a long run of letters would take seconds otherwise. */
+const REPO_NAME = "[\\w.-]{1,100}";
+const NOT_BARE_RE = new RegExp([
+  "https?://[^\\s|)\\]>\"'`,]+",
+  `(?<![\\w.-])${REPO_NAME}/${REPO_NAME}/(?:pull|issues)/\\d+`,
+  `(?:(?<![\\w.-])${REPO_NAME}/${REPO_NAME}|\\b(?!${NUMBER_WORD}#)(?=[a-z])${REPO_NAME})#\\d+(?:[/–—-]#?\\d+)*`,
+  "\\b\\d{4}-\\d{2}-\\d{2}\\b", "\\b\\d{1,2}:\\d{2}\\b", "(?<!\\d)\\d+%",
+  "\\b\\w*\\d(?:\\.\\d+)+",
+  `\\b(?!${NUMBER_WORD}_?\\d)(?=\\w*[a-z])\\w*\\d\\w*`,
+].join("|"), "gi");
 
 /* How a note on bare numbers starts, which also finds the ones from earlier moves. */
 const BARE_NUMBER_NOTE = "Issue and pull request numbers from";
@@ -53,10 +65,12 @@ const BARE_NUMBER_NOTE = "Issue and pull request numbers from";
    One that an earlier note names belongs to the repo named there. */
 function bareNumberNote(text, before = text) {
   const { repo } = STATE.project;
-  const numbers = from => [...from.replace(NAMED_REPO_RE, "").matchAll(BARE_NUMBER_RE)].map(m => m[1]);
+  const numbers = from => from.replace(NAMED_REPO_RE, " ").replace(NOT_BARE_RE, " ").match(/\d+/g) || [];
+  const isNote = line => line.startsWith(BARE_NUMBER_NOTE), lines = text.split("\n");
   const old = numbers(before);
-  const noted = numbers(text.split("\n").filter(line => line.startsWith(BARE_NUMBER_NOTE)).join("\n"));
-  const own = [...new Set(numbers(text))].filter(n => old.includes(n) && !noted.includes(n));
+  // Only the list at a note's end, since the name of its repo can have a number too.
+  const noted = numbers(lines.filter(isNote).map(line => line.slice(line.lastIndexOf(":"))).join("\n"));
+  const own = [...new Set(numbers(lines.filter(line => !isNote(line)).join("\n")))].filter(n => old.includes(n) && !noted.includes(n));
   if (!repo || !own.length) return "";
   return `${BARE_NUMBER_NOTE} \`${repo}\` in this message, unless I say otherwise: ${own.map(n => `#${n}`).join(", ")}.`;
 }

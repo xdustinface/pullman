@@ -355,6 +355,7 @@ const go = async (id, kind, failing = {}) => {
   console.log("issues elsewhere", JSON.stringify(sent.last.add.queue));
   STATE.todos.push({ id: "check", prompt: "- #12 One", plain: true },
     { id: "again", prompt: "- #12 One, then #15\n\nIssue and pull request numbers from `a/b` in this message, unless I say otherwise: #12.", plain: true },
+    { id: "renamed", prompt: "#2 and #15\n\nIssue and pull request numbers from `a/shop-2` in this message, unless I say otherwise: #15.", plain: true },
     { id: "command", prompt: "/converge 42", plain: true });
   STATE.skills.claude.push({ name: "converge" });
   await todoAction("move", "command");
@@ -370,6 +371,9 @@ const go = async (id, kind, failing = {}) => {
     ["new", "", "**#15** or **16**"], ["new", "", "_#15_"], ["new", "", "#14-#15"], ["new", "", "#14-15"], ["new", "", "#12/13"],
     ["new", "", "Closes:#15"], ["new", "", "|#15|#16|"], ["new", "", "PR-15"], ["new", "", "a/b#14-15"],
     ["new", "", "gh issue view 15 -R a/b"], ["new", "", "gh pr edit 15 -r org/team"],
+    ...["review PRs 12/13", "address PRs 14-16", "PRs 12–13", "GH-15", "PR15 and issue_16", "PR#15, Closes#16", "15: do it", "(15). [16]", "pull/15", "fix/15-cart"].map(p => ["new", "", p]),
+    ...["shop#15", "https://github.com/a/b/pull/15 or a/b/issues/16", "at 1e0f5d22 on python3 by 15%"].map(p => ["new", "", p]),
+    ["renamed", "", "then #2 and #15"],
     ["new", "", "bump v1.2.3 to 1.3 by 2026-12-24 at 12:30"], ["command", "", "next"]]) {
     along = { note: "", queue: [queued] };
     await todoAction("move", id);
@@ -377,6 +381,9 @@ const go = async (id, kind, failing = {}) => {
     await todoAction("add");
     console.log(`bare number ${id}${typed}, ${queued}:`, notes(sent.last.add.prompt), "|", notes(sent.last.add.queue[0]));
   }
+  const began = Date.now();
+  for (const run of ["a", "1", "a-", "a/"]) bareNumberNote(run.repeat(16000));
+  console.log("bare number speed", Date.now() - began < 3000);
   along = {};
   await go("check", "add");
   console.log("bare number note", JSON.stringify(sent.last.add.prompt).replace(/`/g, "~"));
@@ -496,9 +503,24 @@ expect "bare number new, PR-15: - | mintkite/rocket #15" "or joined to its word 
 expect "bare number new, a/b#14-15: - | -" "but not a range that names its repo"
 expect "bare number new, gh issue view 15 -R a/b: - | -" "nor one in a command that names its repo in short"
 expect "bare number new, gh pr edit 15 -r org/team: - | mintkite/rocket #15" "while the flag for a reviewer names no repo"
+expect "bare number new, review PRs 12/13: - | mintkite/rocket #12, #13" "a list without a hash is named in full"
+expect "bare number new, address PRs 14-16: - | mintkite/rocket #14, #16" "and both ends of a range"
+expect "bare number new, PRs 12–13: - | mintkite/rocket #12, #13" "also with a long dash"
+expect "bare number new, GH-15: - | mintkite/rocket #15" "so is the short form GitHub links"
+expect "bare number new, PR15 and issue_16: - | mintkite/rocket #15, #16" "a number joined to its word"
+expect "bare number new, PR#15, Closes#16: - | mintkite/rocket #15, #16" "or to it by a hash"
+expect "bare number new, 15: do it: - | mintkite/rocket #15" "one before a colon"
+expect "bare number new, (15). [16]: - | mintkite/rocket #15, #16" "in brackets"
+expect "bare number new, pull/15: - | mintkite/rocket #15" "at the end of a path"
+expect "bare number new, fix/15-cart: - | mintkite/rocket #15" "or in the name of a branch"
+expect "bare number new, shop#15: - | -" "but not one that names its repo without the owner"
+expect "bare number new, https://github.com/a/b/pull/15 or a/b/issues/16: - | -" "nor one in a link to its repo"
+expect "bare number new, at 1e0f5d22 on python3 by 15%: - | -" "nor a part of a commit, a word or a percentage"
+expect "bare number renamed, then #2 and #15: a/shop-2 #15 + mintkite/rocket #2 | mintkite/rocket #2, #15" "a number in the name of an earlier repo is not taken for one its note lists"
 expect "bare number new, bump v1.2.3 to 1.3 by 2026-12-24 at 12:30: - | -" "but no part of a version, a date or a time"
 expect "bare number command /converge 42" "a card that runs a skill on a number opens with the skill split off"
 expect "bare number command, next: mintkite/rocket #42 | -" "and its number is still named"
+expect "bare number speed true" "a long run of one kind of character does not hold the page up"
 expect 'bare number note "- #12 One\n\nNOTE\n\nIssue and pull request numbers from ~mintkite/rocket~ in this message, unless I say otherwise: #12."' \
     "the note goes after the one on the old session"
 expect "twice handover@/ add@/b/shop/ remove@/ start@/b/shop/" "a second press while a move runs does nothing"
