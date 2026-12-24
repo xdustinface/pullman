@@ -76,6 +76,10 @@ SCREENS = {
     "history": Screen(
         SESSION, ("text=The whole turn",), 'document.querySelector("#agv-tx").scrollTop = 0'
     ),
+    "artifact": Screen(
+        SESSION,
+        script="RELATED.files = DEMO_FILES; drawRelated(); openArtifact(DEMO_FILES[0].path);",
+    ),
 }
 # The boards seen from afar, as pictures.
 WALL = {

@@ -458,6 +458,7 @@ labelViewSwitch = () => {
   el("pv-current").textContent = terminal ? "Terminal" : "Agent";
 };
 window.fetch = async url => {
+  if (/artifact\?/.test(url)) return new Response(DEMO_REPORT, { headers: { "Content-Length": DEMO_REPORT.length } });
   const number = /sessions\?pr=(\d+)/.exec(url);
   const session = number && `${HOSTED.name}-pr-${number[1]}-converge`;
   const sessions = DEMO_SESSIONS[session] ? [{ name: session, kind: "converge", touched: 1, ...demoAgent(session) }] : [];

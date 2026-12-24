@@ -19,6 +19,7 @@
   <a href="#agents">Agents</a> ·
   <a href="#tasks-and-sessions">Tasks and sessions</a> ·
   <a href="#pull-requests">Pull requests</a> ·
+  <a href="#branches-and-files">Files</a> ·
   <a href="docs/configuration.md">Configuration</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
@@ -43,6 +44,7 @@ It works with **Claude Code**, **Codex** and **Google Antigravity**, on macOS an
 - **Sessions that stay alive.** They keep working in the background after you close the window. Read one as a conversation or in its own terminal, and switch whenever you like.
 - **Tasks sorted your way.** Group them by stage, by your own categories, or by when you last opened them.
 - **GitHub, built in.** Search pull requests and issues, answer comments, review a diff line by line, open the log of a failed check and run it again.
+- **Every branch and file.** Browse any branch with search, an outline and the history of each line. Pictures, videos, PDFs, web pages, Markdown and code all open in the same window.
 - **Help with the rest.** Ask **Chat** about the code, let **Converge** review and fix a pull request, and let the **coordinator** keep the queue moving.
 
 ## Quick start
@@ -112,7 +114,7 @@ A **task** holds your prompt and everything that came of it: the conversation, t
 - **Start one** from a prompt, from issues you select in **Issues**, or from an answer in **Chat**. Run it now or save it for later.
 - **Talk to it.** In **Agent view**, open a turn to inspect its commands and edits, approve a request with a button, and line up follow-ups in **Up next**. Switch to **Terminal** for the agent's own screen.
 - **Find it again.** **Columns by** groups the cards by stage, category, creation date, or when you last opened them. Press `/` to search by prompt, last reply or pull request.
-- **Keep what it made.** Reports, pictures and builds collect under **Artifacts** beside the session, and documents and media open right there.
+- **Keep what it made.** Reports, pictures and builds collect under **Artifacts** beside the session, and [most of them open right there](#branches-and-files).
 
 ## Pull requests
 
@@ -139,6 +141,14 @@ The buttons **Review**, **Fix**, **Converge**, **Rebase** and **Merge** hand the
 - The [**coordinator**](docs/configuration.md#coordinator) looks after the pull requests in **Coordinated**, asks for rebases and suggests a merge order. Move a card to **WIP** to keep it to yourself. It merges by itself only if you switch that on.
 
 Converge and the coordinator start agent sessions, so [review outside contributions safely](docs/security.md#reviewing-outside-contributions) before you check out a contributor's branch.
+
+## Branches and files
+
+The **Branches** tab shows how far each branch has moved, what changed on it and which pull request it feeds.
+
+- **Browse any branch.** Walk through its folders or go straight to a file. Search the code, jump to a definition, or use the outline to find your way.
+- **Trace a line.** **Blame** shows which change last touched it, and why.
+- **Open what an agent made.** Under [**Artifacts**](docs/getting-started.md#related-work-and-artifacts), pictures, videos, PDFs, web pages, Markdown and source code open over the whole window. Step through them with the arrows, or rest the pointer on one for a quick look.
 
 ## Several repositories
 
