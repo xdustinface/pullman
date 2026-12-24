@@ -135,9 +135,11 @@ printf 'two\n' >>"$WT/a.txt"
 git -C "$WT" commit -qam two
 board_view "$WT" feat/x | contains -Fx "stale=True" && pass "and a stale one once the tree moves" ||
     fail "board view after a commit: $(board_view "$WT" feat/x)"
-pullman stamp --root "$WT" --phase "done" --stop ready --pid $$ --result "$T/covered.json"
-board_view "$WT" feat/x | contains -Fx "stale=True" && [ "$(field "$RECORD" head_sha)" = "'$covered'" ] &&
-    pass "a commit made between the verdict and the stamp is stale too" || fail "record: $(cat "$RECORD")"
+for stop in ready gate-blocked; do
+    pullman stamp --root "$WT" --phase "done" --stop "$stop" --pid $$ --result "$T/covered.json"
+    board_view "$WT" feat/x | contains -Fx "stale=True" && [ "$(field "$RECORD" head_sha)" = "'$covered'" ] &&
+        pass "a commit made between the verdict and a $stop stamp is stale too" || fail "record: $(cat "$RECORD")"
+done
 pullman stamp --root "$WT" --phase "done" --stop needs-approval --pid $$ --result "$T/covered.json"
 board_view "$WT" feat/x | contains -Fx "stale=False" && [ "$(field "$RECORD" verdict)" = None ] &&
     pass "a run that stopped short of ready stays current and drops a READY for an earlier commit" ||

@@ -34,8 +34,8 @@ The file is rewritten whole on every update. Write it atomically (to a temporary
 |-------|------|---------|
 | `schema` | integer | `1`. The board ignores a record with any other value |
 | `branch` | string | The branch, as git names it. The board ignores a record whose `branch` is not the worktree's branch |
-| `head_sha` | string | The commit the run last saw. For a `ready` run, the commit its verdict covered |
-| `tree_hash` | string | The [tree hash](#the-tree-hash) of the worktree when the record was written, or of `head_sha` when a `ready` verdict covered another commit |
+| `head_sha` | string | The commit the run last saw. For a `ready` or `gate-blocked` run, the commit its verdict covered |
+| `tree_hash` | string | The [tree hash](#the-tree-hash) of the worktree when the record was written, or of `head_sha` when the verdict of a `ready` or `gate-blocked` run covered another commit |
 | `stage` | string | `plan`, `implement`, `converge` or `publish` |
 | `phase` | string | Where the run is within its stage. See below |
 | `cycle` | integer or null | The converge cycle the run is in |
@@ -49,7 +49,7 @@ The file is rewritten whole on every update. Write it atomically (to a temporary
 | `review_scope` | string or null | What the run reviews, in words |
 | `areas_reviewed` | list of strings | The review areas the run covered |
 | `classification` | object or null | How the areas were chosen. See below |
-| `verdict` | string or null | The review verdict: `READY` or `ADDRESS_FIRST`. Null when the run stopped short of `ready` and its `READY` covered an earlier commit |
+| `verdict` | string or null | The review verdict: `READY` or `ADDRESS_FIRST`. Null when the run stopped for anything but `ready` or `gate-blocked` and its `READY` covered an earlier commit |
 | `summary` | string or null | The verdict's summary |
 | `blockers` | list | What stands between the branch and `READY`, each `{"summary", "file", "line"}`. `file` and `line` may be null. The board reads them but does not show them |
 | `needs_input` | list | Questions the run needs a person to answer, each an object with a `title` or `question` |
