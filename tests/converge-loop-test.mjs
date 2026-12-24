@@ -1805,10 +1805,10 @@ const BOT_ARGS = {
   depth: undefined,
   reviewBot: { repo: 'o/r', pr: 7, login: 'manki-review', check: 'Manki', also: ['coderabbitai'], ci_skip: ['PR Hygiene'], request: '/manki review' },
 }
-const THREAD_BOT = { key: 'thread:T1', source: 'bot', author: 'manki-review', kind: 'thread' }
-const THREAD_ALSO = { key: 'thread:T2', source: 'also', author: 'coderabbitai', kind: 'thread' }
-const THREAD_THIRD = { key: 'thread:T3', source: 'bot', author: 'manki-review', kind: 'thread' }
-const REVIEW_MAINT = { key: 'review:99', source: 'maintainer', author: 'zoco', kind: 'review' }
+const THREAD_BOT = { key: 'thread:T1', source: 'bot', author: 'manki-review', lastSource: 'bot', lastAuthor: 'manki-review', kind: 'thread' }
+const THREAD_ALSO = { key: 'thread:T2', source: 'also', author: 'coderabbitai', lastSource: 'also', lastAuthor: 'coderabbitai', kind: 'thread' }
+const THREAD_THIRD = { key: 'thread:T3', source: 'bot', author: 'manki-review', lastSource: 'bot', lastAuthor: 'manki-review', kind: 'thread' }
+const REVIEW_MAINT = { key: 'review:99', source: 'maintainer', author: 'zoco', lastSource: 'maintainer', lastAuthor: 'zoco', kind: 'review' }
 
 // Each label answered by `table`, the bot wait by the next entry of `waits`.
 const botAnswer = (waits, table) => {
@@ -2036,14 +2036,14 @@ console.log('\n79. After a fix the run waits for the new review, and a thread ba
 console.log('\n79b. A new case raised in a thread already fixed is fixed too, and the same complaint still stops')
 {
   const item = (key, summary, newCase) => ({ key, verdict: 'fix', summary, rationale: 'r', file: 'src/a.rs', ...(newCase === undefined ? {} : { newCase }) })
-  const thrice = (second, last, others = []) => {
+  const thrice = (second, last, others = [], again = {}) => {
     let n = 0
     return run({
       args: BOT_ARGS,
       answer: botAnswer(
         [
           { state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] },
-          { state: 'approved', head: 'a2', draft: false, items: [THREAD_BOT, THREAD_ALSO, ...others] },
+          { state: 'approved', head: 'a2', draft: false, items: [{ ...THREAD_BOT, ...again }, THREAD_ALSO, ...others] },
           last,
         ],
         {
@@ -2058,6 +2058,17 @@ console.log('\n79b. A new case raised in a thread already fixed is fixed too, an
   const fresh = await thrice([item('thread:T1', 'pop-out then tab', true), item('thread:T2', 'wrong comment')], done)
   check('finished ready', fresh.result.stop === 'ready', 'stop=' + fresh.result.stop)
   check('the second fixer got the new case', /pop-out then tab/.test(promptAt(fresh.calls, 'fix:review:2')))
+  const strangers = [
+    [{ lastSource: 'other', lastAuthor: 'passerby' }, 'passerby asks'],
+    [{ lastSource: 'maintainer', lastAuthor: 'zoco' }, 'zoco, a maintainer, asks'],
+    [{ lastSource: undefined, lastAuthor: undefined }, 'someone asks'],
+  ]
+  for (const [again, asks] of strangers) {
+    const { result, labels } = await thrice([item('thread:T1', 'pop-out then tab', true)], done, [], again)
+    const q = result.needsInput[0] || {}
+    check('a new case is asked about when ' + asks, result.stop === 'needs-input' && !labels.includes('fix:review:2'), result.stop + ' ' + labels.join())
+    check('as a case of its own, naming who raised it', q.finding === 'manki-review thread case 2 T1' && q.question.startsWith(asks + ': pop-out then tab'), JSON.stringify(q))
+  }
   const same = await thrice(
     [
       { key: 'review:99', verdict: 'ask', summary: 'simplify the design', rationale: 'r' },
@@ -2140,7 +2151,7 @@ console.log('\n79c. In a thread the user decided, only a new case is work, and i
   const answered = await decidedThread(asks, { [SECOND]: 'Swap them' })
   check('and its answer reaches the fixer on a resume', answered.result.stop === 'ready' && promptAt(answered.calls, 'fix:review:2').includes(SECOND + ' => Swap them'), 'stop=' + answered.result.stop)
 
-  const THREAD_MAINT = { ...THREAD_BOT, source: 'maintainer', author: 'zoco' }
+  const THREAD_MAINT = { ...THREAD_BOT, source: 'maintainer', author: 'zoco', lastSource: 'maintainer', lastAuthor: 'zoco' }
   const maintainer = (newCase) => decidedThread({ verdict: 'fix', summary: 'pop-out then tab', newCase }, {}, THREAD_MAINT, 'zoco thread T1')
   const raised = await maintainer(true)
   check('a new case in a decided maintainer thread is a question', raised.result.stop === 'needs-input' && raised.result.needsInput[0].finding === 'zoco thread case 2 T1', raised.result.stop + ' ' + JSON.stringify(raised.result.needsInput))
@@ -2200,7 +2211,7 @@ console.log('\n82. A reviewBot missing a field refuses to start')
 }
 
 // An earlier head's review, open when the run starts. A rebase or a new head answers none of it.
-const REVIEW_BOT_EARLIER = { key: 'review:41', source: 'bot', author: 'manki-review', kind: 'review' }
+const REVIEW_BOT_EARLIER = { key: 'review:41', source: 'bot', author: 'manki-review', lastSource: 'bot', lastAuthor: 'manki-review', kind: 'review' }
 
 console.log('\n83. Items open before the bot reviewed the head are fixed first, and the push asks for the review')
 {

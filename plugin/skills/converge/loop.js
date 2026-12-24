@@ -1624,11 +1624,13 @@ const BOT_WAIT_REPEATS = 28
 
 const BOT_ITEM = {
   type: 'object',
-  required: ['key', 'source', 'author', 'kind'],
+  required: ['key', 'source', 'author', 'lastSource', 'lastAuthor', 'kind'],
   properties: {
     key: { type: 'string' },
     source: { enum: ['bot', 'also', 'maintainer'] },
     author: { type: 'string' },
+    lastSource: { enum: ['bot', 'also', 'maintainer', 'other'] },
+    lastAuthor: { type: 'string' },
     kind: { enum: ['thread', 'review'] },
   },
 }
@@ -1702,7 +1704,7 @@ Exit 1 means GitHub could not be read. Run it again, and after three failures in
 \`state: "error"\`, \`head: ""\`, \`draft: false\` and no items.
 
 Report \`state\`, \`head\` and \`draft\` from the last call, and for every entry of its \`items\` array its
-\`key\`, \`source\`, \`author\` and \`kind\`, copied exactly. Copy nothing else.
+\`key\`, \`source\`, \`author\`, \`lastSource\`, \`lastAuthor\` and \`kind\`, copied exactly. Copy nothing else.
 
 Run nothing else. Do not read code, do not edit, do not commit, do not push, do not comment.`
 
@@ -1838,20 +1840,24 @@ const botTitle = (it, n = 1) =>
 
 // The question an `ask` item puts to the user. The judge's own question when it wrote one, and a
 // plain fix, answer or leave choice otherwise, as for a maintainer's item it was told to assess.
-const botQuestion = (it, j, title) => ({
-  title: j.summary,
-  finding: title,
-  question:
-    j.question ||
-    it.author + (it.source === 'maintainer' ? ', a maintainer,' : '') + ' asks: ' + j.summary + '. What should this branch do?',
-  why: j.rationale,
-  recommended: j.recommended || '',
-  options: nonEmpty(j.options) || [
-    { label: 'Fix it', consequence: j.recommendation || 'the fixer makes the change the review asks for' },
-    { label: 'Answer in the thread', consequence: 'the fixer posts the reply you give and changes no code' },
-    { label: 'Leave it', consequence: 'nothing is changed and nothing is posted' },
-  ],
-})
+const botQuestion = (it, j, title) => {
+  // The thread's last comment raised a new case, and its author can be someone else than the thread's.
+  const [who, source] = j.newCase === true ? [it.lastAuthor || 'someone', it.lastSource] : [it.author, it.source]
+  return {
+    title: j.summary,
+    finding: title,
+    question:
+      j.question ||
+      who + (source === 'maintainer' ? ', a maintainer,' : '') + ' asks: ' + j.summary + '. What should this branch do?',
+    why: j.rationale,
+    recommended: j.recommended || '',
+    options: nonEmpty(j.options) || [
+      { label: 'Fix it', consequence: j.recommendation || 'the fixer makes the change the review asks for' },
+      { label: 'Answer in the thread', consequence: 'the fixer posts the reply you give and changes no code' },
+      { label: 'Leave it', consequence: 'nothing is changed and nothing is posted' },
+    ],
+  }
+}
 
 // The states of a head the bot has not reviewed yet.
 const BOT_UNREVIEWED = new Set(['waiting', 'missing', 'absent'])
@@ -2527,7 +2533,9 @@ while (cycle < budget) {
           continue
         }
         // A maintainer's item is never acted on without the user's answer, whatever the judge said.
-        const asking = it.source === 'maintainer' || j.verdict === 'ask'
+        // Neither is a new case unless a review bot raised it, since anyone can comment in a thread.
+        const byBot = it.lastSource === 'bot' || it.lastSource === 'also'
+        const asking = it.source === 'maintainer' || j.verdict === 'ask' || (j.newCase === true && !byBot)
         if (asking && botFixed.has(title)) title = nextCaseTitle(it)
         const f = {
           severity: j.severity || 'warning',

@@ -309,6 +309,48 @@ printf 'building\n' >"$H/running.output"
 [ "$(CONVERGE_WAIT_SECS=1 CONVERGE_WAIT_POLL=1 bash "$SCRIPTS/converge-wait" "$H/running.output")" = "__CONVERGE_STILL_RUNNING" ] &&
     pass "and returns still running once its window passes" || fail "wait on a running command"
 
+# The fake `gh` answers with the pull request's threads, and with a check run that asks for changes.
+mkdir -p "$H/bot"
+cat >"$H/bot/gh" <<SH
+#!/bin/sh
+[ "\$2" = graphql ] && exec cat "$H/threads.json"
+echo '{"check_runs": [{"id": 1, "status": "completed", "conclusion": "failure"}]}'
+SH
+chmod +x "$H/bot/gh"
+python3 - "$H/threads.json" <<'PY'
+import json
+import sys
+
+def comment(login, association="NONE", kind="User"):
+    return {"author": {"login": login, "__typename": kind}, "authorAssociation": association, "body": "b"}
+
+bot = comment("manki", kind="Bot")
+last = {
+    "bot": bot,
+    "also": comment("rabbit", kind="Bot"),
+    "maintainer": comment("ann", "MEMBER"),
+    "other": comment("passerby"),
+    "deleted": {**bot, "author": None},
+    "answered": comment("me"),
+}
+threads = [
+    {"id": name, "isResolved": False, "isOutdated": False, "comments": {"nodes": [bot, c]}}
+    for name, c in last.items()
+]
+review = {**bot, "databaseId": 9, "state": "COMMENTED", "commit": {"oid": "h"}}
+pull = {
+    "isDraft": False, "headRefOid": "h", "author": {"login": "author"},
+    "reviewThreads": {"nodes": threads}, "reviews": {"nodes": [review]}, "comments": {"nodes": []},
+}
+with open(sys.argv[1], "w") as out:
+    json.dump({"data": {"viewer": {"login": "me"}, "repository": {"pullRequest": pull}}}, out)
+PY
+OUT=$(PATH="$H/bot:$PATH" python3 "$SCRIPTS/converge-bot-review" --repo o/r --pr 7 --bot manki --check Manki --also rabbit |
+    python3 -c 'import json, sys
+print(*(":".join((i["key"], i["source"], i["lastSource"], i["lastAuthor"])) for i in json.load(sys.stdin)["items"]))')
+[ "$OUT" = "thread:bot:bot:bot:manki thread:also:bot:also:rabbit thread:maintainer:bot:maintainer:ann thread:other:bot:other:passerby thread:deleted:bot:other: review:9:bot:bot:manki" ] &&
+    pass "each open review item says who wrote its last comment" || fail "review items: $OUT"
+
 section "a converge result is stamped and published only for its own run"
 
 # `$H/wt` is on `feat` here. The fake `pullman` keeps what it was given to stamp, and the fake `gh`

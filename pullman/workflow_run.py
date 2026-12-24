@@ -592,14 +592,22 @@ class Converge:
             verdict = item["verdict"]
             key = str(item.get("key") or "")
             origin = raised.get(item.get("key"), {})
+            new = item.get("newCase") is True
+            # The thread's last comment raised a new case, whoever started the thread.
+            source, author = (
+                (origin.get("lastSource"), origin.get("lastAuthor"))
+                if new
+                else (origin.get("source"), origin.get("author"))
+            )
             case = self._cases.get(key, 1)
             if self._handed.get((key, case)):
                 # Converge acts on a decided item again only for a new case.
-                if item.get("newCase") is not True:
+                if not new:
                     continue
                 case += 1
-            # Converge leaves a maintainer's item to the person, whatever the judge said.
-            if origin.get("source") == "maintainer":
+            # Converge leaves a maintainer's item to the person, whatever the judge said, and a new
+            # case too unless a review bot raised it.
+            if origin.get("source") == "maintainer" or (new and source not in ("bot", "also")):
                 verdict = "ask"
             # A question about an item already fixed is a case of its own.
             if verdict == "ask" and (key, case) in self._handed:
@@ -621,8 +629,8 @@ class Converge:
             if verdict == "ask":
                 finding["ruled"] = item.get("question") or "What should this branch do?"
             by = "the review bot"
-            if origin.get("source") in ("also", "maintainer"):
-                by = str(origin.get("author") or "a reviewer")
+            if source in ("also", "maintainer", "other"):
+                by = str(author or "a reviewer")
             held = self._add(cycle, f"bot|{case}|{key}", finding, [by], state)
             self._github[held["id"]] = _github_id(item)
             if state == "open":

@@ -12,8 +12,8 @@ Prints one JSON object:
     draft    whether the pull request is a draft
     check    {"status", "conclusion"} of the bot's check run on the head, or null
     viewer   the login `gh` is authenticated as
-    items    the open review items, each {key, source, author, kind, id, url, path, line,
-             body, replies}
+    items    the open review items, each {key, source, author, lastSource, lastAuthor, kind, id,
+             url, path, line, body, replies}
 
 The bot's state comes from its check run on the head and nothing else, so no review text is ever
 matched. `waiting` is a check run still going. `missing` is no check run on the head yet. `absent`
@@ -22,13 +22,14 @@ worktree's HEAD is not the head on GitHub.
 
 Items are read whatever the state. `source` is `bot` for the waited-on bot, `also` for a bot read
 when it has spoken but never waited for, and `maintainer` for a person with write access to the
-repository who is neither the pull request's author nor the viewer. A thread counts while it is
-unresolved, not outdated, and its last comment is not the viewer's or the author's, so a thread
-already answered drops out. A review body counts when it carries text: the bot's on the head
-(unless it approved), an `also` bot's latest on the head, and each maintainer's latest unless the
-viewer commented on the pull request after it. Until the bot's check on the head has concluded with
-a review, the bot's latest review body from an earlier head counts too when it has none on the head,
-since a new head does not answer it.
+repository who is neither the pull request's author nor the viewer. `lastSource` and `lastAuthor`
+say who wrote the thread's last comment, with `other` for anyone who is none of the three. A thread
+counts while it is unresolved, not outdated, and its last comment is not the viewer's or the
+author's, so a thread already answered drops out. A review body counts when it carries text: the
+bot's on the head (unless it approved), an `also` bot's latest on the head, and each maintainer's
+latest unless the viewer commented on the pull request after it. Until the bot's check on the head
+has concluded with a review, the bot's latest review body from an earlier head counts too when it
+has none on the head, since a new head does not answer it.
 
 With `--wait`, polls until the state is no longer `waiting`, or `missing` on a ready pull request,
 or `unpushed`, for at most that many seconds, then prints the last reading. A draft that has no
@@ -157,15 +158,17 @@ def items_of(pull, viewer, bot, also, state):
         comments = thread["comments"]["nodes"]
         if thread["isResolved"] or thread["isOutdated"] or not comments:
             continue
-        first = comments[0]
+        first, last = comments[0], comments[-1]
         src = source(first.get("author"), first.get("authorAssociation"))
-        if not src or login(comments[-1].get("author")) in answered_by:
+        if not src or login(last.get("author")) in answered_by:
             continue
         out.append(
             {
                 "key": "thread:" + thread["id"],
                 "source": src,
                 "author": login(first.get("author")),
+                "lastSource": source(last.get("author"), last.get("authorAssociation")) or "other",
+                "lastAuthor": login(last.get("author")),
                 "kind": "thread",
                 "id": thread["id"],
                 "url": first.get("url"),
@@ -217,6 +220,8 @@ def items_of(pull, viewer, bot, also, state):
                 "key": "review:" + str(review["databaseId"]),
                 "source": src,
                 "author": login(review.get("author")),
+                "lastSource": src,
+                "lastAuthor": login(review.get("author")),
                 "kind": "review",
                 "id": review["databaseId"],
                 "url": review.get("url"),
