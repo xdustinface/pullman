@@ -50,6 +50,10 @@ for (const [name, more, word, step] of [
   ["a stopped run", { stop: "stopped", cycle: 1 }, "Converge stopped, check the worktree", "stopped"],
   ["a run that left findings", { stop: "max-cycles", verdict: "ADDRESS" }, "Converge left findings", "needs you"],
   ["a contested run", { stop: "not-converging" }, "Converge contested", "stopped"],
+  ["a run its base conflicts with", { stop: "base-conflict" }, "Converge stopped", "stopped"],
+  ["a run whose fixer died", { stop: "fix-failed" }, "Converge stopped", "stopped"],
+  ["a run without a bot review", { stop: "bot-silent" }, "Converge found no bot review", "needs you"],
+  ["a ready run on an older tree", { stop: "ready", verdict: "READY", stale: true }, "Converge may be out of date", "stale"],
 ]) {
   for (const [when, flow, ...expected] of [
     ["gives way to a Converge launched after it", { converge_launched: now() - 60 }, "Converge is working", "running", false],

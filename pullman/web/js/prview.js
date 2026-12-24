@@ -379,9 +379,15 @@ function convergeRecord(wf) {
   return cv && wf.converge_launched > cv.at && wf.converge_session === "running" ? null : cv;
 }
 
-/* Whether the converge session is at work on a converge. One whose run the user stopped is not, even
-   while it edits or commits files. */
-const converging = wf => wf.converge_session === "running" && (convergeRecord(wf) || {}).stop !== "stopped";
+// The stops a converge goes on from in the same session, once the reader answered.
+const CONVERGE_RESUMES = ["needs-input", "needs-approval"];
+
+/* Whether the converge session is at work on a converge. After any other stop the run is over, even
+   while its session goes on with another turn. */
+function converging(wf) {
+  const { stop } = convergeRecord(wf) || {};
+  return wf.converge_session === "running" && (!stop || CONVERGE_RESUMES.includes(stop));
+}
 
 /* Why the run a record describes stopped, when only a person can clear it, or "". A dead agent
    leaves a dirty tree, which reads as stale, so only a commit past the run clears it. */
@@ -473,7 +479,7 @@ function wfDisplay(number) {
   const failed = convergeFailure(cv);
   if (failed) return { tone: "bad", label: failed, ticks, rank: 2 };
   // The bot has not approved this commit, and a verdict here can be left from an earlier cycle.
-  if (cv && BOT_WAITS[cv.stop] && !cv.stale && !cv.running && !(cs === "running" && !cv.verdict))
+  if (cv && BOT_WAITS[cv.stop] && !cv.stale && !cv.running)
     return { tone: "warn", label: BOT_WAITS[cv.stop].label, ticks, rank: 2 };
   // A settled artifact outranks a live session, which stays open and printing long
   // after the verdict. Liveness can contradict a run that claims it died
