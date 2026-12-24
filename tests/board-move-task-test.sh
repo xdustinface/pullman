@@ -352,41 +352,31 @@ const go = async (id, kind, failing = {}) => {
   console.log("issues sent", sent.last.add.prompt.includes("Closes mintkite/rocket#12"), JSON.stringify(sent.last.add.queue).replace(/`/g, "~"));
   along = { queue: ["gh issue view 12 -R a/b"] };
   await go("one", "add");
-  console.log("issues elsewhere", JSON.stringify(sent.last.add.queue));
+  console.log("issues elsewhere", JSON.stringify(sent.last.add.queue[0].split("\n")[0]));
   STATE.todos.push({ id: "check", prompt: "- #12 One", plain: true },
-    { id: "again", prompt: "- #12 One, then #15\n\nIssue and pull request numbers from `a/b` in this message, unless I say otherwise: #12.", plain: true },
-    { id: "renamed", prompt: "#2 and #15\n\nIssue and pull request numbers from `a/shop-2` in this message, unless I say otherwise: #15.", plain: true },
     { id: "command", prompt: "/converge 42", plain: true });
   STATE.skills.claude.push({ name: "converge" });
   await todoAction("move", "command");
-  console.log("bare number command", el("todo-cmd-name").textContent, el("todo-prompt").value);
-  const notes = text => [...text.matchAll(/^Issue and pull request numbers from `(.+?)` .*: (.+)\.$/gm)].map(m => `${m[1]} ${m[2]}`).join(" + ") || "-";
-  for (const [id, typed, queued] of [["check", "", "next"], ["new", "", "then do #15"], ["new", "", "gh pr view 15"],
-    ["new", "", "address the review on PR 15"], ["new", "", "fix issue 15"], ["new", "", "gh pr merge --squash 15"],
-    ["new", "", "pullman request converge --pr 15"], ["new", "", "gh pr merge --squash 15 --repo a/b"],
-    ["new", "", "a/b#15, gh issue view 15 --repo a/b"], ["one", "", "gh issue close 12"],
-    ["new", " like #15", "next"], ["check", " like #15", "next"], ["again", "", "then do #15"], ["new", "", "do #15, #7 and PR 15"],
-    ["new", "", "/converge 15"], ["new", "", "$converge 15"], ["new", "", "gh pr merge --match-head-commit abc 15"],
-    ["new", "", "--pr=15"], ["new", "", "fix issues 12 and 15"], ["new", "", "#12/#13"], ["new", "", "gh issue close 12 13"],
-    ["new", "", "**#15** or **16**"], ["new", "", "_#15_"], ["new", "", "#14-#15"], ["new", "", "#14-15"], ["new", "", "#12/13"],
-    ["new", "", "Closes:#15"], ["new", "", "|#15|#16|"], ["new", "", "PR-15"], ["new", "", "a/b#14-15"],
-    ["new", "", "gh issue view 15 -R a/b"], ["new", "", "gh pr edit 15 -r org/team"],
-    ...["review PRs 12/13", "address PRs 14-16", "PRs 12–13", "GH-15", "PR15 and issue_16", "PR#15, Closes#16", "15: do it", "(15). [16]", "pull/15", "fix/15-cart"].map(p => ["new", "", p]),
-    ...["shop#15", "https://github.com/a/b/pull/15 or a/b/issues/16", "at 1e0f5d22 on python3 by 15%"].map(p => ["new", "", p]),
-    ["renamed", "", "then #2 and #15"],
-    ["new", "", "bump v1.2.3 to 1.3 by 2026-12-24 at 12:30"], ["command", "", "next"]]) {
-    along = { note: "", queue: [queued] };
+  console.log("number command", el("todo-cmd-name").textContent, el("todo-prompt").value);
+  const last = text => JSON.stringify(text.split("\n\n").slice(1).join(" / ")).replace(/`/g, "~");
+  for (const [name, id, typed, queued, note] of [["plain", "new", "", "next"], ["card", "check", "", "next"], ["skill", "command", "", "next"],
+    ["queued", "new", "", "fix PR-#15"], ["typed", "check", " like #15 and #15", "next"], ["only typed", "new", " like #15", "next"],
+    ["handover", "new", "", "next", "It worked on `fix/15-cart`."]]) {
+    along = { note, queue: [queued] };
     await todoAction("move", id);
     el("todo-prompt").value += typed;
     await todoAction("add");
-    console.log(`bare number ${id}${typed}, ${queued}:`, notes(sent.last.add.prompt), "|", notes(sent.last.add.queue[0]));
+    console.log(`number ${name}:`, last(sent.last.add.prompt), last(sent.last.add.queue[0]));
+    if (name === "typed") STATE.todos.push({ id: "again", prompt: sent.last.add.prompt, plain: true });
   }
-  const began = Date.now();
-  for (const run of ["a", "1", "a-", "a/"]) bareNumberNote(run.repeat(16000));
-  console.log("bare number speed", Date.now() - began < 3000);
+  STATE.project.repo = "mintkite/shop";
+  along = { note: "" };
+  await todoAction("move", "again");
+  el("todo-prompt").value += " or #20";
+  await todoAction("add");
+  console.log("number again:", last(sent.last.add.prompt));
+  STATE.project.repo = "mintkite/rocket";
   along = {};
-  await go("check", "add");
-  console.log("bare number note", JSON.stringify(sent.last.add.prompt).replace(/`/g, "~"));
 
   sent.length = 0;
   await todoAction("move", "run");
@@ -468,61 +458,19 @@ expect 'issues two "- mintkite/rocket#12 One\n- mintkite/rocket#7 Two\nnot #123,
     "so does one made from several, and other numbers stay as they are"
 expect 'issues none "- #12 One\n- #7 Two\nnot #123, ~gh issue view 123~ or a/b#12\n~gh issue view <number> --comments~, ~Closes #<number>~"' \
     "a card made from no issue keeps its text"
-expect 'issues sent true ["then comment on mintkite/rocket#12, not #123, and run gh issue close 12 --repo mintkite/rocket\n\nIssue and pull request numbers from ~mintkite/rocket~ in this message, unless I say otherwise: #123."]' \
+expect 'issues sent true ["then comment on mintkite/rocket#12, not #123, and run gh issue close 12 --repo mintkite/rocket\n\nAn issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise."]' \
     "and the new card gets the full name, in its queued prompts and any command on the issue too"
-expect 'issues elsewhere ["gh issue view 12 -R a/b"]' "but a command that names another repo stays as it is"
-expect "bare number check, next: mintkite/rocket #12 | -" "a card with a bare number is told which repo it belongs to, also one that never started"
-expect "bare number new, then do #15: - | mintkite/rocket #15" "a queued prompt with one is told so itself, not in the card's prompt"
-expect "bare number new, gh pr view 15: - | mintkite/rocket #15" "also with one in a command"
-expect "bare number new, address the review on PR 15: - | mintkite/rocket #15" "or without the hash"
-expect "bare number new, fix issue 15: - | mintkite/rocket #15" "for an issue too"
-expect "bare number new, gh pr merge --squash 15: - | mintkite/rocket #15" "or after a flag of the command"
-expect "bare number new, pullman request converge --pr 15: - | mintkite/rocket #15" "or as the value of one"
-expect "bare number new, gh pr merge --squash 15 --repo a/b: - | -" "but not in a command that names the repo"
-expect "bare number new, a/b#15, gh issue view 15 --repo a/b: - | -" "numbers that name their repo need no such note"
-expect "bare number one, gh issue close 12: - | -" "nor do the card's own issues once named in full"
-expect "bare number new like #15, next: - | -" "nor does a number typed only in the sheet"
-expect "bare number check like #15, next: mintkite/rocket #12 | -" "and the note for one the card had before does not name it"
-expect "bare number again, then do #15: a/b #12 + mintkite/rocket #15 | mintkite/rocket #15" "a card moved again keeps its note, and a number added since is noted for the repo it leaves now"
-expect "bare number new, do #15, #7 and PR 15: - | mintkite/rocket #15, #7" "several numbers are named once each"
-expect "bare number new, /converge 15: - | mintkite/rocket #15" "a number passed to a skill is named"
-expect "bare number new, \$converge 15: - | mintkite/rocket #15" "also in the way Codex calls one"
-expect "bare number new, gh pr merge --match-head-commit abc 15: - | mintkite/rocket #15" "so is one after the value of a flag"
-expect "bare number new, --pr=15: - | mintkite/rocket #15" "or joined to its flag"
-expect "bare number new, fix issues 12 and 15: - | mintkite/rocket #12, #15" "every number of a list is named"
-expect "bare number new, #12/#13: - | mintkite/rocket #12, #13" "also with a slash between them"
-expect "bare number new, gh issue close 12 13: - | mintkite/rocket #12, #13" "or in one command"
-expect "bare number new, **#15** or **16**: - | mintkite/rocket #15, #16" "or in bold"
-expect "bare number new, _#15_: - | mintkite/rocket #15" "or in italics"
-expect "bare number new, #14-#15: - | mintkite/rocket #14, #15" "both ends of a range are named"
-expect "bare number new, #14-15: - | mintkite/rocket #14, #15" "also when only the first has a hash"
-expect "bare number new, #12/13: - | mintkite/rocket #12, #13" "or with a slash between them"
-expect "bare number new, Closes:#15: - | mintkite/rocket #15" "so is a number after a colon"
-expect "bare number new, |#15|#16|: - | mintkite/rocket #15, #16" "or in a table"
-expect "bare number new, PR-15: - | mintkite/rocket #15" "or joined to its word by a dash"
-expect "bare number new, a/b#14-15: - | -" "but not a range that names its repo"
-expect "bare number new, gh issue view 15 -R a/b: - | -" "nor one in a command that names its repo in short"
-expect "bare number new, gh pr edit 15 -r org/team: - | mintkite/rocket #15" "while the flag for a reviewer names no repo"
-expect "bare number new, review PRs 12/13: - | mintkite/rocket #12, #13" "a list without a hash is named in full"
-expect "bare number new, address PRs 14-16: - | mintkite/rocket #14, #16" "and both ends of a range"
-expect "bare number new, PRs 12–13: - | mintkite/rocket #12, #13" "also with a long dash"
-expect "bare number new, GH-15: - | mintkite/rocket #15" "so is the short form GitHub links"
-expect "bare number new, PR15 and issue_16: - | mintkite/rocket #15, #16" "a number joined to its word"
-expect "bare number new, PR#15, Closes#16: - | mintkite/rocket #15, #16" "or to it by a hash"
-expect "bare number new, 15: do it: - | mintkite/rocket #15" "one before a colon"
-expect "bare number new, (15). [16]: - | mintkite/rocket #15, #16" "in brackets"
-expect "bare number new, pull/15: - | mintkite/rocket #15" "at the end of a path"
-expect "bare number new, fix/15-cart: - | mintkite/rocket #15" "or in the name of a branch"
-expect "bare number new, shop#15: - | -" "but not one that names its repo without the owner"
-expect "bare number new, https://github.com/a/b/pull/15 or a/b/issues/16: - | -" "nor one in a link to its repo"
-expect "bare number new, at 1e0f5d22 on python3 by 15%: - | -" "nor a part of a commit, a word or a percentage"
-expect "bare number renamed, then #2 and #15: a/shop-2 #15 + mintkite/rocket #2 | mintkite/rocket #2, #15" "a number in the name of an earlier repo is not taken for one its note lists"
-expect "bare number new, bump v1.2.3 to 1.3 by 2026-12-24 at 12:30: - | -" "but no part of a version, a date or a time"
-expect "bare number command /converge 42" "a card that runs a skill on a number opens with the skill split off"
-expect "bare number command, next: mintkite/rocket #42 | -" "and its number is still named"
-expect "bare number speed true" "a long run of one kind of character does not hold the page up"
-expect 'bare number note "- #12 One\n\nNOTE\n\nIssue and pull request numbers from ~mintkite/rocket~ in this message, unless I say otherwise: #12."' \
-    "the note goes after the one on the old session"
+expect 'issues elsewhere "gh issue view 12 -R a/b"' "but a command that names another repo stays as it is"
+expect "number command /converge 42" "a card that runs a skill on a number opens with the skill split off"
+expect 'number plain: "" ""' "a prompt without a digit gets no note"
+expect 'number card: "An issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise." ""' "one with a digit says which repo its issue numbers belong to, also in a card that never started"
+expect 'number skill: "An issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise." ""' "however the number is written"
+expect 'number queued: "" "An issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise."' "a queued prompt says so itself"
+expect 'number typed: "Apart from #15, an issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise." ""' "a number typed in the sheet can mean the other repo"
+expect 'number only typed: "" ""' "so one typed into a prompt without any needs no note"
+expect 'number handover: "It worked on ~fix/15-cart~. / An issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise." ""' "the numbers in the note on the old session count too"
+expect 'number again: "Apart from #15, an issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise. or #20 / This message was then moved on from ~mintkite/shop~. Apart from #20, an issue or pull request number without a repo that is left out above or was added there means one of ~mintkite/shop~."' \
+    "a card moved again keeps its note, and the numbers it leaves out belong to the repo it leaves now"
 expect "twice handover@/ add@/b/shop/ remove@/ start@/b/shop/" "a second press while a move runs does nothing"
 expect "trash moved to shop,moved to shop" "Recently deleted says where a card went"
 expect "asked 1 -" "putting back one that had a session asks first"

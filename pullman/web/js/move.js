@@ -36,43 +36,21 @@ function qualifyIssues(text, issues) {
     .replace(new RegExp(`(^|[^\\w/])#${number}`, "g"), `$1${repo}#$2`);
 }
 
-/* A `gh` command that names its repo, so its numbers need no note. Case matters, since `-r` adds a
-   reviewer. */
-const NAMED_REPO_RE = /\bgh (?:issue|pr) (?:(?!gh )[^\n`;&|,])*?(?:--repo[ =]|-R[ =]?(?=[\w.-]+\/))\S+(?: \d+)*/g;
+/* What each note on issue numbers says, which also tells whether an earlier move left one. */
+const NUMBER_NOTE = "issue or pull request number without a repo";
 
-/* A word that can be joined to an issue or pull request number, as in `PR15` or `Closes#15`. */
-const NUMBER_WORD = "(?:gh|prs?|pulls?|issues?|close[sd]?|fix(?:es|ed)?|resolve[sd]?)";
-
-/* The numbers that are clearly no bare issue number: they name their repo, or are part of a version,
-   date, time, percentage or word. Every other number counts, however it is written. A plain count
-   then only adds a harmless note, while a missed number would point at the wrong repo. Names are
-   bounded, since a long run of letters would take seconds otherwise. */
-const REPO_NAME = "[\\w.-]{1,100}";
-const NOT_BARE_RE = new RegExp([
-  "https?://[^\\s|)\\]>\"'`,]+",
-  `(?<![\\w.-])${REPO_NAME}/${REPO_NAME}/(?:pull|issues)/\\d+`,
-  `(?:(?<![\\w.-])${REPO_NAME}/${REPO_NAME}|\\b(?!${NUMBER_WORD}#)(?=[a-z])${REPO_NAME})#\\d+(?:[/–—-]#?\\d+)*`,
-  "\\b\\d{4}-\\d{2}-\\d{2}\\b", "\\b\\d{1,2}:\\d{2}\\b", "(?<!\\d)\\d+%",
-  "\\b\\w*\\d(?:\\.\\d+)+",
-  `\\b(?!${NUMBER_WORD}_?\\d)(?=\\w*[a-z])\\w*\\d\\w*`,
-].join("|"), "gi");
-
-/* How a note on bare numbers starts, which also finds the ones from earlier moves. */
-const BARE_NUMBER_NOTE = "Issue and pull request numbers from";
-
-/* A note naming the bare numbers in `text` that belong to this repo, or "" when there are none. A
-   number that is not in `before` was typed in the sheet, so it can mean the repo the card moves to.
-   One that an earlier note names belongs to the repo named there. */
-function bareNumberNote(text, before = text) {
-  const { repo } = STATE.project;
-  const numbers = from => from.replace(NAMED_REPO_RE, " ").replace(NOT_BARE_RE, " ").match(/\d+/g) || [];
-  const isNote = line => line.startsWith(BARE_NUMBER_NOTE), lines = text.split("\n");
-  const old = numbers(before);
-  // Only the list at a note's end, since the name of its repo can have a number too.
-  const noted = numbers(lines.filter(isNote).map(line => line.slice(line.lastIndexOf(":"))).join("\n"));
-  const own = [...new Set(numbers(lines.filter(line => !isNote(line)).join("\n")))].filter(n => old.includes(n) && !noted.includes(n));
-  if (!repo || !own.length) return "";
-  return `${BARE_NUMBER_NOTE} \`${repo}\` in this message, unless I say otherwise: ${own.map(n => `#${n}`).join(", ")}.`;
+/* A sentence saying that the issue numbers in `text` belong to this repo, or "" when `before`, the
+   text ahead of any edits in the sheet, has no digit. It covers every number instead of looking for
+   those of issues, which can be written in too many ways. A number typed in the sheet can mean the
+   repo the card moves to, so it is left out. */
+function numberNote(text, before = text) {
+  const { repo } = STATE.project, numbers = from => from.match(/\d+/g) || [], old = numbers(before);
+  if (!repo || !old.length) return "";
+  const typed = [...new Set(numbers(text))].filter(n => !old.includes(n)).map(n => `#${n}`).join(", ");
+  const start = typed ? `Apart from ${typed}, an` : "An";
+  return before.includes(NUMBER_NOTE)
+    ? `This message was then moved on from \`${repo}\`. ${start} ${NUMBER_NOTE} that is left out above or was added there means one of \`${repo}\`.`
+    : `${start} ${NUMBER_NOTE} in this message means one of \`${repo}\`, unless I say otherwise.`;
 }
 
 function openMoveSheet(id) {
@@ -161,8 +139,9 @@ async function moveCard(card, start) {
     const along = await res.json().catch(() => ({}));
     if (!res.ok) { failed("Not moved", { res, body: along }); return; }
     unanswered = `${there} did not answer, so the task stays here. Look there before you move it again`;
-    const queue = (along.queue || []).map(p => qualifyIssues(p, item.issues)).map(p => joined(p, bareNumberNote(p)));
-    const queued = queue.length, prompt = joined(card.prompt, along.note, bareNumberNote(card.prompt, opened));
+    const queue = (along.queue || []).map(p => qualifyIssues(p, item.issues)).map(p => joined(p, numberNote(p)));
+    const queued = queue.length, text = joined(card.prompt, along.note);
+    const prompt = joined(text, numberNote(text, joined(opened, along.note)));
     const added = await postTodo({ ...card, action: "add", prompt, title, name: item.title, queue, held: along.held }, repo);
     if (!added.res.ok) { failed(`Not moved, ${there}`, added); return; }
     // A board still on older code takes the card but drops its queue and its typed name without an
