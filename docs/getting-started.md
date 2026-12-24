@@ -134,6 +134,8 @@ Search questions and answers in the sidebar. Select a conversation to continue i
 
 Chat can read project files, inspect attached files and board status, and search the public web. See [Chat permissions](security.md#chat) before sharing sensitive material. **Turn into a task** copies just the selected question and answer into an editable New task dialog. Review it before saving or starting a separate task.
 
+To ask a session something without distracting it, press **⌘;** (Ctrl+; on other platforms) or the speech bubbles in its header. A pane opens beside the conversation with a field of its own. The session keeps working, and the question and its answer stay out of its context. It answers from what it already knows, so it opens no files and runs nothing. Ask follow-ups in the same pane, or press **New** to start over. **Send to session** passes an answer on when the session should know about it. This works for Claude and Codex in Agent view.
+
 In Terminal view, zmx keeps the session alive when you close the board. The terminal opens inside the page. On macOS the board can also open it in an iTerm window. On Linux, name your terminal emulator in `[sessions] terminal` to get the same.
 
 By default a session starts with Claude's normal permission prompts: it asks before it runs a command or changes a file. **Permission prompts** in Settings switches that off or on for the sessions this board starts next. Read [Security](security.md#claude-sessions) before you switch prompts off.

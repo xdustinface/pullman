@@ -17,7 +17,7 @@ const AGENT_SPECS = {
     modeTitle: "Permission mode, from the next turn",
     modeOf: value => ({ permission_mode: value }),
     modeValue: mode => (mode || {}).permission_mode || "default",
-    run: "Allow", stop: "Deny", backgrounds: true,
+    run: "Allow", stop: "Deny", backgrounds: true, asides: true,
   },
   antigravity: {
     name: "Google Antigravity", sigil: "/", busySend: "Send", busyHint: "Use Later to queue a message",
@@ -32,7 +32,7 @@ const AGENT_SPECS = {
     modeTitle: "Approval policy and sandbox, from the next turn",
     modeOf: value => { const [approval_policy, sandbox] = value.split("|"); return { approval_policy, sandbox }; },
     modeValue: mode => `${(mode || {}).approval_policy || "on-request"}|${(mode || {}).sandbox || "workspace-write"}`,
-    run: "Run", stop: "Decline",
+    run: "Run", stop: "Decline", asides: true,
   },
 };
 
@@ -136,7 +136,7 @@ function shownSession() {
    requests by id in arrival order, and the latest usage. `sent` is a message the reader
    sent that the agent has not echoed yet, as `{text, at, after}`. */
 function agentFold(events, sent) {
-  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [], queued: [] };
+  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [], queued: [], asides: [] };
   const tools = {}, msgs = {};
   // The next live turn takes the notices logged while the process was down or starting. A turn
   // read back from history never does, since nobody started it from here.
@@ -172,6 +172,7 @@ function agentFold(events, sent) {
         // A process that is gone logs no end for the calls it was on. `lost` marks those.
         for (const tl of Object.values(tools)) if (tl.status === "running") Object.assign(tl, { status: "failed", end: ev.at, lost: true });
         flowsLost(m, ev.at);
+        for (const a of m.asides) if (a.answer == null && !a.error) a.error = "The session ended before it answered.";
         // Claude's background tasks and the messages it queued end with its process. A prompt
         // the start never sent stays, so its words are not lost.
         m.tasks = [];
@@ -262,6 +263,10 @@ function agentFold(events, sent) {
       m.tasks = ev.tasks || [];
     } else if (ev.type === "queued") {
       m.queued = ev.messages || [];
+    } else if (ev.type === "aside") {
+      const { aside: id, thread, question, answer, error } = ev;
+      if (question != null) m.asides.push({ id, thread, question });
+      else Object.assign(m.asides.find(a => a.id === id) || {}, { answer, error });
     } else if (ev.type === "notice") {
       // A notice between turns follows the turn before it, so a newer turn never reads as its cause.
       // One logged while the process is down or starting comes from starting it again, so `held`
@@ -1781,6 +1786,7 @@ function closeAgentView() {
   AGENT_VIEW.host.removeEventListener("input", agentOwnInput);
   AGENT_VIEW.host.removeEventListener("compositionend", agentOwnInput);
   AGENT_VIEW = null;
+  asideDraw();
   labelBacklogToggle();
 }
 
@@ -1924,6 +1930,7 @@ function agentRender(hold) {
     back.focus();
     back.setSelectionRange(own.selectionStart, own.selectionEnd);
   }
+  asideDraw();
 }
 
 /* Draws the status line. While the history is held, the session's state is not known yet. */

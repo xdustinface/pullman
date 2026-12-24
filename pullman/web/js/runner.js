@@ -534,6 +534,10 @@ document.addEventListener("keydown", ev => {
     openQuickAsk();
     return;
   }
+  if (shortcutIs("aside", ev) && frontView() === "prview" && asideToggle()) {
+    ev.preventDefault();
+    return;
+  }
   // Compose works from any view: a thought is often caught while looking at
   // something else. The default is refused, since a browser would open a window.
   if (shortcutIs("new", ev)) {

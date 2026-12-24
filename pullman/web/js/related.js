@@ -233,6 +233,7 @@ function renderRelated(work, card) {
 }
 
 function foldRelated() {
+  if (asideClose()) return;
   if (!RELATED) return;
   RELATED_FOLDED = !RELATED_FOLDED;
   RELATED.peek = false;

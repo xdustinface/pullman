@@ -9,6 +9,7 @@
 // lists the same ids. A `field` command answers only inside its own text box.
 const KEYMAP = [
   { id: "ask", label: "Quick chat", where: "Anywhere", keys: "mod+k" },
+  { id: "aside", label: "Ask the session on the side", where: "Agent view", keys: "mod+;", agent: true },
   { id: "runpr", label: "Run a PR", where: "App runner", keys: "mod+k", shares: "ask" },
   { id: "new", label: "New task", where: "Anywhere", keys: "mod+n" },
   { id: "close", label: "Close the open view", where: "Anywhere", keys: "meta+w",

@@ -1570,6 +1570,12 @@ function agentFixtureReply(view, cmd) {
     ev("queued", { messages: [...m.queued, { item: `queued-${seq + 1}`, text: cmd.text }] });
   } else if (cmd.command === "unqueue") {
     ev("queued", { messages: m.queued.filter(q => q.item !== cmd.item) });
+  } else if (cmd.command === "aside") {
+    const asked = { aside: `aside-${seq + 1}`, thread: cmd.thread };
+    ev("aside", { ...asked, question: cmd.text });
+    ev("aside", { ...asked, answer: /doing|left/i.test(cmd.text)
+      ? "The test fix is done: `header_sync` passes in 0.2s. I still have to push it, and I need your answer on the 20s or 30s stall timeout."
+      : "The test slept 31s on the real clock and expected the retry within 32s. CI's macOS runners are busy, so the retry landed just past that window." });
   }
   return out;
 }

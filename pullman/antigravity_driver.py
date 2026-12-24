@@ -426,6 +426,9 @@ class AntigravityDriver(Emitter):
         )
         self._write(id=key, result={"outcome": outcome})
 
+    def aside(self, text: str, thread: str) -> None:  # noqa: ARG002 - it takes none
+        raise AgentError("Antigravity takes no side questions")
+
     def approve(self, request: str, decision: str, answers=None) -> None:
         with self._lock:
             key, options = self._pending.get(request, (None, {}))

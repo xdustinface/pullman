@@ -19,6 +19,7 @@ import hashlib
 import itertools
 import json
 import os
+import queue
 import struct
 import subprocess
 import threading
@@ -29,6 +30,7 @@ from pathlib import Path
 
 from . import agents, efforts
 from .agent_driver import (
+    ASIDE_TIMEOUT,
     BUSY_STATES,
     DECISIONS,
     LIMIT_WINDOWS,
@@ -78,6 +80,22 @@ TASK_TITLE = 512
 # How long the daemon keeps a conversation nobody listens to. It holds the conversation's only
 # writer lock until then, so nothing else can resume it. A restarting board is back within it.
 UNLOAD_DELAY = 5
+# Takes the tools from the copy of a conversation that answers a side question.
+SIDE_CONFIG = {
+    "features.shell_tool": False,
+    "features.unified_exec": False,
+    "features.multi_agent": False,
+    "features.apps": False,
+    "web_search": "disabled",
+    "mcp_servers": {},
+}
+# A copy made in the middle of a turn reads that turn as interrupted.
+SIDE_NOTE = (
+    "This is a side question. You are a copy of a session that goes on working while you answer. "
+    "A turn or command that looks interrupted here is still running there. Answer briefly, from "
+    "this conversation alone. Do not call tools and do not go on with the work. If the "
+    "conversation does not hold the answer, say so."
+)
 # How long a handover waits for the daemon to let go, and how often it asks.
 UNLOAD_TIMEOUT = 30.0
 UNLOAD_POLL = 0.25
@@ -561,6 +579,24 @@ class _MethodMissing(_Refused):
     """The server does not implement this RPC."""
 
 
+class _Side:
+    """The temporary copy of a conversation that answers one side question."""
+
+    def __init__(self, thread: str):
+        self.thread = thread
+        self.said = ""
+        # Takes why the copy could not answer, or an empty string once it did.
+        self.done: queue.SimpleQueue[str] = queue.SimpleQueue()
+
+    def hear(self, method: str, params: dict) -> None:
+        item, turn = params.get("item") or {}, params.get("turn") or {}
+        if method == "item/completed" and item.get("type") == "agentMessage":
+            self.said = item.get("text") or self.said
+        elif method == "turn/completed":
+            error = (turn.get("error") or {}).get("message") or "Codex did not finish the answer"
+            self.done.put("" if turn.get("status") == "completed" else error)
+
+
 class CodexDriver(Emitter):
     """One Codex conversation driven through `codex app-server`, logged per session."""
 
@@ -666,6 +702,8 @@ class CodexDriver(Emitter):
         self._tasks_lock = threading.Lock()
         self._stop_lock = threading.Lock()
         self._sending = threading.Lock()
+        self._aside_lock = threading.Lock()
+        self._side: _Side | None = None
         # The reader can log an exit while a list request waits for it. Never hold
         # the publication lock over that request.
         self._task_publication = threading.Lock()
@@ -787,6 +825,7 @@ class CodexDriver(Emitter):
         self._begun = None
         if conversation:
             self._restore_pending()
+            self._settle_asides()
         elif self.log.seq:
             # A new conversation inherits no commands, even after an unclean exit.
             self._emit("tasks", tasks=[], reset=True)
@@ -1100,6 +1139,57 @@ class CodexDriver(Emitter):
                 self._drop_pending()
             raise
         self._emit("approval.resolved", request=request, decision=decision)
+
+    def _answer_aside(self, text: str, before: list[tuple[str, str]]) -> str:
+        """Asks a temporary copy of the conversation, which can change nothing."""
+        params = self._settings(thread=True)
+        params["config"].update(SIDE_CONFIG)
+        params.update(threadId=self._thread(), cwd=str(self.cwd), ephemeral=True, excludeTurns=True)
+        params.update(sandbox="read-only", approvalPolicy="never")
+
+        # Known before the reader takes the copy's first notification.
+        def adopt(reply: dict) -> None:
+            copy = ((reply.get("result") or {}).get("thread") or {}).get("id")
+            self._side = _Side(copy) if copy else None
+
+        try:
+            self._request("thread/fork", params, on_result=adopt)
+        except _Refused as exc:
+            if "no rollout found" in str(exc):
+                raise AgentError("Codex can be asked here once it has had a message") from None
+            raise
+        side = self._side
+        if side is None:
+            raise AgentError("Codex did not name the copy it made of the conversation")
+        earlier = "".join(f"Earlier side question: {q}\nYour answer: {a}\n\n" for q, a in before)
+        words = [{"type": "text", "text": f"{SIDE_NOTE}\n\n{earlier}Side question: {text}"}]
+        try:
+            asked = self._request("turn/start", {"threadId": side.thread, "input": words})
+            try:
+                failure = side.done.get(timeout=ASIDE_TIMEOUT)
+            except queue.Empty:
+                turn = {"threadId": side.thread, "turnId": (asked.get("turn") or {}).get("id")}
+                self._ask("turn/interrupt", lambda _: None, turn)
+                raise AgentError("Codex did not answer in time") from None
+        finally:
+            self._side = None
+            self._ask("thread/unsubscribe", lambda _: None, {"threadId": side.thread})
+        if failure or not side.said:
+            raise AgentError(failure or "Codex had no answer. Ask again, or ask in the session.")
+        return side.said
+
+    def _settle_asides(self) -> None:
+        """Ends the side questions an earlier board was still asking, whose copies are gone."""
+        asked: dict[str, dict] = {}
+        for event in self.log.read():
+            if event.get("type") == "aside":
+                if "question" in event:
+                    asked[event["aside"]] = event
+                else:
+                    asked.pop(event["aside"], None)
+        for event in asked.values():
+            error = "Pullman restarted before the answer came. Ask again."
+            self._emit("aside", aside=event["aside"], thread=event["thread"], error=error)
 
     def set_model(self, model: str | None) -> None:
         """Takes the board's model value, `codex` or `codex:<model>`, for the next turn."""
@@ -1603,6 +1693,8 @@ class CodexDriver(Emitter):
         with self._task_publication:
             proc, self._proc, self._channel = self._proc, None, None
         self._fail_waiting("the connection to Codex was closed")
+        if side := self._side:
+            side.done.put("the connection to Codex was closed")
         self._drop_pending()
         # A new connection hears no more from the subagents of this one.
         self._children.clear()
@@ -1759,10 +1851,17 @@ class CodexDriver(Emitter):
     # -- translation ----------------------------------------------------------
 
     def _on_message(self, message: dict) -> None:
-        if "method" in message and "id" in message:
-            self._on_request(message["id"], message["method"], message.get("params") or {})
+        params = message.get("params") or {}
+        if (side := self._side) and params.get("threadId") == side.thread:
+            if "id" in message:
+                error = {"code": -32601, "message": "A side question asks for nothing"}
+                self._send({"id": message["id"], "error": error})
+            else:
+                side.hear(message["method"], params)
+        elif "method" in message and "id" in message:
+            self._on_request(message["id"], message["method"], params)
         elif "method" in message:
-            self._on_notification(message["method"], message.get("params") or {})
+            self._on_notification(message["method"], params)
         elif "id" in message:
             self._replies.deliver(message["id"], message)
 

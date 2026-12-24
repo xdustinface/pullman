@@ -379,7 +379,7 @@ function repoPage(board, now) {
 }
 
 function shortcutsPane() {
-  const rows = KEYMAP.map(sc => {
+  const rows = KEYMAP.filter(sc => !sc.agent || agentViewOn()).map(sc => {
     const binding = bindingOf(sc.id);
     const recording = SETTINGS_RECORDING === sc.id;
     const fold = SETTINGS_FOLD && SETTINGS_FOLD.kind === "key" && SETTINGS_FOLD.id === sc.id ? SETTINGS_FOLD : null;

@@ -28,6 +28,7 @@ from pathlib import Path
 
 from . import agents, config, conversations, efforts, restart, settings, todos
 from .agent_driver import (
+    ASIDE_TIMEOUT,
     DECISIONS,
     LIMIT_WINDOWS,
     MESSAGE_LIMIT,
@@ -402,6 +403,7 @@ class ClaudeSession(Emitter):
         # The messages sent while a turn ran, by uuid, and the uuids of those Claude has queued.
         self._steered: dict[str, str] = {}
         self._turn_lock = threading.Lock()
+        self._aside_lock = threading.Lock()
         # The prompt `send` gave Claude, as `(uuid, text)`, until Claude has taken it.
         self._starting: tuple[str, str] | None = None
         # The messages Claude has taken for the turn it opens next, by uuid.
@@ -570,6 +572,17 @@ class ClaudeSession(Emitter):
                 self._settle()
             raise
         self._emit("approval.resolved", request=request, decision=decision)
+
+    def _answer_aside(self, text: str, before: list[tuple[str, str]]) -> str:
+        request = {"subtype": "side_question", "question": text}
+        if before:
+            request["history"] = [{"question": q, "response": a} for q, a in before]
+        reply = self._control(request, ASIDE_TIMEOUT)
+        answer = reply.get("response")
+        # Claude marks words of its own that stand in for an answer it did not get.
+        if reply.get("synthetic") or not isinstance(answer, str) or not answer:
+            raise AgentError("Claude had no answer. Ask again, or ask in the session.")
+        return answer
 
     def set_model(self, model: str | None) -> None:
         check_model(model)
@@ -1744,6 +1757,9 @@ class ClaudeDriver:
 
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         self._call("approve", request=request, decision=decision, answers=answers)
+
+    def aside(self, text: str, thread: str) -> None:
+        self._call("aside", text=text, thread=thread)
 
     def set_model(self, model: str | None) -> None:
         check_model(model)
