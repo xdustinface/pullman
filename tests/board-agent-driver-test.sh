@@ -4484,12 +4484,18 @@ try:
 except ActionError as exc:
     if not exc.retry or "waits for an approval" not in str(exc):
         raise SystemExit("the refusal was " + str(exc))
+pressed = time.time()
 press("converge", force=True, board=board)
 converge = board.running("rocket-pr-7-converge")
 if board.running("rocket-pr-7") or not released("rocket-pr-7"):
     raise SystemExit("the converge left main running in its worktree")
 if converge is None or said(2)[-1] != "/converge" or converge.conversation == cid:
     raise SystemExit("the converge said " + repr(said()))
+def launched():
+    return workflow.snapshot([{"number": 7, "pr_run": {"stop": "ready"}}])["7"].get("converge_launched")
+launch = launched()
+if not launch or launch < pressed:
+    raise SystemExit("the converge was launched at " + repr(launch))
 if flag(started()[-1]["argv"], "--permission-mode") != "bypassPermissions":
     raise SystemExit("the converge started with " + repr(started()[-1]["argv"]))
 if engine.killed:
@@ -4503,6 +4509,8 @@ pr_sessions.switch_view(WORK, "rocket-pr-7-converge", "agent", engine, board)
 back = board.running("rocket-pr-7-converge")
 if back is None or back.conversation != ran or flag(started()[-1]["argv"], "--resume") != ran:
     raise SystemExit("a message to the exited converge started " + repr(started()[-1]["argv"]))
+if launched() != launch:
+    raise SystemExit("a resumed converge counts as a new one")
 if not granted(started()[-1]["argv"], "rocket-pr-7-converge"):
     raise SystemExit("the resumed converge cannot write to its folder: " + repr(started()[-1]["argv"]))
 saved = launching._conversation_path(WORK, cid)

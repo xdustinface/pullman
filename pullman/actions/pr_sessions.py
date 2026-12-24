@@ -894,6 +894,9 @@ def _open_in_driver(
     def started(driver) -> None:
         if wanted_cid:
             workflow.set_claude_id(launch.pr, launch.kind, wanted_cid)
+        elif launch.kind == "converge" and not launch.resume:
+            # After the old session ended, which can write a stop, and before the new run writes.
+            workflow.set_launched(launch.pr, launch.kind)
         if send in converge.COMMANDS and converge.of(driver):
             driver.converge.launch(base)
         elif send:
@@ -928,6 +931,8 @@ def _open_in_terminal(
         started = True
         if wanted_cid:
             workflow.set_claude_id(pr, kind, wanted_cid)
+        elif kind == "converge":
+            workflow.set_launched(pr, kind)
     else:
         # `ensure` relaunches an idle session so Claude reprints at this
         # terminal's size. A busy session or a drafted prompt is attached instead.

@@ -51,12 +51,13 @@ for (const [name, more, word, step] of [
   ["a run that left findings", { stop: "max-cycles", verdict: "ADDRESS" }, "Converge left findings", "needs you"],
   ["a contested run", { stop: "not-converging" }, "Converge contested", "stopped"],
 ]) {
-  for (const [when, since, ...expected] of [
-    ["gives way to the Converge that replaced it", 60, "Converge is working", "running", false],
-    ["written after the replacement stays", 180, word, step, true],
+  for (const [when, flow, ...expected] of [
+    ["gives way to a Converge launched after it", { converge_launched: now() - 60 }, "Converge is working", "running", false],
+    ["written after the launch stays", { converge_launched: now() - 180 }, word, step, true],
+    ["stays when its session moves to another conversation",
+      { converge_launched: now() - 180, superseded: { converge: ["c1"] }, superseded_at: { c1: now() - 60 } }, word, step, true],
   ]) {
-    const pr = show(409, { ...cv(more), converge_session: "running", superseded: { converge: ["c1", "c0"] },
-      superseded_at: { c0: now() - 900, c1: now() - since } }, plain);
+    const pr = show(409, { ...cv(more), converge_session: "running", ...flow }, plain);
     const got = [convergeState(pr).word, reviewStep(pr).word, card().includes("pv-act-converge")];
     check(`${name} ${when}`, JSON.stringify(got) === JSON.stringify(expected), got);
   }

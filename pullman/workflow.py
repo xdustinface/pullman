@@ -244,6 +244,17 @@ def set_claude_id(pr: str, kind: str, cid: str) -> None:
     _store(pr, record)
 
 
+def set_launched(pr: str, kind: str) -> None:
+    """Records that a session of this kind starts its work anew now.
+
+    A replaced conversation id cannot tell that, since `/clear` and a brought-back conversation
+    replace one too.
+    """
+    record = _load(pr)
+    record.setdefault("launched", {})[kind] = time.time()
+    _store(pr, record)
+
+
 def codex_launch(pr: str, kind: str) -> dict | None:
     """The Codex launch still waiting to learn its conversation id: `at`, `cwd` and `probe`."""
     held = (_load(pr).get("codex_launch") or {}).get(kind)
@@ -505,6 +516,9 @@ def snapshot(
                     "questions",
                 )
             }
+            launched = (record.get("launched") or {}).get("converge")
+            if launched:
+                entry["converge_launched"] = launched
             verdict = run.get("verdict")
             if run.get("stop") and not run.get("stale") and verdict in ("READY", "ADDRESS_FIRST"):
                 entry["review"] = "ready" if verdict == "READY" else "address"

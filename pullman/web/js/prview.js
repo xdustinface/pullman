@@ -372,12 +372,11 @@ const CONVERGE_FAILED_CI = {
 };
 
 /* The converge run record a workflow entry goes by, or null. A new Converge leaves the record of the
-   conversation it replaced in place until it writes its own, so that record does not count while the
-   new session works. */
+   run before it in place until it writes its own, so a record older than the launch does not count
+   while the new session works. */
 function convergeRecord(wf) {
-  const cv = wf.converge || null, at = wf.superseded_at || {};
-  const replaced = cv && ((wf.superseded || {}).converge || []).some(cid => at[cid] > cv.at);
-  return replaced && wf.converge_session === "running" ? null : cv;
+  const cv = wf.converge || null;
+  return cv && wf.converge_launched > cv.at && wf.converge_session === "running" ? null : cv;
 }
 
 /* Whether the converge session is at work on a converge. One whose run the user stopped is not, even

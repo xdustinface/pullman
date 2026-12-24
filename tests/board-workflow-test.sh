@@ -980,6 +980,10 @@ from pathlib import Path
 from pullman import account_moves
 account_moves.process_table = lambda: [{'pid': 1, 'ppid': 0, 'command': 'zsh'}, {'pid': 2, 'ppid': 1, 'command': 'claude'}]
 
+class Sess:
+    def __init__(self, pr, kind):
+        self.pr, self.kind, self.name = pr, kind, f'rocket-pr-{pr}-{kind}'
+
 class Fake:
     def __init__(self, view): self.view, self.calls = view, []
     def available(self): return True
@@ -1015,6 +1019,20 @@ print('restarted', kind, '--resume older' in cmd)
 print('current', workflow.claude_id('79', 'converge'), workflow.superseded_ids('79', 'converge'))
 at = workflow._load('79').get('superseded_at') or {}
 print('when', sorted(at) == ['current', 'newer'], at['current'] >= before)
+from pullman import conversations
+def launched():
+    return workflow.snapshot([{'number': 79, 'pr_run': {'stop': 'ready'}}])['79'].get('converge_launched')
+conversations._scan = lambda: {workflow.claude_id('79', 'converge'): [1]}
+conversations._current_id = lambda pids: 'cleared' if pids else None
+conversations.has_transcript = lambda cid: True
+conversations.follow([Sess('79', 'converge')])
+print('moved', workflow.claude_id('79', 'converge'), launched())
+actions.pr_sessions.session_action(Path('/main'), {'pr': '79', 'action': 'converge'}, cwd=tree, engine=idle, actions=TOOLBOX)
+at = launched()
+print('fresh', at >= before)
+actions.pr_sessions.session_action(Path('/main'), {'pr': '79', 'action': 'reopen-converge', 'cid': 'older'},
+                       cwd=tree, engine=idle)
+print('kept', launched() == at)
 ")
 echo "$out" | contains -x "busy refused True \[\] current" \
 	&& pass "bringing one back over a busy session asks first, and changes nothing" \
@@ -1028,6 +1046,10 @@ echo "$out" | contains -x "current older \['current', 'newer'\]" \
 echo "$out" | contains -x "when True True" \
 	&& pass "each listed conversation carries when it was replaced, and only listed ones do" \
 	|| fail "replaced-at: $out"
+echo "$out" | contains -x "moved cleared None" \
+	&& pass "neither bringing one back nor a cleared conversation counts as a new Converge" || fail "moved: $out"
+echo "$out" | contains -x "fresh True" && echo "$out" | contains -x "kept True" \
+	&& pass "a press on Converge does, and a conversation brought back later leaves its time" || fail "launched: $out"
 
 echo "== a converge question no session asks is asked again on the reader's click =="
 
