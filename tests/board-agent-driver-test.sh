@@ -3451,7 +3451,8 @@ for session, listing, replies, call_ended, want in (
         raise SystemExit(session + " logged its second follow-up as " + repr(calls))
     driver.stop()
 # A message that gave the finished subagent no work is no call, whether it was missed or heard live.
-SENT = 1796738010
+# The message is newer than every end the board hears live here.
+SENT = int(time.time()) + 3600
 
 def dated(item, at):
     return dict(item, startedAtMs=at * 1000, completedAtMs=at * 1000)
@@ -3469,6 +3470,8 @@ def going_on(*items):
     reply["msg"]["result"]["data"].insert(0, dict(again, items=items, status="inProgress", completedAt=None))
     return json.dumps(reply)
 
+ran_step = next(item for item in turn["items"] if item["id"] == STEP)
+steered = [*said(acts[0], acts[2]), tells(ran_step, CH1), *said(acts[1])]
 # `took` is when the last turn of the subagent ended, counted from the message.
 for session, listing, story, held, took, reads, want in (
     ("rocket-pr-41", json.dumps(unheard), said(*acts[:2]), [], -2, 1, []),
@@ -3484,6 +3487,13 @@ for session, listing, story, held, took, reads, want in (
     # Another subagent sent the message, so the main history only repeats the end from before it.
     ("rocket-pr-54", going_on(*[dated(item, SENT - 5) for item in acts[:2]]),
      [*said(*acts[:2], nested[0]), tells(mere, CH2), *said(nested[1])], [mere["id"]], -2, 1, []),
+    # The message came before the end and all of it was heard live, so it is part of the first call.
+    ("rocket-pr-55", going_on(acts[0], acts[2], acts[1]), steered, [], -2, 1, []),
+    # The same, with the start in an earlier turn that ended, which the board does not read again.
+    ("rocket-pr-56", going_on(dated(acts[2], SENT - 7200), dated(acts[1], SENT - 7195)), steered, [], -2, 0, []),
+    # Here the message came after the end, and it was missed together with its work.
+    ("rocket-pr-57", going_on(mere, dated(acts[3], SENT + 2)), said(*acts[:2]), [], 2, 1,
+     [(mere["id"], None, "completed", "finished"), (STEP, mere["id"], "completed", "hi\n")]),
 ):
     seen = spawn_and_leave(session, story)
     recorded = [record["item"]["id"] for record in agent_driver.load_meta(session)["subagents"].values()]
