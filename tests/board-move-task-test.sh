@@ -165,11 +165,13 @@ PAGE_JS='
 setInterval = () => 0;
 FIXTURE_STATE = makeFixture(false);
 STATE = FIXTURE_STATE;
-STATE.worktrees = [{ branch: "feat/here" }];
+STATE.worktrees = [{ branch: "feat/here" }, { branch: "release/2" }];
+STATE.project.trunk_patterns = ["release/*"];
 STATE.todos = [
   { id: "new", prompt: "do it", title: "", auto_title: "Do it", plain: false },
   { id: "run", prompt: "build it", title: "Mine", auto_title: "Build", plain: false, session: "rocket-work-run", running: true },
   { id: "own", prompt: "/review the cart", plain: true, session: "rocket-work-own" },
+  { id: "rel", prompt: "ship it", plain: false, session: "rocket-work-rel" },
   { id: "cmd", prompt: "/review the cart", plain: false },
   { id: "raw", prompt: "/deploy the cart", plain: false },
   { id: "path", prompt: "/etc/hosts is wrong", plain: false },
@@ -182,6 +184,7 @@ STATE.skills = { claude: [{ name: "review" }] };
 WORK_CARDS = {
   run: { branch: "feat/there", prs: [], facts: {} },
   own: { branch: "feat/here", prs: [], facts: {} },
+  rel: { branch: "release/2", prs: [], facts: {} },
   bare: { branch: "", prs: [], facts: { agent: "antigravity" } },
   lost: { branch: "", prs: [], facts: { gone: true } },
   prd: { branch: "x", prs: [{ number: 1, state: "open" }], facts: {} },
@@ -245,6 +248,9 @@ const go = async (id, kind, failing = {}) => {
   console.log("running", note());
   await todoAction("move", "own");
   console.log("own", el("todo-cmd-name").textContent, el("todo-prompt").value, note());
+  await todoAction("move", "rel");
+  console.log("release", note());
+  await todoAction("move", "own");
   await todoAction("repo", "cursors");
   console.log("picked", COMPOSE_REPO, el("todo-cmd-name").textContent);
   STATE.project.work_prefix = "";
@@ -345,7 +351,9 @@ expect "running This ends the running session. The new session is told to read t
     "a running card says its session ends and what the next one knows"
 expect "own /review the cart The new session is told to read the earlier conversation and carry on from there. The code on feat/here stays in mintkite/rocket, so shop would need it built again." \
     "a branch of this repo is said to stay, and the card keeps a command of its own"
-expect "picked cursors /review" "also when another repo is picked"
+expect "release The new session is told to read the earlier conversation and carry on from there. Its branch and files stay where they are." \
+    "a branch that matches a trunk pattern is not one to build again"
+expect "picked cursors /review" "a card keeps its command when another repo is picked"
 expect "unprefixed /review the cart" "a card of a repo without a work prefix keeps its command too"
 expect "unprefixed /create do it" "and one without a command takes the other repo's"
 expect "unprefixed /create /etc/hosts is wrong" "a path at its start is no command"

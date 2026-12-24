@@ -52,7 +52,7 @@ function openMoveSheet(id) {
 function moveWords(t) {
   if (!t.session) return "";
   const { branch } = WORK_CARDS[t.id] || {}, facts = workFacts(t), here = repoLabel(HOSTED.name), there = repoLabel(COMPOSE_REPO);
-  const own = branch && branch !== ((STATE.project || {}).trunk || "main")
+  const own = branch && !isTrunk(branch)
     && (STATE.worktrees || []).some(w => w.branch === branch);
   return [
     t.running ? "This ends the running session." : "",
