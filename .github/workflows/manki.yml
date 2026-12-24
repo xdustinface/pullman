@@ -30,6 +30,6 @@ jobs:
         with:
           node-version: '24'
       - name: Manki Review
-        uses: manki-review/manki@22a592c9b59760c567d996b74d3aa6188e087007 # v7.10.3
+        uses: manki-review/manki@9e5e147bc0ef6e740b38d7891bc64d5791ffe723 # v7.10.4
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
