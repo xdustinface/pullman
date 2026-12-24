@@ -90,7 +90,7 @@ function makeFixture(calm) {
         confirm: "Mark #{pr} ready and post /self-reviewed for {head}?" },
       { id: "selfreviewed", label: "Self-reviewed", hint: "", run: "gh pr comment {pr} --body \"/self-reviewed {head}\"",
         when: "waiting", confirm: "Post /self-reviewed for {head} on #{pr}?" }]);
-      project.steps = [{ name: "Self-review", check: "PR Hygiene", waiting_label: "waiting-self-review",
+      project.steps = [{ name: "Self-review", check: "Author checklist", waiting_label: "waiting-self-review",
         done_label: "ready-for-human", in_verdict: false, buttons: ["selfreview", "selfreviewed"] }];
       project.viewer = "dev";
       const hygiene = { 412: ["passed", "ready-for-human"], 409: ["pending", "waiting-self-review"],
@@ -99,7 +99,7 @@ function makeFixture(calm) {
         const h = hygiene[p.number];
         if (!h) return p;
         const waits = h[1] === "waiting-self-review" && !p.draft;
-        return Object.assign({}, p, { step_checks: { "PR Hygiene": h[0] },
+        return Object.assign({}, p, { step_checks: { "Author checklist": h[0] },
           labels: (p.labels || []).concat(h[1] || []), draft: p.number === 407 ? true : p.draft },
         waits ? { waiting_steps: ["Self-review"] } : {},
         waits && p.verdict === "checks_passed" && p.review !== "CHANGES_REQUESTED" ? { verdict: "checks_waiting",
