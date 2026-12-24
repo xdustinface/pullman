@@ -198,7 +198,8 @@ function openViewMenu(button) {
 // What the card calls a converge that waits on the reader, by the kind of its need.
 const CONVERGE_WAITS = { approval: "Converge used up its cycles", contested: "Converge contested", error: "Converge stopped on an error" };
 // What a converge that stopped over the review bot says, by its stop: the queue card's `label`, and the
-// panel's `word` and `why`. Only `bot-held` clears by waiting. `bot-silent` can also mean fixes that were not pushed.
+// panel's `word` and `why`. `bot-held` clears by waiting. `bot-silent` can be a review that still runs or need
+// action, such as fixes that were not pushed.
 const BOT_WAITS = {
   "bot-held": {
     label: "converge waits for the review bot: run it again once the bot has answered",
