@@ -38,6 +38,8 @@ for (const [name, flow, tone, word, next] of [
   ["a bot that holds its approval outranks an earlier verdict", cv({ stop: "bot-held", verdict: "ADDRESS_FIRST" }), "warn", "Converge waits for the review bot", "Converge"],
   ["a missing bot review is not waited for", cv({ stop: "bot-silent" }), "warn", "Converge found no bot review", "Converge"],
   ["any other stop is named", cv({ stop: "odd-stop" }), "warn", "Converge stopped", "nothing"],
+  ["also by the stamp that closed its run", cv({ stage: "publish", stop: "odd-stop", cycle: 1 }), "warn", "Converge stopped", "nothing"],
+  ["a stop of the pr skill is none of converge", cv({ stage: "publish", stop: "ready-to-push", cycle: null }), "idle", "Not converged yet", "Converge"],
   ["a push after a run that died asks for another", cv({ dead: true, stale: true, moved: true }), "bad", "Converge died mid-run", "Converge"],
 ]) {
   const pr = show(409, flow, plain), state = convergeState(pr) || {};

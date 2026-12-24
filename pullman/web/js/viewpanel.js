@@ -262,11 +262,13 @@ function convergeState(pr) {
       ? says("ok", "Converge finished", "It reviewed the branch and has nothing left to fix.", cv.at)
       : says("warn", "Converge left findings", "Address them, or run it again.", cv.at);
   }
+  // The stamp that closes any run sets the stage `publish`, so a cycle or a verdict shows that Converge ran.
+  const ran = cv.stage === "converge" || cv.cycle != null || !!cv.verdict;
   if (cv.stale && cv.stop && cv.verdict) {
     return says("idle", cv.moved ? "Changed since Converge" : "Converge may be out of date",
       cv.moved || !cv.stale_reason ? RUN_AGAIN : esc(capitalised(cv.stale_reason)), cv.at, { due: true });
   }
-  if (cv.stop && !cv.stale && !["ready", "pr-opened"].includes(cv.stop)) {
+  if (ran && cv.stop && !cv.stale && cv.stop !== "ready") {
     return says("warn", "Converge stopped", `It ended with ${esc(cv.stop)}. Check its session.`, cv.at);
   }
   return says("idle", "Not converged yet", "It reviews the branch and fixes what it finds, until it is ready.", null, { due: true });
