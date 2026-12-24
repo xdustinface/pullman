@@ -6324,7 +6324,7 @@ const rowAt = html => {
   const data = Object.fromEntries([...html.matchAll(/data-([a-z-]+)="([^"]*)"/g)]
     .map(([, k, v]) => [k.replace(/-([a-z])/g, (_, c) => c.toUpperCase()), v]));
   const has = a => a.slice(6, -1).replace(/-([a-z])/g, (_, c) => c.toUpperCase()) in data;
-  const row = { dataset: data, closest: sel => (/^(\[data-[a-z-]+\])+$/.test(sel) && sel.match(/\[[^\]]+\]/g).every(has) ? row : null) };
+  const row = { dataset: data, closest: sel => (sel === "button" || /^(\[data-[a-z-]+\])+$/.test(sel) && sel.match(/\[[^\]]+\]/g).every(has) ? row : null) };
   return row;
 };
 const click = async html => { (document.listeners.click || []).forEach(fn => fn({ target: rowAt(html), stopPropagation() {} })); await tick(); await tick(); };
@@ -6372,6 +6372,38 @@ const click = async html => { (document.listeners.click || []).forEach(fn => fn(
   opened.length = 0;
   await click(other.html);
   console.log("elsewhere refused", opened.length);
+  // The same row in the card under the repo tab, pressed through the card.
+  const inCard = async () => {
+    TAB_CARD.name = "cursors";
+    el("tabcard").hidden = false;
+    opened.length = 0;
+    el("tabcard").listeners.click.forEach(fn => fn({ target: rowAt(other.html) }));
+    await click(other.html);
+    return `${el("tabcard").hidden ? "shut" : "open"} ${opened.join() || "-"}`;
+  };
+  console.log("card refused", await inCard());
+  opens = true;
+  console.log("card asked", await inCard());
+  // A board that takes its time to answer.
+  const cover = () => (el("switching").hidden ? "bare" : "covered");
+  const slow = async (meanwhile, answer = true) => {
+    let reply;
+    askAgain = (api, n) => { asked.push(n); return new Promise(done => { reply = done; }); };
+    asked.length = opened.length = 0;
+    await click(other.html);
+    const before = cover();
+    await new Promise(done => setTimeout(done, 200));
+    const during = cover();
+    await meanwhile();
+    reply(answer);
+    await tick(); await tick();
+    return `${before} ${during} ${cover()} ${asked.length} ${opened.join() || "-"}`;
+  };
+  console.log("slow asked", await slow(() => {}));
+  console.log("slow refused", await slow(() => {}, false));
+  console.log("slow twice", await slow(() => click(other.html)));
+  console.log("slow left", await slow(() => cancelRepoSwitch(true)));
+  console.log("slow moved", await slow(() => { location.hash = "#pr=7"; }));
 })();
 '
 OUT=$(printf '%s' "$REASK_JS" | page_js - --search '?fixture=1&hosted=1&needs=all' 2>&1)
@@ -6386,6 +6418,13 @@ expect_bar "other true" "another repo's converge question is marked the same way
 expect_bar "bubbled 0" "and does not leave for that repo before it was asked"
 expect_bar "elsewhere /b/cursors/api/ 88 | repo cursors pr=88" "it is asked again through the host on that repo's board, which then opens"
 expect_bar "elsewhere refused 0" "a refusal there keeps the reader on the row to press again"
+expect_bar "card refused open -" "and keeps the card under its tab open, so the row is still there"
+expect_bar "card asked shut repo cursors pr=88" "which closes once the repo opens"
+expect_bar "slow asked bare covered bare 1 repo cursors pr=88" "the loader covers a slow answer, then the repo opens"
+expect_bar "slow refused bare covered bare 1 -" "a slow refusal uncovers the row again"
+expect_bar "slow twice bare covered bare 1 repo cursors pr=88" "a second press while it waits asks nothing twice"
+expect_bar "slow left bare covered bare 1 -" "a reader who picked a tab meanwhile stays there"
+expect_bar "slow moved bare covered bare 1 -" "and so does one who opened another view"
 
 ASK_JS='
 const posted = [], toasts = [];

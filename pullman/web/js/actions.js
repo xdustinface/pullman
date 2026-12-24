@@ -482,7 +482,7 @@ document.addEventListener("click", ev => {
   const elsewhere = ev.target.closest("[data-other-repo][data-reask]");
   if (elsewhere) {
     const { otherRepo, otherView, reask } = elsewhere.dataset;
-    askAgain(repoUrl(otherRepo, "api/"), reask).then(opens => opens && openRepo(otherRepo, otherView));
+    askInRepo(otherRepo, otherView, reask);
     return;
   }
   // The card is the affordance, but a link inside it still means that link, and
