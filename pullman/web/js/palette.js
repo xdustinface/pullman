@@ -275,8 +275,8 @@ function tieStarts() {
 // The start each lane has asked the board for, as `sent`, and the latest one that waits behind it, as `next`.
 const RUN_STARTS = {};
 
-/* Starts a run on the lane and device picked last. The board ends a lane's previous run only once
-   that run has recorded itself, so two starts of a lane never overlap. */
+/* Starts a run on the lane and device picked last. A lane sends one start at a time, since the page
+   knows a start's run only as the first one the lane shows after it. */
 async function startRun(target, label) {
   const platform = RUNNER_DEV, start = { target, label, pr: target.pr, device: RUN_DEVICE[platform] };
   rememberDevice(platform, start.device);
