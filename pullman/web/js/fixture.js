@@ -959,14 +959,14 @@ function makeFixture(calm) {
         401: { converge: { stage: "converge", stop: "base-conflict", running: false, stale: false,
                            moved: false, at: ago(h(2) + m(20)) } },
         // Needs you: a converge that asked a question, and a session stopped on an approval.
-        405: { converge_session: "idle", attention: ago(h(3)),
+        405: { converge_session: "idle", attention: ago(h(3)), own_sessions: { attention: ago(h(3)) },
                converge: { stage: "publish", stop: "needs-input", running: false, stale: false, moved: false,
                            at: ago(h(3)), questions: ["Should the settings page keep the old URL as a redirect?"] } },
         407: { work_session: "idle", attention: ago(m(50)),
                choosing: { session: "work", kind: "command", at: ago(m(25)), text: "Replay the slow queries against the staging database",
                            titled: false, reason: "It connects to a host outside this machine" } },
         // At rest with nothing asked, so it stays in its column with a quiet idle chip.
-        412: { attention: ago(m(50)) },
+        412: { attention: ago(m(50)), own_sessions: { attention: ago(m(50)) } },
       },
       work_folded: { "3c4d5e6f7081": ["415"] },
       work_attention: { "1a2b3c4d5e6f": ago(m(4)), "2b3c4d5e6f70": ago(m(6)) },

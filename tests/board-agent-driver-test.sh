@@ -3988,6 +3988,9 @@ if card("3").get("attention") or card("3").get("choosing"):
     raise SystemExit("a working session waits on a person")
 if card("3").get("working") is not True or "working" in card("2"):
     raise SystemExit("only the session at work must say so: " + repr((card("3"), card("2"))))
+own = card("2").get("own_sessions") or {}
+if card("3").get("own_sessions") != {"working": True} or own.keys() != {"asks", "attention"}:
+    raise SystemExit("the own sessions read " + repr((card("3").get("own_sessions"), own)))
 work = Stub()
 work.now = "waiting_approval"
 httpd.drivers.add(sessions.session_name("1a2b3c4d5e6f", sessions.WORK_KIND), work)
@@ -4039,6 +4042,20 @@ if polled["work_folded"] != {c["id"]: ["5", "4"] for c in cards}:
     raise SystemExit("the cards are linked to " + repr(polled["work_folded"]))
 if polled["workflow"]["5"].get("work_session") != "running" or polled["workflow"].get("4", {}).get("work_session"):
     raise SystemExit("the live session shows on " + repr(polled["workflow"]))
+# A task session shown on a pull request is none of its own, whether it works or asks.
+board.opened_prs = lambda: {"1a2b3c4d5e6f": {"3": [[39.0, 41.0]]}}
+pulls[1]["created_ts"] = 40.0
+stub.now = "idle"
+for now, told in (("working", "working"), ("waiting_approval", "choosing")):
+    work.now = now
+    shown = card("3")
+    if not shown.get(told) or (shown.get("own_sessions") or {}).keys() != {"attention"}:
+        raise SystemExit("an idle session beside a task that is " + now + " reads " + repr(shown))
+stub.now = "waiting_approval"
+if card("3")["own_sessions"].keys() != {"asks", "attention"}:
+    raise SystemExit("its own question is hidden by the one of the task: " + repr(card("3")))
+stub.now = work.now = "working"
+board.opened_prs = lambda: {c["id"]: spans for c in cards}
 drivers.lost_path().write_text(json.dumps({name: "why" for name in (*(c["session"] for c in cards), "rocket-pr-3-converge")}))
 work.now = "starting"
 workflow_poll.poll(httpd)

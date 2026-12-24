@@ -345,10 +345,11 @@ function handRow(pr) {
 /* The sessions the pull request has open: what the one does, or a switch between several. */
 function sessionRow(pr) {
   if (!PRVIEW_LIVE.length) return factRow("Session", "None open", quietButton(`${actionId("open")} ${actionAttrs("open")}`, "Start", actionWords("open", pr).title));
-  const wf = WFLOW[String(PRVIEW)] || {}, shown = openSessionKind(PRVIEW);
+  // The card's `working`, `choosing` and `attention` also tell of a task session, which Park leaves open.
+  const own = (WFLOW[String(PRVIEW)] || {}).own_sessions || {}, shown = openSessionKind(PRVIEW);
   const word = PRVIEW_LIVE.length > 1 ? `<span class="pvkinds">${PRVIEW_LIVE.map(kind =>
       `<button data-view-kind="${esc(kind)}" aria-pressed="${kind === shown}">${esc(kind)}</button>`).join("")}</span>`
-    : wf.choosing ? "Waits for you" : wf.working ? "Working" : wf.attention ? `Idle for ${ageSpan(wf.attention, "", true)}` : "Open";
+    : own.asks ? "Waits for you" : own.working ? "Working" : own.attention ? `Idle for ${ageSpan(own.attention, "", true)}` : "Open";
   return factRow("Session", word, quietButton(`id="pv-park" data-pr-park="${esc(PRVIEW)}"`, "Park", PARK_HINT));
 }
 
