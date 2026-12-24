@@ -22,8 +22,8 @@ function freezePage() {
     copy.removeAttribute("title");
     copy.removeAttribute("data-keep");
   });
-  // An open pull request or session covers the board.
-  if (!el("prview").hidden) body.querySelectorAll("#deckmain, .band").forEach(node => node.remove());
+  // An open pull request or session covers the main panel. The board's tabs stay above it.
+  if (!el("prview").hidden) body.querySelectorAll("#deckmain").forEach(node => node.remove());
   // An open dialog lies over the page only while a script shows it as a modal one.
   body.querySelectorAll("dialog[open]").forEach(node => { node.style.zIndex = 1000; });
   const comments = document.createNodeIterator(body, NodeFilter.SHOW_COMMENT);
