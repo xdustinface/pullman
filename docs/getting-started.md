@@ -202,7 +202,7 @@ To use the skill in other repositories, link the clone's `.agents/skills/pr` dir
 
 ### Converge with Codex or Google Antigravity
 
-Link the provider in Settings → Accounts and put Node.js on the board's PATH. The Converge button needs no `pullman` command there. Only running `pullman` commands by hand does. Both built-in action presets include Converge. To enable just that button and select Google for this repo, use the following configuration.
+Link the provider in Settings → Accounts and put Node.js on the board's PATH. Both built-in action presets include Converge. To enable just that button and select Google for this repo, use the following configuration.
 
 ```toml
 [actions]
@@ -319,9 +319,7 @@ The pop-out button on a repo's bar opens that repo in a window of its own, which
 
 ## Troubleshooting
 
-**`no board config found`.** You ran a command such as `--dump-state` that cannot open the setup, or something other than a terminal or the desktop app started Pullman. Pullman lists every path it tried. Run `pullman setup`, or create `.pullman.toml` in the checkout.
-
-**`the config --config or PULLMAN_CONFIG names does not exist`.** Pullman was pointed at a file that is not there. Correct the path the message shows, or leave the option and the variable out to use the repo's own config.
+**`no board config found`.** The file that `--config` or `PULLMAN_CONFIG` names does not exist, you ran a command such as `--dump-state` that cannot open the setup, or something other than a terminal or the desktop app started Pullman. Pullman lists every path it tried. Run `pullman setup`, or create `.pullman.toml` in the checkout.
 
 **`port 8839 is not available`.** Another board or program has the port you chose with `--port` or `port`. Pass `--port` with another number, or `--port 0`. A port the board derived itself never stops it: it moves on to the next free one.
 

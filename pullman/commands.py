@@ -114,8 +114,7 @@ def add_config_args(parser: argparse.ArgumentParser) -> None:
         help="path to a config file (default: $PULLMAN_CONFIG, then .pullman.toml at the repo "
         "root, then ~/.config/pullman/<repo>.toml). A personal ~/.config/pullman/<name>.toml "
         "is merged over a project file or this one. In a board's session, context, doctor and "
-        "merge-check read the config that board was started with before $PULLMAN_CONFIG, unless "
-        "--state-dir is given",
+        "merge-check read that board's config, not $PULLMAN_CONFIG",
     )
     parser.add_argument(
         "--state-dir",
@@ -981,27 +980,6 @@ def _json_output(argv: list[str], cwd: Path) -> object:
         return None
 
 
-def _session_dir(args: argparse.Namespace) -> Path | None:
-    """Returns the state directory of the board that started this session.
-
-    None outside a session, and when `--config` or `--state-dir` is given.
-    """
-    env_dir = os.environ.get(STATE_DIR_ENV)
-    return Path(env_dir) if env_dir and not args.config and not args.state_dir else None
-
-
-def _serves(record: dict, root: Path) -> bool:
-    """Whether a board's lock record names a checkout of the repo at `root`."""
-    held = record.get("root")
-    if not isinstance(held, str) or not held:
-        return False
-    if held == str(todos.main_checkout(root).resolve()):
-        return True
-    # The worktrees of a submodule or a bare clone cannot find its main checkout.
-    shared = todos.common_dir(root)
-    return shared is not None and shared == todos.common_dir(Path(held))
-
-
 def _session_board(
     args: argparse.Namespace, root: Path, gap: float = 0
 ) -> tuple[Path, dict] | None:
@@ -1011,100 +989,35 @@ def _session_board(
     holds that directory. A board that is restarting holds no lock for a moment, then one without
     a URL, so it gets up to `gap` seconds. Raises `OSError` when the lock cannot be read.
     """
-    state_dir = _session_dir(args)
-    if state_dir is None:
+    env_dir = os.environ.get(STATE_DIR_ENV)
+    if not env_dir or args.config or args.state_dir:
         return None
-    held = await_board(state_dir, time.monotonic() + gap) if gap else None
-    held = held or state.holder(state_dir)
-    if held is None or not _serves(held, root):
+    held = await_board(Path(env_dir), time.monotonic() + gap) if gap else None
+    held = held or state.holder(Path(env_dir))
+    if held is None or held.get("root") != str(todos.main_checkout(root).resolve()):
         return None
-    return state_dir, held
-
-
-def _is_checkout(parent: Path) -> bool:
-    """Whether `parent`, which holds a `.git` directory, is a checkout of that repo.
-
-    Git reports the parent of a separate git directory named `.git` as a work tree too, but
-    every tracked file is missing there.
-    """
-    top = _output(["git", "rev-parse", "--show-toplevel"], parent)
-    if not top or not os.path.samefile(top, parent):
-        return False
-    tracked = _output(["git", "ls-files"], parent)
-    return not tracked or tracked != _output(["git", "ls-files", "--deleted"], parent)
-
-
-def _refuse_lost_checkout(root: Path) -> None:
-    """Raises `ConfigError` when the lookup from `root` may have missed the repo's main checkout.
-
-    That checkout can hold a config the lookup did not see. `todos.main_checkout` takes the
-    parent of a shared git directory named `.git` for it. The git directory of a bare clone, or
-    a separate one, can have that name too, and then its parent is not the main checkout.
-    """
-    shared = todos.common_dir(root)
-    own = _output(["git", "rev-parse", "--absolute-git-dir"], root)
-    if shared is None or own is None:
-        return
-    parent = shared.parent
-    if Path(own).resolve() == shared:
-        lost = shared.name == ".git" and not os.path.samefile(root, parent)
-    else:
-        lost = shared.name != ".git" or not _is_checkout(parent)
-    if lost:
-        raise config.ConfigError(
-            "the main checkout of this worktree cannot be found, so its config may be out of "
-            f"reach. Name it with --config or {config.CONFIG_ENV}."
-        )
+    return Path(env_dir), held
 
 
 def _load_config(args: argparse.Namespace) -> config.BoardConfig:
-    """Loads the config of the board that started this session, or else the repo's own.
+    """Loads the config of the board that started this session, else the one this repo leads to.
 
-    The session cannot find a file that board was given by path from the repo alone. The session
-    may outlive its board, so the board need not run. Raises `ConfigError` when the lock cannot
-    be read or names a checkout that is gone, since the config found here can have another gate.
-    Raises `NoConfig` only when that board, if any, is for another repo, since a board of this
-    repo has a config, and never in a worktree whose main checkout cannot be found.
+    A board can be given its config by path, which the repo does not lead to. The session may
+    outlive that board, so the lock is read whether or not a board holds it.
     """
-    state_dir = _session_dir(args)
-    here = config.git_root(Path.cwd())
-    if state_dir is None:
+    path = args.config
+    env_dir = os.environ.get(STATE_DIR_ENV)
+    if env_dir and not args.config and not args.state_dir:
         try:
-            return config.load(args.config)
-        except config.NoConfig:
-            _refuse_lost_checkout(here)
-            raise
-    try:
-        record = state.last_record(state_dir)
-    except (OSError, ValueError) as exc:
-        raise config.ConfigError(f"the board lock could not be read: {exc}") from exc
-    serves = _serves(record, here)
-    root = record.get("root")
-    # Nothing tells which repo a deleted checkout belonged to, so it can be this one.
-    if not serves and isinstance(root, str) and root and not Path(root).is_dir():
-        raise config.ConfigError(
-            f"the checkout of the board that started this session is gone: {root}. "
-            "Name the board's config with --config."
-        )
-    path = record.get("config")
-    if serves and "config" in record and path is None:
-        # That board found its config from the repo, so the session's own variable does not count.
-        os.environ.pop(config.CONFIG_ENV, None)
-    try:
-        # The worktrees of a submodule or a bare clone cannot find the checkout with the config.
-        return config.load(
-            path if serves and isinstance(path, str) else None,
-            cwd=Path(root) if serves else None,
-            alone=serves and record.get("config_alone") is True,
-        )
-    except config.NoConfig as exc:
-        if root and not serves:
-            _refuse_lost_checkout(here)
-            raise
-        raise config.ConfigError(
-            "the config of the board that started this session cannot be found from here. "
-            "Name it with --config."
-        ) from exc
+            record = state.last_record(Path(env_dir))
+        except (OSError, ValueError) as exc:
+            raise config.ConfigError(f"the board lock could not be read: {exc}") from exc
+        main = todos.main_checkout(config.git_root(Path.cwd())).resolve()
+        if "config" in record and record.get("root") == str(main):
+            path = record["config"]
+            # The board's config decides the gate, not a variable set in the session.
+            os.environ.pop(config.CONFIG_ENV, None)
+    return config.load(path)
 
 
 def _board_url(args: argparse.Namespace, root: Path) -> str | int:

@@ -728,29 +728,23 @@ def named_path(explicit: str | None) -> Path | None:
     return path if path and path.is_file() else None
 
 
-def load(
-    explicit: str | None = None, cwd: Path | None = None, *, alone: bool = False
-) -> BoardConfig:
+def load(explicit: str | None = None, cwd: Path | None = None) -> BoardConfig:
     """Reads the first config that exists, or raises with the paths that were tried.
 
     A personal file found for a repo is the whole config. Any other file gets the
-    personal file named after its board merged over it. `alone` says that `explicit` is
-    a personal file a board found, so it is the whole config too.
+    personal file named after its board merged over it.
     """
     cwd = (cwd or Path.cwd()).resolve()
     tried = candidate_paths(explicit, cwd)
     for path, repo in tried:
         if path.is_file():
             table = _decode(path.read_bytes(), path)
-            if repo is not None or alone:
-                return _build(table, path, cwd, repo or cwd)
+            if repo is not None:
+                return _build(table, path, cwd, repo)
             return _overlaid(table, path, cwd)
-    if explicit or os.environ.get(CONFIG_ENV):
-        raise ConfigError(
-            f"the config --config or {CONFIG_ENV} names does not exist: {tried[0][0]}"
-        )
     listed = "\n  ".join(str(path) for path, _ in tried)
-    raise NoConfig(
+    kind = ConfigError if explicit or os.environ.get(CONFIG_ENV) else NoConfig
+    raise kind(
         "no board config found. Tried:\n  "
         + listed
         + "\n\nRun `pullman setup` to be guided through it, `pullman init` to write one, or copy "

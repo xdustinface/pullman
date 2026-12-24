@@ -11,46 +11,15 @@
 
 set -uo pipefail
 
-# Prints the absolute entries of a colon-separated list. A relative or empty one leads into the
-# current directory, which can be an outside branch's worktree.
-absolute_entries() {
-    local rest="$1:" entry kept=""
-    while [ -n "$rest" ]; do
-        entry=${rest%%:*} rest=${rest#*:}
-        [[ "$entry" == /* ]] && kept+="${kept:+:}$entry"
-    done
-    printf '%s' "$kept"
-}
-
-# These run a command of the caller's, which gets both lists back as they were. `caller_env` in
-# Pullman reads the copies: `=<value>`, or empty for a variable the caller did not export.
-case "${1:-}" in
-lane | claude | codex | antigravity)
-    for name in PATH PYTHONPATH; do
-        # Bash gives an unset PATH a value of its own, without exporting it.
-        case "$(declare -p "$name" 2>/dev/null)" in
-        "declare -x"*) export "PULLMAN_CALLER_$name==${!name}" ;;
-        *) export "PULLMAN_CALLER_$name=" ;;
-        esac
-    done
-    ;;
-esac
-
-PATH=$(absolute_entries "${PATH:-}")
-# An empty PATH would search the current directory too.
-export PATH="${PATH:-/usr/bin:/bin}"
-PYTHONPATH=$(absolute_entries "${PYTHONPATH:-}")
-if [ -n "$PYTHONPATH" ]; then export PYTHONPATH; else unset PYTHONPATH; fi
-
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+here=$(cd "${BASH_SOURCE[0]%/*}" && pwd -P)
 
 code="" python=""
-if [ -n "${PULLMAN_STATE_DIR:-}" ] && [ -r "$PULLMAN_STATE_DIR/launch-code" ]; then
+if [ -r "${PULLMAN_STATE_DIR:-}/launch-code" ]; then
     { IFS= read -r code && IFS= read -r python; } <"$PULLMAN_STATE_DIR/launch-code"
 fi
 
+# `-I` keeps the current directory, which can be an outside branch's worktree, off Python's path.
 if [ -f "$code/pullman/__main__.py" ] && [ -x "$python" ]; then
-    # `-c` puts the current directory on Python's path, and `-I` keeps it off.
     exec "$python" -I -c \
         'import sys; sys.path.insert(0, sys.argv.pop(1)); from pullman.cli import main; sys.exit(main())' \
         "$code" "$@"
@@ -58,8 +27,8 @@ fi
 
 # The list is read from another descriptor, so the `pullman` it starts keeps the caller's stdin.
 while IFS= read -r found <&3; do
-    # Another copy of this plugin would find this one on PATH and run it again, without end.
-    [ -f "${found%/*}/../.claude-plugin/plugin.json" ] && continue
+    # A relative match lies in the current directory. Another copy of this plugin would run this one.
+    [[ "$found" != /* || -f "${found%/*}/../.claude-plugin/plugin.json" ]] && continue
     [ "$found" -ef "$here/pullman" ] || exec "$found" "$@" 3<&-
 done 3< <(type -ap pullman)
 

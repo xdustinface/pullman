@@ -14,7 +14,6 @@ import sys
 from pathlib import Path
 
 from . import config, desktop, platforms, state
-from .providers import caller_env
 
 MANIFEST = Path(__file__).resolve().parent / "host" / "Cargo.toml"
 HOST = "pullman-host"
@@ -60,7 +59,7 @@ def run_lane(argv: list[str]) -> int:
         return 1
     try:
         # Replaces this process, so the queue ticket and the lane name the runner's own pid.
-        os.execve(binary, [binary, *argv], caller_env(os.environ))  # noqa: S606 - the runner this clone builds
+        os.execv(binary, [binary, *argv])  # noqa: S606 - the runner this clone builds
     except OSError as exc:
         _say(f"cannot run {binary}: {exc}")
     return 1

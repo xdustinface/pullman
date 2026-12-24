@@ -6,14 +6,13 @@ import argparse
 import getpass
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
 from dataclasses import asdict
 
 from .. import accounts, agents
-from ..providers import UnreadableState, caller_env
+from ..providers import UnreadableState
 from . import checks
 from .base import Provider, ProviderError, check_key, neutral_dir
 from .store import Account
@@ -90,11 +89,7 @@ def run_agent(name: str, args: list[str]) -> int:
             if name == agents.ANTIGRAVITY
             else provider.env(account.home)
         )
-        # Found before `caller_env`, whose `PATH` can lead into the current directory.
-        program = shutil.which(argv[0])
-        if program is None:
-            return _refuse(f"{argv[0]} is not on PATH")
-        os.execve(program, argv, caller_env(env))  # noqa: S606 - the operator's own CLI
+        os.execvpe(argv[0], argv, env)  # noqa: S606 - the operator's own CLI
     except (ProviderError, UnreadableState, OSError) as exc:
         return _refuse(str(exc))
 

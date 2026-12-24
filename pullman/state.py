@@ -259,15 +259,13 @@ def hold(
     repo: str | None = None,
     launch_home: Path | None = None,
     config: Path | None = None,
-    config_alone: bool = False,
 ) -> None:
     """Claims this state directory for this process, or raises `AlreadyRunning`.
 
     The lock file names the board, its repo's main checkout `root`, its URL,
     `home`, the folder of the Pullman code it runs, `launch_home`, the folder it was launched
-    from, `repo`, its `org/repo` on GitHub, and `config`, the config file the board reads, or
-    null when a lookup from `root` finds that file. `config_alone` is there only when true, which
-    means that `config` is the whole config, with no personal file merged over it.
+    from, `repo`, its `org/repo` on GitHub, and `config`, the config file it was given by
+    path, or null when it found one from the repo.
     `flock` is released by the kernel when the holder dies, so a crash never
     strands the directory.
     """
@@ -302,8 +300,6 @@ def hold(
     if repo:
         _HOLDER["repo"] = repo
     _HOLDER["config"] = str(config) if config is not None else None
-    if config_alone:
-        _HOLDER["config_alone"] = True
     _write_holder(fd, url)
     _LOCK_FD = fd
 
@@ -359,21 +355,13 @@ def holder(state_dir: Path) -> dict | None:
 def last_record(state_dir: Path) -> dict:
     """Returns what the last board wrote into `board.lock` in `state_dir`, running or not.
 
-    Empty when there is no such file. Raises `OSError` or `ValueError` when the file cannot be read.
+    Empty when there is no such file. Raises `OSError` or `ValueError` when it cannot be read.
     """
-    # A board empties the file for a moment each time it writes it.
-    deadline = time.monotonic() + 0.5
-    while True:
-        try:
-            held = json.loads((Path(state_dir).expanduser() / LOCK_FILE).read_text("utf-8"))
-        except (FileNotFoundError, NotADirectoryError):
-            return {}
-        except ValueError:
-            if time.monotonic() >= deadline:
-                raise
-            time.sleep(0.02)
-            continue
-        return held if isinstance(held, dict) else {}
+    try:
+        held = json.loads((state_dir / LOCK_FILE).read_text("utf-8"))
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    return held if isinstance(held, dict) else {}
 
 
 def last_root(name: str) -> str | None:

@@ -11,9 +11,7 @@ Pullman takes the first of these that exists:
 3. `.pullman.toml` at the root of the main checkout.
 4. `~/.config/pullman/<repo>.toml`, where `<repo>` is the directory name of the repo's main checkout.
 
-A session that a board started is the exception. There, `pullman context`, `pullman doctor` and `pullman merge-check` read the config the board was started with, whether `--config` or `PULLMAN_CONFIG` named it or the board found it from the repo. A `PULLMAN_CONFIG` that names another file in the session does not change that. Pass `--config` to read a different file. With `--state-dir`, they find the config as they do outside a session.
-
-In a linked worktree of a bare clone, a submodule or a repo with a separate git directory, Pullman cannot find the main checkout and looks in the worktree itself. When the git directory of a bare clone, or a separate git directory, is named `.git`, Pullman looks in that directory's parent instead, not in the worktree. With such a separate git directory, this also happens in the main checkout itself. When it finds no config, `pullman context`, `pullman doctor` and `pullman merge-check` ask you to name one.
+A session that a board started is the exception. There, `pullman context`, `pullman doctor` and `pullman merge-check` read the config that board was started with, even when `PULLMAN_CONFIG` names another file. Pass `--config` to read a different one.
 
 For the first three sources, Pullman then merges in `~/.config/pullman/<name>.toml`, named after the **board**. Set just the keys you want to override there. Only the project file can set `name` and `repo_root` when using overrides.
 

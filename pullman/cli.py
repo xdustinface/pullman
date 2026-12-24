@@ -280,25 +280,6 @@ def _terminate(*_: object) -> None:
     raise _Terminated
 
 
-def _recorded_config(
-    source: Path | None, explicit: str | None, checkout: Path
-) -> tuple[Path | None, bool]:
-    """Returns the config file the board's sessions must be told about, or None.
-
-    That is a file `--config` or `PULLMAN_CONFIG` named, or a `source` that a lookup from
-    `checkout` misses, since a found file's `repo_root` can name another repo. The second
-    value is whether it is a found personal file, which is the whole config.
-    """
-    named = config.named_path(explicit)
-    if named or source is None:
-        return named, False
-    found = commands.config_read(checkout)
-    if found and found.resolve() == source.resolve():
-        return None, False
-    tried = config.candidate_paths(None, Path.cwd())
-    return source, any(path == source and repo is not None for path, repo in tried)
-
-
 def _serve(board: Board, args: argparse.Namespace) -> int:
     try:
         configured = _configured_token()
@@ -309,7 +290,6 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
 
     checkout = todos.main_checkout(board.cfg.repo_root)
     restart.settle(checkout)
-    recorded, config_alone = _recorded_config(board.cfg.source, args.config, checkout)
     # Locks the adopted directory, which `--state-dir` may have moved from `cfg.state_dir`.
     try:
         state.hold(
@@ -319,8 +299,7 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
             home=restart.home(),
             launch_home=restart.launch_home(),
             repo=board.cfg.github.repo if board.cfg.github else None,
-            config=recorded,
-            config_alone=config_alone,
+            config=config.named_path(args.config),
         )
     except state.AlreadyRunning as exc:
         print(f"pullman: {exc.explain()}", file=sys.stderr)

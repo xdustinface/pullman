@@ -208,10 +208,8 @@ def adopt() -> None:
 
     It keeps the launch command and the token, and reaps each child as it exits.
     Nothing else waits on those children, so each would stay a zombie that reads
-    as running. It also drops `PULLMAN_SESSION`, `PULLMAN_BOARD` and
-    `PULLMAN_STATE_DIR`, which a board started from another board's session inherits.
-    Otherwise its sessions could take that name, and `preflight` would read the other
-    board's config.
+    as running. It also drops `PULLMAN_SESSION`, which a board started from an
+    agent-view session inherits, so no session it starts takes that name.
     """
     global _launch, _launch_home, _kept_token
     with contextlib.suppress(ValueError, TypeError):
@@ -224,8 +222,7 @@ def adopt() -> None:
     pids = {int(pid) for pid in os.environ.pop(ADOPT_ENV, "").split() if pid.isdigit()}
     builds = json.loads(os.environ.pop(BUILDS_ENV, "[]"))
     adopt_builds(builds)
-    for name in (sessions.SESSION_ENV, "PULLMAN_BOARD", "PULLMAN_STATE_DIR"):
-        os.environ.pop(name, None)
+    os.environ.pop(sessions.SESSION_ENV, None)
     # A build is reaped where it is tracked. A second waiter would take its exit.
     for pid in pids - {build["pid"] for build in builds}:
         threading.Thread(target=_reap, args=(pid,), daemon=True).start()

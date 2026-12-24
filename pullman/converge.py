@@ -373,24 +373,13 @@ class Host:
             save_record(self.path, saved)
             self.saved = saved
         example = json.dumps({"base": self.saved.get("base", "origin/main")})
-        bot = self.cfg.github and self.cfg.github.review_bot
-        # A review bot reads only what is pushed, so its runs never hold a push back.
-        if self.cfg.converge.push == "ready" and not bot:
-            push = "`ready`, so step 3 leaves a coherent continuation for the run's one push"
-        else:
-            push = "`each-fix`, so step 3 pushes a coherent continuation"
         gate = self.gate()
-        if gate == "none":
-            named = "the branch will not be gated, so `READY` is the reviewers' word alone"
-        else:
-            named = "the pull request's CI" if gate == "ci" else f"`{gate}`"
-            named = f"the gate is {named} and comes from the board"
+        # A review bot reads only what is pushed, so its runs never hold a push back.
+        push = "each-fix" if gate == "ci" else self.cfg.converge.push
         self.parent.send(f"""Run Pullman Converge for PR #{self.pr} in this worktree.
 Read {SKILL}. This is the board's dedicated converge session. Follow the prologue through
-step 6, but skip step 2: the board has read the gate, the review bot, the push mode and the
-territories.
-The push mode is {push}.
-In step 6, say that {named}.
+step 6, but skip step 2, since the board has read the settings. The push mode is `{push}`. The
+gate is `{gate}`: `ci` is the pull request's CI, and `none` means the branch will not be gated.
 Respect the repository instructions. Never merge. Stop and ask if blocked.
 The model names in the skill describe Claude tiers. Each role here runs on {self.label}.
 Do not follow the Claude-specific launch, resume or reporting protocol.

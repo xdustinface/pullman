@@ -163,10 +163,9 @@ A running board holds an exclusive `flock` on `board.lock` in its state director
 | `home` | string | The folder holding the `pullman` package the board runs, as an absolute resolved path. `pullman restart --from` changes it |
 | `launch_home` | string | The folder holding the `pullman` package the board was launched with, as an absolute resolved path. `pullman restart --from` leaves it, except that the repo's main checkout becomes the new launch code. Absent for a board running an older Pullman |
 | `repo` | string | The repo's `org/repo` on GitHub. Absent for a board without `[github]` |
-| `config` | string or null | The config file `--config` or `PULLMAN_CONFIG` named when the board started, as an absolute path. Also the file the board found by itself when a lookup from `root` does not lead to it, such as a `.pullman.toml` whose `repo_root` names another repo. Null when that lookup finds the board's config. Absent only for a board running an older Pullman |
-| `config_alone` | boolean | True when `config` is a personal file in `~/.config/pullman/` that the board found by itself. That file is then the whole config, so no other personal file is merged over it. Absent otherwise |
+| `config` | string or null | The config file `--config` or `PULLMAN_CONFIG` named when the board started, as an absolute path. Null when the board found its config from the repo. Absent for a board running an older Pullman |
 
-The lock decides whether a board runs, not the pid, since a pid left by a crash can be reused. To check, open the file and try a non-blocking exclusive `flock`. If it fails, a board holds it and the file's content is current. If it succeeds, no board runs: release it and ignore the content, which is the last board's. Pullman itself still reads some of it then, such as the `config` that `pullman context`, `pullman merge-check` and `pullman doctor` use in a session that outlives its board. A board that restarts in place lets go of the lock for a moment, so ask again for a few seconds before you act on a missing board. `pullman locate --json` makes this check once and does not wait.
+The lock decides whether a board runs, not the pid, since a pid left by a crash can be reused. To check, open the file and try a non-blocking exclusive `flock`. If it fails, a board holds it and the file's content is current. If it succeeds, no board runs: release it and ignore the content, which is the last board's. Only `pullman context`, `pullman doctor` and `pullman merge-check` still read its `config` then, in a session that outlives its board. A board that restarts in place lets go of the lock for a moment, so ask again for a few seconds before you act on a missing board. `pullman locate --json` makes this check once and does not wait.
 
 The file is mode `0600` because the URL carries the token.
 
@@ -244,7 +243,7 @@ Every session the board starts has these in its environment:
 
 A tool running inside a session should find its board through `PULLMAN_STATE_DIR` first, and from the config only when that finds no board. A tool learns which session it runs in from `PULLMAN_SESSION`, which the board sets to the session's name in the agent view, and otherwise from `ZMX_SESSION`, which zmx sets to it in the terminal view.
 
-The file `launch-code` in the state directory says how to run the board's own [`pullman` command](#the-pullman-command) without one on `PATH`. Its first line is the folder holding the `pullman` package the board was launched with, as `launch_home` in [`board.lock`](#boardlock). Its second line is the Python that runs the board. `PYTHONPATH="<first line>" "<second line>" -P -m pullman` runs the command. The board writes the file at each start, and it stays when the board stops, so check that both paths still exist. A board running an older Pullman writes none.
+The file `launch-code` in the state directory says how to run the board's own [`pullman` command](#the-pullman-command) without one on `PATH`. Its first line is the folder holding the `pullman` package the board was launched with, as `launch_home` in [`board.lock`](#boardlock). Its second line is the Python that runs the board. `PYTHONPATH="<first line>" "<second line>" -P -m pullman` runs the command. The file stays when the board stops, so check that both paths still exist. A board running an older Pullman writes none.
 
 ## Session names
 
@@ -295,12 +294,12 @@ Writes a config for the repo it runs in: `.pullman.toml`, or `~/.config/pullman/
 
 ### `pullman doctor`
 
-Says which features are on, off or broken. It reads the config [`pullman context`](#pullman-context) reads. `--json` prints `{"config", "sources", "name", "repo_root", "state_dir", "permission_mode", "ok", "checks"}`, where each check is `{"name", "state", "detail"}` and `state` is `on`, `off`, `broken` or `unknown`. Only `broken` makes `ok` false and the exit code 1. `unknown` means doctor could not tell, such as whether the Claude Code plugin is installed (the `plugin` check). The `conversations` check is `off` while Claude Code deletes unused conversations by its default, because `cleanupPeriodDays` is not set. The `config` check is always `on`, and its `detail` names the config keys nothing reads and the personal entries that switch off nothing. The `machine` check's `detail` also names where `machine.toml` and the board's own config differ. The `converge_gate` check is listed only when the `converge` action is one of Pullman's own commands, such as `/pullman:converge`, since a custom command keeps its own behavior. Its `detail` names what a converge verifies before it calls a branch ready: the pull request's CI with a review bot, else the `[gate] run` command. It is `off` when the board has neither, and a branch is then called ready on the review alone.
+Says which features are on, off or broken. It reads the config [`pullman context`](#pullman-context) reads. `--json` prints `{"config", "sources", "name", "repo_root", "state_dir", "permission_mode", "ok", "checks"}`, where each check is `{"name", "state", "detail"}` and `state` is `on`, `off`, `broken` or `unknown`. Only `broken` makes `ok` false and the exit code 1. `unknown` means doctor could not tell, such as whether the Claude Code plugin is installed (the `plugin` check). The `conversations` check is `off` while Claude Code deletes unused conversations by its default, because `cleanupPeriodDays` is not set. The `config` check is always `on`, and its `detail` names the config keys nothing reads and the personal entries that switch off nothing. The `machine` check's `detail` also names where `machine.toml` and the board's own config differ. The `converge_gate` check, listed when the `converge` action is one of Pullman's own commands, names what a converge verifies before it calls a branch ready. It is `off` when that is nothing but the review.
 
 | Exit | Meaning |
 |------|---------|
 | `0` | Nothing is broken |
-| `1` | Something is broken, the config does not load, or the `board.lock` in `PULLMAN_STATE_DIR` cannot be read |
+| `1` | Something is broken, or the config does not load |
 
 ### `pullman context`
 
@@ -330,12 +329,12 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
 }
 ```
 
-`root` is the main checkout. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. `converge.model` is the Converge model picked in Settings, else the one from `[converge] model`, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`, and null when none is set. Inside a session, `state_dir` and the Settings picks come from the board `PULLMAN_STATE_DIR` names, when it is running for this repo and neither `--config` nor `--state-dir` is given. The config is the `config` in the [`board.lock`](#boardlock) of the directory `PULLMAN_STATE_DIR` names, when it has that field and its `root` is a checkout of this repo. Null means the config found from that `root`. That also holds after the board stops, so a session that outlives its board reads the same config. It comes before `PULLMAN_CONFIG`, and `--config` overrides it. When the `root` no longer exists, the command exits `2`. With `--state-dir`, the config is found as it is outside a session. `converge.push` is `each-fix` or `ready`, from `[converge] push`, and `each-fix` without the table. `converge.territories` is the list from `[converge] territories`, empty when unset. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
+`root` is the main checkout. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. `converge.model` is the Converge model picked in Settings, else the one from `[converge] model`, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`, and null when none is set. Inside a session, `state_dir` and the Settings picks come from the board `PULLMAN_STATE_DIR` names, when it is running for this repo and neither `--config` nor `--state-dir` is given. The config is the one that board was started with, also after it stopped, and `PULLMAN_CONFIG` does not replace it. `converge.push` is `each-fix` or `ready`, from `[converge] push`, and `each-fix` without the table. `converge.territories` is the list from `[converge] territories`, empty when unset. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
 
 | Exit | Meaning |
 |------|---------|
 | `0` | Printed |
-| `2` | The config does not load, or the `board.lock` in `PULLMAN_STATE_DIR` cannot be read |
+| `2` | The config does not load |
 
 ### `pullman merge-check`
 
@@ -355,7 +354,7 @@ Run `pullman merge-check --repo OWNER/REPO --pr NUMBER --head FULL_SHA --json` f
 |------|---------|
 | `0` | Ready on this commit, with an empty `blockers` list |
 | `1` | Blocked or GitHub could not be read |
-| `2` | Invalid arguments or configuration, including a repository mismatch or a `board.lock` that cannot be read. Read stderr instead of parsing JSON. |
+| `2` | Invalid arguments or configuration, including a repository mismatch. Read stderr instead of parsing JSON. |
 
 A successful check grants no authority to merge. Recheck after a wait and pin the same SHA with `gh pr merge --match-head-commit`.
 

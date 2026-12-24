@@ -50,24 +50,6 @@ def _locked(change):
     return alone
 
 
-def common_dir(repo_root: Path) -> Path | None:
-    """Returns the git directory all the repo's worktrees share, or None when git cannot tell."""
-    try:
-        proc = subprocess.run(  # noqa: S603 - fixed argv
-            ["git", "-C", str(repo_root), "rev-parse", "--git-common-dir"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        common = proc.stdout.strip()
-        if proc.returncode == 0 and common:
-            return (Path(repo_root) / common).resolve()
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return None
-
-
 def main_checkout(repo_root: Path) -> Path:
     """Returns the repo's main checkout (the parent of the shared git dir), or `repo_root`.
 
@@ -78,8 +60,22 @@ def main_checkout(repo_root: Path) -> Path:
     cached = _CHECKOUTS.get(key)
     if cached is not None:
         return cached
-    shared = common_dir(repo_root)
-    root = shared.parent if shared is not None and shared.name == ".git" else Path(repo_root)
+    root = Path(repo_root)
+    try:
+        proc = subprocess.run(  # noqa: S603 - fixed argv
+            ["git", "-C", str(repo_root), "rev-parse", "--git-common-dir"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        common = proc.stdout.strip()
+        if proc.returncode == 0 and common:
+            resolved = (Path(repo_root) / common).resolve()
+            if resolved.name == ".git":
+                root = resolved.parent
+    except (OSError, subprocess.SubprocessError):
+        pass
     _CHECKOUTS[key] = root
     return root
 

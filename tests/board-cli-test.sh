@@ -812,10 +812,7 @@ wait "$asked" && contains "stopped the board named rocket-app (pid $HOLDER)" <"$
 
 section "a bare pullman still serves, and stop ends it"
 
-# It starts in a session of another board of this repo, whose config is gone.
-mkdir -p "$T/outer-state"
-printf '{"root": "%s", "config": "%s"}' "$(cd "$LOCAL" && pwd -P)" "$T/no-such-config.toml" >"$T/outer-state/board.lock"
-(cd "$LOCAL" && PULLMAN_BOARD=outer PULLMAN_STATE_DIR="$T/outer-state" exec python3 "$BOARD" --no-open --port 0 >"$T/serve.log" 2>&1) &
+(cd "$LOCAL" && exec python3 "$BOARD" --no-open --port 0 >"$T/serve.log" 2>&1) &
 SERVER=$!
 disown "$SERVER"
 on_exit "kill $SERVER 2>/dev/null"
@@ -852,7 +849,7 @@ done
 out="$(cd "$LOCAL" && pullman restart --from "$T/run-good" 2>&1)"
 [ $? = 0 ] && [ "$(lock_field home)" = "$(cd "$T/run-good" && pwd -P)" ] && [ "$(lock_field pid)" = "$SERVER" ] &&
     [ "$(lock_field url)" = "$url" ] && [ "$(lock_field started_at)" != "$started" ] &&
-    pass "the board runs the worktree's code, with the same pid and URL, whatever board's session it started in" || fail "restart --from: $out"
+    pass "the board runs the worktree's code, with the same pid and URL" || fail "restart --from: $out"
 [ "$(lock_field launch_home)" = "$(cd "$BOARD" && pwd -P)" ] &&
     pass "and its lock still names the code it was launched with" || fail "launch_home: $(lock_field launch_home)"
 LAUNCH_CODE="$(cd "$LOCAL" && pullman context --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["state_dir"])')/launch-code"
@@ -943,11 +940,10 @@ print(restart.launch_prefix()[1:], restart.board_args(9000), restart.config_args
 os.environ[restart.LAUNCH_ENV] = '["/bin/py", "/clone"]'
 os.environ[restart.LAUNCH_HOME_ENV] = "/clone"
 os.environ[restart.KEPT_TOKEN_ENV] = "kept"
-outer = {"PULLMAN_SESSION": "outer-pr-7", "PULLMAN_BOARD": "outer", "PULLMAN_STATE_DIR": "/outer"}
-os.environ.update(outer)
+os.environ["PULLMAN_SESSION"] = "outer-pr-7"
 restart.adopt()
 print(restart.launch_prefix(), restart.launcher(None) == restart.launch_prefix(), restart.launch_home(), restart.kept_token(),
-      restart.LAUNCH_ENV in os.environ or restart.LAUNCH_HOME_ENV in os.environ or restart.KEPT_TOKEN_ENV in os.environ or any(k in os.environ for k in outer))
+      restart.LAUNCH_ENV in os.environ or restart.LAUNCH_HOME_ENV in os.environ or restart.KEPT_TOKEN_ENV in os.environ or "PULLMAN_SESSION" in os.environ)
 homes = []
 for ran in (str(clone), f"{clone}/bin/pullman", "/nowhere/bin/pullman"):
     os.environ[restart.LAUNCH_ENV] = json.dumps(["/bin/py", ran])
@@ -963,7 +959,7 @@ line() { sed -n "$1p" <<<"$out"; }
     pass "the launch command keeps the interpreter's flags, the board's arguments its port, and the test run its config" ||
     fail "launch_prefix: $out"
 [ "$(line 3)" = "['/bin/py', '/clone'] True /clone kept False" ] &&
-    pass "a restarted board keeps its launch command, launch folder and token, and hands neither, nor the session, board and state directory it started in, to its children" ||
+    pass "a restarted board keeps its launch command, launch folder and token, and hands neither, nor the PULLMAN_SESSION it started in, to its children" ||
     fail "launch: $out"
 [[ "$(line 4)" = "True "* ]] &&
     pass "a launch command handed on without its folder names the folder it runs, or else the running one" ||
@@ -997,52 +993,6 @@ done
 out="$(cd "$LOCAL" && pullman stop 2>&1)"
 [ $? = 0 ] && contains "pullman: stopped" <"$T/busy.log" && pass "stop does not wait for a read in flight" ||
     fail "stop with a read in flight: $out / $(cat "$T/busy.log")"
-
-# A board whose found config serves another repo, which has a personal file of its own name.
-POINTED="$T/pointed-repo"
-make_repo "$POINTED" "" ""
-mkdir -p "$T/ops" "$HOME/.config/pullman"
-printf 'repo_root = "../pointed-repo"\n[gate]\nrun = "just ops"\n' >"$T/ops/.pullman.toml"
-printf '[claude]\nmodel = "haiku"\n' >"$HOME/.config/pullman/pointed-repo.toml"
-(cd "$T/ops" && exec python3 "$BOARD" --no-open --port 0 >"$T/ops.log" 2>&1) &
-OPS=$!
-disown "$OPS"
-on_exit "kill $OPS 2>/dev/null"
-for _ in $(seq 150); do
-    (cd "$T/ops" && pullman locate >/dev/null 2>&1) && break
-    sleep 0.1
-done
-held="$(cd "$T/ops" && pullman locate --json 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["config"])')"
-[ "$held" = "$(cd "$T/ops" && pwd -P)/.pullman.toml" ] &&
-    pass "the lock names a found config that a lookup from the served repo misses" ||
-    fail "the lock's config is '$held': $(cat "$T/ops.log")"
-out="$(cd "$POINTED" && PULLMAN_STATE_DIR="$PULLMAN_STATE_ROOT/pointed-repo" pullman context 2>&1)"
-[ $? = 0 ] && printf '%s\n' "$out" | contains -x "gate.run: just ops" &&
-    pass "and context in that repo reads the board's gate" || fail "context in the served repo: $out"
-(cd "$T/ops" && pullman stop >/dev/null 2>&1)
-# A found personal file is the whole config. The same file given with `--config` is not.
-make_repo "$T/alone-repo" "" ""
-ALONE="$HOME/.config/pullman/alone-repo.toml"
-printf 'repo_root = "%s"\n[gate]\nrun = "just alone"\n' "$POINTED" >"$ALONE"
-printf '[gate]\nrun = "just overlay"\n' >"$HOME/.config/pullman/pointed-repo.toml"
-for gate in alone overlay; do
-    named=()
-    [ "$gate" = overlay ] && named=(--config "$ALONE")
-    (cd "$T/alone-repo" && exec python3 "$BOARD" --no-open --port 0 ${named[@]+"${named[@]}"} >"$T/alone.log" 2>&1) &
-    ALONE_PID=$!
-    disown "$ALONE_PID"
-    on_exit "kill $ALONE_PID 2>/dev/null"
-    for _ in $(seq 150); do
-        (cd "$T/alone-repo" && pullman locate >/dev/null 2>&1) && break
-        sleep 0.1
-    done
-    out="$(cd "$POINTED" && PULLMAN_STATE_DIR="$PULLMAN_STATE_ROOT/pointed-repo" pullman context 2>&1)"
-    [ $? = 0 ] && printf '%s\n' "$out" | contains -x "gate.run: just $gate" &&
-        pass "context reads a personal file the way its board did (just $gate)" ||
-        fail "context with a personal file, expected just $gate: $out / $(cat "$T/alone.log")"
-    (cd "$T/alone-repo" && pullman stop >/dev/null 2>&1)
-done
-rm -f "$ALONE" "$HOME/.config/pullman/pointed-repo.toml"
 
 
 section "request converge asks the running board, as the card's button does"
@@ -1102,7 +1052,7 @@ httpd = http.server.HTTPServer(("127.0.0.1", 0), Board, bind_and_activate=False)
 httpd.server_bind()
 port = httpd.server_port
 url = f"http://127.0.0.1:{port}/?t=tok{port}"
-state.hold(state_dir, "req", root, url=None if url_after else url, config=os.environ.get("HELD_CONFIG"))
+state.hold(state_dir, "req", root, url=None if url_after else url)
 if url_after:
     threading.Timer(url_after, state.note_url, [url]).start()
 (state_dir / "port").write_text(str(port))
@@ -1110,12 +1060,11 @@ time.sleep(float(os.environ.get("SERVE_AFTER") or 0))
 httpd.server_activate()
 httpd.serve_forever()
 PY
-# Starts a fake board holding <state dir> for <root> (default $REQ), and sets BOARD_PORT and BOARD_PID.
+# Starts a fake board holding <state dir> for <root> (default $REQ), and sets BOARD_PORT to its port.
 fake_board() {
     rm -f "$1/port"
     PYTHONPATH="$BOARD" python3 "$T/fake-board.py" "$1" "${2:-$REQ}" "$REQ_LOG" "$T/req-reply" &
     local pid=$!
-    BOARD_PID="$pid"
     disown "$pid"
     on_exit "kill $pid 2>/dev/null"
     for _ in $(seq 100); do [ -s "$1/port" ] && break; sleep 0.1; done
@@ -1226,146 +1175,36 @@ PULLMAN_STATE_DIR="$T/other-state" req
 ctx_in "$T/other-state" && printf '%s\n' "$out" | contains -x "state_dir: $PULLMAN_STATE_ROOT/req" &&
     pass "and so does context" || fail "context from another repo's board: $out"
 
-# A board started with `--config`, for a repo that holds no config a session could find.
+# The lock of a board that has stopped. Its config file is null when it found one from the repo.
 NAMED="$T/named-repo"
 make_repo "$NAMED" "" ""
-mkdir -p "$T/named-state"
+git -C "$NAMED" worktree add -q "$T/named-tree" -b named-tree
 printf 'name = "req"\nrepo_root = "%s"\n[github]\nrepo = "acme/named"\n[gate]\nrun = "just named"\n[actions]\nconverge = "/pullman:converge"\n' "$NAMED" >"$T/named.toml"
-HELD_CONFIG="$T/named.toml" fake_board "$T/named-state" "$NAMED"
-in_named() { out="$(cd "$NAMED" && PULLMAN_STATE_DIR="$1" pullman "${@:2}" 2>&1)"; }
-in_named "$T/named-state" context && printf '%s\n' "$out" | contains -x "gate.run: just named" &&
+mkdir -p "$T/named-state"
+in_named() {
+    printf '{"root": "%s", "config": %s}' "$(cd "$NAMED" && pwd -P)" "$1" >"$T/named-state/board.lock"
+    out="$(cd "$T/named-tree" && PULLMAN_STATE_DIR="$T/named-state" pullman "${@:2}" 2>&1)"
+}
+in_named "\"$T/named.toml\"" context && printf '%s\n' "$out" | contains -x "gate.run: just named" &&
     pass "context reads the config the session's board was started with" || fail "context with a named config: $out"
-in_named "$T/named-state" merge-check --repo acme/other --pr 7 --head "$(printf 'a%.0s' {1..40})"
+in_named "\"$T/named.toml\"" merge-check --repo acme/other --pr 7 --head "$(printf 'a%.0s' {1..40})"
 printf '%s' "$out" | contains "does not match --repo" &&
     pass "and so does merge-check" || fail "merge-check with a named config: $out"
-mkdir -p "$T/configless-state"
-printf '{"root": "%s"}' "$(cd "$NAMED" && pwd -P)" >"$T/configless-state/board.lock"
-for dir in no-such-dir configless-state; do
-    in_named "$T/$dir" context
-    [ $? = 2 ] && printf '%s' "$out" | contains "the config of the board that started this session cannot be found" &&
-        pass "context says the board's config is missing with $dir" || fail "context with $dir: $out"
-done
-in_named "$T/other-state" context
-[ $? = 2 ] && printf '%s' "$out" | contains "no board config found" &&
-    pass "a session of another repo's board finds no config in a repo without one" ||
-    fail "context without a config, from another repo's board: $out"
-# With its git directory elsewhere, a repo's worktree cannot find the main checkout the lock names.
-SPLIT="$T/split-repo"
-git init -q --separate-git-dir "$T/split-git" "$SPLIT"
-git -C "$SPLIT" commit -q --allow-empty -m init
-git -C "$SPLIT" worktree add -q "$T/split-tree" -b split
-sed "s|$NAMED|$SPLIT|" "$T/named.toml" >"$T/split.toml"
-mkdir -p "$T/split-state"
-in_split() {
-    printf '{"root": "%s", "config": %s}' "$(cd "$SPLIT" && pwd -P)" "$1" >"$T/split-state/board.lock"
-    out="$(cd "$T/split-tree" && PULLMAN_STATE_DIR="$T/split-state" pullman context 2>&1)"
-}
-in_split "\"$T/split.toml\"" && printf '%s\n' "$out" | contains -x "gate.run: just named" &&
-    pass "a worktree of a repo with a separate git directory reads its board's config" ||
-    fail "context with a separate git directory: $out"
-in_split null
-[ $? = 2 ] && printf '%s' "$out" | contains "the config of the board that started this session cannot be found" &&
-    pass "and stops when that board's config cannot be found" ||
-    fail "context with a separate git directory and no config: $out"
-printf 'name = "req"\n[gate]\nrun = "just board"\n' >"$SPLIT/.pullman.toml"
-printf 'name = "req"\n[gate]\nrun = "just branch"\n' >"$T/split-tree/.pullman.toml"
-in_split null && printf '%s\n' "$out" | contains -x "gate.run: just board" &&
-    pass "and reads the .pullman.toml of the board's checkout, not the worktree's own" ||
-    fail "context with a separate git directory and two configs: $out"
-for held in "\"$T/split.toml\"" null; do
-    printf '{"root": "%s", "config": %s}' "$T/gone-tree" "$held" >"$T/split-state/board.lock"
-    out="$(cd "$T/split-tree" && PULLMAN_STATE_DIR="$T/split-state" pullman context 2>&1)"
-    [ $? = 2 ] && printf '%s' "$out" | contains "the checkout of the board that started this session is gone" &&
-        pass "and stops when the board's checkout is gone, with config $(basename "$held" '"')" ||
-        fail "context with the board's checkout gone and config $held: $out"
-done
-rm -f "$SPLIT/.pullman.toml" "$T/split-tree/.pullman.toml"
-mkdir -p "$HOME/.config/pullman"
-printf '[gate]\nrun = "just personal"\n' >"$HOME/.config/pullman/split-repo.toml"
-in_split null && printf '%s\n' "$out" | contains -x "gate.run: just personal" &&
-    pass "and finds the personal file named after the board's checkout" ||
-    fail "context with a separate git directory and a personal config: $out"
-rm -f "$HOME/.config/pullman/split-repo.toml"
-for dir in "" "$T/other-state"; do
-    out="$(cd "$T/split-tree" && PULLMAN_STATE_DIR="$dir" pullman context 2>&1)"
-    [ $? = 2 ] && printf '%s' "$out" | contains "the main checkout of this worktree cannot be found" &&
-        ! printf '%s' "$out" | contains "no board config found" &&
-        pass "without a board of this repo, a worktree that cannot find its main checkout says so (${dir:-no session})" ||
-        fail "context in a worktree with a separate git directory, state dir '$dir': $out"
-done
-# A bare clone's git directory can be named `.git` too, with no checkout beside it.
-git clone -q --bare "$NAMED" "$T/bare-repo/.git"
-git -C "$T/bare-repo/.git" worktree add -q "$T/bare-repo/main" -b tree
-printf 'name = "req"\n[gate]\nrun = "just branch"\n' >"$T/bare-repo/main/.pullman.toml"
-for dir in "" "$T/other-state"; do
-    out="$(cd "$T/bare-repo/main" && PULLMAN_STATE_DIR="$dir" pullman context 2>&1)"
-    [ $? = 2 ] && printf '%s' "$out" | contains "the main checkout of this worktree cannot be found" &&
-        ! printf '%s' "$out" | contains "no board config found" &&
-        pass "and so does a worktree of a bare clone in .git (${dir:-no session})" ||
-        fail "context in a worktree of a bare clone in .git, state dir '$dir': $out"
-done
-# So can a separate git directory, which hides the main checkout even from itself.
-mkdir -p "$T/apart-data"
-git init -q --separate-git-dir "$T/apart-data/.git" "$T/apart-repo"
-printf 'name = "req"\n[gate]\nrun = "just apart"\n' >"$T/apart-repo/.pullman.toml"
-git -C "$T/apart-repo" add .pullman.toml
-git -C "$T/apart-repo" commit -q -m init
-git -C "$T/apart-repo" worktree add -q "$T/apart-tree" -b apart
-for tree in apart-repo apart-tree; do
-    out="$(cd "$T/$tree" && pullman context 2>&1)"
-    [ $? = 2 ] && printf '%s' "$out" | contains "the main checkout of this worktree cannot be found" &&
-        ! printf '%s' "$out" | contains "no board config found" &&
-        pass "and so does $tree, with a separate git directory named .git" ||
-        fail "context in $tree, with a separate git directory named .git: $out"
-done
-git -C "$NAMED" worktree add -q "$T/named-tree" -b named-tree
-for repo in "$SPLIT" "$NAMED" "$T/named-tree"; do
-    out="$(cd "$repo" && pullman context 2>&1)"
-    [ $? = 2 ] && printf '%s' "$out" | contains "no board config found" &&
-        pass "and $(basename "$repo") has no config" || fail "context in $repo: $out"
-done
-printf 'name = "req"\n[gate]\nrun = "just branch"\n' >"$T/split-tree/.pullman.toml"
-out="$(cd "$T/split-tree" && pullman context 2>&1)" && printf '%s\n' "$out" | contains -x "gate.run: just branch" &&
-    pass "and the worktree's own .pullman.toml still loads" || fail "context with the worktree's config: $out"
-rm -f "$T/split-tree/.pullman.toml"
-printf 'name = "req"\n[gate]\nrun = "just default"\n' >"$NAMED/.pullman.toml"
-kill "$BOARD_PID"
-for _ in $(seq 100); do kill -0 "$BOARD_PID" 2>/dev/null || break; sleep 0.1; done
-in_named "$T/named-state" context && printf '%s\n' "$out" | contains -x "gate.run: just named" &&
-    pass "a session that outlives its board keeps the board's config, not the repo's" ||
-    fail "context after the board stopped: $out"
-PULLMAN_CONFIG="$NAMED/.pullman.toml" in_named "$T/named-state" context &&
-    printf '%s\n' "$out" | contains -x "gate.run: just named" &&
-    pass "and PULLMAN_CONFIG does not replace it" || fail "context with PULLMAN_CONFIG set: $out"
-in_named "$T/named-state" doctor
+in_named "\"$T/named.toml\"" doctor
 printf '%s\n' "$out" | contains -E '^on +converge_gate +just named$' &&
-    pass "and doctor names that config's gate" || fail "doctor with a named config: $out"
-in_named "$T/no-such-dir" context && printf '%s\n' "$out" | contains -x "gate.run: just default" &&
-    pass "and a directory with no lock reads the repo's" || fail "context with a default config: $out"
-mkdir -p "$T/found-state"
-fake_board "$T/found-state" "$NAMED"
-PULLMAN_CONFIG="$T/named.toml" in_named "$T/found-state" context &&
-    printf '%s\n' "$out" | contains -x "gate.run: just default" &&
-    pass "PULLMAN_CONFIG does not replace a config the board found from the repo" ||
-    fail "context with PULLMAN_CONFIG set and a found config: $out"
-PULLMAN_CONFIG="$T/named.toml" in_named "$T/configless-state" context &&
+    pass "and so does doctor" || fail "doctor with a named config: $out"
+in_named null context
+[ $? = 2 ] && printf '%s' "$out" | contains "no board config found" &&
+    pass "and a repo without a config has none" || fail "context without a config: $out"
+printf 'name = "req"\n[gate]\nrun = "just found"\n' >"$NAMED/.pullman.toml"
+PULLMAN_CONFIG="$NAMED/.pullman.toml" in_named "\"$T/named.toml\"" context &&
     printf '%s\n' "$out" | contains -x "gate.run: just named" &&
-    pass "and still counts with the lock of an older board, which names no config" ||
-    fail "context with PULLMAN_CONFIG set and an older lock: $out"
-# A directory in the lock's place cannot be read, not even by root.
-mkdir -p "$T/unreadable-state/board.lock" "$T/empty-state"
-touch "$T/empty-state/board.lock"
-for dir in unreadable-state empty-state; do
-    for command in context "merge-check --repo acme/named --pr 7 --head $(printf 'a%.0s' {1..40})"; do
-        # shellcheck disable=SC2086 # the arguments are split on purpose
-        in_named "$T/$dir" $command
-        [ $? = 2 ] && printf '%s' "$out" | contains "the board lock could not be read" &&
-            pass "${command%% *} stops at the lock in $dir" || fail "$command with $dir: $out"
-    done
-    in_named "$T/$dir" doctor
-    [ $? = 1 ] && printf '%s' "$out" | contains "the board lock could not be read" &&
-        pass "doctor stops at the lock in $dir" || fail "doctor with $dir: $out"
-done
+    PULLMAN_CONFIG="$T/named.toml" in_named null context && printf '%s\n' "$out" | contains -x "gate.run: just found" &&
+    pass "PULLMAN_CONFIG does not replace the board's config, named or found" ||
+    fail "context with PULLMAN_CONFIG set: $out"
+in_named "" context
+[ $? = 2 ] && printf '%s' "$out" | contains "the board lock could not be read" &&
+    pass "and context stops at a lock it cannot read" || fail "context with a broken lock: $out"
 
 for s in req-pr-7-converge other-pr-7-converge; do
     ZMX_SESSION="$s" req
