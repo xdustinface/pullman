@@ -6973,10 +6973,16 @@ expect(False, "an edit shows at once when a run record is written after it")
 expect(True, "a dirty worktree is read every time")
 git("reset", "-q", "--soft", "HEAD~1")
 expect(False, "a HEAD that moved without the index shows at once")
+
+for damage in (b"\xff\xfe\n", b"gitdir: /\xff\xfe\n", b"gitdir: /\0\n"):
+    (tree / ".git").write_bytes(damage)
+    both = provider.cleanliness([path, str(repo)])
+    if not both[path]["error"] or both[str(repo)]["clean"] is not True:
+        raise SystemExit(f"a .git file holding {damage} must fail its own worktree alone: {both}")
 print("ok")
 PROBE
 )
-[ "$OUT" = "ok" ] && pass "git's own writes and run records show at once, an edit alone within the longer interval, and no read takes the index lock" ||
+[ "$OUT" = "ok" ] && pass "git's own writes and run records show at once, an edit alone within the longer interval, no read takes the index lock, and a damaged worktree fails alone" ||
     fail "clean worktree reads: $OUT"
 
 section "every pull request lands in exactly one column"

@@ -191,7 +191,8 @@ class WorktreeProvider:
         if recent and written and last["written"] == written:
             return last
         try:
-            status = run(["git", "-C", path, *STATUS], timeout=60)
+            # `exact`, since git's error can quote a damaged `.git` file that is not UTF-8.
+            status = run(["git", "-C", path, *STATUS], timeout=60, exact=True)
         except RuntimeError as exc:
             return {"clean": None, "dirty": None, "untracked": None, "error": str(exc)}
         lines = [ln for ln in status.splitlines() if ln.strip()]
@@ -637,7 +638,7 @@ def _last_written(path: str) -> tuple[int, int, int] | None:
             (git_dir / "logs/HEAD").stat().st_mtime_ns,
             max((record.stat().st_mtime_ns for record in _run_records(path)), default=0),
         )
-    except OSError:
+    except (OSError, ValueError):
         return None
 
 
