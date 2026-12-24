@@ -1242,13 +1242,7 @@ DO NOT ask when:
 A question costs the user an interruption, so the bar is "the work is wrong without their answer",
 not "their answer would be interesting".`
 
-// Deliberately takes no cycle number and carries no history. Every review runs cold, per the clean
-// context rule in rubrics/finding-format.md. A reviewer told it is re-reviewing already-fixed code
-// looks for confirmation instead of defects, and across a loop that bias compounds until the loop
-// rubber-stamps its own work. This is also why the prompt is identical every cycle.
-//
-// The repository's and the user's extra rules, as `pullman context --rules converge` printed them.
-// They reach every agent that judges or edits code, so a reviewer and the judge weigh the same ones.
+// What `pullman context --rules converge` printed, for every agent that judges or edits code.
 const RULES =
   typeof A.rules === 'string' && A.rules.trim()
     ? `
@@ -1259,6 +1253,11 @@ ${A.rules.trim()}
 `
     : ''
 
+// Deliberately takes no cycle number and carries no history. Every review runs cold, per the clean
+// context rule in rubrics/finding-format.md. A reviewer told it is re-reviewing already-fixed code
+// looks for confirmation instead of defects, and across a loop that bias compounds until the loop
+// rubber-stamps its own work. This is also why the prompt is identical every cycle.
+//
 // Review the whole diff every cycle. Changes to one file can cause problems in another.
 // Give every reader and fixer the same guidance about batching independent calls.
 const BATCH_TOOLS = `Batch your tool calls. Every turn rereads your whole context, so run independent searches and

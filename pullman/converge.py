@@ -22,7 +22,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import agents, extra_rules, stamp, todos, workflow
+from . import agents, extra_rules, stamp, workflow
 from .agent_driver import (
     BUSY_STATES,
     AgentError,
@@ -499,9 +499,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
 
     def extra_rules(self):
         try:
-            return extra_rules.text(
-                "converge", todos.main_checkout(self.cfg.repo_root), self.cfg.name
-            )
+            return extra_rules.text("converge", self.cfg.repo_root, self.cfg.name)
         except (OSError, UnicodeDecodeError) as exc:
             raise AgentError(f"The extra rules for Converge could not be read: {exc}") from exc
 
