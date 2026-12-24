@@ -249,7 +249,7 @@ document.addEventListener("click", ev => {
     if (el("picview").open) closePicture();
     return;
   }
-  if (textClick(ev)) return;
+  if (textClick(ev)) { closeViewMenu(); return; }
   const viewMenu = ev.target.closest("[data-view-menu]");
   if (viewMenu) { closeIssueMenu(); closeWorkMenu(); openViewMenu(viewMenu); return; }
   closeViewMenu();

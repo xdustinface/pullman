@@ -227,7 +227,7 @@ check("its state opens the panel", !RELATED_FOLDED && facts().includes("<dl"), R
 
 // --- the sessions --------------------------------------------------------------
 const click = (sel, dataset = {}) => {
-  const button = { dataset, getBoundingClientRect: () => ({ bottom: 0, left: 0, right: 0 }) };
+  const button = { dataset, getBoundingClientRect: () => ({ bottom: 0, left: 0, right: 0 }), closest: () => null };
   const target = { closest: s => (s === sel ? button : null) };
   for (const fn of document.listeners.click) fn({ target, preventDefault() {}, stopPropagation() {} });
 };
@@ -237,7 +237,10 @@ const labelsShown = !el("issue-menu").hidden;
 click("[data-view-menu]", { viewMenu: "issue" });
 check("the menu behind a split button closes an open issue menu", labelsShown && el("issue-menu").hidden && !el("view-menu").hidden,
   [labelsShown, el("issue-menu").hidden, el("view-menu").hidden]);
-closeViewMenu();
+click("[data-text-menu]", { textMenu: "c1" });
+check("and a comment's menu closes it in turn", el("view-menu").hidden && !el("text-menu").hidden,
+  [el("view-menu").hidden, el("text-menu").hidden]);
+closeTextMenu();
 const row = name => words((new RegExp(`<dt>${name}</dt>(<dd>[^]*?</dd>)`).exec(facts()) || ["", ""])[1]);
 show(409, { attention: now() - 720, own_sessions: { attention: now() - 720 } });
 check("one session says how long it is idle and parks", row("Session") === "Idle for 12m Park", row("Session"));
