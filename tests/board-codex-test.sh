@@ -670,6 +670,9 @@ for rival in (start, reply):
 remove()
 git_run = server.merged_worktrees.run
 def interrupted(argv, **options):
+    if "checkout" in argv:
+        (old / "tracked").write_text("half")
+        raise RuntimeError("git timed out")
     out = git_run(argv, **options)
     if "add" in argv:
         git(tree, "worktree", "lock", str(old))
@@ -748,6 +751,12 @@ git(old, "switch", "-q", "--detach", merged)
 git(tree, "branch", "-D", "mine")
 with patch.object(github, "view", unreachable):
     assert "cannot be reached" in refused() and at() == merged
+with patch.object(server.merged_worktrees, "run", interrupted):
+    assert "timed out" in refused()
+for state in ("MERGED", "CLOSED", "OPEN"):
+    pull["state"] = state
+    assert "was interrupted" in refused() and at() == merged, state
+git(old, "checkout", "-q", "--", "tracked")
 newer = pull["head_sha"]
 send()
 assert (launched[-1].cwd, at(), git(old, "branch", "--show-current")) == (old, newer, "")

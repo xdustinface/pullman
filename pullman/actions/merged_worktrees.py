@@ -116,6 +116,31 @@ def _fetch(home: Path, oid: str) -> None:
         run([*git, "fetch", "--quiet", "--no-tags", "origin", oid], timeout=120)
 
 
+def _move_record(path: Path) -> Path:
+    """Returns the file that names the commit an unfinished `_catch_up` moves `path` to."""
+    return _private_dir(path) / "pullman-moving"
+
+
+def _settle_move(path: Path) -> None:
+    """Drops the record of a move of the worktree at `path` that finished or changed no file.
+
+    Refuses while files of both commits may be there. An agent would take them for local work.
+    """
+    record = _move_record(path)
+    if not record.is_file():
+        return
+    git = ["git", "-C", str(path)]
+    # Git moves `HEAD` only after the files.
+    moved = run([*git, "rev-parse", "HEAD"]).strip() == record.read_text("ascii")
+    if not moved and run([*git, "status", "--porcelain"]):
+        raise ActionError(
+            f"An update of the worktree at {path} was interrupted. "
+            "Discard its changes or delete the folder, then try again",
+            409,
+        )
+    record.unlink()
+
+
 def _catch_up(board, number: str, kind: str, home: Path, path: Path, tree: dict) -> None:
     """Moves a rebuilt worktree to the open PR's current head, so no agent resumes on old code.
 
@@ -146,13 +171,17 @@ def _catch_up(board, number: str, kind: str, home: Path, path: Path, tree: dict)
     _fetch(home, oid)
     # Without the option, git replaces ignored files the new commit tracks.
     move = ["checkout", "--quiet", "--detach", "--no-overwrite-ignore", oid]
+    _move_record(path).write_text(oid, "ascii")
     try:
         run(["git", "-C", str(path), *move], timeout=600)
-    except CommandFailed:
+    except RuntimeError as exc:
         # A failing `post-checkout` hook leaves the commit checked out.
-        if not _checked_out(home, path, oid):
+        if not isinstance(exc, CommandFailed) or not _checked_out(home, path, oid):
+            with contextlib.suppress(ActionError, OSError, RuntimeError):
+                _settle_move(path)
             raise
     marker.write_text(oid, "ascii")
+    _settle_move(path)
     board.cache.expire("worktrees")
 
 
@@ -191,7 +220,8 @@ def for_reply(
     refused, but with `starting` it gets None, since a start can begin a new conversation.
     `rebuild` checks out that PR's head commit there instead, so its conversation can resume.
     An Antigravity one gets None when the PR has a `current` worktree, where it resumes. A
-    rebuilt folder that holds no work moves to an open PR's newer head first.
+    rebuilt folder that holds no work moves to an open PR's newer head first. One where such a
+    move was interrupted is refused until its changes are discarded.
     A fork's head is refused with `PermanentRefusal`, since nobody here may have reviewed it.
     An existing folder outside this repo's worktrees gets None, or with `rebuild` the folder
     itself. A missing one is never recreated, so `rebuild` raises `PermanentRefusal` for it.
@@ -244,6 +274,7 @@ def for_reply(
             if unmerged and exists:
                 folder = _unmerged_folder(board, number, path, tree, pull, movable)
                 if folder:
+                    _settle_move(path)
                     _catch_up(board, number, kind, home, path, tree)
                 return folder
             if not _under_worktrees(home, path):
@@ -258,6 +289,7 @@ def for_reply(
                 if tree is None:
                     raise PermanentRefusal(f"{path} is no longer a worktree of this repo", 409)
                 _check_owner(board, number, path, tree, pull)
+                _settle_move(path)
                 return path
             oid = pull.get("head_sha") if at_head else (pull.get("mergeCommit") or {}).get("oid")
             if not (at_head or state == "MERGED") or not re.fullmatch("[0-9a-f]{40}", oid or ""):
