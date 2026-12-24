@@ -357,6 +357,17 @@ for change in 'd["source"]["runId"] = "r2"' 'd["source"]["ownerPid"] = 13' \
         fail "$change: exit $RC, $OUT"
 done
 
+result_of "pass"
+mkdir -p "$H/failing" "$H/empty"
+printf '#!/bin/sh\nexit 1\n' >"$H/failing/pullman"
+chmod +x "$H/failing/pullman"
+PYTHON=$(python3 -c 'import sys; print(sys.executable)')
+for bin in failing empty; do
+    OUT=$(PATH="$H/$bin" "$PYTHON" "$SCRIPTS/converge-result" stamp "${RUN[@]}" --root "$H/wt" 2>&1) && RC=0 || RC=$?
+    [ "$RC" = 3 ] && printf '%s\n' "$OUT" | contains -F "the board was not stamped" &&
+        pass "a stamp that could not be written is not a refusal: $bin pullman" || fail "$bin pullman: exit $RC, $OUT"
+done
+
 pull_of() {
     printf '{"state":"%s","isCrossRepository":%s,"headRefName":"%s","headRefOid":"%s"}' "$@" >"$H/pull.json"
 }

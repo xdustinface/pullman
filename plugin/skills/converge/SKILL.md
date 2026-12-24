@@ -265,7 +265,7 @@ Stamp once, from the output file **this launch's** notification named, with the 
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/converge-result" stamp --root <worktree> --pid <ownerPid> --run-id <runId> --output <the output file>
 ```
 
-It refuses a result from another run, worktree or session, and otherwise runs `pullman stamp` with it. Never take those values from the output itself, never pick the newest output file, and never rebuild a result by hand. When it refuses or the file is gone, stop and report that.
+It refuses a result from another run, worktree or session, and otherwise runs `pullman stamp` with it. Never take those values from the output itself, never pick the newest output file, and never rebuild a result by hand. When it exits 1 or the file is gone, stop and report that. Exit 3 means the result is this run's own but the board was not stamped, for example because `pullman` is not on `PATH`. Say so in one line and carry on with the summary.
 
 The stamp merges the verdict (`READY` or `ADDRESS_FIRST`), its summary, blockers, history, gate, commits and pending into the record, so the card can show the outcome. Do this before you report, so the board never disagrees with the conversation.
 
