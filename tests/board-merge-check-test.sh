@@ -153,6 +153,20 @@ assert review_card().approvals_error and not review_card().missing_approvers
 assert "gh api graphql" in blocked()[0]
 assert "gh api graphql" in hold()
 assert github.summarise_checks([dict(ok, status="REQUESTED", conclusion=None), tests], 5, settings.github.required_checks)[0] == "running"
+# The review bot's own approval of the head commit, whose config leaves out `[bot]`.
+followed = replace(settings.github, required_approvers=(), review_bot=config.ReviewBotConfig("Reviewer", "build"))
+follower = github.GitHubPRProvider(followed)
+def bot_card():
+    return github.to_pull_request(follower.view("42"), followed)
+for nodes, approved in [
+    ([bot], True), ([dict(bot, author={"login": "reviewer", "__typename": "User"})], True),
+    ([dict(bot, commit={"oid": "b"*40})], False), ([bot, dict(bot, state="DISMISSED")], False),
+    ([dict(bot, author={"login": "someone", "__typename": "User"})], False),
+]:
+    write(pr, [nodes])
+    assert bot_card().bot_approved == approved, nodes
+(root/"reviews").write_text("bad json")
+assert not bot_card().bot_approved and bot_card().approvals_error is None
 write(pr, [[]])
 # The board must stop before starting a session or cancelling a pending message.
 board = SimpleNamespace(cfg=settings, github=True, snapshot=lambda: {"pulls": [{"number":42, "head_sha":sha}]})

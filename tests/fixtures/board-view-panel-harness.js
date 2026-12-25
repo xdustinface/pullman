@@ -57,7 +57,8 @@ for (const [name, more, flow, fields, word, merges] of [
   ["the same CI, passed since", { stop: "gate-blocked", gate_kind: "ci" }, {}, { verdict: "none" }, DONE, true],
   ["a review bot that has not approved", { stop: "bot-held" }, {}, { review: "REVIEW_REQUIRED" }, SHORT, false],
   ["a review bot that stayed silent", { stop: "bot-silent" }, {}, { review: "REVIEW_REQUIRED" }, SHORT, false],
-  ["a review bot that approved since", { stop: "bot-held" }, {}, { review: "APPROVED" }, DONE, true],
+  ["an approval that is not the review bot's for this commit", { stop: "bot-silent" }, {}, { review: "APPROVED" }, SHORT, false],
+  ["a review bot that approved since", { stop: "bot-held" }, {}, { bot_approved: true }, DONE, true],
   ["a run that died in a dirty tree", { stop: null, dead: true, stale: true }, { converge_session: "idle" }, {}, "Converge died mid-run", false],
 ]) {
   STATE.features.gate_verdicts = !("verdict" in fields);

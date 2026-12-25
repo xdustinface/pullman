@@ -379,7 +379,7 @@ const CONVERGE_SHORT = {
 
 /* Whether what a run stopped short of has come since. The coordinator reads a gate the same way. */
 function convergeCleared(wf, pr) {
-  if (wf.converge.stop !== "gate-blocked") return pr.review === "APPROVED";
+  if (wf.converge.stop !== "gate-blocked") return !!pr.bot_approved;
   return (["running", "passed"].includes(wf.gate) && !wf.gate_stale)
     || (pr.verdict === "none" ? checksStep(pr).tone === "ok" : pr.bucket === "green");
 }
