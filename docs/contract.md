@@ -114,8 +114,8 @@ A fresh `READY` or `ADDRESS_FIRST` verdict in a finished record is the pull requ
 | `needs-input` | Flags the card: the run waits on a decision. The first `needs_input` question is shown |
 | `needs-approval` | Flags the card: the run spent its cycle budget short of `READY` |
 | `not-converging` | Flags the card as stuck: a blocker survived a fix, so running again will not settle it |
-| `gate-blocked` | Shows that the gate could not run, and never calls the pull request ready to merge until a gate passed. The coordinator reports it too |
-| `bot-held`, `bot-silent` | Shows that the review bot has not approved or never answered, and never calls the pull request ready to merge until the bot's check passed on the head commit and the worktree is at that commit |
+| `gate-blocked` | Shows that the gate could not run, and never calls the pull request ready to merge until a gate passed or a new commit landed. The coordinator reports it too |
+| `bot-held`, `bot-silent` | Shows that the review bot has not approved or never answered, and never calls the pull request ready to merge until the bot's check passed on the head commit and the worktree is at that commit. The coordinator holds it back the same way |
 | `base-broken` | The run stopped because the trunk itself is broken. The header band counts it. With a trunk lead, the board restarts the converge once every claim it waits on is fixed |
 
 A `base-broken` record names the claims it waits on in `gate.trunkRedClaims`, or in `pending` lines that start `claimed as <id>, <id>:`. A record that names none waits on every open claim.

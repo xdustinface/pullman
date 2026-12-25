@@ -71,8 +71,9 @@ expect "merge True" "and on when asked for"
 
 echo "== one line per pull request =="
 OUT=$(py <<'PY'
-import pathlib, re
-from pullman import coordinator
+import pathlib, re, sys
+from pullman import coordinator, state, workflow
+state.adopt(pathlib.Path(sys.argv[1]) / "state-lines")
 now = 10_000_000.0
 def pull(n, **kw):
     base = {"number": n, "state": "OPEN", "draft": False, "base": "dev", "worktree": "/wt",
@@ -106,6 +107,18 @@ print("blocked-ci", line(pr_run={"stop": "gate-blocked", "verdict": "READY", "ga
 print("regated", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green"))
 for checks in ("none", "passed"):
     print("no-verdict", checks, line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green", verdict="none", checks=checks))
+def stopped_short(stop, **kw):
+    return line(pr_run={"stop": stop, "verdict": "READY"}, bucket="green", **kw)
+workflow.directory().mkdir(parents=True, exist_ok=True)
+passed = workflow.directory() / "gate-1.exit"
+passed.write_text("0")
+for sha in ("0" * 13, "abcdef1234567"):
+    workflow.record_gate("1", 0, sha, "log", str(passed))
+    print("hand-gate", sha[:9], stopped_short("gate-blocked", verdict="none", checks="none"))
+for stop in ("bot-held", "bot-silent"):
+    print(stop, stopped_short(stop), "|", stopped_short(stop, bot_approved=True))
+print("unsettled", [stop for stop in coordinator.UNSETTLED_STOPS if stopped_short(stop, bot_approved=True).endswith(coordinator.MERGE_READY)],
+      stopped_short("decision-unapplied"))
 print("ready", line(pr_run={"verdict": "READY"}, bucket="green"))
 def held(why, **kw):
     return line(pr_run={"verdict": "READY"}, bucket="green", hold=why, **kw)
@@ -165,6 +178,11 @@ expect "blocked-ci #1 @abcdef123 converge READY but its CI could not run: re-run
 expect "regated #1 @abcdef123 merge-ready" "and once the re-gate is green it reads merge-ready over the stale stop"
 expect "no-verdict none #1 @abcdef123 converge READY but its gate is blocked (none): re-gate it" "without a verdict source, green alone does not clear a blocked gate"
 expect "no-verdict passed #1 @abcdef123 merge-ready" "but passed checks do"
+expect "hand-gate 000000000 #1 @abcdef123 converge READY but its gate is blocked (none): re-gate it" "a gate that passed on an older commit does not either"
+expect "hand-gate abcdef123 #1 @abcdef123 merge-ready" "and one that passed on this commit does"
+expect "bot-held #1 @abcdef123 converge stopped bot-held | #1 @abcdef123 merge-ready" "a review bot that has not approved holds it back until it does"
+expect "bot-silent #1 @abcdef123 converge stopped bot-silent | #1 @abcdef123 merge-ready" "and so does one that stayed silent"
+expect "unsettled [] #1 @abcdef123 converge stopped decision-unapplied" "an older READY never clears a run that still waits on something"
 expect "held-line #1 @abcdef123 converge READY but held False False True" "a missing approval cannot trigger a merge heartbeat"
 expect "ready #1 @abcdef123 merge-ready" "READY on a green, pushed head is merge-ready"
 expect "unpushed #1 @abcdef123 converge READY with unpushed commits: have its session push them" "but never with commits only on the disk"

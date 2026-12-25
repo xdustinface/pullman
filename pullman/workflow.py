@@ -394,6 +394,15 @@ def _gate_state(gate: dict) -> str:
     return "running" if _pid_alive(int(gate.get("pid") or 0)) else "failed"
 
 
+def gate_passed(pr: str, head: str) -> bool:
+    """Whether the gate the board last started for this pull request passed on `head`."""
+    try:
+        gate = _load(pr).get("gate") or {}
+    except UnreadableState:
+        return False
+    return bool(gate) and gate.get("sha") == head and _gate_state(gate) == "passed"
+
+
 def snapshot(
     pulls: list[dict],
     converge_sessions: dict[str, str] | None = None,

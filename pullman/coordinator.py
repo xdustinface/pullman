@@ -117,6 +117,18 @@ HELD = " converge READY but held"
 WAITING = " converge READY but waiting"
 PASSIVE = (" converging", ": the board restarts it once fixed", WAITING)
 MERGE_READY = " merge-ready"
+# The stops of a converge that can end short of ready although an earlier verdict was `READY`.
+GATE_STOPS = ("gate-blocked", "gate-failed")
+BOT_STOPS = ("bot-held", "bot-silent")
+UNSETTLED_STOPS = (
+    "base-broken",
+    "decision-unapplied",
+    "fix-failed",
+    "needs-approval",
+    "needs-input",
+    "not-converging",
+    "verdict-failed",
+)
 # Ends the line of a stop the page no longer lists in Needs you, as `prNeed` skips a stale run.
 UNASKED = " (the run is out of date, so the board no longer asks)"
 
@@ -191,6 +203,24 @@ def held_back(pulls: list[dict], lines: dict[str, str]) -> list[dict]:
     return out
 
 
+def _proven(pull: dict, stop: str | None) -> bool:
+    """Whether a `READY` verdict still counts after the run ended with `stop`.
+
+    The verdict can be older than the stop. A gate can have passed and the review bot approved
+    since, but a run that waits on a person needs its answer first.
+    """
+    if stop in UNSETTLED_STOPS:
+        return False
+    if stop in BOT_STOPS:
+        return bool(pull.get("bot_approved"))
+    # Without a verdict source every open pull request is green, so green alone proves no gate.
+    if stop in GATE_STOPS and pull.get("verdict") == "none":
+        return pull.get("checks") == "passed" or workflow.gate_passed(
+            str(pull.get("number")), str(pull.get("head_sha") or "")
+        )
+    return True
+
+
 def classify(
     pull: dict, trunk: str, now: float, patterns: tuple[str, ...] = (), error: str | None = None
 ) -> str | None:
@@ -221,11 +251,8 @@ def classify(
     pushed = (pull.get("local_head") or {}).get("sha") == (pull.get("remote_head") or {}).get("sha")
     # Ahead of the stops, so a gate re-run by hand that went green reads as
     # ready even while the card still carries the stop it was blocked on.
-    # Without a verdict source every open pull request is green, so only its checks prove anything.
-    unproven = (
-        stop == "gate-blocked" and pull.get("verdict") == "none" and pull.get("checks") != "passed"
-    )
-    if ready and pull.get("bucket") == "green" and pushed and not unproven:
+    proven = _proven(pull, stop)
+    if ready and proven and pull.get("bucket") == "green" and pushed:
         if pull.get("hold"):
             waiting = (
                 pull.get("approvals_error")
@@ -251,7 +278,7 @@ def classify(
         return f"{tag} converge READY but its CI could not run: re-run its CI"
     if stop == "gate-blocked":
         return f"{tag} converge READY but its gate is blocked ({pull.get('verdict')}): re-gate it"
-    if ready:
+    if ready and proven:
         if not pushed:
             return f"{tag} converge READY with unpushed commits: have its session push them"
         return f"{tag} converge READY, gate {pull.get('verdict')}"
