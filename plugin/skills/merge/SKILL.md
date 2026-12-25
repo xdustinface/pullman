@@ -11,7 +11,7 @@ Merge a pull request and clean up after it: retarget and rebase the pull request
 
 Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter or more specific, for example about who may merge, which merge method to use or whether to delete branches.
 
-**Run `pullman context --rules merge` first and follow what it prints.** Those are extra rules for this skill, from the repository and from the user, and they win over the text below. Exit `127` means no Pullman is installed, so there are none. On any other failure, stop and report the error.
+**Run `pullman context --rules merge` first and follow what it prints.** Those are extra rules for this skill, from the repository and from the user, and they win over the text below. If the command does not know `--rules`, the installed Pullman is older than this plugin, so stop and tell the user to upgrade it. On any other failure, stop and report the error.
 
 Three rules hold throughout:
 

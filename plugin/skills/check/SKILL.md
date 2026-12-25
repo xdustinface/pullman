@@ -11,7 +11,7 @@ Review a pull request before it merges, with four questions: is the diff clean, 
 
 Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter or more specific, for example about pushing or what a review must cover.
 
-**Run `pullman context --rules check` first and follow what it prints.** Those are extra rules for this skill, from the repository and from the user, and they win over the text below. Exit `127` means no Pullman is installed, so there are none. On any other failure, stop and report the error.
+**Run `pullman context --rules check` first and follow what it prints.** Those are extra rules for this skill, from the repository and from the user, and they win over the text below. Exit `127` means no Pullman is installed, but the repository or the user can still have such rules. Look for `check.md` in `.pullman/rules/` of the main checkout and anywhere under `~/.config/pullman/rules/`. If one exists, stop and say that Pullman is needed to apply it, with the install hint the command printed. If none exists, carry on. If the command does not know `--rules`, the installed Pullman is older than this plugin, so stop and tell the user to upgrade it. On any other failure, stop and report the error.
 
 ## Arguments
 
