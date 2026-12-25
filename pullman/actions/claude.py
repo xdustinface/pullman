@@ -1119,5 +1119,5 @@ def _read_brief(path: Path) -> str:
     """Returns the text of the brief at `path`. An unreadable one raises `ActionError`."""
     try:
         return path.read_text("utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise ActionError(f"the session's brief could not be read: {exc}", 409) from exc

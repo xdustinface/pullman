@@ -935,6 +935,11 @@ try:
     actions.claude._brief("ask")
 except actions.common.ActionError:
     print("rules unreadable refused")
+(work / "repo" / "briefs" / "ask.md").write_bytes(b"\xff")
+try:
+    actions.claude._brief("ask")
+except actions.common.ActionError as exc:
+    print("brief unreadable refused", "brief could not be read" in exc.reason)
 actions.claude.adopt(cfg.claude)
 for bad in ("permission_mode = \"yolo\"", "model = \"gpt\"", "command = \"\""):
     try:
@@ -959,6 +964,7 @@ expect "brief own True" "one it holds is used first"
 expect "brief rules True True" "the repo's extra rules follow the brief"
 expect "pr rules True" "and so do the operator's, with the pull request's number filled in"
 expect "rules unreadable refused" "a rules file that cannot be read stops the launch"
+expect "brief unreadable refused True" "and so does a brief of your own that is not UTF-8"
 [ "$(printf '%s\n' "$OUT" | grep -c '^refused claude$')" = 3 ] && pass "a [claude] value that cannot be launched is refused" || fail "claude refusals: $OUT"
 
 section "Settings: one store for every board preference, and the screen"
