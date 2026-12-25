@@ -4109,7 +4109,7 @@ button.step { cursor: pointer; } button.step:hover { background: var(--surf3); }
 .sbhover .hf { margin: 10px -12px 0; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--surf2); font-size: 11px; color: var(--faint); }
 
 /* Questions and their conversations. The active row is tinted across its whole surface. */
-#prview:has(> #ask-log:not([hidden])) > :is(.pvbar, .pvworkspace) { display: none; }
+#prview:has(> #ask-log:not([hidden])) > :is(.pvbar, .pvtabs, .pvworkspace) { display: none; }
 .askpane { color: var(--ink); background: var(--surf2); overflow: hidden; min-height: 0; }
 #ask-log { flex: 1; }
 .askinner, .askmain, .askside { display: flex; min-height: 0; min-width: 0; height: 100%; }
