@@ -379,6 +379,21 @@ class RepoAdder(RepoSetup):
             reading = self._reading > 0
         return {**self.snapshot(), "reading": reading}
 
+    def _rows(self, listed: list[dict], found: list[checkouts.Checkout]) -> list[dict]:
+        """Also marks the repos that are `added`, whose checkouts all have a board.
+
+        The page cannot tell by the repo alone, since the config of a fork can name another.
+        """
+        roots = [root for _, root in _board_roots()]
+
+        def has_board(at: str) -> bool:
+            return any(_same_folder(os.path.expanduser(at), root) for root in roots)
+
+        return [
+            {**row, "added": bool(row["at"]) and all(map(has_board, row["at"]))}
+            for row in super()._rows(listed, found)
+        ]
+
     def _read(self, read: Callable[[], None]) -> None:
         try:
             read()
@@ -592,15 +607,20 @@ def _clone(repo: str, path: Path) -> None:
         made.rename(path)
 
 
+def _board_roots() -> list[tuple[Path, str]]:
+    """Returns the state directory of each board, running or not, with its checkout."""
+    dirs = [lock.parent for lock in state.state_root().glob(f"*/{state.LOCK_FILE}")]
+    return [(held, root) for held in dirs if (root := state.last_root(held.name))]
+
+
 def _forget_boards(path: Path) -> None:
     """Removes the lock of every stopped board that ran for an earlier checkout at `path`.
 
     Such a lock would let the new checkout start before the user has read its settings.
     """
-    for lock in state.state_root().glob(f"*/{state.LOCK_FILE}"):
-        root = state.last_root(lock.parent.name)
-        if root and _same_folder(root, path) and state.holder(lock.parent) is None:
-            lock.unlink(missing_ok=True)
+    for state_dir, root in _board_roots():
+        if _same_folder(root, path) and state.holder(state_dir) is None:
+            (state_dir / state.LOCK_FILE).unlink(missing_ok=True)
 
 
 def _configured_names(folder: Path) -> set[str]:

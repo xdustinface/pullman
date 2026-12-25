@@ -6751,6 +6751,21 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
   due = {};
   await last();
   console.log("renewed", list(), Boolean(due[OFFER_POLL_MS]));
+
+  // A fork whose config names the repo it was forked from.
+  const busy = () => addingTabs().includes("starting…");
+  STATE = { adding: [{ repo: "sam/fork", path: "~/GIT/fork", step: "starting", name: "forked", at: 3 }] };
+  const before = busy();
+  HOST_BOARDS.push({ name: "forked", running: true, repo: "acme/forked" });
+  console.log("fork tab", before, busy());
+  STATE = { adding: [] };
+  offer = { ...offer, repos: { state: "ready", list: [...listed, { ...row("sam/fork", ["~/GIT/fork"]), added: true }] } };
+  openAddRepo();
+  await tick();
+  const all = el("addrepo-list").innerHTML.includes("sam/fork");
+  el("addrepo-find").value = "sam/fork";
+  drawAddRepo();
+  console.log("fork", all, el("addrepo-list").innerHTML.replace(/<[^>]*>/g, ""));
 })();
 JS
 )
@@ -6776,6 +6791,8 @@ expect_bar "again true true" "and Try again takes that away and waits for the ne
 expect_bar "settled false" "until it is there"
 expect_bar "stale acme/handbook, Reading your repos true" "an old list stays while it is read again"
 expect_bar "renewed acme/handbook, acme/fresh false" "and the new one takes its place"
+expect_bar "fork tab true false" "a fork whose board is named after another repo has one tab while it starts"
+expect_bar "fork false sam/fork is in Pullman already." "and is not offered again"
 
 section "the New task dialog writes to any running repo, in that repo's colours"
 COMPOSE_JS='

@@ -639,7 +639,23 @@ git -C "$HOME/GIT/fork" remote add upstream https://github.com/acme/forked.git
 printf 'name = "forked"\n[github]\nrepo = "acme/forked"\n' >"$HOME/GIT/fork/.pullman.toml"
 repos '{"op":"add","repo":"sam/fork","path":"~/GIT/fork"}' >/dev/null
 [ "$(added sam/fork)" = "asking forked False" ] && pass "a fork is taken with a config that names the repo it was forked from" || fail "$(added sam/fork)"
-repos '{"op":"drop","repo":"sam/fork"}' >/dev/null
+# fork_added: whether the list says that each checkout of the fork has a board
+fork_added() {
+    python3 -c '
+from pathlib import Path
+from pullman import repo_setup
+adder = repo_setup.RepoAdder(Path.home() / "GIT/fork", "rocket")
+adder.look({"path": "~/spare"})
+rows = {row["repo"]: row["added"] for row in adder.snapshot()["repos"]["list"]}
+print(rows["sam/fork"], rows["acme/website"])'
+}
+[ "$(fork_added)" = "False False" ] || fail "a fork that waits counts as added: $(fork_added)"
+agree sam/fork "$(settings_of sam/fork)" >/dev/null
+[ "$(added sam/fork)" = "ready forked False" ] || fail "$(added sam/fork)"
+(cd "$HOME/GIT/fork" && python3 "$BOARD" stop >/dev/null) || fail "no board of the fork ran"
+[ "$(fork_added)" = "True False" ] && pass "and the list says it is added once its board ran" || fail "the fork is offered again: $(fork_added)"
+make_checkout "$HOME/spare/fork" "https://github.com/sam/fork.git"
+[ "$(fork_added)" = "False False" ] && pass "unless it has another checkout without a board" || fail "a second checkout is hidden: $(fork_added)"
 # Checkouts whose own configs all name the same board.
 for repo in one two three; do
     make_checkout "$HOME/twins/$repo" "https://github.com/acme/$repo.git"

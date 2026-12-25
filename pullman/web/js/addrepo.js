@@ -43,6 +43,8 @@ function repoAdds() {
 const addingWord = one => (one.step === "failed" ? "not added" : one.step === "asking" ? "waits for you" : one.step === "starting" ? "starting…" : one.new ? "checking out…" : "setting up…");
 const beingAdded = name => repoAdds().some(one => one.name === name && one.step === "starting");
 const boardOfRepo = repo => HOST_BOARDS.find(b => sameName(repoSlug(b), repo));
+// By the board's name too, since the config of a fork can name the repo it was forked from.
+const hasBoard = one => Boolean(boardOfRepo(one.repo)) || HOST_BOARDS.some(b => b.name === one.name);
 
 /* A tab for each repo on its way in, until its board has one of its own. One that waits for an
    answer opens its question. One that failed stays until it is dismissed or tried again. */
@@ -55,7 +57,7 @@ function addingTabs() {
       + `<span class="sw">${addingWord(one)}</span>`
       + `${failed ? `<button class="tb" data-add-dismiss="${repo}" aria-label="Dismiss" title="Dismiss">${CLOSE_SVG}</button>` : ""}</span>`;
   };
-  return repoAdds().filter(one => ["asking", "failed"].includes(one.step) || (underWay(one) && !boardOfRepo(one.repo))).map(tab).join("");
+  return repoAdds().filter(one => ["asking", "failed"].includes(one.step) || (underWay(one) && !hasBoard(one))).map(tab).join("");
 }
 
 /* Says once that a repo is there, why it is not, or that it waits for an answer. */
@@ -169,8 +171,8 @@ function addRow(r) {
 function addListHTML() {
   const { folder, repo, words } = typedRepo();
   if (folder) return `<button class="xrow xgo" data-add-folder="${esc(folder)}">${FOLDER_SVG}<span class="xpn">Use the checkout in <b>${esc(folder)}</b></span></button>`;
-  const known = r => boardOfRepo(r) || repoAdds().some(one => underWay(one) && sameName(one.repo, r));
   const all = ADD_OFFER ? ADD_OFFER.repos.list : [];
+  const known = r => boardOfRepo(r) || all.some(one => one.added && sameName(one.repo, r)) || repoAdds().some(one => underWay(one) && sameName(one.repo, r));
   const list = all.filter(r => !known(r.repo) && r.repo.toLowerCase().includes(words));
   const group = (title, rows) => (rows.length ? `<div class="ipop-h">${title}</div>${rows.map(addRow).join("")}` : "");
   const unlisted = repo && !known(repo) && !all.some(r => sameName(r.repo, repo));
