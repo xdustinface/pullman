@@ -613,12 +613,21 @@ def _converge_check(cfg: config.BoardConfig) -> dict:
 
 
 def _rules_check(cfg: config.BoardConfig) -> dict:
-    """The doctor's line for the extra-rules files, broken by one that no skill or brief reads."""
+    """The doctor's line for the extra-rules files.
+
+    Broken by one that no skill or brief reads, and by one that cannot be read.
+    """
     used, unknown = extra_rules.found(cfg.repo_root, cfg.name)
     if unknown:
         names = ", ".join(extra_rules.NAMES)
         detail = f"{', '.join(map(str, unknown))} names no skill or brief. Known names: {names}"
         return {"name": "extra_rules", "state": "broken", "detail": detail}
+    for path in used:
+        try:
+            path.read_text("utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            detail = f"{path} could not be read: {exc}"
+            return {"name": "extra_rules", "state": "broken", "detail": detail}
     detail = ", ".join(map(str, used)) or "none"
     return {"name": "extra_rules", "state": "on" if used else "off", "detail": detail}
 
