@@ -1175,7 +1175,7 @@ def merge_host():
         for kind, parent in held:
             parent.session = sessions.session_name("41", kind)
             board.add(parent.session, parent)
-        return pr_sessions.merge_host_kind("41", wanted, engine, board)
+        return pr_sessions.merge_host_kind("41", wanted, engine, root, board)
 
     hosted = Parent(agents.CODEX)
     host = hosted.converge = converge.Host(hosted, root, "41", None, None)

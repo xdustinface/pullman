@@ -722,13 +722,19 @@ print('main-beside-button', act(Fake(kinds=['audit'], dirs={'rocket-pr-9-audit':
 # A review session from an older version can still run in the worktree.
 print('converge-on-review', parked(Fake(kinds=['review'])))
 print('open-on-review', act(Fake(kinds=['review']), 'open'))
-print('review-on-converge', actions.pr_sessions.worktree_holders('9', 'review', Fake(kinds=['converge']), Path('$WORK')))
+print('review-on-converge', actions.pr_sessions.worktree_holders('9', 'review', Fake(kinds=['converge']), Path('$WORK'), Path('/checkout')))
 print('merge-on-review', act(Fake(kinds=['review']), 'merge'))
 print('merge-on-busy-review', act(Fake(kinds=['review'], screen=working), 'merge'))
 # A configured button can have that id, and its session opens in the main checkout.
 own = config.ActionsConfig({'review': '/look {pr}'}, (config.ActionButton('review', 'Review'),))
 button = {'kinds': ['review'], 'dirs': {'rocket-pr-9-review': '/checkout'}, 'screen': working}
 print('beside-review-button', act(Fake(**button), 'open', cwd=None, acts=own), act(Fake(**button), 'merge'))
+unread = {'kinds': ['review'], 'dirs': {'rocket-pr-9-review': ''}, 'screen': working}
+print('open-on-unread-review', act(Fake(**unread), 'open'))
+print('merge-on-unread-review', act(Fake(**unread), 'merge'))
+# Where the git directory is not named .git, a worktree reads as its own main checkout.
+todos.main_checkout = lambda root: root
+print('open-on-review-own-git-dir', act(Fake(kinds=['review']), 'open'))
 ")
 echo "$out" | contains -x "converge-on-main ok:rocket-pr-9-converge:killed=rocket-pr-9:restarted=converge" \
 	&& pass "converge parks an idle session in its worktree and starts" || fail "park: $out"
@@ -783,6 +789,11 @@ echo "$out" | contains "^merge-on-review ok:" && echo "$out" | contains "^merge-
 	&& pass "a merge waits for it only while it is busy" || fail "merge beside review: $out"
 echo "$out" | contains "^beside-review-button ok:rocket-pr-9 ok:" \
 	&& pass "a button of that name holds nothing" || fail "review button: $out"
+echo "$out" | contains "^open-on-unread-review refused:#9's review session is already" &&
+	echo "$out" | contains "^merge-on-unread-review refused:#9's review session is busy" \
+	&& pass "a review session whose directory cannot be read counts as a leftover" || fail "unread review: $out"
+echo "$out" | contains "^open-on-review-own-git-dir refused:#9's review session is already" \
+	&& pass "and so does one in a worktree that reads as its own main checkout" || fail "own git dir: $out"
 
 echo
 echo "== replacing a busy session is refused, and can be insisted past =="

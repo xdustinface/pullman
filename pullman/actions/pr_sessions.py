@@ -93,16 +93,16 @@ MERGE_HOSTS = ("converge", "main")
 TERMINAL_ONLY = frozenset(sessions.FIXED) - {sessions.ASK_KIND}
 
 
-def merge_host_kind(pr: str, wanted: str, engine: object, drivers=None) -> str | None:
+def merge_host_kind(pr: str, wanted: str, engine: object, home: Path, drivers=None) -> str | None:
     """Returns the live session kind to merge in, or None to open a merge session.
 
     `wanted`, the kind on screen, wins when it is live and can take a merge. Refuses while a
     Converge that cannot take it or a leftover session is busy, since a merge may remove the
-    worktree.
+    worktree. `home` is the main checkout.
     """
     live = live_kinds(pr, engine, drivers)
     if LEFTOVER_KIND in live and _is_leftover(
-        LEFTOVER_KIND, _launched_in(pr, LEFTOVER_KIND, engine, drivers)
+        LEFTOVER_KIND, _launched_in(pr, LEFTOVER_KIND, engine, drivers), home
     ):
         name = sessions.session_name(pr, LEFTOVER_KIND)
         driver = drivers.running(name) if drivers is not None else None
@@ -180,24 +180,27 @@ def _launched_in(pr: str, kind: str, engine: object, drivers=None) -> Path | Non
     return engine.launched(name)[0]
 
 
-def _is_leftover(kind: str, where: Path | None) -> bool:
-    """Whether a `kind` session in `where` is from an older version, not a button with that id."""
-    if kind != LEFTOVER_KIND or where is None:
-        return False
-    return todos.main_checkout(where).resolve() != where.resolve()
+def _is_leftover(kind: str, where: Path | None, home: Path) -> bool:
+    """Whether a `kind` session in `where` is from an older version, not a button with that id.
+
+    A button's session opens in the main checkout `home`. An unknown directory counts as a leftover.
+    """
+    return kind == LEFTOVER_KIND and (where is None or where.resolve() != home.resolve())
 
 
-def worktree_holders(pr: str, kind: str, engine: object, where: Path, drivers=None) -> list[str]:
+def worktree_holders(
+    pr: str, kind: str, engine: object, where: Path, home: Path, drivers=None
+) -> list[str]:
     """Returns the kinds of this pull request's other live sessions in `where`.
 
     Two sessions in one worktree are two writers. The same kind is the session
     itself, not a collision. A configured button's session neither holds a
-    worktree nor is refused by one, because it opens in the main checkout, which
+    worktree nor is refused by one, because it opens in the main checkout `home`, which
     every pull request's button sessions share anyway. A session whose directory
     cannot be read counts as in `where`, since a second writer is the worse mistake.
     Refuses while the board has yet to rejoin one that can hold the worktree.
     """
-    if kind not in BUILTIN_KINDS and not _is_leftover(kind, where):
+    if kind not in BUILTIN_KINDS and not _is_leftover(kind, where, home):
         return []
     target = where.resolve()
     held = []
@@ -205,7 +208,7 @@ def worktree_holders(pr: str, kind: str, engine: object, where: Path, drivers=No
         if other == kind or other not in WORKTREE_KINDS:
             continue
         launched = _launched_in(pr, other, engine, drivers)
-        if other == LEFTOVER_KIND and not _is_leftover(other, launched):
+        if other == LEFTOVER_KIND and not _is_leftover(other, launched, home):
             continue
         if launched is None or launched.resolve() == target:
             held.append(other)
@@ -651,7 +654,8 @@ def session_action(
     if action == "merge":
         # A live session of this pull request runs the merge instead of a new one.
         # `where` only matters when a session is created, so the reused one keeps its shell.
-        chosen = merge_host_kind(pr, str(payload.get("in_kind", "")).strip(), engine, drivers)
+        wanted = str(payload.get("in_kind", "")).strip()
+        chosen = merge_host_kind(pr, wanted, engine, home, drivers)
         if chosen:
             spec = {"kind": chosen, "fresh": False}
     # Checks the named superseded conversation when one is given, not the current id.
@@ -665,7 +669,9 @@ def session_action(
     # A second session in the same worktree would be a second writer. `merge`
     # is exempt because it redirects into the live session instead.
     holders = (
-        [] if action == "merge" else worktree_holders(pr, spec["kind"], engine, where, drivers)
+        []
+        if action == "merge"
+        else worktree_holders(pr, spec["kind"], engine, where, home, drivers)
     )
     if holders and spec["kind"] == "converge":
         # A converge parks the sessions in its way, since it is the next step
@@ -1029,7 +1035,8 @@ def switch_view(
                 pr, kind, engine, force, ending=ending, drivers=drivers, timers=True
             )
             launch = resume_launch(repo_root, pr, kind, engine, drivers)
-            holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)
+            home = todos.main_checkout(repo_root)
+            holders = worktree_holders(pr, kind, engine, launch.cwd, home, drivers)
             if holders:
                 raise ActionError(
                     f"#{pr}'s {', '.join(holders)} session works in that worktree, "
