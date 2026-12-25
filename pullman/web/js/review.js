@@ -509,6 +509,13 @@ function pvMore(c) {
     title="More"${TEXT_BUSY.has(c.id) ? " disabled" : ""}>⋯</button>`;
 }
 
+/* What resting on a reaction says: who gave it, or only its name while GitHub named nobody. */
+function reactedBy(r, name) {
+  const who = r.who || [], more = r.count - who.length;
+  if (!who.length) return `${name}${r.mine ? ", with yours" : ""}`;
+  return `${andList(more > 0 ? [...who, `${more} more`] : who)} reacted with ${name.toLowerCase()} emoji`;
+}
+
 /* The reactions under a text, each a button that adds or takes off the viewer's own, after
    the button that lists them all. Nothing for a text with none that takes none. */
 function pvReactions(c) {
@@ -521,7 +528,7 @@ function pvReactions(c) {
   return `<div class="pvreacts">${add}${given.map(r => {
     const [emoji, name] = REACTIONS[r.content];
     return `<button class="pvreact" data-text-act="react" data-id="${esc(c.id)}" data-reaction="${r.content}" aria-pressed="${r.mine}"
-      aria-label="${name}, ${r.count}" title="${name}${r.mine ? ", with yours" : ""}"${off}><span>${emoji}</span>${r.count}</button>`;
+      aria-label="${name}, ${r.count}" title="${esc(reactedBy(r, name))}"${off}><span>${emoji}</span>${r.count}</button>`;
   }).join("")}</div>`;
 }
 
