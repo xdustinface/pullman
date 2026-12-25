@@ -117,6 +117,8 @@ for sha in ("0" * 13, "abcdef1234567"):
     print("hand-gate", sha[:9], stopped_short("gate-blocked", verdict="none", checks="none"))
 for stop in ("bot-held", "bot-silent"):
     print(stop, stopped_short(stop), "|", stopped_short(stop, bot_approved=True))
+    approved = {"pr_run": {"stop": stop}, "bucket": "green", "bot_approved": True}
+    print(stop, "alone", line(**approved), "|", line(**approved, verdict="none", head_sha="9" * 13))
 print("unsettled", [stop for stop in coordinator.UNSETTLED_STOPS if stopped_short(stop, bot_approved=True).endswith(coordinator.MERGE_READY)],
       stopped_short("decision-unapplied"))
 print("ready", line(pr_run={"verdict": "READY"}, bucket="green"))
@@ -184,6 +186,9 @@ expect "hand-gate 000000000 #1 @abcdef123 converge READY but its gate is blocked
 expect "hand-gate abcdef123 #1 @abcdef123 merge-ready" "and one that passed on this commit does"
 expect "bot-held #1 @abcdef123 converge stopped bot-held | #1 @abcdef123 merge-ready" "a review bot that has not approved holds it back until it does"
 expect "bot-silent #1 @abcdef123 converge stopped bot-silent | #1 @abcdef123 merge-ready" "and so does one that stayed silent"
+for stop in bot-held bot-silent; do
+	expect "$stop alone #1 @abcdef123 merge-ready | #1 @999999999 converge READY, gate none" "an approval after $stop stands in for the verdict, but not for a gate"
+done
 expect "unsettled [] #1 @abcdef123 converge stopped decision-unapplied" "an older READY never clears a run that still waits on something"
 expect "held-line #1 @abcdef123 converge READY but held False False True" "a missing approval cannot trigger a merge heartbeat"
 expect "moved #1 @abcdef123 changed since its converge: start it again []" "commits after a READY are not reviewed, so it is neither ready nor held"
