@@ -75,7 +75,7 @@ section "the page reads its lanes from the board, never from a list of its own"
 # returns nothing.
 HTML="$PAGE_SRC"
 if grep -nE 'DEVICES\.(ios|android|mac)|DEVICES\["(ios|android|mac)' "$HTML" >/dev/null ||
-    grep -nE '"ios-device"|"ios-sim"|"android"|=== "mac"' "$PKG"/web/js/prview.js "$PKG"/web/js/runner.js >/dev/null; then
+    grep -nE '"ios-device"|"ios-sim"|"android"|=== "mac"' "$PKG"/web/js/prview.js "$PKG"/web/js/viewpanel.js "$PKG"/web/js/runner.js >/dev/null; then
     fail "the page reaches into DEVICES, or picks a lane, by a name of its own"
 else
     pass "device lists are reached by lane, and no lane is named in the page"

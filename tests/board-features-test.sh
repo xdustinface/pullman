@@ -1428,12 +1428,12 @@ JS
 	expect "prefixed true" "and names the configured prefix on one that does"
 fi
 
-if grep -qE 'github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' "$PKG/web/js/prview.js" "$PKG/web/js/refs.js"; then
+if grep -qE 'github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+' "$PKG/web/js/prview.js" "$PKG/web/js/viewpanel.js" "$PKG/web/js/refs.js"; then
 	fail "the PR view links to one hard-coded repo"
 else
 	pass "the PR view names no repo of its own"
 fi
-if grep -q 'behind dev' "$PKG/web/js/prview.js"; then
+if grep -q 'behind dev' "$PKG/web/js/prview.js" "$PKG/web/js/viewpanel.js"; then
 	fail "the PR view says behind dev whatever the trunk"
 else
 	pass "the PR view names the configured trunk"
