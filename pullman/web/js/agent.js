@@ -174,8 +174,11 @@ function agentFold(events, sent) {
         m.tasks = [];
         m.queued = m.queued.filter(launching);
       }
-    } else if (ev.type === "turn.start" && !ev.backfill && m.queued.some(launching)) {
-      t.prompt = { t: "user", id: "launch", at: ev.at, text: m.queued.find(launching).text };
+    } else if (ev.type === "turn.start" && !ev.backfill) {
+      // The agent echoes a prompt only once it has handled it, so the turn shows the words the
+      // driver sent until then.
+      const said = ev.prompt ? ev : m.queued.find(launching);
+      if (said && !t.prompt) t.prompt = Object.assign({ t: "user", id: "launch", at: ev.at }, agentSent(ev.prompt || said.text));
       m.queued = m.queued.filter(q => !launching(q));
     } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });

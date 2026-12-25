@@ -648,6 +648,8 @@ class CodexDriver(Emitter):
         self._started: set[str | None] = set()
         # The turns known to have ended, which a late event must not adopt again.
         self._ended: set[str | None] = set()
+        # The turn `send` started last and its prompt, as `(turn, text)`.
+        self._asked: tuple[str, str] | None = None
         # The turn begun last on this connection.
         self._begun: str | None = None
         # Held until a start is logged, so the reader thread cannot log that turn's end before it.
@@ -836,10 +838,11 @@ class CodexDriver(Emitter):
     def _start_turn(self, text: str, skill: str | None) -> dict:
         if skill:
             text = f"/{skill} {text}".rstrip()
+        text = agents.skill_call(text, agents.CODEX)
         model, effort = self.model, self.effort
         params = {
             "threadId": self._thread(),
-            "input": [{"type": "text", "text": agents.skill_call(text, agents.CODEX)}],
+            "input": [{"type": "text", "text": text}],
             **self._settings(thread=False),
         }
 
@@ -848,6 +851,7 @@ class CodexDriver(Emitter):
             result = reply.get("result")
             turn = result.get("turn") if isinstance(result, dict) else None
             if isinstance(turn, dict) and agents.receipt_id(turn.get("id")):
+                self._asked = turn["id"], text
                 self._take(turn["id"])
 
         turn = self._request("turn/start", params, on_result=adopt).get("turn")
@@ -1832,7 +1836,9 @@ class CodexDriver(Emitter):
             with self._begin_lock:
                 self._started.add(self.turn)
                 self._begun = self.turn
-                self._emit("turn.start", turn=self.turn)
+                asked = self._asked
+                said = {"prompt": asked[1]} if asked and asked[0] == self.turn else {}
+                self._emit("turn.start", turn=self.turn, **said)
         elif method == "turn/completed":
             done = params.get("turn") or {}
             self._begin(done.get("id"), done.get("startedAt"))

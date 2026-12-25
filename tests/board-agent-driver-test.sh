@@ -256,6 +256,8 @@ if states != ["idle", "working", "waiting_approval", "working", "idle"]:
 messages = [(e["role"], e["text"]) for e in of(driver, "message")]
 if messages != [("user", "$check 7"), ("assistant", "I'"'"'ll run the test suite first."), ("assistant", "All 12 tests pass.")]:
     raise SystemExit("messages " + repr(messages))
+if [e.get("prompt") for e in of(driver, "turn.start")] != ["$check 7"]:
+    raise SystemExit("started " + repr(of(driver, "turn.start")))
 if "".join(e["text"] for e in of(driver, "message.delta")) != "I'"'"'ll run the test suite first.All 12 tests pass.":
     raise SystemExit("deltas " + repr(of(driver, "message.delta")))
 start, end = of(driver, "tool.start")[0], of(driver, "tool.end")[0]
@@ -711,6 +713,11 @@ driver.steer("and this")
 first.join(5)
 if steered != ["new"]:
     raise SystemExit("steered into " + repr(steered))
+# Only the turn Codex named in its reply starts with the prompt.
+for turn in ("new", "elsewhere"):
+    driver._on_notification("turn/started", {"threadId": TH, "turn": {"id": turn}})
+if [(e["turn"], e.get("prompt")) for e in of(driver, "turn.start")] != [("new", "hello"), ("elsewhere", None)]:
+    raise SystemExit("started " + repr(of(driver, "turn.start")))
 # A prompt from elsewhere, sent while the state still reads idle.
 driver.turn = None
 starting.clear()
@@ -1946,6 +1953,8 @@ users = [(e["text"], e["turn"]) for e in of(driver, "message") if e["role"] == "
 prompts = ["Write a 300 word story about a lighthouse.", "Say apple.\nSay cherry.\nSay date."]
 if users != list(zip(prompts, [e["turn"] for e in of(driver, "turn.end")])):
     raise SystemExit("the prompts ran as " + repr(users))
+if of(driver, "turn.start")[1].get("prompt") != prompts[1]:
+    raise SystemExit("the second turn started with " + repr(of(driver, "turn.start")[1]))
 if refused(driver, items["Say date."]) != "that message is no longer queued":
     raise SystemExit("a taken message reads as queued")
 driver.stop()
@@ -2262,17 +2271,17 @@ def steers():
         return False
 if steers():
     raise SystemExit("steered with no turn running or starting")
-first = session.send("first")["message"]
+first = session.send("$first")["message"]
 if not steers():
     raise SystemExit("lost a message sent before the turn started")
 begin("background")
 state(first, "queued")
 result()
-if not busy() or queued() != [["first"]]:
+if not busy() or queued() != [["$first"]]:
     raise SystemExit("a background turn let a second prompt in, with " + repr(queued()))
 state(first, "started")
 begin("own")
-hear({"type": "user", "isReplay": True, "uuid": first, "message": {"role": "user", "content": "first"}})
+hear({"type": "user", "isReplay": True, "uuid": first, "message": {"role": "user", "content": "/first"}})
 if not busy():
     raise SystemExit("took a prompt while the first one ran")
 result()
@@ -2286,8 +2295,17 @@ result()
 session.send("never echoed")
 begin("quiet")
 result()
-if busy() or queued() != [["first"], [], ["recalled"], []]:
+# Taken and then withdrawn, so the turn Claude opens next is not for it.
+withdrawn = session.send("withdrawn")["message"]
+state(withdrawn, "started")
+state(withdrawn, "cancelled")
+begin("background-3")
+result()
+if busy() or queued() != [["$first"], [], ["recalled"], []]:
     raise SystemExit("still held a place after " + repr(queued()))
+starts = [(e["turn"], e.get("prompt")) for e in session.log.read() if e["type"] == "turn.start"]
+if starts != [("background", None), ("own", "/first"), ("background-2", None), ("quiet", None), ("background-3", None)]:
+    raise SystemExit("the turns started with " + repr(starts))
 print("ok")'
 
 probe "a prompt reaches the agent when a turn starts or ends just before it, and is sent once" '
