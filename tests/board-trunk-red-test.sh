@@ -354,6 +354,17 @@ print("rest-new", len(eng.started), s["step"], len(eng.prompts) - before, "hooks
 s = tick(t + 460)
 print("rest-told", s["step"])
 
+# A brief that cannot be made is reported, and the claims are sent once it can.
+rules = board.trunk_red.checkout / ".pullman" / "rules" / "trunk-red-lead.md"
+rules.parent.mkdir(parents=True)
+rules.write_bytes(b"\xff")
+before = len(eng.prompts)
+s = tick(t + 1100)
+print("rules-bad", s["step"], "extra rules" in s["error"], len(eng.prompts) - before)
+rules.unlink()
+s = tick(t + 1130)
+print("rules-fixed", s["step"], s["error"], len(eng.prompts) - before)
+
 # Fixed: nothing is started, whatever the lead is doing.
 claims()
 eng.up = False
@@ -381,6 +392,8 @@ expect "backoff-3 3 240.0" "a third doubles it again, so a crash loop cannot for
 expect "rest-known 3 wait" "a lead resting at its prompt over claims it was told of is left alone"
 expect "rest-new 3 nudge 1 True" "a new claim reaches a resting lead as a nudge, never as a second lead"
 expect "rest-told wait" "and is said once"
+expect "rules-bad nudge True 0" "extra rules that cannot be read are the status's error, and nothing is sent"
+expect "rules-fixed nudge None 1" "and the nudge goes out once they can be"
 expect "fixed 3 wait" "no lead is started once every claim is fixed"
 expect "unreadable 3 True" "an unreadable record starts nothing and says why"
 
