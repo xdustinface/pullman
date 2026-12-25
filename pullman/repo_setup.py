@@ -434,15 +434,20 @@ class RepoAdder(RepoSetup):
         return done(f"starting the board of {one.repo}")
 
     def drop(self, payload: dict) -> ActionResult:
-        """Stops adding a repo whose settings the user does not want. Its checkout stays."""
+        """Forgets a repo that failed, or whose settings the user does not want.
+
+        Its checkout stays.
+        """
         with self._lock:
-            one = self._asking(payload)
+            one = self._asking(payload, FAILED)
             del self._setups[one.repo]
+        if one.step == FAILED:
+            return done(f"{one.repo} was not added")
         return done(f"{one.repo} was not added. Its checkout is in {shown(one.path)}")
 
-    def _asking(self, payload: dict) -> Setup:
+    def _asking(self, payload: dict, *also: str) -> Setup:
         one = self._setups.get(_repo(payload.get("repo")))
-        if one is None or one.step != ASKING:
+        if one is None or one.step not in (ASKING, *also):
             raise ActionError("that repo does not wait for an answer", 409)
         return one
 

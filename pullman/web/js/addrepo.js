@@ -40,16 +40,22 @@ function repoAdds() {
   return [...adds.values()];
 }
 
-const addingWord = one => (one.step === "asking" ? "waits for you" : one.step === "starting" ? "starting…" : one.new ? "checking out…" : "setting up…");
+const addingWord = one => (one.step === "failed" ? "not added" : one.step === "asking" ? "waits for you" : one.step === "starting" ? "starting…" : one.new ? "checking out…" : "setting up…");
 const beingAdded = name => repoAdds().some(one => one.name === name && one.step === "starting");
 const boardOfRepo = repo => HOST_BOARDS.find(b => sameName(repoSlug(b), repo));
 
 /* A tab for each repo on its way in, until its board has one of its own. One that waits for an
-   answer opens its question. */
+   answer opens its question. One that failed stays until it is dismissed or tried again. */
 function addingTabs() {
-  return repoAdds().filter(one => one.step === "asking" || (underWay(one) && !boardOfRepo(one.repo)))
-    .map(one => `<span class="seg adding" role="tab" aria-selected="false" ${one.step === "asking" ? `tabindex="0" data-add-answer="${esc(one.repo)}"` : `aria-busy="true"`}><span class="id">${repoIdent({ name: one.repo, repo: one.repo })}</span>`
-      + `<span class="sw">${addingWord(one)}</span></span>`).join("");
+  const tab = one => {
+    const repo = esc(one.repo), failed = one.step === "failed";
+    const does = failed ? `tabindex="0" data-add-again="${repo}" title="${esc(`${one.repo} could not be added: ${one.error}`)}"`
+      : one.step === "asking" ? `tabindex="0" data-add-answer="${repo}"` : `aria-busy="true"`;
+    return `<span class="seg adding${failed ? " failed" : ""}" role="tab" aria-selected="false" ${does}><span class="id">${repoIdent({ name: one.repo, repo: one.repo })}</span>`
+      + `<span class="sw">${addingWord(one)}</span>`
+      + `${failed ? `<button class="tb" data-add-dismiss="${repo}" aria-label="Dismiss" title="Dismiss">${CLOSE_SVG}</button>` : ""}</span>`;
+  };
+  return repoAdds().filter(one => ["asking", "failed"].includes(one.step) || (underWay(one) && !boardOfRepo(one.repo))).map(tab).join("");
 }
 
 /* Says once that a repo is there, why it is not, or that it waits for an answer. */
@@ -71,7 +77,13 @@ async function askAdding(repo) {
   const file = `${one.path}/.pullman.toml`;
   const op = await askChoice(`${one.repo} brings its own settings in ${file}. Once its board starts, they can run commands as you or change how its sessions start, some of them without a click.`,
     [{ label: "Don't add it", value: "drop" }, { label: "Start its board", value: "start" }], { cancel: "Later", list: one.settings });
-  if (!op) return;
+  if (op) await answerAdd(one, op);
+}
+
+const failedAdd = repo => repoAdds().find(one => one.step === "failed" && sameName(one.repo, repo));
+
+/* Sends `op`, `start` or `drop`, for the repo `one` to the board that adds it. */
+async function answerAdd(one, op) {
   if (FIXTURE) { toast("Fixture, so nothing ran."); return; }
   try {
     toast((await askRepos({ op, repo: one.repo, ...(op === "start" && { settings: one.settings }) }, one.by)).message);

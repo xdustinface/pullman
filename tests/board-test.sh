@@ -6588,7 +6588,7 @@ FIXTURE_STATE.panels.github.data = { loading: true };
 // Another repo still lists an old failure, which must never count over the later tries.
 FIXTURE_STATE.host_repos.shop.state.adding = [{ repo: "acme/probe", path: "~/GIT/probe", step: "failed", new: true, error: "an old failure", name: "", at: 1 }];
 const adds = (step, error = "") => { FIXTURE_STATE.adding = [{ repo: "acme/probe", path: "~/GIT/probe", step, new: true, error, name: "", at: 2 }]; };
-const shown = () => (el("repo-segs").innerHTML.match(/class="seg adding".*?acme\/<.*?class="sw">([^<]*)/) || [])[1] || "-";
+const shown = () => (el("repo-segs").innerHTML.match(/class="seg adding[^"]*".*?acme\/<.*?class="sw">([^<]*)/) || [])[1] || "-";
 const said = [];
 toast = (text, undo, bad, label) => said.push(`${text} [${label}]`);
 (async () => {
@@ -6607,6 +6607,7 @@ OUT=$(printf '%s' "$ADDING_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "cloning checking out…" "its checkout shows on the bar, even before GitHub has answered with the pull requests"
 expect_bar "asking waits for you" "one with commands of its own waits for the user"
 expect_bar "starting starting…" "and so does the start of its board"
+expect_bar "failed not added" "one that failed keeps its tab"
 expect_bar "ready -" "and the tab is gone once it is there"
 expect_bar "said acme/probe brings its own settings. Look at them before its board starts [Look] | acme/probe could not be added: no such repo [Try again] | acme/probe is ready [Open]" "a toast says once that it waits, and how each ended"
 
@@ -6713,6 +6714,18 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
   }
   console.log("answers", answers.join(" | "));
 
+  REPO_READS.get("shop").state = { adding: [{ repo: "acme/gone", path: "~/code/gone", step: "failed", new: true, on_bar: false, error: "no <b>", name: "", at: 2 }] };
+  const failed = addingTabs();
+  console.log("not added", failed.includes("title=\"acme/gone could not be added: no &lt;b&gt;\""), failed.includes("data-add-dismiss=\"acme/gone\""));
+  startSysbar();
+  const press = name => (el("repo-segs").listeners.click || []).forEach(fn => fn({ target: { closest: sel => sel === `[data-${name}]` || sel === "[data-add-again]" ? { dataset: { addAgain: "acme/gone", addDismiss: "acme/gone" } } : null } }));
+  press("add-again");
+  console.log("again", el("addrepo").hidden, field.value, el("addrepo-bar").checked);
+  closeAddRepo();
+  press("add-dismiss");
+  await tick();
+  console.log("dismissed", sent);
+
   offer = { ...offer, github: { state: "error", error: "offline" } };
   due = {};
   openAddRepo();
@@ -6755,6 +6768,9 @@ expect_bar "looked ~/GIT/handbook | Already here, and stays as it is |  false" "
 expect_bar "retry acme/probe ~/code/probe | Already here, and stays as it is |  false" "Try again keeps the folder and the tab choice of the try that failed"
 expect_bar "question acme/armed brings its own settings in ~/GIT/armed/.pullman.toml. Once its board starts, they can run commands as you or change how its sessions start, some of them without a click.  gate.run make &lt;b&gt; " "a repo that waits shows the settings it brings"
 expect_bar 'answers none | /b/shop/api/repos {"op":"start","repo":"acme/armed","settings":[{"name":"gate.run","note":"make <b>"}]} | /b/shop/api/repos {"op":"drop","repo":"acme/armed"}' "the answer goes to the board that checked it out, a start with the settings shown, and Later sends none"
+expect_bar "not added true true" "the tab of a failed repo has the reason and a way to dismiss it"
+expect_bar "again false ~/code/gone false" "a click on it opens the dialog with the same choices"
+expect_bar 'dismissed /b/shop/api/repos {"op":"drop","repo":"acme/gone"}' "and dismissing it tells the board that lists it"
 expect_bar "problem GitHub's repos could not be listed: offline false" "a failed list says why"
 expect_bar "again true true" "and Try again takes that away and waits for the new one"
 expect_bar "settled false" "until it is there"

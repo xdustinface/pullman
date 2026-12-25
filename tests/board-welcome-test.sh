@@ -542,6 +542,8 @@ repos '{"op":"add","repo":"acme/probe","path":"~/GIT/probe","on_bar":false}' >/d
     pass "one that is missing is checked out first, and can get a tab only for now" || fail "$(added acme/probe), the host: $(cat "$T/told")"
 repos '{"op":"add","repo":"acme/gone","path":"~/GIT/gone"}' >/dev/null
 added acme/gone | contains "^failed" && [ ! -e "$HOME/GIT/gone" ] && pass "a checkout that fails says why and leaves nothing" || fail "$(added acme/gone)"
+[ "$(repos '{"op":"drop","repo":"acme/gone"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["message"])')" = "acme/gone was not added" ] && [ -z "$(ask /api/state | grep -o acme/gone)" ] &&
+    pass "and is forgotten once the user dismisses it" || fail "a failed repo cannot be dismissed"
 # A repo with a config of its own, whose provider leaves a file behind once it runs.
 make_checkout "$GH_STATE/remotes/acme/armed" "unused"
 # armed <ttl> [<board name>]: commits that config
