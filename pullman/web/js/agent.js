@@ -85,8 +85,6 @@ const AGENT_SAME = /^(?:no changes?|nothing (?:new|(?:has |have )?changed|to (?:
 const AGENT_STALE = /^(?:(?:that|this|another)\b.*\b(?:notice|watch(?:er|es)?|timer|monitor|leftover)\b|the\b.*\b(?:watch(?:er)?|monitor|timer)\b.*\b(?:expir|tim(?:ed|ing) out|clos(?:ed|ing)|ended|ran out|running out))/i;
 // A report longer than this has something to say, however it opens.
 const AGENT_QUIET_MAX = 400;
-// The notices the agents log while they cannot reach their service, in their own words.
-const AGENT_RETRY = /^(?:Claude is retrying\b|Reconnecting\.\.\.)/;
 const AGENT_STATE_WORD = {
   starting: "starting", working: "working", waiting_approval: "waiting on you", waiting_input: "waiting on you",
   idle: "idle", exited: "exited", error: "error",
@@ -266,7 +264,7 @@ function agentFold(events, sent) {
       // One logged while the process is down or starting comes from starting it again, so `held`
       // keeps it for the turn that start serves.
       const note = { t: "note", id: `note:${ev.seq}`, at: ev.at, level: ev.level, text: ev.text };
-      if (t && AGENT_RETRY.test(ev.text)) t.retry ??= ev.at;
+      if (t && ev.retry) t.retry ??= ev.at;
       (!t ? m.notes : m.state === "exited" || m.state === "starting" ? m.held : t.items).push(note);
     }
   }

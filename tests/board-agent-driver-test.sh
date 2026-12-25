@@ -2293,7 +2293,7 @@ print("ok")'
 probe "Claude and Codex say once that a retry got through" '
 from pullman.claude_driver import ClaudeSession
 told = lambda session: [e["type"] for e in session.log.read()
-                        if e["type"] == "retry.over" or e.get("text", "").startswith(("Claude is retrying", "Reconnecting"))]
+                        if e["type"] == "retry.over" or e.get("retry")]
 claude = ClaudeSession("rocket-cl-retry", **fake("turn"))
 begin = {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg_1"}}}
 retry = {"type": "system", "subtype": "api_retry", "error": "overloaded"}
@@ -2309,7 +2309,7 @@ begun = lambda thread=TH: hear("item/started", thread, item={"type": "reasoning"
 hear("turn/started"), begun(), hear("error", willRetry=True, error={"message": "Reconnecting... 1/5"}), begun("child")
 if told(codex) != ["notice"]:
     raise SystemExit("a subagent ended the retry: " + repr(told(codex)))
-begun(), begun()
+begun(), begun(), hear("error", willRetry=False, error={"message": "Reconnecting... failed"})
 if told(codex) != ["notice", "retry.over"]:
     raise SystemExit("Codex told " + repr(told(codex)))
 print("ok")'

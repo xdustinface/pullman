@@ -383,7 +383,7 @@ for (const agent of Object.keys(AGENT_SPECS)) {
   step("a reply your message cut off is no longer written", "Thinking 50s", E("message", { turn: "w", item: "uw4", role: "user", text: "Stop that", at: ago(45) }));
   for (const words of ["Claude is retrying: unknown", "Reconnecting... 2/5"]) {
     step(`"${words}" says it tries again, counted from the first notice`, "Trying again 40s",
-      E("notice", { level: "warning", text: words, at: ago(40) }), E("notice", { level: "warning", text: words, at: ago(30) }));
+      E("notice", { level: "warning", text: words, retry: true, at: ago(40) }), E("notice", { level: "warning", text: words, retry: true, at: ago(30) }));
     step("until the service answers", "Thinking 20s", E("retry.over", { turn: "w", at: ago(20) }));
   }
   step("a subagent's step is not the agent's own", "Thinking 20s", E("tool.start", { turn: "w", item: "x1", parent: "s1", kind: "command", title: "ls", at: ago(5) }));
@@ -709,7 +709,7 @@ v = mount("claude", [
   ...step("o2", "so2", "check", 80201), said("o2", "no2", "Picking it up.", 80262), ...step("o2", "so3", "check again", 80263),
   E("message", { turn: "o2", item: "um", role: "user", text: "is it ok?", at: 80330 }),
   said("o2", "no3", "Checking.", 80331), ...step("o2", "so4", "status", 80332), said("o2", "ro2", "Yes, fine.", 80400),
-  E("notice", { turn: "o2", level: "warning", text: "Claude is retrying: overloaded", at: 80401 }),
+  E("notice", { turn: "o2", level: "warning", text: "Claude is retrying: overloaded", retry: true, at: 80401 }),
   E("notice", { turn: "o2", level: "error", text: "lost the connection", at: 80402 }),
   E("turn.end", { turn: "o2", status: "completed", at: 80403 }),
   ...woke("o3", 80500, "API down", { status: "failed", error: "API down" }),
@@ -1513,7 +1513,7 @@ agentSubmit("and the docs");
 check("a message to a busy Claude is sent to wait its turn", JSON.stringify(sent.pop()) === '{"command":"steer","text":"and the docs"}');
 check("it waits in Up next as Claude's next step", !el("agv-upnext").hidden
   && text(el("agv-upnext").innerHTML) === "Up next 1 At Claude's next step ↳ and the docs", el("agv-upnext").innerHTML);
-agentEvents([E("turn.start", { turn: "j" }), E("notice", { level: "warning", text: "Claude is retrying: overloaded" })]);
+agentEvents([E("turn.start", { turn: "j" }), E("notice", { level: "warning", text: "Claude is retrying: overloaded", retry: true })]);
 check("a turn the queued message started never says Claude started it",
   text(open()).includes("No prompt recorded.") && !text(open()).includes("on its own"), open());
 agentEvents([E("message", { turn: "j", item: "uj", role: "user", text: "and the docs" })]);
@@ -1572,7 +1572,7 @@ check("it still waits once Claude is ready", shows("--fast") === 1 && !!upNext()
 agentEvents([E("turn.start", { turn: "p1" }), E("state", { state: "working" })]);
 check("its turn shows it until Claude's echo", shows("--fast") === 1 && !upNext() && v.m.turns[0].prompt.text === "/implement Add a --fast flag", text(all()));
 check("a reload before the echo shows it once", (v = mount("claude", v.events), shows("--fast")) === 1 && !upNext(), text(all()));
-agentEvents([E("notice", { level: "warning", text: "Claude is retrying: overloaded" }),
+agentEvents([E("notice", { level: "warning", text: "Claude is retrying: overloaded", retry: true }),
   E("message", { turn: "p1", item: "up1", role: "user", text: "/implement\nAdd a --fast flag [Image #1]" })]);
 check("the echo takes its place, also with other words", shows("--fast") === 1 && text(all()).includes("[Image #1]")
   && v.m.turns.length === 1 && v.m.turns[0].prompt.id === "up1" && !v.m.turns[0].items.some(i => i.t === "user"), v.m.turns);

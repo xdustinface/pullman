@@ -1876,7 +1876,8 @@ class CodexDriver(Emitter):
             self._retrying = bool(params.get("willRetry"))
             level = "warning" if self._retrying else "error"
             text = error.get("message") or "Codex reported an error"
-            self._emit("notice", level=level, text=text)
+            retry = {"retry": True} if self._retrying else {}
+            self._emit("notice", level=level, text=text, **retry)
         elif method in ("warning", "configWarning", "deprecationNotice"):
             text = params.get("message") or params.get("summary") or ""
             self._emit("notice", level="warning", text=text)

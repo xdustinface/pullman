@@ -1049,7 +1049,7 @@ class ClaudeSession(Emitter):
         elif subtype == "api_retry":
             self._retrying = True
             error = message.get("error") or "the API failed"
-            self._emit("notice", level="warning", text=f"Claude is retrying: {error}")
+            self._emit("notice", level="warning", text=f"Claude is retrying: {error}", retry=True)
 
     def _list_tasks(self) -> None:
         """Logs the background tasks Claude lists as running, when they changed.
