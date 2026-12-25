@@ -27,15 +27,16 @@ const ADD_STEPS = new Map();
 
 const underWay = one => ["cloning", "asking", "starting"].includes(one.step);
 
-/* Every repo being added or added lately, once each, by the board of any repo this page reads.
-   `by` names that board, or is "" for the one on screen. The latest try counts. */
+/* Every try to add a repo that a board this page reads still lists. `by` names that board, or is
+   "" for the one on screen. */
+const allTries = () => ["", ...REPO_READS.keys()].flatMap(by => ((repoState(by) || {}).adding || []).map(one => ({ ...one, by })));
+
+/* Every repo being added or added lately, once each. The latest try counts. */
 function repoAdds() {
   const adds = new Map();
-  for (const [by, state] of [["", STATE], ...[...REPO_READS].map(([name, read]) => [name, read.state])]) {
-    for (const one of (state && state.adding) || []) {
-      const key = one.repo.toLowerCase(), held = adds.get(key);
-      if (!held || one.at > held.at) adds.set(key, { ...one, by });
-    }
+  for (const one of allTries()) {
+    const key = one.repo.toLowerCase(), held = adds.get(key);
+    if (!held || one.at > held.at) adds.set(key, one);
   }
   return [...adds.values()];
 }
@@ -84,9 +85,24 @@ async function askAdding(repo) {
 
 const failedAdd = repo => repoAdds().find(one => one.step === "failed" && sameName(one.repo, repo));
 
+/* Drops the failed tries of `repo` from every board, except the one `by` lists under that name.
+   The page shows only the latest try, so an older one would come back once that is gone. */
+async function dropOtherTries({ repo, by }) {
+  for (const old of allTries()) {
+    if (old.step !== "failed" || !sameName(old.repo, repo) || (old.by === by && old.repo === repo)) continue;
+    try {
+      await askRepos({ op: "drop", repo: old.repo }, old.by);
+    } catch { continue; } // Its tab can still be dismissed.
+    // The last snapshot still lists it, and would bring its tab back until the next one.
+    const state = repoState(old.by);
+    if (state && state.adding) state.adding = state.adding.filter(add => add.repo !== old.repo || add.at !== old.at);
+  }
+}
+
 /* Sends `op`, `start` or `drop`, for the repo `one` to the board that adds it. */
 async function answerAdd(one, op) {
   if (FIXTURE) { toast("Fixture, so nothing ran."); return; }
+  if (op === "drop") await dropOtherTries(one);
   try {
     toast((await askRepos({ op, repo: one.repo, ...(op === "start" && { settings: one.settings }) }, one.by)).message);
   } catch (err) {
@@ -284,6 +300,7 @@ async function addPicked() {
     if (!ADD_STEPS.has(key)) ADD_STEPS.set(key, "");
     closeAddRepo();
     poll();
+    await dropOtherTries({ repo: pick.repo, by: "" });
   } catch (err) {
     toast(err.message, null, true);
     drawAddRepo();

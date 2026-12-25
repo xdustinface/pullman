@@ -6630,11 +6630,12 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
     " ~/GIT/handbook/docs": { ok: true, repo: "acme/handbook", path: "~/GIT/handbook", new: false },
   };
   const shop = { state: { adding: [{ repo: "acme/armed", path: "~/GIT/armed", step: "asking", name: "armed", at: 1, settings: [{ name: "gate.run", note: "make <b>" }] }] }, workflow: {} };
-  let sent = "";
+  let sent = "", asks = [];
   fetch = async (url, { body } = {}) => {
     if (!body) return { ok: true, status: 200, json: async () => offer };
     const { op, repo = "", path } = JSON.parse(body);
     sent = `${url} ${body}`;
+    asks.push(`${url.split("/")[2]} ${op} ${repo}`);
     if (op === "refresh") offer = { ...offer, github: { state: "loading" } };
     const answer = op === "place" ? places[`${repo} ${path}`] : { ok: true };
     return { ok: answer.ok, status: answer.ok ? 200 : 409, json: async () => answer };
@@ -6726,6 +6727,25 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
   await tick();
   console.log("dismissed", sent);
 
+  // The same repo failed on two boards.
+  const failedAt = at => ({ repo: "acme/gone", path: "~/code/gone", step: "failed", new: true, error: "offline", name: "", at });
+  const failTwice = () => {
+    STATE = { adding: [failedAt(1)] };
+    REPO_READS.get("shop").state = { adding: [failedAt(2)] };
+    asks = [];
+  };
+  failTwice();
+  press("add-dismiss");
+  await tick();
+  console.log("dismissed both", asks.join(", "), STATE.adding.length);
+  failTwice();
+  openAddRepo(failedAdd("acme/gone"));
+  await tick();
+  STATE = { adding: [] };
+  asks = [];
+  await addPicked();
+  console.log("tried again", asks.join(", "), addingTabs() || "no tab");
+
   offer = { ...offer, github: { state: "error", error: "offline" } };
   due = {};
   openAddRepo();
@@ -6803,6 +6823,8 @@ expect_bar 'answers none | /b/shop/api/repos {"op":"start","repo":"acme/armed","
 expect_bar "not added true true" "the tab of a failed repo has the reason and a way to dismiss it"
 expect_bar "again false ~/code/gone false" "a click on it opens the dialog with the same choices"
 expect_bar 'dismissed /b/shop/api/repos {"op":"drop","repo":"acme/gone"}' "and dismissing it tells the board that lists it"
+expect_bar "dismissed both rocket drop acme/gone, shop drop acme/gone 0" "also the older failure of another board, which would come back otherwise"
+expect_bar "tried again rocket add acme/gone, shop drop acme/gone no tab" "and a new try takes the failure of another board away"
 expect_bar "problem GitHub's repos could not be listed: offline false" "a failed list says why"
 expect_bar "again true true" "and Try again takes that away and waits for the new one"
 expect_bar "settled false" "until it is there"
