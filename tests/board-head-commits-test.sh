@@ -107,13 +107,15 @@ const a = { sha: "a".repeat(40), subject: "one", ts: now() - 120 }, b = { sha: "
 const row = pr => headsRow(pr).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 console.log("agree", row({ local_head: a, remote_head: a }));
 console.log("ahead", row({ local_head: b, remote_head: a }), headsRow({ local_head: b, remote_head: a }).includes(headLine("Remote", a)));
+console.log("unpushed", row({ local_head: b }));
 console.log("remote", row({ remote_head: a }));
 console.log("neither", headsRow({}) === "" && headsRow(null) === "");
 console.log("panel", pullFacts({ number: 7, remote_head: a }).includes("data-pv-history"));
 JS
 )
     expect "agree Last commit aaaaaaa 2m ago" "the panel says when the newest commit was made once both sides agree"
-    expect "ahead Last commit bbbbbbb not pushed true" "a local head that differs from the remote is marked, with the remote's on hover"
+    expect "ahead Last commit bbbbbbb differs from GitHub true" "a local head that differs from the remote is marked, with the remote's on hover"
+    expect "unpushed Last commit bbbbbbb not pushed" "and one with no remote is not pushed"
     expect "remote Last commit aaaaaaa 2m ago" "a branch with no worktree here shows the remote's"
     expect "neither true" "with no head known there is no row"
     expect "panel true" "the row opens the history"

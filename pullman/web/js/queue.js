@@ -494,7 +494,7 @@ function headLine(label, head) {
 }
 
 /* The row of the branch's newest commit and when it was made, from the worktree and the remote.
-   They differ nearly always because work was committed and never pushed. */
+   Either side can be the newer one, such as after "Update branch" on GitHub. */
 function headsRow(pr) {
   const local = pr && pr.local_head && pr.local_head.sha ? pr.local_head : null;
   const remote = pr && pr.remote_head && pr.remote_head.sha ? pr.remote_head : null;
@@ -504,7 +504,7 @@ function headsRow(pr) {
   if (!local && !remote) return "";
   if (!local) return row(remote, [headLine("Remote", remote)]);
   if (local.sha === (remote && remote.sha)) return row(local, [headLine("Pushed", local)]);
-  return row(local, [headLine("Local", local), ...(remote ? [headLine("Remote", remote)] : [])], `<b class="t-warn">not pushed</b>`);
+  return row(local, [headLine("Local", local), ...(remote ? [headLine("Remote", remote)] : [])], `<b class="t-warn">${remote ? "differs from GitHub" : "not pushed"}</b>`);
 }
 
 function renderStack(number) {
