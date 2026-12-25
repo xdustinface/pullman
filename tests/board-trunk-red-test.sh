@@ -318,9 +318,14 @@ claims()
 s = tick(t)
 print("none", len(eng.started), s["step"])
 
+rules = board.trunk_red.checkout / ".pullman" / "rules" / "trunk-red-lead.md"
+rules.parent.mkdir(parents=True)
+rules.write_text("Name the platform.")
 claims("ios-a")
 s = tick(t + 1)
 print("appears", len(eng.started), eng.started[0][0], eng.started[0][1] == str(board.trunk_red.checkout))
+named = eng.prompts[0].split(" Read ")[1].split(" and follow ")[0]
+print("ruled", "Name the platform." in pathlib.Path(named).read_text())
 print("briefed", str(trunkred.brief()) in eng.prompts[0], "ios-a" in eng.prompts[0], "red main" in eng.prompts[0], f"script: {board.trunk_red.script}." in eng.prompts[0])
 print("env", " ROCKET_TRUNK_RED=1 NOTE='a b' " in eng.commands[0], eng.commands[0].index("ROCKET_TRUNK_RED=1") < eng.commands[0].index(" " + actions.claude.claude_cmd() + " "))
 print("ask env", "ROCKET_TRUNK_RED" in actions.claude._claude_launch(sessions.ASK_KIND))
@@ -355,8 +360,6 @@ s = tick(t + 460)
 print("rest-told", s["step"])
 
 # A brief that cannot be made is reported, and the claims are sent once it can.
-rules = board.trunk_red.checkout / ".pullman" / "rules" / "trunk-red-lead.md"
-rules.parent.mkdir(parents=True)
 rules.write_bytes(b"\xff")
 before = len(eng.prompts)
 s = tick(t + 1100)
@@ -381,6 +384,7 @@ PY
 expect "none 0 wait" "no lead is started while no claim is open"
 expect "appears 1 rocket-trunk-red-lead True" "a claim appearing starts exactly one lead, in the main checkout"
 expect "briefed True True True True" "and hands it the checked-in brief, the claims, the trunk and the script"
+expect "ruled True" "with the repo's extra rules in the brief"
 expect "env True True" "and launches Claude with session_env set, each value quoted, so everything it runs inherits it"
 expect "ask env False" "no other session gets it"
 expect "alive 1 working" "a lead that is alive is never started again"
