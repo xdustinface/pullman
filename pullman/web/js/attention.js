@@ -264,8 +264,7 @@ function prStanding(pr) {
       shown ? esc(capitalised(shown.label.replace(" — ", ", "))) : "No converge has run on it.");
   const left = [gate, ...own].find(s => s && s.tone !== "ok" && !s.heldOut);
   if (left) return says(left.tone, `Reviewed, ${left.label.toLowerCase()} ${left.word}`, esc(left.detail), cv.at);
-  const heads = [pr.local_head, pr.remote_head].map(head => head && head.sha);
-  if (wf.review === "ready" && heads.every(Boolean) && heads[0] !== heads[1])
+  if (wf.review === "ready" && unpushed(pr))
     return says("warn", "Reviewed, not pushed", "The commits Converge reviewed are only in the worktree.", cv.at);
   if (pr.draft) return says("idle", "Reviewed, still a draft", "", cv.at);
   if (merge.tone !== "ok") return says(merge.tone, `Reviewed, ${merge.word}`, esc(merge.detail), cv.at);

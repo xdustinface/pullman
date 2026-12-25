@@ -428,6 +428,12 @@ function apiRetryWhen(err) {
   return (err.retry_at ? `retrying in ${fmtShort(err.retry_at - now())}` : "told to carry on") + tried;
 }
 
+/* Whether the newest commit of a pull request's worktree is not the one on GitHub. */
+function unpushed(pr) {
+  const [local, remote] = [pr.local_head, pr.remote_head].map(head => head && head.sha);
+  return !!local && !!remote && local !== remote;
+}
+
 // The `label` is plain text, so whatever draws it escapes it.
 function wfDisplay(number) {
   const wf = WFLOW[String(number)];
@@ -556,8 +562,11 @@ function wfDisplay(number) {
       : wf.gate === "blocked" ? "gate could not run, see its log" : "gate replaced by a newer run";
     return { tone: "warn", label: [...ticks, why].join(" · "), ticks, rank: 4 };
   }
+  const pr = prByNumber(number) || {};
+  if (wf.review === "ready" && unpushed(pr))
+    return { tone: "warn", label: "reviewed commits are not pushed", ticks, rank: 1 };
   // A local gate and review cannot stand in for the project's named reviewers.
-  const { missing_approvers: missing, approvals_error: error, merge_blockers: blockers } = prByNumber(number) || {};
+  const { missing_approvers: missing, approvals_error: error, merge_blockers: blockers } = pr;
   if (ticks.length === 2 && error) return { tone: "warn", label: error, ticks, rank: 1 };
   if (ticks.length === 2 && missing && missing.length)
     return { tone: "warn", label: `waiting for approval from ${missing.join(", ")}`, ticks, rank: 1 };
