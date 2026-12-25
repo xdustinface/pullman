@@ -274,8 +274,19 @@ query($owner: String!, $name: String!, $states: [PullRequestState!]) {{
 }}
 """
 # Who reacted is left out. Naming them for every comment raises a query's rate limit cost from
-# 1 to about 100.
+# 1 to about 100. `name_reactors` asks for them.
 _REACTIONS = "reactionGroups { content viewerHasReacted reactors { totalCount } }"
+# The same with the first people of each reaction, for a query that reads few texts.
+_NAMED_REACTIONS = """reactionGroups {
+  content viewerHasReacted reactors(first: 10) { totalCount nodes { ... on Actor { login } } }
+}"""
+# How many nodes GitHub reads by id in one query.
+NODES_PAGE = 100
+REACTORS_QUERY = f"""
+query($ids: [ID!]!) {{
+  nodes(ids: $ids) {{ id ... on Reactable {{ {_NAMED_REACTIONS} }} }}
+}}
+"""
 # What `written` reads of a description, comment or review.
 _WRITTEN = f"id url body bodyHTML viewerCanUpdate viewerCanReact {_REACTIONS}"
 # The kinds of text that can be hidden, and what `written` reads of them.
@@ -418,7 +429,7 @@ REACTIONS = ("THUMBS_UP", "THUMBS_DOWN", "LAUGH", "HOORAY", "CONFUSED", "HEART",
 REACT_MUTATIONS = {
     act: f"""
 mutation($id: ID!, $content: ReactionContent!) {{
-  done: {name}(input: {{subjectId: $id, content: $content}}) {{ {_REACTIONS} }}
+  done: {name}(input: {{subjectId: $id, content: $content}}) {{ {_NAMED_REACTIONS} }}
 }}
 """
     for act, name in (("react", "addReaction"), ("unreact", "removeReaction"))
@@ -1280,6 +1291,7 @@ class GitHubPRProvider:
             out = to_conversation({**rest, **threads}, self._page(number))
         except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError):
             return None
+        name_reactors(conversation_texts(out))
         # A read that began before a write may not hold it.
         if self._wrote.get(number, 0.0) < now:
             self._conversations[number] = (head, now, out)
@@ -1927,14 +1939,45 @@ def missing_approvers(cfg: GitHubConfig, approved: dict, head: str) -> tuple[str
 
 
 def reactions(node: dict) -> list[dict]:
-    """Returns each reaction a text has, with its count and whether the viewer is in it."""
+    """Returns each reaction a text has, with its count and whether the viewer is in it.
+
+    `who` holds the logins of the first people who gave it, or none when they were not asked for.
+    """
     out = []
     for group in node.get("reactionGroups") or []:
-        count = (group.get("reactors") or {}).get("totalCount") or 0
-        if count:
+        reactors = group.get("reactors") or {}
+        if count := reactors.get("totalCount") or 0:
             mine = bool(group.get("viewerHasReacted"))
-            out.append({"content": group["content"], "count": count, "mine": mine})
+            who = [_who(reactor)["author"] for reactor in _nodes(reactors)]
+            out.append({"content": group["content"], "count": count, "mine": mine, "who": who})
     return out
+
+
+def name_reactors(texts: list[dict]) -> None:
+    """Adds who reacted to each of `texts`, as `written` returned them.
+
+    The reactions stay without names when GitHub does not answer.
+    """
+    reacted = {text["id"]: text for text in texts if text["reactions"]}
+    ids = list(reacted)
+    try:
+        for at in range(0, len(ids), NODES_PAGE):
+            for node in _graphql(REACTORS_QUERY, ids=ids[at : at + NODES_PAGE])["nodes"]:
+                if node:
+                    reacted[node["id"]]["reactions"] = reactions(node)
+    except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError):
+        return
+
+
+def conversation_texts(conversation: dict) -> list[dict]:
+    """Returns the description, comments and reviews of an issue or pull request as read."""
+    texts = [conversation["description"]]
+    for entry in conversation["timeline"]:
+        if entry["kind"] == "thread":
+            texts += entry["comments"]
+        elif "reactions" in entry:
+            texts.append(entry)
+    return texts
 
 
 def conditional(
@@ -2043,9 +2086,11 @@ def rewrite_text(
             return None
         body = change(node["body"])
         done = _graphql(REWRITE_MUTATIONS[node["__typename"]], id=node_id, body=body)
-        return written(done["done"]["node"], page)
+        text = written(done["done"]["node"], page)
     except (ValueError, KeyError, TypeError, IndexError) as exc:
         raise RuntimeError(f"GitHub's answer holds no such {what}") from exc
+    name_reactors([text])
+    return text
 
 
 def rewrite_task(

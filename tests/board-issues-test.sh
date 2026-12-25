@@ -62,6 +62,10 @@ def fake(argv, timeout=None, stdin=None):
         return json.dumps({"data": {"repository": {
             "labels": connection([{"id": "L1", "name": "web", "color": "ff0000"}], options.pop(0)),
             "milestones": {"nodes": [{"id": "M1", "title": "v1"}]}}}})
+    if "nodes(ids: $ids)" in sent:
+        reactors = {"totalCount": 2, "nodes": [{"login": "ana"}, {"login": "ben"}]}
+        return json.dumps({"data": {"nodes": [
+            {"id": i, "reactionGroups": [{"content": "EYES", "reactors": reactors}]} for i in json.loads(sent)["variables"]["ids"]]}})
     if "node(id: $id)" in sent:
         return json.dumps({"data": {"node": text}})
     if "{ id }" in sent:
@@ -204,7 +208,8 @@ def at(second):
 
 
 pull = {"__typename": "PullRequest", "number": 8, "title": "p", "url": "u8", "state": "MERGED"}
-one.update(node(1), id="I_1", body="- [ ] do it", viewerCanUpdate=True,
+given = [{"content": "EYES", "reactors": {"totalCount": 2}}]
+one.update(node(1), id="I_1", body="- [ ] do it", viewerCanUpdate=True, reactionGroups=given,
            bodyHTML="<p>Hello <script>x()</script></p>", timelineItems={"nodes": [
     {"__typename": "LabeledEvent", **at(1), "label": {"name": "web", "color": "ff0000"}},
     {"__typename": "UnlabeledEvent", **at(2), "label": {"name": "api", "color": "00ff00"}},
@@ -214,13 +219,16 @@ one.update(node(1), id="I_1", body="- [ ] do it", viewerCanUpdate=True,
     {"__typename": "CrossReferencedEvent", **at(6), "willCloseTarget": False, "source": {}},
     {"__typename": "ClosedEvent", **at(7), "stateReason": "COMPLETED", "closer": pull},
     {"__typename": "ReopenedEvent", **at(8)},
+    {"__typename": "IssueComment", "id": "C_1", **at(9), "reactionGroups": given},
 ]})
 one.update(parent={**node(9), "stateReason": None}, subIssues={"nodes": [node(6, "CLOSED")]},
            closedByPullRequestsReferences={"nodes": [pull]})
 issue = p.issue("1")
 kinds = [e["kind"] for e in issue["timeline"]]
 check("the timeline keeps its order and leaves out a source it cannot see",
-      kinds == ["labels", "milestone", "renamed", "mentioned", "closed", "reopened"], kinds)
+      kinds == ["labels", "milestone", "renamed", "mentioned", "closed", "reopened", "comment"], kinds)
+check("the description and a comment name who reacted",
+      [t["reactions"][0]["who"] for t in (issue["description"], issue["timeline"][-1])] == [["ana", "ben"]] * 2, issue)
 labels, closed = issue["timeline"][0], issue["timeline"][4]
 check("label changes made together are one entry",
       ([x["name"] for x in labels["added"]], [x["name"] for x in labels["removed"]]) == (["web"], ["api"]), labels)
@@ -250,10 +258,11 @@ for tag, reads in (("a", 0), ("b", 1)):
     p._issues["1"] = (time.time() - gh.CONVERSATION_CHECK_SECONDS, issue)
     p._watch._asked.clear()
     checked.clear()
-    count = len(calls)
+    calls.clear()
     p.issue("1")
-    check(f"a held issue is read in full {reads} times after GitHub's free check", len(calls) == count + reads
-          and checked == ["repos/o/r/issues/1", "repos/o/r/issues/1/comments?per_page=100&page=1"], (checked, len(calls) - count))
+    full = sum("timelineItems" in call for call in calls)
+    check(f"a held issue is read in full {reads} times after GitHub's free check", full == reads
+          and checked == ["repos/o/r/issues/1", "repos/o/r/issues/1/comments?per_page=100&page=1"], (checked, full))
 gh.run = fake
 
 pages[:] = [connection([node(1), node(2)])]

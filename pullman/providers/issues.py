@@ -21,6 +21,8 @@ from .github import (
     _who,
     avatars,
     change_text,
+    conversation_texts,
+    name_reactors,
     parse_ts,
     ref_state,
     rewrite_task,
@@ -480,6 +482,7 @@ class IssueProvider:
             }
         except ANSWER_ERRORS:
             return None
+        name_reactors(conversation_texts(out))
         # A read that began before a write may not hold it.
         with self._lock:
             if writes == self._writes:
