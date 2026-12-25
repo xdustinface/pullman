@@ -509,10 +509,13 @@ function pvMore(c) {
     title="More"${TEXT_BUSY.has(c.id) ? " disabled" : ""}>⋯</button>`;
 }
 
-/* What resting on a reaction says: who gave it, or only its name while GitHub named nobody. */
+/* What resting on a reaction says: who gave it, or only its name while GitHub named nobody.
+   GitHub names only the first few, so a viewer who reacted but is not among them goes first. */
 function reactedBy(r, name) {
-  const who = r.who || [], more = r.count - who.length;
-  if (!who.length) return `${name}${r.mine ? ", with yours" : ""}`;
+  const named = r.who || [], me = reviewViewer();
+  if (!named.length) return `${name}${r.mine ? ", with yours" : ""}`;
+  const who = r.mine && me && r.count > named.length && !named.includes(me) ? [me, ...named] : named;
+  const more = r.count - who.length;
   return `${andList(more > 0 ? [...who, `${more} more`] : who)} reacted with ${name.toLowerCase()} emoji`;
 }
 
