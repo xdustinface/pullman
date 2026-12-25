@@ -1152,7 +1152,7 @@ class Engine:
     def send_prompt(self, name, text, prefix=""): self.prompts.append(text); return True
 eng = Engine()
 
-heads = iter("bcdefghij")
+heads = iter("bcdefghijkl")
 
 def holds(tokens, at, *, silent=60.0, agent=None, sidechain=None):
     """Gives the conversation this much context, last written `silent` seconds before the pass at `at`."""
@@ -1213,7 +1213,22 @@ print("full", s["step"], eng.calls.count("restart"),
 eng.up = False
 print("died-small", *wake(now + 20000, 400, silent=7200.0)[:2], eng.calls[-1])
 eng.up = False
-print("died-large", *wake(now + 30000, 900, silent=7200.0)[:2], eng.calls[-1], len(coordinator.load()["spawns"]))
+rules.write_bytes(b"\xff")
+before = coordinator.load()
+print("died-rules-bad", *wake(now + 30000, 900, silent=7200.0)[:2], "extra rules" in coordinator.load()["error"],
+      len(coordinator.load()["spawns"]), before["floor"],
+      all(coordinator.load()[key] == before[key] for key in ("told", "passed_at", "floor")))
+rules.unlink()
+holds(900, now + 30060, silent=7200.0)
+s = coordinator.supervise(board, engine=eng, now=now + 30060)
+print("died-large", s["step"], eng.calls.count("restart"), eng.calls[-1], len(coordinator.load()["spawns"]),
+      s["error"], "#8 @jjjjjjjjj" in coordinator.load()["told"]["8"])
+eng.up = False
+rules.write_bytes(b"\xff")
+print("died-again", wake(now + 40000, 400)[0], "extra rules" in coordinator.load()["error"])
+rules.unlink()
+eng.up = True
+print("error-over", *wake(now + 41900, 400), board.coordinator_status["error"])
 PY
 )
 expect "measured 600 None" "the context is read from the last reply, and a missing conversation says nothing"
@@ -1229,7 +1244,10 @@ expect "not-grown pass 1 False" "and kept past both limits until it has grown by
 expect "rules-bad pass 1 False True True" "rules that cannot be read are the status's error, and the change stays untold"
 expect "full pass 2 True None ['#8 @hhhhhhhhhh not converged yet']" "then replaced with that change once they can, and a sidechain's usage never counts"
 expect "died-small spawn 2 ensure" "a session that died resumes a conversation a pass would keep"
-expect "died-large spawn 3 restart 1" "and starts fresh on one a pass would replace, still counted as a spawn"
+expect "died-rules-bad spawn 2 True 1 400.0 True" "unreadable rules stop its respawn, which still counts, and leave the change untold and the conversation's measured size alone"
+expect "died-large spawn 3 restart 2 None True" "and starts fresh on one a pass would replace once they can be read, still counted as a spawn"
+expect "died-again spawn True" "a later respawn reports unreadable rules again"
+expect "error-over pass 3 False None" "and a pass that reaches the session clears that error"
 
 echo "== its report =="
 OUT=$(py <<'PY'
