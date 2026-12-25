@@ -55,6 +55,8 @@ WORKFLOW_SUBDIR = "workflow"
 # Per-subject prompt queues, in their own subdirectory so a listing counts them.
 BACKLOG_SUBDIR = "backlog"
 LOCK_FILE = "board.lock"
+# How a session runs this board's own `pullman`: the code's folder, then the Python, one per line.
+LAUNCH_CODE_FILE = "launch-code"
 # Lives under the default root, not the adopted directory: see `hold_pool`.
 POOL_LOCK_FILE = "pool.lock"
 # Files dropped or pasted into the page. Not the system temp, whose sweeper could
@@ -256,12 +258,14 @@ def hold(
     home: Path | None = None,
     repo: str | None = None,
     launch_home: Path | None = None,
+    config: Path | None = None,
 ) -> None:
     """Claims this state directory for this process, or raises `AlreadyRunning`.
 
     The lock file names the board, its repo's main checkout `root`, its URL,
     `home`, the folder of the Pullman code it runs, `launch_home`, the folder it was launched
-    from, and `repo`, its `org/repo` on GitHub.
+    from, `repo`, its `org/repo` on GitHub, and `config`, the config file it was given by
+    path, or null when it found one from the repo.
     `flock` is released by the kernel when the holder dies, so a crash never
     strands the directory.
     """
@@ -295,6 +299,7 @@ def hold(
         _HOLDER["launch_home"] = str(launch_home)
     if repo:
         _HOLDER["repo"] = repo
+    _HOLDER["config"] = str(config) if config is not None else None
     _write_holder(fd, url)
     _LOCK_FD = fd
 
@@ -347,13 +352,24 @@ def holder(state_dir: Path) -> dict | None:
     return None
 
 
+def last_record(state_dir: Path) -> dict:
+    """Returns what the last board wrote into `board.lock` in `state_dir`, running or not.
+
+    Empty when there is no such file. Raises `OSError` or `ValueError` when it cannot be read.
+    """
+    try:
+        held = json.loads((state_dir / LOCK_FILE).read_text("utf-8"))
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    return held if isinstance(held, dict) else {}
+
+
 def last_root(name: str) -> str | None:
     """Returns the main checkout the board called `name` last ran for, or None when unknown."""
     try:
-        held = json.loads((default_dir(name) / LOCK_FILE).read_text("utf-8"))
+        root = last_record(default_dir(name)).get("root")
     except (OSError, ValueError):
         return None
-    root = held.get("root") if isinstance(held, dict) else None
     return root if isinstance(root, str) else None
 
 

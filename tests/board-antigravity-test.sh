@@ -380,6 +380,9 @@ with patch.object(todos, "main_checkout", return_value=home):
     driver = board.get(name)
     until(lambda: driver.state() == "waiting_approval")
     assert board.describe(name)["agent"] == key
+    # The driver contract names this gap: nothing adds a `pullman` command to the board's PATH.
+    ran_in = (home/"agy-env").read_text().splitlines()
+    assert ran_in == [os.environ["PATH"], str(home/"google")], ran_in
     assert [e["text"] for e in driver.history() if e["type"]=="message"][0] == "test"
     [[brief, asked]] = prompted()
     assert asked == "test" and str(home / "google" / "artifacts" / name) in brief, brief

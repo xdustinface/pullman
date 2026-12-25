@@ -360,6 +360,12 @@ class Host:
             if request.startswith("flow-"):
                 self.parent._emit("approval.resolved", request=request, decision=None)
 
+    def gate(self):
+        """Returns `ci` with a review bot, else the `[gate] run` command, else `none`."""
+        if self.cfg.github and self.cfg.github.review_bot:
+            return "ci"
+        return (self.cfg.gate and self.cfg.gate.run) or "none"
+
     def launch(self, base=None):
         """Sends the prologue. `base` is the PR's base branch as the board read it, when it has."""
         if base:
@@ -367,9 +373,14 @@ class Host:
             save_record(self.path, saved)
             self.saved = saved
         example = json.dumps({"base": self.saved.get("base", "origin/main")})
+        gate = self.gate()
+        # A review bot reads only what is pushed, so its runs never hold a push back.
+        push = "each-fix" if gate == "ci" else self.cfg.converge.push
         self.parent.send(f"""Run Pullman Converge for PR #{self.pr} in this worktree.
 Read {SKILL}. This is the board's dedicated converge session. Follow the prologue through
-step 6. Respect the repository instructions. Never merge. Stop and ask if blocked.
+step 6, but skip step 2, since the board has read the settings. The push mode is `{push}`. The
+gate is `{gate}`: `ci` is the pull request's CI, and `none` means the branch will not be gated.
+Respect the repository instructions. Never merge. Stop and ask if blocked.
 The model names in the skill describe Claude tiers. Each role here runs on {self.label}.
 Do not follow the Claude-specific launch, resume or reporting protocol.
 Pullman hosts the actual loop, including all roles, gates, stamps and the closing result.
@@ -469,11 +480,10 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             "cycleCap": CONVERGE_BUDGET,
             "push": self.cfg.converge.push,
             "territories": list(self.cfg.converge.territories),
-            "gate": (self.cfg.gate and self.cfg.gate.run) or "none",
+            "gate": self.gate(),
         }
         if bot:
             args.update(
-                gate="ci",
                 reviewBot={
                     "repo": self.cfg.github.repo,
                     "pr": int(self.pr),

@@ -19,6 +19,7 @@ case "$*" in
         ;;
     acp)
         [ -n "$PULLMAN_SESSION" ]
+        printf '%s\n' "$PATH" "$PULLMAN_STATE_DIR" >"$HOME/agy-env"
         exec python3 "$FIXTURES/antigravity.py" "${AGY_CASE:-allow}"
         ;;
     *) echo "$*" >>"$HOME/unexpected-agy"; exit 2 ;;

@@ -179,6 +179,15 @@ printf '%s' "$out" | contains "$CFG" && pass "it names the file it read" || fail
 printf '%s\n' "$out" | contains -E '^on +github +acme/rocket on develop' && pass "github is on" ||
     fail "github: $out"
 printf '%s\n' "$out" | contains -E '^off +lanes +not configured' && pass "lanes are off" || fail "lanes: $out"
+gate_line() {
+    printf 'name = "g"\n[github]\nrepo = "a/b"\n%b[actions]\nconverge = "%s"\n' "$1" "${2:-/pullman:converge}" >"$T/gate-board.toml"
+    (cd "$REPO" && pullman doctor --config "$T/gate-board.toml" 2>&1) | grep converge_gate
+}
+[[ "$(gate_line '')" == off*"on the review alone"* ]] && [[ "$(gate_line '[gate]\nrun = "make test"\n')" == on*"make test"* ]] &&
+    [[ "$(gate_line '[github.review_bot]\nlogin = "bot"\ncheck = "Bot"\n')" == on*"CI"* ]] &&
+    pass "it says what a converge verifies, and when that is nothing" || fail "converge_gate: $(gate_line '')"
+[ -z "$(gate_line '[gate]\nrun = "make test"\n' /c)" ] &&
+    pass "and nothing about a converge command of the user's own" || fail "converge_gate: $(gate_line '' /c)"
 
 mkdir -p "$HOME/.claude/projects"
 out="$(cd "$REPO" && pullman doctor 2>&1)"
@@ -843,6 +852,9 @@ out="$(cd "$LOCAL" && pullman restart --from "$T/run-good" 2>&1)"
     pass "the board runs the worktree's code, with the same pid and URL" || fail "restart --from: $out"
 [ "$(lock_field launch_home)" = "$(cd "$BOARD" && pwd -P)" ] &&
     pass "and its lock still names the code it was launched with" || fail "launch_home: $(lock_field launch_home)"
+LAUNCH_CODE="$(cd "$LOCAL" && pullman context --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["state_dir"])')/launch-code"
+[ "$(sed -n 1p "$LAUNCH_CODE")" = "$(cd "$BOARD" && pwd -P)" ] && [ -x "$(sed -n 2p "$LAUNCH_CODE")" ] &&
+    pass "and so does the file its sessions find their pullman command by" || fail "launch-code: $(cat "$LAUNCH_CODE" 2>&1)"
 contains "runs the Pullman in $(cd "$T/run-good" && pwd -P)" <<<"$out" && pass "and says what it runs" ||
     fail "restart did not say what it runs: $out"
 out="$(cd "$LOCAL" && pullman restart 2>&1)"
@@ -1162,6 +1174,37 @@ PULLMAN_STATE_DIR="$T/other-state" req
     fail "PULLMAN_STATE_DIR of another repo: $rc $out"
 ctx_in "$T/other-state" && printf '%s\n' "$out" | contains -x "state_dir: $PULLMAN_STATE_ROOT/req" &&
     pass "and so does context" || fail "context from another repo's board: $out"
+
+# The lock of a board that has stopped. Its config file is null when it found one from the repo.
+NAMED="$T/named-repo"
+make_repo "$NAMED" "" ""
+git -C "$NAMED" worktree add -q "$T/named-tree" -b named-tree
+printf 'name = "req"\nrepo_root = "%s"\n[github]\nrepo = "acme/named"\n[gate]\nrun = "just named"\n[actions]\nconverge = "/pullman:converge"\n' "$NAMED" >"$T/named.toml"
+mkdir -p "$T/named-state"
+in_named() {
+    printf '{"root": "%s", "config": %s}' "$(cd "$NAMED" && pwd -P)" "$1" >"$T/named-state/board.lock"
+    out="$(cd "$T/named-tree" && PULLMAN_STATE_DIR="$T/named-state" pullman "${@:2}" 2>&1)"
+}
+in_named "\"$T/named.toml\"" context && printf '%s\n' "$out" | contains -x "gate.run: just named" &&
+    pass "context reads the config the session's board was started with" || fail "context with a named config: $out"
+in_named "\"$T/named.toml\"" merge-check --repo acme/other --pr 7 --head "$(printf 'a%.0s' {1..40})"
+printf '%s' "$out" | contains "does not match --repo" &&
+    pass "and so does merge-check" || fail "merge-check with a named config: $out"
+in_named "\"$T/named.toml\"" doctor
+printf '%s\n' "$out" | contains -E '^on +converge_gate +just named$' &&
+    pass "and so does doctor" || fail "doctor with a named config: $out"
+in_named null context
+[ $? = 2 ] && printf '%s' "$out" | contains "no board config found" &&
+    pass "and a repo without a config has none" || fail "context without a config: $out"
+printf 'name = "req"\n[gate]\nrun = "just found"\n' >"$NAMED/.pullman.toml"
+PULLMAN_CONFIG="$NAMED/.pullman.toml" in_named "\"$T/named.toml\"" context &&
+    printf '%s\n' "$out" | contains -x "gate.run: just named" &&
+    PULLMAN_CONFIG="$T/named.toml" in_named null context && printf '%s\n' "$out" | contains -x "gate.run: just found" &&
+    pass "PULLMAN_CONFIG does not replace the board's config, named or found" ||
+    fail "context with PULLMAN_CONFIG set: $out"
+in_named "" context
+[ $? = 2 ] && printf '%s' "$out" | contains "the board lock could not be read" &&
+    pass "and context stops at a lock it cannot read" || fail "context with a broken lock: $out"
 
 for s in req-pr-7-converge other-pr-7-converge; do
     ZMX_SESSION="$s" req

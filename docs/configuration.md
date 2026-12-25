@@ -11,6 +11,8 @@ Pullman takes the first of these that exists:
 3. `.pullman.toml` at the root of the main checkout.
 4. `~/.config/pullman/<repo>.toml`, where `<repo>` is the directory name of the repo's main checkout.
 
+A session that a board started is the exception. There, `pullman context`, `pullman doctor` and `pullman merge-check` read the config that board was started with, even when `PULLMAN_CONFIG` names another file. Pass `--config` to read a different one.
+
 For the first three sources, Pullman then merges in `~/.config/pullman/<name>.toml`, named after the **board**. Set just the keys you want to override there. Only the project file can set `name` and `repo_root` when using overrides.
 
 With no project file, the personal file is the whole config. Its filename comes from the **main checkout directory**. All linked worktrees find the same settings.
@@ -678,7 +680,7 @@ It queues by the files a build script's pool holds (see [Build lanes](contract.m
 
 | Variable | Meaning |
 |----------|---------|
-| `PULLMAN_CONFIG` | The config file, when `--config` is not given |
+| `PULLMAN_CONFIG` | The config file, when `--config` is not given. In a board's session, [the config that board was started with](#where-the-file-lives) comes first |
 | `PULLMAN_TOKEN` | A fixed board token of at least 16 characters, so one URL keeps working across restarts |
 | `PULLMAN_STATE_ROOT` | The root every board's state directory sits under. Default `~/.local/state/pullman` |
 | `PULLMAN_TRACE` | `1` records every terminal stream byte for byte under the temp directory, for debugging. Off by default, because it records any secret shown in a terminal |

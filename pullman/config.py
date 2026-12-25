@@ -721,6 +721,13 @@ def candidate_paths(explicit: str | None, cwd: Path) -> list[tuple[Path, Path | 
     return paths
 
 
+def named_path(explicit: str | None) -> Path | None:
+    """Returns the file `--config` or `PULLMAN_CONFIG` names, or None when neither names one."""
+    name = explicit or os.environ.get(CONFIG_ENV)
+    path = Path(_expand(name)).absolute() if name else None
+    return path if path and path.is_file() else None
+
+
 def load(explicit: str | None = None, cwd: Path | None = None) -> BoardConfig:
     """Reads the first config that exists, or raises with the paths that were tried.
 

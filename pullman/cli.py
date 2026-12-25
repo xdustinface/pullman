@@ -21,6 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import backends, commands, config, restart, server, state, todos, welcome
+from .providers import write_text
 from .snapshot import Board
 
 
@@ -298,10 +299,17 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
             home=restart.home(),
             launch_home=restart.launch_home(),
             repo=board.cfg.github.repo if board.cfg.github else None,
+            config=config.named_path(args.config),
         )
     except state.AlreadyRunning as exc:
         print(f"pullman: {exc.explain()}", file=sys.stderr)
         return 3
+    # Not `restart.home()`, which can be a worktree the board is only trying out.
+    code = f"{restart.launch_home()}\n{sys.executable}\n"
+    try:
+        write_text(todos.state_dir() / state.LAUNCH_CODE_FILE, code)
+    except OSError as exc:
+        print(f"pullman: sessions may not find this Pullman: {exc}", file=sys.stderr)
 
     port = board.cfg.port if args.port is None else args.port
     try:

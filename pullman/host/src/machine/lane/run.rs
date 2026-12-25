@@ -166,7 +166,11 @@ fn head() -> Option<String> {
 }
 
 fn git(args: &[&str]) -> Option<String> {
-    let out = Command::new("git").args(args).output().ok()?;
+    // A relative or empty entry leads into the worktree, which can hold an outside branch's `git`.
+    let path = env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
+    let out = env::split_paths(&path)
+        .filter(|dir| dir.is_absolute())
+        .find_map(|dir| Command::new(dir.join("git")).args(args).output().ok())?;
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())

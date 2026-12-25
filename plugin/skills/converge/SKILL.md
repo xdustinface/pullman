@@ -147,7 +147,7 @@ Resuming is cheap: relaunch with `resumeFromRunId` and the unchanged prefix repl
 | `branchFiles` | `git -C <worktree> diff --name-only <base>...HEAD`, taken in the prologue. The scope guard's baseline. Omit it and the guard disarms. **On a resume, pass back the identical array.** |
 | `territories` | Top-level directories holding sibling deliverables the scope guard watches: `converge.territories` from `pullman context --json`. Default `[]`, which disarms the guard. |
 | `reviewBot` | Take the review from a bot on GitHub, per "Review by a bot on GitHub": `review_bot` from `pullman context --json`, plus `pr`. |
-| `push` | `'ready'` when `converge.push` in `pullman context --json` is `ready`: fixers only commit, and the run's commits go out in one push after a `READY` verdict and a passing gate. Anything else pushes after each fix. A review bot always pushes after each fix, because it reviews only what is pushed. |
+| `push` | `'ready'` when `converge.push` in `pullman context --json` is `ready` and there is no review bot: fixers only commit, and the run's commits go out in one push after a `READY` verdict and a passing gate. Anything else pushes after each fix. A review bot always pushes after each fix, because it reviews only what is pushed. |
 
 ## The run record
 
@@ -173,9 +173,10 @@ These steps can end in a question, so they run here, once, before the workflow.
    - `review_bot` is an object: pass it as `args.reviewBot` with the pull request's number added as `pr`, and pass `gate: 'ci'`. The bot wins over `gate.run`.
    - Otherwise, when `gate.run` is set, pass it as `gate` unchanged.
    - `gate.run` is null: no gate is configured. Pass `gate: 'none'`, and say on the launch line that the branch will not be gated, so `READY` is the reviewers' word alone.
-   - `converge.push` is `ready`: pass `push: 'ready'`, per the `push` argument.
+   - `converge.push` is `ready` and `review_bot` is null: pass `push: 'ready'`, per the `push` argument. With a review bot, leave `push` out, so step 3 pushes a coherent continuation: the bot reviews only what is pushed.
    - `converge.territories` is not empty: pass it as `territories`, for the scope guard.
-   - The command fails, or `pullman` is not on `PATH`: say so on the launch line with the error and pass `gate: 'none'`. Say there too that the scope guard is off, because `converge.territories` could not be read. A config that could not be read must never pass for one without a gate. Never invent a gate from the files in the repository.
+   - The error is `no board config found`: ask the user whether to converge without a gate. Only after a yes, pass `gate: 'none'`, and say on the launch line that the branch will not be gated and the scope guard is off. Never invent a gate from the files in the repository.
+   - The command fails in any other way: stop, launch nothing, and report its error. A run without the gate would end `READY` on code nobody built. Exit 127 means the plugin found no Pullman, so give the user the install hint it printed.
 3. **Unpushed work.** `git -C <worktree> rev-list --left-right --count origin/<branch>...HEAD`. A coherent continuation is pushed without asking, except with `push: 'ready'`, where it waits for the run's one push. Anything questionable (unrelated work, `wip`, secrets, large binaries, a half-finished change) stops and asks. Never push a dirty tree.
 4. **Base freshness.** `git -C <worktree> fetch origin`, then `git -C <worktree> rev-list --count HEAD..<base>`. If that is not zero, `git -C <worktree> rebase <base>`, then `git -C <worktree> push --force-with-lease` so the remote matches. If the rebase reports a conflict, `git rebase --abort` and hand it to `/pullman:rebase`, and continue only once its verification is clean. Then confirm with `gh pr view <n> --json mergeable,mergeStateStatus` (`UNKNOWN` is computed later, so ask again up to three times). Never start the loop on a conflicting branch.
 

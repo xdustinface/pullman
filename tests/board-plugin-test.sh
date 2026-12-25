@@ -100,9 +100,9 @@ for path in sorted(p for p in plugin.rglob("*") if p.is_file()):
         if personal in content:
             found.append(f"{path.relative_to(root)} holds the personal path {personal}")
 
-for path in sorted((plugin / "scripts").glob("*")):
+for path in sorted([*(plugin / "scripts").glob("*"), *(plugin / "bin").glob("*")]):
     if not path.stat().st_mode & 0o111:
-        found.append(f"plugin/scripts/{path.name} is not executable")
+        found.append(f"{path.relative_to(root)} is not executable")
 
 converge = plugin / "skills" / "converge"
 loop = converge / "loop.js"
@@ -230,6 +230,44 @@ problems "$BAD" | contains -F "plugin/skills/converge/loop.js runs no script thi
 echo "{" >"$BAD/.claude-plugin/marketplace.json"
 problems "$BAD" | contains -F ".claude-plugin/marketplace.json is not valid JSON" &&
     pass "and a manifest that is not JSON" || fail "a broken marketplace.json went unnoticed"
+
+section "the pullman command the plugin brings"
+
+# Each Pullman it can find prints its own name.
+P="$PULLMAN_TEST_HOME/finds"
+mkdir -p "$P/clone/plugin/bin" "$P/clone/bin" "$P/alone/bin" "$P/path" "$P/reads" "$P/board/pullman" "$P/cwd" "$P/state" "$P/stale"
+cp "$ROOT/plugin/bin/pullman" "$P/clone/plugin/bin/"
+cp "$ROOT/plugin/bin/pullman" "$P/alone/bin/"
+printf '#!/usr/bin/env python3\nimport json, sys\nprint("clone", *sys.argv[1:])\n' >"$P/clone/bin/pullman"
+printf '#!/bin/bash\necho "path $*"\n' >"$P/path/pullman"
+printf '#!/bin/bash\nread -r line\necho "read $line"\n' >"$P/reads/pullman"
+printf '#!/bin/bash\necho "ran the one in the current directory"\n' >"$P/cwd/pullman"
+chmod +x "$P/clone/bin/pullman" "$P/path/pullman" "$P/reads/pullman" "$P/cwd/pullman"
+touch "$P/board/pullman/__init__.py" "$P/board/pullman/__main__.py"
+printf 'import json, sys\ndef main():\n    print("board", *sys.argv[1:])\n' >"$P/board/pullman/cli.py"
+echo 'raise SystemExit("ran code from the current directory")' >"$P/cwd/json.py"
+PY="$(python3 -c 'import sys; print(sys.executable)')"
+printf '%s\n' "$P/board" "$PY" >"$P/state/launch-code"
+printf '%s\n' "$P/gone" "$PY" >"$P/stale/launch-code"
+found() { (cd "$P/cwd" && env PATH="$1:/usr/bin:/bin" PYTHONPATH=. "${@:3}" "$2" context "a b" 2>&1); }
+[ "$(found "$P/clone/plugin/bin:$P/path" "$P/clone/plugin/bin/pullman" PULLMAN_STATE_DIR="$P/state")" = "board context a b" ] &&
+    pass "a board's session runs that board's Pullman, and nothing from the current directory" ||
+    fail "board first: $(found "$P/path" "$P/clone/plugin/bin/pullman" PULLMAN_STATE_DIR="$P/state")"
+[ "$(found ".:$P/clone/plugin/bin:$P/path" "$P/clone/plugin/bin/pullman" PULLMAN_STATE_DIR="$P/stale")" = "path context a b" ] &&
+    pass "a board whose code is gone falls back to the one on PATH, never to itself or the current directory" ||
+    fail "PATH second"
+OUT=$(echo "a key" | found "$P/alone/bin:$P/reads" "$P/alone/bin/pullman")
+[ "$OUT" = "read a key" ] && pass "and the one on PATH reads what the caller pipes in" || fail "PATH stdin: $OUT"
+[ "$(found "$P/clone/plugin/bin" "$P/clone/plugin/bin/pullman")" = "clone context a b" ] &&
+    pass "and then to the clone the plugin sits in" || fail "clone third"
+mkdir -p "$P/copy/bin" "$P/copy/.claude-plugin"
+cp "$ROOT/plugin/bin/pullman" "$P/copy/bin/"
+cp "$ROOT/plugin/.claude-plugin/plugin.json" "$P/copy/.claude-plugin/"
+[ "$(found "$P/copy/bin:$P/path" "$P/clone/plugin/bin/pullman")" = "path context a b" ] &&
+    pass "another copy of the plugin on PATH is skipped, since the two would run each other" || fail "two plugin copies"
+OUT=$(found "$P/alone/bin" "$P/alone/bin/pullman") && RC=0 || RC=$?
+[ "$RC" = 127 ] && printf '%s' "$OUT" | contains -F "pipx install" &&
+    pass "with no Pullman at all it exits 127 and says how to install one" || fail "none: exit $RC, $OUT"
 
 section "the converge helper scripts"
 

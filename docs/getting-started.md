@@ -188,9 +188,9 @@ claude plugin install pullman@pullman
 
 The setup and `pullman init` turn the skills on when the plugin is already installed, and `pullman doctor` says whether it is. For a board you set up before, open **Actions** in Settings, choose `pullman` under **PR commands** and enter `/pullman:pr` and a space as the **Task prefix**. Then save the file and restart the board. You can also write both into its config [as shown above](#turn-on-more), or name your own commands instead, one per button, such as `review = "/check {pr}"`. `{pr}`, `{base}` and `{branch}` are filled in from the pull request.
 
-The skills read the project's trunk and gate with `pullman context --json`, so they need a `pullman` command on your `PATH` (`pipx install ~/pullman` or the [launcher link](#install)).
+The skills read the project's trunk and gate with `pullman context --json`. The plugin brings its own `pullman` command for that. It runs the Pullman of the board that started the session, else a `pullman` on your `PATH`, else the clone you installed the plugin from.
 
-The install is a copy. After you pull a new Pullman, run `claude plugin marketplace update pullman` and `claude plugin update pullman@pullman`.
+A plugin installed from a clone is read from that clone, so a `git pull` updates it for the next session.
 
 ### Codex
 
@@ -198,11 +198,11 @@ In a Pullman checkout, Codex discovers the pull request skill through `.agents/s
 
 Claude and Codex share one `[work] prefix`. Google task cards send plain prompts without this prefix. For Codex, Pullman replaces the leading `/` with `$` and keeps the rest. Use `"/pr "` for a Codex-only board. The Claude plugin uses `"/pullman:pr "`, which becomes `$pullman:pr` in Codex. On a mixed board, leave the prefix unset and choose the skill for each prompt.
 
-To use the skill in other repositories, link the clone's `.agents/skills/pr` directory at `~/.agents/skills/pr`. The skill needs the `pullman` command on your PATH.
+To use the skill in other repositories, link the clone's `.agents/skills/pr` directory at `~/.agents/skills/pr`. It runs the `pullman` on your `PATH`, else the one in the clone's `plugin/bin`.
 
 ### Converge with Codex or Google Antigravity
 
-Link the provider in Settings → Accounts and put Node.js and Pullman on the board's PATH. Both built-in action presets include Converge. To enable just that button and select Google for this repo, use the following configuration.
+Link the provider in Settings → Accounts and put Node.js on the board's PATH. Both built-in action presets include Converge. To enable just that button and select Google for this repo, use the following configuration.
 
 ```toml
 [actions]

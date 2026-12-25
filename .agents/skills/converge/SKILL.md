@@ -8,6 +8,9 @@ Read its head branch with `gh pr view <number> --json headRefName,isCrossReposit
 request from a fork is checked out as `pr-<number>` instead. Find the checkout of that branch with
 `git worktree list`, and run the following commands from that worktree.
 
+When `pullman` is not on `PATH`, run `plugin/bin/pullman` from the Pullman checkout three levels
+above this skill's directory instead.
+
 Read `converge.model` from `pullman context --json`. Use it as `<model>` when it is `codex` or
 starts with `codex:`, and use `codex` otherwise. A model the user named always wins.
 
