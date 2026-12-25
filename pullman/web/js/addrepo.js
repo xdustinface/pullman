@@ -313,8 +313,10 @@ for (const field of ["addrepo-find", "addrepo-path"]) {
   el(field).addEventListener("keydown", ev => {
     if (ev.key !== "Enter" || ev.isComposing) return;
     ev.preventDefault();
-    if (ADD_PICK) addPicked();
-    else el("addrepo-list").querySelector("button")?.click();
+    if (ADD_PICK) { addPicked(); return; }
+    // A full name picks that repo or none, since the first row can be one whose name only contains it.
+    const { repo } = typedRepo(), rows = [...el("addrepo-list").querySelectorAll("button")];
+    (repo ? rows.find(row => sameName(row.dataset.addPick, repo)) : rows[0])?.click();
   });
 }
 

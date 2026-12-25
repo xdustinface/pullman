@@ -6766,6 +6766,23 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
   el("addrepo-find").value = "sam/fork";
   drawAddRepo();
   console.log("fork", all, el("addrepo-list").innerHTML.replace(/<[^>]*>/g, ""));
+
+  // Enter, with another repo on this computer whose name contains the typed one.
+  offer = { ...offer, repos: { state: "ready", list: [row("acme/web-old", ["~/GIT/web-old"])] } };
+  openAddRepo();
+  await tick();
+  const find = el("addrepo-find");
+  el("addrepo-list").querySelectorAll = () => [...el("addrepo-list").innerHTML.matchAll(/data-add-pick="(.*?)"/g)]
+    .map(([, repo]) => ({ dataset: { addPick: repo }, click: () => pickRepo(repo) }));
+  const enter = text => {
+    find.value = text;
+    find.dispatchEvent({ type: "input" });
+    find.dispatchEvent({ type: "keydown", key: "Enter", preventDefault() {} });
+    return ADD_PICK ? ADD_PICK.repo : "none";
+  };
+  const picks = [enter("web"), enter("acme/web")];
+  HOST_BOARDS.push({ name: "web", running: true, repo: "acme/web" });
+  console.log("enter", ...picks, enter("acme/web"));
 })();
 JS
 )
@@ -6793,6 +6810,7 @@ expect_bar "stale acme/handbook, Reading your repos true" "an old list stays whi
 expect_bar "renewed acme/handbook, acme/fresh false" "and the new one takes its place"
 expect_bar "fork tab true false" "a fork whose board is named after another repo has one tab while it starts"
 expect_bar "fork false sam/fork is in Pullman already." "and is not offered again"
+expect_bar "enter acme/web-old acme/web none" "Enter picks the first match of a word, and of a full name only that repo"
 
 section "the New task dialog writes to any running repo, in that repo's colours"
 COMPOSE_JS='
