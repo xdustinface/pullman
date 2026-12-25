@@ -254,7 +254,7 @@ document.addEventListener("click", ev => {
   if (viewMenu) { closeIssueMenu(); closeWorkMenu(); openViewMenu(viewMenu); return; }
   closeViewMenu();
   const runOn = ev.target.closest("[data-run-on]");
-  if (runOn) { pickRun(runOn.dataset.runOn); return; }
+  if (runOn) { pickRun(runOn.dataset.runLane, runOn.dataset.runOn); return; }
   const taskRemove = ev.target.closest("[data-task-remove]");
   if (taskRemove) {
     // Left only once the removal is confirmed: a cancel keeps the reader in the task.

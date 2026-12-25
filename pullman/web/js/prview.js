@@ -185,28 +185,20 @@ function laneTarget(lane) {
 }
 
 /* Where a pull request likely wants to run: the one lane whose `pr_labels`
-   match, else the default lane, else the first. */
+   match, else the default lane, else the first. Null when neither offers a device. */
 function defaultRunTarget(labels) {
   const lanes = appRunLanes();
-  if (!lanes.length) return "";
+  if (!lanes.length) return null;
   const hits = lanes.filter(l => (l.pr_labels || []).some(x => (labels || []).includes(x)));
   const fallback = lanes.find(l => l.default) || lanes[0];
-  const lane = hits.length === 1 ? hits[0] : fallback;
-  const target = laneTarget(lane.id) || laneTarget(fallback.id);
-  return target ? target.id : "";
+  const lane = [hits.length === 1 ? hits[0] : fallback, fallback].find(l => laneTarget(l.id));
+  return lane ? { lane: lane.id, id: laneTarget(lane.id).id } : null;
 }
 
 function deviceOptions(lane) {
   return (DEVICES[lane] || []).map(d =>
     `<option value="${esc(d.id)}"${RUN_DEVICE[lane] === d.id ? " selected" : ""}>${esc(d.name)}</option>`
   ).join("");
-}
-
-/* Which lane owns a target. A wrong answer sends the run to another lane's
-   worktree and status. */
-function deviceLane(id) {
-  return deviceLanes().find(lane => (DEVICES[lane] || []).some(d => d.id === id))
-    || deviceLanes()[0] || "";
 }
 
 /* Merges the open pull request on one click. The session running the merge comes

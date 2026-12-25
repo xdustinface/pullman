@@ -3968,36 +3968,37 @@ const eq = (want, got, what) => {
   if (want === got) console.log("  ok  " + what);
   else { console.log("FAIL " + what + ": want " + JSON.stringify(want) + ", got " + JSON.stringify(got)); fails++; }
 };
-eq("desktop", defaultRunTarget(["desktop"]), "a pull request whose labels match one lane alone opens there");
-eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android", "enhancement"]),
+const usualDevice = labels => defaultRunTarget(labels).id;
+eq("desktop", usualDevice(["desktop"]), "a pull request whose labels match one lane alone opens there");
+eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", usualDevice(["android", "enhancement"]),
    "on its preferred device, past an emulator and another phone listed first");
-eq("phone", defaultRunTarget(["ios"]), "an iOS one opens on the iPhone");
-eq("phone", defaultRunTarget(["ios", "android", "core"]), "one matching several lanes opens on the default lane");
-eq("phone", defaultRunTarget(["android", "desktop"]), "even when the default lane is not among them");
-eq("phone", defaultRunTarget(["core", "ffi"]), "one matching no lane opens on the default lane");
-eq("phone", defaultRunTarget([]), "and so does a pull request with no labels yet");
-eq("phone", defaultRunTarget(undefined), "or none read at all");
+eq("phone", usualDevice(["ios"]), "an iOS one opens on the iPhone");
+eq("phone", usualDevice(["ios", "android", "core"]), "one matching several lanes opens on the default lane");
+eq("phone", usualDevice(["android", "desktop"]), "even when the default lane is not among them");
+eq("phone", usualDevice(["core", "ffi"]), "one matching no lane opens on the default lane");
+eq("phone", usualDevice([]), "and so does a pull request with no labels yet");
+eq("phone", usualDevice(undefined), "or none read at all");
 rememberDevice("android", "adb-0123456789ab-ajqUCh._adb-tls-connect._tcp");
-eq("adb-0123456789ab-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+eq("adb-0123456789ab-ajqUCh._adb-tls-connect._tcp", usualDevice(["android"]),
    "the phone a lane last ran on wins over its preferred one");
 rememberDevice("android", "adb-gone-phone._adb-tls-connect._tcp");
-eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", usualDevice(["android"]),
    "and a remembered phone that is not attached falls back to the preferred one");
 localStorage = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
 rememberDevice("android", "adb-0123456789ab-ajqUCh._adb-tls-connect._tcp");
-eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", usualDevice(["android"]),
    "as does storage this browser will not give the page");
 DEVICES.android = DEVICES.android.filter(d => !d.id.includes("TESTSERIAL01"));
-eq("adb-0123456789ab-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+eq("adb-0123456789ab-ajqUCh._adb-tls-connect._tcp", usualDevice(["android"]),
    "with the preferred phone away, the first real device, never the emulator");
 DEVICES.android = [{ id: "avd-Pixel_9", virtual: true }];
-eq("avd-Pixel_9", defaultRunTarget(["android"]), "and an emulator only when nothing else is attached");
+eq("avd-Pixel_9", usualDevice(["android"]), "and an emulator only when nothing else is attached");
 DEVICES.mac = [];
-eq("phone", defaultRunTarget(["desktop"]), "a lane offering nothing falls back to the default lane");
+eq("phone", usualDevice(["desktop"]), "a lane offering nothing falls back to the default lane");
 STATE.appRunLanes = STATE.appRunLanes.map(l => ({ ...l, default: false }));
-eq("phone", defaultRunTarget(["core"]), "with no default lane, the first configured lane takes it");
+eq("phone", usualDevice(["core"]), "with no default lane, the first configured lane takes it");
 STATE.appRunLanes = [];
-eq("", defaultRunTarget(["ios"]), "and a board with no lanes names no target");
+eq(null, defaultRunTarget(["ios"]), "and a board with no lanes names no target");
 process.exit(fails ? 1 : 0);
 JS
     ); then
@@ -4517,9 +4518,9 @@ else
      "a live run of the pull request turns the button into Stop");
   eq(true, runSplit(viewPull(155)).includes('title="the board runs #155. Stops the run on This board"'), "which says what is running where");
   posted.length = 0;
-  pickRun("board");
+  pickRun("board", "board");
   eq("", posted.join(), "picking the device it already runs on starts nothing");
-  pickRun("pixel");
+  pickRun("phone", "pixel");
   await new Promise(done => setTimeout(done, 0));
   eq('/api/run {"platform":"phone","pr":"155","device":"pixel"}', posted.join(), "a device picked on another lane starts a run there");
   eq("Run", shows(), "and the button is about that device from then on");
@@ -4531,15 +4532,27 @@ else
   eq("board", runTarget(null).id, "as does this one once the picked device is gone");
   DEVICES.phone = [{ id: "pixel", name: "Pixel" }, { id: "fold", name: "Fold" }];
   STATE = board([run({ platform: "phone", device: "pixel", pr: "155", phase: "running", live: true, since: 60 })]);
-  RUN_PICK = { pr: "", id: "" };
+  RUN_PICK = { pr: "", lane: "", id: "" };
   eq("Stop (stop)", shows(), "a run on another lane than the default shows Stop with nothing picked");
   eq(true, runMenuHTML().includes('aria-checked="true" data-run-on="pixel"'), "and the menu marks the phone it is on");
   posted.length = 0;
-  pickRun("pixel");
+  pickRun("phone", "pixel");
   eq("", posted.join(), "picking that phone again starts nothing");
-  pickRun("fold");
+  pickRun("phone", "fold");
   await new Promise(done => setTimeout(done, 0));
   eq('/api/run {"platform":"phone","pr":"155","device":"fold"}', posted.join(), "another phone of the same lane starts it there");
+  const devices = DEVICES, lanes = STATE.appRunLanes, phones = [{ id: "pixel", name: "Pixel" }];
+  DEVICES = { debug: phones, release: phones };
+  STATE = { ...board([]), appRunLanes: [{ id: "debug", label: "Debug", default: true }, { id: "release", label: "Release", pr_labels: ["release"] }] };
+  const ticked = () => (runMenuHTML().match(/aria-checked="true"[^>]*/g) || []).join();
+  RUN_PICK = { pr: "", lane: "", id: "" };
+  eq("release", runTarget({ labels: ["release"] }).lane, "a pull request's labels pick the lane, also when another one offers the same device");
+  posted.length = 0;
+  pickRun("release", "pixel");
+  await new Promise(done => setTimeout(done, 0));
+  eq('/api/run {"platform":"release","pr":"155","device":"pixel"}', posted.join(), "a device two lanes offer runs on the lane it was picked under");
+  eq('aria-checked="true" data-run-on="pixel" data-run-lane="release"', ticked(), "and the menu ticks it there alone");
+  DEVICES = devices;
   STATE = served;
 
   globalThis.Element = class {};
@@ -4548,7 +4561,7 @@ else
     (document.listeners.click || []).forEach(fn => fn({ target, stopPropagation() {} }));
     await new Promise(done => setTimeout(done, 0));
   };
-  RUN_PICK = { pr: "", id: "" };
+  RUN_PICK = { pr: "", lane: "", id: "" };
   posted.length = 0;
   await click();
   eq('/api/run/stop {"platform":"board"}', posted.join(), "a press on Stop stops the run on that lane and starts nothing");

@@ -76,35 +76,36 @@ function mergeWord(pr) {
 /* --- running a pull request ---------------------------------------------- */
 
 // The device the reader last picked, and the pull request it was for. A pick on another one replaces it.
-let RUN_PICK = { pr: "", id: "" };
+let RUN_PICK = { pr: "", lane: "", id: "" };
 
-const offeredDevices = () => deviceLanes().flatMap(lane => DEVICES[lane] || []);
-const offeredDevice = id => offeredDevices().find(d => d.id === id);
-const pickedDevice = () => (RUN_PICK.pr === String(PRVIEW) ? offeredDevice(RUN_PICK.id) : undefined);
+// Two lanes can offer the same device, so a target is always a lane and a device.
+const offeredTargets = () => deviceLanes().flatMap(lane => (DEVICES[lane] || []).map(d => ({ lane, id: d.id, name: d.name })));
+const offeredTarget = (lane, id) => offeredTargets().find(t => t.lane === lane && t.id === id);
+const pickedTarget = () => (RUN_PICK.pr === String(PRVIEW) ? offeredTarget(RUN_PICK.lane, RUN_PICK.id) : undefined);
 
 /* Where a run of the open pull request goes: the reader's pick while it is offered, else where it
    runs already, else where its labels point. */
 function runTarget(pr) {
-  return pickedDevice() || offeredDevice((prViewRun() || {}).device)
-    || offeredDevice(defaultRunTarget(pr && pr.labels)) || offeredDevices()[0] || null;
+  const run = prViewRun() || {}, usual = defaultRunTarget(pr && pr.labels) || {};
+  return pickedTarget() || offeredTarget(run.platform, run.device)
+    || offeredTarget(usual.lane, usual.id) || offeredTargets()[0] || null;
 }
 
 /* The live run of the open pull request, or null. After a pick only one on that lane counts. */
 function prViewRun() {
-  const picked = pickedDevice(), lane = picked && deviceLane(picked.id);
-  return appRuns().find(r => r.live && String(r.pr) === String(PRVIEW) && (!picked || r.platform === lane)) || null;
+  const picked = pickedTarget();
+  return appRuns().find(r => r.live && String(r.pr) === String(PRVIEW) && (!picked || r.platform === picked.lane)) || null;
 }
 
 function runSplit(pr) {
   if (!prByNumber(PRVIEW) || !feature("app_run")) return "";
   const target = runTarget(pr), run = prViewRun();
   const title = run ? `${run.step || run.phase}. Stops the run on ${runLabel(run.platform)}` : target ? `Runs it on ${target.name}` : "";
-  return splitButton(`id="pv-devrun" data-pv-devrun`, run ? "Stop" : "Run", offeredDevices().length > 1 ? "run" : "",
+  return splitButton(`id="pv-devrun" data-pv-devrun`, run ? "Stop" : "Run", offeredTargets().length > 1 ? "run" : "",
     { cls: run ? "stop" : "", icon: run ? VIEW_ICONS.stop : VIEW_ICONS.play, title });
 }
 
-function runOn(id) {
-  const lane = deviceLane(id);
+function runOn(lane, id) {
   RUN_DEVICE[lane] = id;
   RUNNER_DEV = lane;
   // `choosePR` starts the run, and the view stays open.
@@ -115,14 +116,14 @@ function runOn(id) {
 function pressRun() {
   const running = prViewRun(), target = runTarget(viewPull(PRVIEW));
   if (running) stopRun(running.platform);
-  else if (target) runOn(target.id);
+  else if (target) runOn(target.lane, target.id);
   else toast("no device is available to run on", null, true);
 }
 
 /* Picks where the open pull request runs, and runs it there unless it already does. */
-function pickRun(id) {
-  RUN_PICK = { pr: String(PRVIEW), id };
-  if ((prViewRun() || {}).device !== id) runOn(id);
+function pickRun(lane, id) {
+  RUN_PICK = { pr: String(PRVIEW), lane, id };
+  if ((prViewRun() || {}).device !== id) runOn(lane, id);
   drawViewButtons();
 }
 
@@ -138,11 +139,13 @@ function closeViewMenu() {
 }
 
 function runMenuHTML() {
-  const groups = new Map(), picked = (runTarget(viewPull(PRVIEW)) || {}).id;
+  const groups = new Map(), target = runTarget(viewPull(PRVIEW)) || {};
   for (const lane of deviceLanes()) {
-    const name = runLabel(lane), rows = (DEVICES[lane] || []).map(d =>
-      `<button role="menuitemradio" aria-checked="${d.id === picked}" data-run-on="${esc(d.id)}">`
-      + `<span class="tick">${d.id === picked ? "✓" : ""}</span><span>${esc(d.name)}</span></button>`).join("");
+    const name = runLabel(lane), rows = (DEVICES[lane] || []).map(d => {
+      const on = lane === target.lane && d.id === target.id;
+      return `<button role="menuitemradio" aria-checked="${on}" data-run-on="${esc(d.id)}" data-run-lane="${esc(lane)}">`
+        + `<span class="tick">${on ? "✓" : ""}</span><span>${esc(d.name)}</span></button>`;
+    }).join("");
     groups.set(name, (groups.get(name) || "") + rows);
   }
   return [...groups].filter(([, rows]) => rows).map(([name, rows]) => `<div class="ipop-h">${esc(name)}</div>${rows}`).join("");
