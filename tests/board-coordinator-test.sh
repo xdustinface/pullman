@@ -1198,7 +1198,18 @@ s = coordinator.supervise(board, engine=eng, now=now + 7660)
 print("told", s["step"], s["pending"])
 print("costly-start", *wake(now + 9500, 900, silent=7200.0), coordinator.load().get("floor"))
 print("not-grown", *wake(now + 11400, 1200, silent=7200.0))
-print("full", *wake(now + 13300, 1500, sidechain=5))
+rules = pathlib.Path(board.cfg.repo_root) / ".pullman/rules/coordinator.md"
+rules.parent.mkdir(parents=True, exist_ok=True)
+rules.write_bytes(b"\xff")
+before = coordinator.load()
+print("rules-bad", *wake(now + 13300, 1500, sidechain=5), "extra rules" in coordinator.load()["error"],
+      all(coordinator.load()[key] == before[key] for key in ("told", "passed_at", "floor")))
+rules.unlink()
+full = holds(1500, now + 13360, sidechain=5)
+s = coordinator.supervise(board, engine=eng, now=now + 13360)
+print("full", s["step"], eng.calls.count("restart"),
+      workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND) != full, s["error"],
+      coordinator.load()["passes"][-1]["woke"])
 eng.up = False
 print("died-small", *wake(now + 20000, 400, silent=7200.0)[:2], eng.calls[-1])
 eng.up = False
@@ -1215,7 +1226,8 @@ expect "fresh-woke start ['#8 @eeeeeeeee not converged yet']" "and is recorded w
 expect "told wait 0" "and the fresh session is not told the same lines again"
 expect "costly-start pass 1 False 900.0" "a fresh conversation already past the idle limit at its first pass is kept, and measured"
 expect "not-grown pass 1 False" "and kept past both limits until it has grown by half"
-expect "full pass 2 True" "then replaced, and a sidechain's usage never counts"
+expect "rules-bad pass 1 False True True" "rules that cannot be read are the status's error, and the change stays untold"
+expect "full pass 2 True None ['#8 @hhhhhhhhhh not converged yet']" "then replaced with that change once they can, and a sidechain's usage never counts"
 expect "died-small spawn 2 ensure" "a session that died resumes a conversation a pass would keep"
 expect "died-large spawn 3 restart 1" "and starts fresh on one a pass would replace, still counted as a spawn"
 

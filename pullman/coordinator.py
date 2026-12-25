@@ -929,12 +929,14 @@ def _supervise(board: object, engine: object | None, now: float | None) -> dict:
             memory["error"] = str(exc)
     elif action == "pass" and context_full(cfg, now, memory):
         # Not counted as a spawn: nothing died, so no backoff is owed.
-        memory.update(passed, floor=None)
-        store(memory)
         try:
+            # Built before the record changes, so a failure leaves the changes for the next tick.
+            message = launch_message(lines, checkout, fresh, merge)
+            memory.update(passed, floor=None)
+            store(memory)
             start(
                 board.cfg.repo_root,
-                launch_message(lines, checkout, fresh, merge),
+                message,
                 fresh=True,
                 model=cfg.model,
                 engine=engine,
