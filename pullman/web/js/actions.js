@@ -418,10 +418,12 @@ document.addEventListener("click", ev => {
     return;
   }
   const pvAct = ev.target.closest("[data-pv-act]");
-  if (pvAct) { pressPRButton(pvAct.dataset.pvAct); return; }
-  if (ev.target.closest("[data-pv-merge]")) {
-    // A refusal can arm Merge between the two clicks, and a double click must not confirm it.
-    if (!(ev.detail > 1)) startMerge();
+  const pvMerge = ev.target.closest("[data-pv-merge]");
+  if (pvAct || pvMerge) {
+    // A refusal can arm the button between the two clicks, and a double click must not confirm it.
+    if (ev.detail > 1) return;
+    if (pvAct) pressPRButton(pvAct.dataset.pvAct);
+    else startMerge();
     return;
   }
   const pvGate = ev.target.closest("[data-pv-gate]");

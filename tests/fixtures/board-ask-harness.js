@@ -487,6 +487,16 @@ fetch = async (url, opts) => {
   click();
   await tick();
   check("while a click of its own does", merges() === 3, posted.join());
+  target.dataset = { pvAct: "rebase" };
+  target.closest = sel => (sel === "[data-pv-act]" ? target : null);
+  const rebases = () => posted.filter(p => p.includes('"action":"rebase"')).length;
+  PR_ACTION_ARMED.add("412:rebase");
+  click(2);
+  await tick();
+  check("nor does it confirm a refused Rebase", rebases() === 0, posted.join());
+  click();
+  await tick();
+  check("which a click of its own does too", rebases() === 1, posted.join());
 
   process.exit(fails ? 1 : 0);
 })();
