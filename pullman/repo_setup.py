@@ -285,8 +285,12 @@ class RepoSetup:
         held = commands.config_read(path)
         if held is not None:
             cfg = config.load(None, path)
-            # A fork's config can name the repo it was forked from.
-            repos = {name.lower() for name in (repo, *checkouts.repos_of(path))}
+            repos = {repo.lower()}
+            remotes = [name.lower() for name in checkouts.repos_of(path)]
+            # A fork's config can name the repo it was forked from. The other way round, the
+            # board of the fork does not serve the repo it was forked from.
+            if repo.lower() not in remotes[1:]:
+                repos.update(remotes)
             if cfg.repo_root.resolve() != path.resolve() or (
                 cfg.github is not None and cfg.github.repo.lower() not in repos
             ):
@@ -386,15 +390,19 @@ class RepoAdder(RepoSetup):
         """Also marks the repos that are `added`, whose checkouts all have a board.
 
         The page cannot tell by the repo alone, since the config of a fork can name another.
+        Only a checkout whose `origin` is the repo counts. The board of a fork does not add the
+        repo it was forked from.
         """
+        origins = {shown(c.path): c.repos[0].lower() for c in found}
         roots = [root for _, root in _board_roots()]
 
         def has_board(at: str) -> bool:
             return any(_same_folder(os.path.expanduser(at), root) for root in roots)
 
         return [
-            {**row, "added": bool(row["at"]) and all(map(has_board, row["at"]))}
+            {**row, "added": bool(own) and all(map(has_board, own))}
             for row in super()._rows(listed, found)
+            for own in ([at for at in row["at"] if origins[at] == row["repo"].lower()],)
         ]
 
     def _read(self, read: Callable[[], None]) -> None:

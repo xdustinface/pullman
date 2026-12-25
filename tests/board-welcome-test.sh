@@ -643,15 +643,24 @@ git -C "$HOME/GIT/fork" remote add upstream https://github.com/acme/forked.git
 printf 'name = "forked"\n[github]\nrepo = "acme/forked"\n' >"$HOME/GIT/fork/.pullman.toml"
 repos '{"op":"add","repo":"sam/fork","path":"~/GIT/fork"}' >/dev/null
 [ "$(added sam/fork)" = "asking forked False" ] && pass "a fork is taken with a config that names the repo it was forked from" || fail "$(added sam/fork)"
-# fork_added: whether the list says that each checkout of the fork has a board
+# GitHub lists a fork and the repo it was forked from.
+mkdir -p "$T/gh-forks" && echo sam >"$T/gh-forks/login"
+cat >"$T/gh-forks/repos" <<'EOF'
+[{"repo":"sam/sprout","private":false,"archived":false,"trunk":"main","pushed_at":"2026-12-01T00:00:00Z"},
+ {"repo":"acme/sprout","private":false,"archived":false,"trunk":"main","pushed_at":"2026-12-01T00:00:00Z"}]
+EOF
+# fork_added [<repo>...]: whether the list says that each is added
 fork_added() {
-    python3 -c '
+    [ $# -gt 0 ] || set -- sam/fork acme/website
+    GH_STATE="$T/gh-forks" python3 -c '
+import sys
 from pathlib import Path
 from pullman import repo_setup
 adder = repo_setup.RepoAdder(Path.home() / "GIT/fork", "rocket")
 adder.look({"path": "~/spare"})
+adder.read_github()
 rows = {row["repo"]: row["added"] for row in adder.snapshot()["repos"]["list"]}
-print(rows["sam/fork"], rows["acme/website"])'
+print(*(rows[repo] for repo in sys.argv[1:]))' "$@"
 }
 [ "$(fork_added)" = "False False" ] || fail "a fork that waits counts as added: $(fork_added)"
 agree sam/fork "$(settings_of sam/fork)" >/dev/null
@@ -660,6 +669,16 @@ agree sam/fork "$(settings_of sam/fork)" >/dev/null
 [ "$(fork_added)" = "True False" ] && pass "and the list says it is added once its board ran" || fail "the fork is offered again: $(fork_added)"
 make_checkout "$HOME/spare/fork" "https://github.com/sam/fork.git"
 [ "$(fork_added)" = "False False" ] && pass "unless it has another checkout without a board" || fail "a second checkout is hidden: $(fork_added)"
+make_checkout "$HOME/GIT/sprout" "https://github.com/sam/sprout.git"
+git -C "$HOME/GIT/sprout" remote add upstream https://github.com/acme/sprout.git
+repos '{"op":"add","repo":"sam/sprout","path":"~/GIT/sprout"}' >/dev/null
+[ "$(added sam/sprout)" = "ready sprout False" ] || fail "$(added sam/sprout)"
+[ "$(fork_added sam/sprout acme/sprout)" = "True False" ] && pass "the board of a fork does not add the repo it was forked from" ||
+    fail "the fork and its upstream are added: $(fork_added sam/sprout acme/sprout)"
+repos '{"op":"add","repo":"acme/sprout","path":"~/GIT/sprout"}' >/dev/null
+added acme/sprout | contains "^failed .*already sets up another repo named like this one" &&
+    pass "which is refused in the fork's folder" || fail "$(added acme/sprout)"
+(cd "$HOME/GIT/sprout" && python3 "$BOARD" stop >/dev/null) || fail "no board of the second fork ran"
 # Checkouts whose own configs all name the same board.
 for repo in one two three; do
     make_checkout "$HOME/twins/$repo" "https://github.com/acme/$repo.git"
