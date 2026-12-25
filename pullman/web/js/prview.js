@@ -428,8 +428,9 @@ function apiRetryWhen(err) {
   return (err.retry_at ? `retrying in ${fmtShort(err.retry_at - now())}` : "told to carry on") + tried;
 }
 
-/* Whether the newest commit of a pull request's worktree is not the one on GitHub. */
-function unpushed(pr) {
+/* Whether the newest commit of a pull request's worktree is not the one on GitHub. Either side
+   can be the newer one. */
+function headsDiffer(pr) {
   const [local, remote] = [pr.local_head, pr.remote_head].map(head => head && head.sha);
   return !!local && !!remote && local !== remote;
 }
@@ -563,8 +564,8 @@ function wfDisplay(number) {
     return { tone: "warn", label: [...ticks, why].join(" · "), ticks, rank: 4 };
   }
   const pr = prByNumber(number) || {};
-  if (wf.review === "ready" && unpushed(pr))
-    return { tone: "warn", label: "reviewed commits are not pushed", ticks, rank: 1 };
+  if (wf.review === "ready" && headsDiffer(pr))
+    return { tone: "warn", label: "the reviewed commit is not the one on GitHub", ticks, rank: 1 };
   // A local gate and review cannot stand in for the project's named reviewers.
   const { missing_approvers: missing, approvals_error: error, merge_blockers: blockers } = pr;
   if (ticks.length === 2 && error) return { tone: "warn", label: error, ticks, rank: 1 };
