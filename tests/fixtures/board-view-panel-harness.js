@@ -68,6 +68,12 @@ for (const [name, more, flow, fields, word, merges] of [
     [got, filled(), words(head()), words(card()), prStanding(pr)]);
 }
 STATE.features.gate_verdicts = true;
+for (const [name, remote, merges] of [["not pushed yet", "b".repeat(40), false], ["pushed", "a".repeat(40), true]]) {
+  const pr = show(412, { ...reviewed, review: "ready", ...cv({ stop: "ready", verdict: "READY" }) },
+    { ...ready412, local_head: { sha: "a".repeat(40) }, remote_head: { sha: remote } });
+  check(`reviewed commits ${name} ${merges ? "leave" : "keep"} it ${merges ? "ready" : "from ready"}`,
+    words(head()).includes("Ready to merge") === merges && (merges || prStanding(pr).word === "Reviewed, not pushed"), [words(head()), prStanding(pr)]);
+}
 show(412, reviewed, { local_head: null, remote_head: null, ...ready412 });
 for (const [number, missing] of [[401, "rebase"], [412, "merge"]]) {
   STATE.features[missing] = false;
