@@ -203,12 +203,13 @@ function deviceOptions(lane) {
 
 /* Merges the open pull request on one click. The session running the merge comes
    to the front, so a merge started by accident can be interrupted there. A second
-   click within a few seconds is dropped, or a double click would merge twice. */
+   click within a few seconds is dropped, or a double click would merge twice. A refused
+   merge asks for the second click, so that one counts at once. */
 let MERGE_FIRED = null;
 
 function startMerge() {
   const pr = String(PRVIEW);
-  if (MERGE_FIRED && MERGE_FIRED.pr === pr && Date.now() - MERGE_FIRED.at < 3000) return;
+  if (!PR_ACTION_ARMED.has(`${pr}:merge`) && MERGE_FIRED && MERGE_FIRED.pr === pr && Date.now() - MERGE_FIRED.at < 3000) return;
   MERGE_FIRED = { pr, at: Date.now() };
   prAction("merge");
 }
@@ -388,7 +389,10 @@ function convergeFailure(number) {
   const failed = (cv.gate_kind === "ci" && CONVERGE_FAILED_CI[cv.stop]) || CONVERGE_FAILED[cv.stop];
   if (failed) return failed;
   const short = (cv.gate_kind === "ci" && CONVERGE_SHORT_CI[cv.stop]) || CONVERGE_SHORT[cv.stop];
-  if (short) return convergeCleared(wf, prByNumber(number) || {}) ? "" : short;
+  if (short) {
+    if (convergeCleared(wf, prByNumber(number) || {})) return "";
+    return cv.stop === "gate-blocked" && wf.gate === "failed" && !wf.gate_stale ? "converge stopped: its gate failed, see its log" : short;
+  }
   // Without a verdict, a stop the page does not know is no clean end. Only a converge counts cycles.
   return cv.cycle == null || cv.verdict || CONVERGE_KNOWN.includes(cv.stop) ? "" : `converge stopped: it ended with ${cv.stop}, check its session`;
 }

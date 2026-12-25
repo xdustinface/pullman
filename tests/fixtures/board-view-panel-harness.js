@@ -76,6 +76,8 @@ for (const [name, more, flow, fields, word, merges] of [
   if (more.stop === "gate-blocked" && !merges)
     check(`${name} is named in the card`, words(card()).includes(`Its ${more.gate_kind === "ci" ? "CI" : "gate"} could not run`), words(card()));
 }
+show(412, { ...reviewed, gate: "failed", ...cv({ stop: "gate-blocked", verdict: "READY", cycle: 1 }) }, { ...ready412, bucket: "active", verdict: "blocked" });
+check("a blocked gate that was run again and failed says so", words(card()).includes("Its gate failed"), words(card()));
 // Its review is settled, so only the gate that runs again holds it back.
 STATE.features.gate_verdicts = false;
 const rerun = show(412, { ...reviewed, ...cv({ stop: "gate-blocked", verdict: "READY", cycle: 1 }), gate: "running", converge_session: "idle" },
@@ -110,7 +112,16 @@ STATE.features.converge = true;
 PR_ACTION_ARMED.add("412:merge");
 drawViewButtons();
 check("a refused Merge asks for the second press, and is no longer filled", words(head()).endsWith("Merge anyway?") && filled() === "nothing", words(head()));
+const realAction = prAction, merges = [];
+prAction = id => merges.push(id);
+MERGE_FIRED = { pr: "412", at: Date.now() };
+startMerge();
+check("and that press counts at once", merges.join() === "merge", merges);
 PR_ACTION_ARMED.delete("412:merge");
+startMerge();
+check("while the second click of a double click does not", merges.length === 1, merges);
+prAction = realAction;
+MERGE_FIRED = null;
 
 // --- stopping a run ------------------------------------------------------------
 let SEQ = 0;
@@ -182,10 +193,14 @@ const opened = [["[data-issue-menu]", { issueMenu: "setlabel", issueOne: "12" }]
 check("opening one menu closes the one before it", opened.join(" ") === "issue-menu view-menu text-menu", opened);
 closeTextMenu();
 const row = name => words((new RegExp(`<dt>${name}</dt>(<dd>[^]*?</dd>)`).exec(facts()) || ["", ""])[1]);
+TERM_SESSION = prSessionName(409, "main");
 show(409, { attention: now() - 720 });
 check("one session says how long it is idle and parks", row("Session") === "Idle for 12m Park", row("Session"));
 show(409, { working: true });
 check("or that it works", row("Session") === "Working Park", row("Session"));
+TERM_SESSION = "";
+show(409, {});
+check("one that is not on screen can be opened", row("Session") === "main Park" && facts().includes('data-view-kind="main"'), row("Session"));
 PRVIEW_LIVE = ["main", "converge"];
 show(409, {});
 check("several are a switch between them", row("Session") === "main converge Park" && facts().split("data-view-kind").length === 3, row("Session"));

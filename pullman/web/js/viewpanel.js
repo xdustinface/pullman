@@ -296,11 +296,11 @@ function handRow(pr) {
     quietButton(`id="pv-hand" data-pr-hand="${pr.number}"`, label, hint));
 }
 
-/* The sessions the pull request has open: what the one does, or a switch between several. */
+/* The sessions the pull request has open: what the shown one does, or a switch to the others. */
 function sessionRow(pr) {
   if (!PRVIEW_LIVE.length) return factRow("Session", "None open", quietButton(`${actionId("open")} ${actionAttrs("open")}`, "Start", actionWords("open", pr).title));
   const wf = WFLOW[String(PRVIEW)] || {}, shown = openSessionKind(PRVIEW);
-  const word = PRVIEW_LIVE.length > 1 ? `<span class="pvkinds">${PRVIEW_LIVE.map(kind =>
+  const word = PRVIEW_LIVE.some(kind => kind !== shown) ? `<span class="pvkinds">${PRVIEW_LIVE.map(kind =>
       `<button data-view-kind="${esc(kind)}" aria-pressed="${kind === shown}">${esc(kind)}</button>`).join("")}</span>`
     : wf.choosing ? "Waits for you" : wf.working ? "Working" : wf.attention ? `Idle for ${ageSpan(wf.attention, "", true)}` : "Open";
   return factRow("Session", word, quietButton(`id="pv-park" data-pr-park="${esc(PRVIEW)}"`, "Park", PARK_HINT));
