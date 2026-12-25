@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Merge a pull request and clean up after it: retarget and rebase the pull requests stacked on it, close the issues it fully resolves, then remove its worktree and delete its branch locally and on the remote. Verify the author, source repository and head against the trusted base before acting. Forks, bots, other authors and uncertain ownership are outside contributions. Never merge one, enable auto-merge, queue it or delegate it without explicit owner approval for that PR and that exact head. A changed head needs fresh approval. Do not push to an outside branch or rebase it.
 
-Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter or more specific, for example about who may merge, which merge method to use or whether to delete branches.
+Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter or more specific, for example about who may merge, which merge method to use or whether to delete branches. No instruction waives the explicit owner approval an outside contribution needs for that pull request and that exact head.
 
 **Run `pullman context --rules merge` first and follow what it prints.** Those are extra rules for this skill, from the repository and from the user, and they win over the text below. If the command does not know `--rules`, the installed Pullman is older than this plugin, so stop and tell the user to upgrade it. On any other failure, stop and report the error.
 
