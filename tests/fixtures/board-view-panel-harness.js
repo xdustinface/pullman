@@ -48,7 +48,7 @@ check("a conflict fills Rebase alone, though converge stopped on it", filled() =
 show(412);
 check("a pull request that is ready fills Merge alone, though it was never converged", filled() === "Merge" && card().includes("Not converged yet"), filled());
 // The header, the card and the queue follow one rule on a converge that stopped short of ready.
-const reviewed = WFLOW["412"], ready412 = { ...pull(412) }, SHORT = "Converge stopped", DONE = "Converge finished";
+const reviewed = WFLOW["412"], ready412 = { local_head: null, remote_head: null, ...pull(412) }, SHORT = "Converge stopped", DONE = "Converge finished";
 for (const [name, more, flow, fields, word, merges] of [
   ["an answer that was not applied", { stop: "decision-unapplied" }, {}, {}, SHORT, false],
   ["a gate that could not run", { stop: "gate-blocked" }, {}, { bucket: "active", verdict: "blocked" }, SHORT, false],
@@ -59,6 +59,8 @@ for (const [name, more, flow, fields, word, merges] of [
   ["a review bot that stayed silent", { stop: "bot-silent" }, {}, { review: "REVIEW_REQUIRED" }, SHORT, false],
   ["an approval that is not the review bot's for this commit", { stop: "bot-silent" }, {}, { review: "APPROVED" }, SHORT, false],
   ["a review bot that approved since", { stop: "bot-held" }, {}, { bot_approved: true }, DONE, true],
+  ["a bot's approval of an older commit than the worktree's", { stop: "bot-silent", verdict: null }, {},
+    { bot_approved: true, review: "APPROVED", local_head: { sha: "a".repeat(40) }, remote_head: { sha: "b".repeat(40) } }, SHORT, false],
   ["a run that died in a dirty tree", { stop: null, dead: true, stale: true }, { converge_session: "idle" }, {}, "Converge died mid-run", false],
 ]) {
   STATE.features.gate_verdicts = !("verdict" in fields);
