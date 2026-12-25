@@ -559,7 +559,8 @@ def controls():
             cfg.github, cfg.gate, cfg.converge.push = github, gate, "ready"
             host.launch("main")
             said = " ".join(parent.sent[-1].split())
-            assert "skip step 2, since the board has read the settings." in said
+            assert "skip step 2 and never run `pullman context --rules converge`, since" in said
+            assert said.endswith("Name the platform.")
             assert f"The push mode is `{push}`. The gate is `{gated}`" in said
 
 

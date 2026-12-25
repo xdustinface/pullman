@@ -367,7 +367,11 @@ class Host:
         return (self.cfg.gate and self.cfg.gate.run) or "none"
 
     def launch(self, base=None):
-        """Sends the prologue. `base` is the PR's base branch as the board read it, when it has."""
+        """Sends the prologue. `base` is the PR's base branch as the board read it, when it has.
+
+        Raises `AgentError` when the extra rules cannot be read.
+        """
+        rules = self.extra_rules()
         if base:
             saved = {**self.saved, "base": f"origin/{base}"}
             save_record(self.path, saved)
@@ -376,10 +380,11 @@ class Host:
         gate = self.gate()
         # A review bot reads only what is pushed, so its runs never hold a push back.
         push = "each-fix" if gate == "ci" else self.cfg.converge.push
-        self.parent.send(f"""Run Pullman Converge for PR #{self.pr} in this worktree.
+        text = f"""Run Pullman Converge for PR #{self.pr} in this worktree.
 Read {SKILL}. This is the board's dedicated converge session. Follow the prologue through
-step 6, but skip step 2, since the board has read the settings. The push mode is `{push}`. The
-gate is `{gate}`: `ci` is the pull request's CI, and `none` means the branch will not be gated.
+step 6, but skip step 2 and never run `pullman context --rules converge`, since the board has read
+the settings and the extra rules. The push mode is `{push}`. The gate is `{gate}`: `ci` is the
+pull request's CI, and `none` means the branch will not be gated.
 Respect the repository instructions. Never merge. Stop and ask if blocked.
 The model names in the skill describe Claude tiers. Each role here runs on {self.label}.
 Do not follow the Claude-specific launch, resume or reporting protocol.
@@ -387,7 +392,13 @@ Pullman hosts the actual loop, including all roles, gates, stamps and the closin
 Do not invoke another skill, write a runner, or call Workflow. Once the prologue succeeds,
 end your turn with this exact line, substituting the actual base branch:
 PULLMAN_CONVERGE {example}
-The board will send you the outcome. While it runs, leave the worktree to the workflow.""")
+The board will send you the outcome. While it runs, leave the worktree to the workflow."""
+        if rules:
+            text += (
+                "\n\nFollow the extra rules below in the prologue. The workflow gets them from the "
+                f"board, and none of them changes the exact line that ends your turn.\n\n{rules}"
+            )
+        self.parent.send(text)
 
     def hear(self, event):
         if event.get("backfill"):
