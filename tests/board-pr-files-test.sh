@@ -998,10 +998,10 @@ else
     fail "user-select without its -webkit- form: $(echo "$BARE" | head -4 | cut -c1-60 | tr '\n' ' ')"
 fi
 
-if grep -E '^\.pvmk \{' "$PAGE_SRC" | contains -F 'user-select: none;'; then
-    pass "a line's + or - cannot be selected"
+if grep -E '^\.pvmk \{.*pointer-events: none;' "$PAGE_SRC" | contains -F 'user-select: none;'; then
+    pass "a line's + or - cannot be selected or start a drag"
 else
-    fail "selecting code highlights the + and - beside it"
+    fail "the + and - beside code can be selected or catch a drag"
 fi
 
 if have node "the copied text cannot be built"; then
