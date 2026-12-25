@@ -259,9 +259,16 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         except (common.ActionError, sessions.SessionError) as exc:
             memory["error"] = str(exc)
     elif step == "nudge":
-        memory.update(told=open_ids, told_at=now)
-        with contextlib.suppress(sessions.SessionError):
-            engine.send_prompt(name, nudge_message(open_ids, trunk))
+        try:
+            message = nudge_message(open_ids, trunk)
+        except common.ActionError as exc:
+            # The claims are not marked as told, so the next tick tries again.
+            memory["error"] = str(exc)
+        else:
+            memory.update(told=open_ids, told_at=now)
+            with contextlib.suppress(sessions.SessionError):
+                engine.send_prompt(name, message)
+                memory.pop("error", None)
 
     sweep = record.get("sweep") or {}
     cards = (getattr(board, "trunk_red_status", None) or {}).get("cards") or {}
