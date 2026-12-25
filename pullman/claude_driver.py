@@ -669,11 +669,15 @@ class ClaudeSession(Emitter):
         except OSError as exc:
             raise _NotSent("Claude is gone") from exc
 
+    def _worded(self, text: str) -> str:
+        """Returns `text` as Claude is sent it, with a leading skill call in Claude's own form."""
+        if "--disable-slash-commands" in self.claude:
+            return text
+        return agents.skill_call(text, agents.CLAUDE)
+
     def _say(self, text: str, **fields) -> None:
         """Sends `text` as the person's message."""
-        if "--disable-slash-commands" not in self.claude:
-            text = agents.skill_call(text, agents.CLAUDE)
-        message = {"role": "user", "content": text}
+        message = {"role": "user", "content": self._worded(text)}
         line = {"type": "user", "session_id": "", "message": message, "parent_tool_use_id": None}
         self._send({**line, **fields})
 
@@ -966,7 +970,7 @@ class ClaudeSession(Emitter):
         if state == "started" and self.turn is None:
             sent = {**dict([starting] if starting else []), **self._steered}
             if item in sent:
-                self._taken[item] = sent[item]
+                self._taken[item] = self._worded(sent[item])
         elif state in ("cancelled", "completed"):
             self._taken.pop(item, None)
         if item not in self._steered:

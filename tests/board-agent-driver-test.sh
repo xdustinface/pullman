@@ -2271,17 +2271,17 @@ def steers():
         return False
 if steers():
     raise SystemExit("steered with no turn running or starting")
-first = session.send("first")["message"]
+first = session.send("$first")["message"]
 if not steers():
     raise SystemExit("lost a message sent before the turn started")
 begin("background")
 state(first, "queued")
 result()
-if not busy() or queued() != [["first"]]:
+if not busy() or queued() != [["$first"]]:
     raise SystemExit("a background turn let a second prompt in, with " + repr(queued()))
 state(first, "started")
 begin("own")
-hear({"type": "user", "isReplay": True, "uuid": first, "message": {"role": "user", "content": "first"}})
+hear({"type": "user", "isReplay": True, "uuid": first, "message": {"role": "user", "content": "/first"}})
 if not busy():
     raise SystemExit("took a prompt while the first one ran")
 result()
@@ -2301,10 +2301,10 @@ state(withdrawn, "started")
 state(withdrawn, "cancelled")
 begin("background-3")
 result()
-if busy() or queued() != [["first"], [], ["recalled"], []]:
+if busy() or queued() != [["$first"], [], ["recalled"], []]:
     raise SystemExit("still held a place after " + repr(queued()))
 starts = [(e["turn"], e.get("prompt")) for e in session.log.read() if e["type"] == "turn.start"]
-if starts != [("background", None), ("own", "first"), ("background-2", None), ("quiet", None), ("background-3", None)]:
+if starts != [("background", None), ("own", "/first"), ("background-2", None), ("quiet", None), ("background-3", None)]:
     raise SystemExit("the turns started with " + repr(starts))
 print("ok")'
 
