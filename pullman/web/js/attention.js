@@ -269,6 +269,8 @@ function prStanding(pr) {
       "The commit Converge reviewed is not the newest one on GitHub. Push it, or pull what is there.", cv.at);
   if (pr.draft) return says("idle", "Reviewed, still a draft", "", cv.at);
   if (merge.tone !== "ok") return says(merge.tone, `Reviewed, ${merge.word}`, esc(merge.detail), cv.at);
+  // A board without a Gate step has nothing else that waits for it.
+  if (wf.gate === "running") return prWorking(pr);
   return says("ok", "Ready to merge", `Reviewed${gate ? ", and the gate passed" : checks.tone === "ok" ? ", and the checks passed" : ""}`, cv.at);
 }
 

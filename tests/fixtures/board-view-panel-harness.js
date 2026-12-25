@@ -70,6 +70,12 @@ for (const [name, more, flow, fields, word, merges] of [
   if (more.stop === "gate-blocked" && !merges)
     check(`${name} is named in the card`, words(card()).includes(`Its ${more.gate_kind === "ci" ? "CI" : "gate"} could not run`), words(card()));
 }
+// Its review is settled, so only the gate that runs again holds it back.
+STATE.features.gate_verdicts = false;
+const rerun = show(412, { ...reviewed, ...cv({ stop: "gate-blocked", verdict: "READY", cycle: 1 }), gate: "running", converge_session: "idle" },
+  { ...ready412, verdict: "none", check_list: [] });
+check("a gate that runs again keeps it from ready on a board without a Gate step",
+  prStanding(rerun).word === "The gate is running" && !words(head()).includes("Ready to merge") && filled() === "nothing", [prStanding(rerun), words(head()), filled()]);
 STATE.features.gate_verdicts = true;
 for (const [name, remote, merges] of [["that differ from GitHub", "b".repeat(40), false], ["that GitHub has", "a".repeat(40), true]]) {
   const pr = show(412, { ...reviewed, review: "ready", gate: "passed", ...cv({ stop: "ready", verdict: "READY" }) },
