@@ -849,13 +849,18 @@ eng = Engine()
 def tick(at):
     return coordinator.supervise(board, engine=eng, now=at)
 
+rules = checkout / ".pullman" / "rules" / "coordinator.md"
+rules.parent.mkdir(parents=True)
+rules.write_text("Name the platform.")
 s = tick(now)
 name, cwd, command = eng.started[0]
 print("start", len(eng.started), name, cwd == checkout, s["step"], s["in_scope"])
 brief = actions.claude.brief_file(actions.claude.COORD_BRIEF)
 saved = actions.claude._brief(sessions.COORD_KIND)
-print("brief", f"--append-system-prompt-file {actions.claude._state_word(saved)}" in command and saved.read_text() == brief.read_text(),
-      f"({saved})" in eng.prompts[0])
+print("brief", f"--append-system-prompt-file {actions.claude._state_word(saved)}" in command, f"({saved})" in eng.prompts[0])
+text = saved.read_text()
+print("ruled", text.startswith(brief.read_text().rstrip()), text.endswith("\n\nName the platform.\n"))
+rules.unlink()
 print("named", f"--name {sessions.fixed_name(sessions.COORD_KIND)}" in command)
 print("launch", "#7 converging" in eng.prompts[0], "#8 @bbbbbbbbb not converged yet" in eng.prompts[0],
       "state.json" in eng.prompts[0])
@@ -915,6 +920,7 @@ PY
 )
 expect "start 1 rocket-coordinator True spawn 2" "the coordinator starts in the main checkout on the first tick"
 expect "brief True True" "briefed by its file as a system prompt, so a compaction keeps it"
+expect "ruled True True" "which is the built-in brief followed by the repo's extra rules"
 
 # The board's messages point the session at these sections of the default brief.
 for section in Machine Merging; do
