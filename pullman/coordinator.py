@@ -776,7 +776,7 @@ def launch_message(
     ordered = [lines[pr] for pr in sorted(lines, key=int, reverse=True)]
     return (
         "You are the board's coordinator. Your brief is your system prompt "
-        f"({claude.brief_file(claude.COORD_BRIEF)}). "
+        f"({claude.saved_brief(claude.COORD_BRIEF)}). "
         f"Main checkout: {checkout}. Your directory: {directory()}. "
         f"Your session name: {sessions.fixed_name(sessions.COORD_KIND)}. "
         "Start from state.json in your directory, and drop from it every pull request "
