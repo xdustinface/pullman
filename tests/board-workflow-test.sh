@@ -653,6 +653,7 @@ class Fake:
     def restart(self, pr, cwd, cmd, kind):
         self.restarted.append(kind)
         return self.name(pr, kind)
+    def exited(self, name): return False
     def ensure(self, pr, cwd, cmd, kind):
         self.ensured_in = cwd
         return (self.name(pr, kind), False)
@@ -718,6 +719,16 @@ print('no-worktree-opens-in', fake.ensured_in)
 audit = config.ActionsConfig({'audit': '/pr-audit {pr}'}, (config.ActionButton('audit', 'PR Audit'),))
 print('button-beside-main', act(Fake(kinds=['main'], dirs={'rocket-pr-9': '/checkout'}), 'audit', cwd=None, acts=audit))
 print('main-beside-button', act(Fake(kinds=['audit'], dirs={'rocket-pr-9-audit': '/checkout'}), 'open', cwd=None, acts=audit))
+# A review session from an older version can still run in the worktree.
+print('converge-on-review', parked(Fake(kinds=['review'])))
+print('open-on-review', act(Fake(kinds=['review']), 'open'))
+print('review-on-converge', actions.pr_sessions.worktree_holders('9', 'review', Fake(kinds=['converge']), Path('$WORK')))
+print('merge-on-review', act(Fake(kinds=['review']), 'merge'))
+print('merge-on-busy-review', act(Fake(kinds=['review'], screen=working), 'merge'))
+# A configured button can have that id, and its session opens in the main checkout.
+own = config.ActionsConfig({'review': '/look {pr}'}, (config.ActionButton('review', 'Review'),))
+button = {'kinds': ['review'], 'dirs': {'rocket-pr-9-review': '/checkout'}, 'screen': working}
+print('beside-review-button', act(Fake(**button), 'open', cwd=None, acts=own), act(Fake(**button), 'merge'))
 ")
 echo "$out" | contains -x "converge-on-main ok:rocket-pr-9-converge:killed=rocket-pr-9:restarted=converge" \
 	&& pass "converge parks an idle session in its worktree and starts" || fail "park: $out"
@@ -762,6 +773,16 @@ echo "$out" | contains "^button-beside-main ok:rocket-pr-9-audit" \
 	&& pass "a configured button opens beside the pull request's session in the main checkout" || fail "button: $out"
 echo "$out" | contains "^main-beside-button ok:rocket-pr-9$" \
 	&& pass "and a live button session does not hold the main checkout against it" || fail "beside button: $out"
+echo "$out" | contains -x "converge-on-review ok:rocket-pr-9-converge:killed=rocket-pr-9-review:restarted=converge" \
+	&& pass "converge parks an idle review session an older version left in the worktree" || fail "leftover review: $out"
+echo "$out" | contains "^open-on-review refused:#9's review session is already" \
+	&& pass "no other session opens beside it" || fail "beside leftover review: $out"
+echo "$out" | contains -xF "review-on-converge ['converge']" \
+	&& pass "and it does not come back beside a converge" || fail "leftover review back: $out"
+echo "$out" | contains "^merge-on-review ok:" && echo "$out" | contains "^merge-on-busy-review refused:#9's review session is busy" \
+	&& pass "a merge waits for it only while it is busy" || fail "merge beside review: $out"
+echo "$out" | contains "^beside-review-button ok:rocket-pr-9 ok:" \
+	&& pass "a button of that name holds nothing" || fail "review button: $out"
 
 echo
 echo "== replacing a busy session is refused, and can be insisted past =="
