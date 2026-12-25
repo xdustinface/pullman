@@ -655,61 +655,65 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
     if (on) all.slice(all.capturing).forEach(fn => fn(ev));
     return on;
   };
-  mountAgentSession("rocket-pr-8");
-  check("a session with nothing to answer opens with the caret in its composer", document.activeElement === box, document.activeElement === box);
-  deliver(streams[streams.length - 1], E("state", { state: "working" }),
-    E("approval.request", { request: "r9", kind: "command", turn: "t9", item: "c9", title: "rm -rf build", choices: ["accept", "decline"] }));
-  await later(5);
-  check("a request arriving with the history takes the caret out of the composer", document.activeElement !== box, document.activeElement === box);
-  posts.length = 0;
-  check("so y answers the request instead of typing into the composer",
-    press("y") && posts.length === 1
-    && posts[0][1].command === "approve" && posts[0][1].request === "r9", posts);
-  closeTerminal();
-  for (const [how, move] of [
-    ["clicks into", () => box.dispatchEvent({ type: "pointerdown", target: box })],
-    ["tabs back into", () => {
-      document.activeElement = null;
-      box.dispatchEvent({ type: "blur", target: box });
-      document.activeElement = box;
-    }],
-    ["brings back a sent message in", () => {
-      agentEvents([E("message", { session: "rocket-pr-8", role: "user", text: "fix the tests" })]);
-      agentFieldKey({ key: "ArrowUp", target: box, preventDefault() {}, stopPropagation() {} });
-    }],
-  ]) {
+  for (const agent of Object.keys(AGENT_SPECS)) {
+    AGENT_SESSIONS["rocket-pr-8"] = { view: "agent", agent };
     mountAgentSession("rocket-pr-8");
-    const placed = document.activeElement === box;
-    move();
-    box.value = "also check the";
-    posts.length = 0;
+    check(`${agent}: a session with nothing to answer opens with the caret in its composer`, document.activeElement === box, document.activeElement === box);
     deliver(streams[streams.length - 1], E("state", { state: "working" }),
-      E("approval.request", { request: "r10", kind: "command", turn: "t10", item: "c10", title: "rm -rf build", choices: ["accept", "decline"] }));
+      E("approval.request", { request: "r9", kind: "command", turn: "t9", item: "c9", title: "rm -rf build", choices: ["accept", "decline"] }));
     await later(5);
-    check(`a request hides the composer of a reader who ${how} it and keeps their words`,
-      placed && document.activeElement !== box && el("agv-cp").hidden && box.value === "also check the",
-      [placed, document.activeElement === box, el("agv-cp").hidden, box.value]);
-    const clock = Date.now, at = clock();
-    const pressAt = (ms, key, target) => {
-      Date.now = () => at + ms;
-      return press(key, target);
-    };
-    const closes = [], closeReal = closeInnermostView;
-    closeInnermostView = escape => closes.push(escape);
-    check(`the next keys of a reader who ${how} it answer nothing`,
-      !pressAt(0, "y") && !pressAt(900, "y") && !pressAt(1800, "y") && !posts.length, posts);
-    check("Escape and an answer's own field still take them", pressAt(1900, "Escape") && JSON.stringify(closes) === "[true]"
-      && pressAt(1900, "y", { tagName: "TEXTAREA" }) && !posts.length, [closes, posts]);
-    closeInnermostView = closeReal;
-    check("and a key after a pause answers the request", pressAt(3000, "y") && posts.length === 1 && posts[0][1].request === "r10", posts);
-    Date.now = clock;
-    deliver(streams[streams.length - 1], E("approval.resolved", { request: "r10", decision: "accept" }));
-    await later(5);
-    check("the composer comes back with the words left in it", !el("agv-cp").hidden && box.value === "also check the", box.value);
-    box.value = "";
+    check(`${agent}: a request arriving with the history takes the caret out of the composer`, document.activeElement !== box, document.activeElement === box);
+    posts.length = 0;
+    check(`${agent}: so y answers the request instead of typing into the composer`,
+      press("y") && posts.length === 1
+      && posts[0][1].command === "approve" && posts[0][1].request === "r9", posts);
     closeTerminal();
-    document.activeElement = null;
+    for (const [how, move] of [
+      ["clicks into", () => box.dispatchEvent({ type: "pointerdown", target: box })],
+      ["tabs back into", () => {
+        document.activeElement = null;
+        box.dispatchEvent({ type: "blur", target: box });
+        document.activeElement = box;
+      }],
+      ["brings back a sent message in", () => {
+        agentEvents([E("message", { session: "rocket-pr-8", role: "user", text: "fix the tests" })]);
+        agentFieldKey({ key: "ArrowUp", target: box, preventDefault() {}, stopPropagation() {} });
+      }],
+    ]) {
+      mountAgentSession("rocket-pr-8");
+      const placed = document.activeElement === box;
+      move();
+      box.value = "also check the";
+      posts.length = 0;
+      deliver(streams[streams.length - 1], E("state", { state: "working" }),
+        E("approval.request", { request: "r10", kind: "command", turn: "t10", item: "c10", title: "rm -rf build", choices: ["accept", "decline"] }));
+      await later(5);
+      check(`${agent}: a request hides the composer of a reader who ${how} it and keeps their words`,
+        placed && document.activeElement !== box && el("agv-cp").hidden && box.value === "also check the",
+        [placed, document.activeElement === box, el("agv-cp").hidden, box.value]);
+      const clock = Date.now, at = clock();
+      const pressAt = (ms, key, target) => {
+        Date.now = () => at + ms;
+        return press(key, target);
+      };
+      const closes = [], closeReal = closeInnermostView;
+      closeInnermostView = escape => closes.push(escape);
+      check(`${agent}: the next keys of a reader who ${how} it answer nothing`,
+        !pressAt(0, "y") && !pressAt(900, "y") && !pressAt(1800, "y") && !posts.length, posts);
+      check(`${agent}: Escape and an answer's own field still take them`, pressAt(1900, "Escape") && JSON.stringify(closes) === "[true]"
+        && pressAt(1900, "y", { tagName: "TEXTAREA" }) && !posts.length, [closes, posts]);
+      closeInnermostView = closeReal;
+      check(`${agent}: and a key after a pause answers the request`, pressAt(3000, "y") && posts.length === 1 && posts[0][1].request === "r10", posts);
+      Date.now = clock;
+      deliver(streams[streams.length - 1], E("approval.resolved", { request: "r10", decision: "accept" }));
+      await later(5);
+      check(`${agent}: the composer comes back with the words left in it`, !el("agv-cp").hidden && box.value === "also check the", box.value);
+      box.value = "";
+      closeTerminal();
+      document.activeElement = null;
+    }
   }
+  AGENT_SESSIONS["rocket-pr-8"] = { view: "agent", agent: "claude" };
   // A switch to another window blurs the composer but leaves it the page's active element.
   mountAgentSession("rocket-pr-8");
   box.dispatchEvent({ type: "blur", target: box });
