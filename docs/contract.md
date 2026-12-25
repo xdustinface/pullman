@@ -331,7 +331,7 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
 
 `root` is the main checkout. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. `converge.model` is the Converge model picked in Settings, else the one from `[converge] model`, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`, and null when none is set. Inside a session, `state_dir` and the Settings picks come from the board `PULLMAN_STATE_DIR` names, when it is running for this repo and neither `--config` nor `--state-dir` is given. The config is the one that board was started with, also after it stopped, and `PULLMAN_CONFIG` does not replace it. `converge.push` is `each-fix` or `ready`, from `[converge] push`, and `each-fix` without the table. `converge.territories` is the list from `[converge] territories`, empty when unset. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
 
-`--rules <name>` prints the [extra rules](configuration.md#extra-rules-for-a-skill-or-a-brief) for that skill or brief instead, or one line saying there are none. It needs no config.
+`--rules <name>` prints the [extra rules](configuration.md#extra-rules-for-a-skill-or-a-brief) for that skill or brief instead, or one line saying there are none. It also works in a repo that has no config.
 
 | Exit | Meaning |
 |------|---------|
