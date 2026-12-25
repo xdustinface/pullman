@@ -221,7 +221,11 @@ def classify(
     pushed = (pull.get("local_head") or {}).get("sha") == (pull.get("remote_head") or {}).get("sha")
     # Ahead of the stops, so a gate re-run by hand that went green reads as
     # ready even while the card still carries the stop it was blocked on.
-    if ready and pull.get("bucket") == "green" and pushed:
+    # Without a verdict source every open pull request is green, so only its checks prove anything.
+    unproven = (
+        stop == "gate-blocked" and pull.get("verdict") == "none" and pull.get("checks") != "passed"
+    )
+    if ready and pull.get("bucket") == "green" and pushed and not unproven:
         if pull.get("hold"):
             waiting = (
                 pull.get("approvals_error")

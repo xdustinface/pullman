@@ -104,6 +104,8 @@ print("red", line(pr_run={"stop": "base-broken"}))
 print("blocked", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, verdict="blocked"))
 print("blocked-ci", line(pr_run={"stop": "gate-blocked", "verdict": "READY", "gate_kind": "ci"}, verdict="unverified"))
 print("regated", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green"))
+for checks in ("none", "passed"):
+    print("no-verdict", checks, line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green", verdict="none", checks=checks))
 print("ready", line(pr_run={"verdict": "READY"}, bucket="green"))
 def held(why, **kw):
     return line(pr_run={"verdict": "READY"}, bucket="green", hold=why, **kw)
@@ -161,6 +163,8 @@ expect "red #1 @abcdef123 converge waits on a red dev: the board restarts it onc
 expect "blocked #1 @abcdef123 converge READY but its gate is blocked (blocked): re-gate it" "a blocked gate asks for a re-gate"
 expect "blocked-ci #1 @abcdef123 converge READY but its CI could not run: re-run its CI" "a blocked CI gate asks for its CI, not a local re-gate"
 expect "regated #1 @abcdef123 merge-ready" "and once the re-gate is green it reads merge-ready over the stale stop"
+expect "no-verdict none #1 @abcdef123 converge READY but its gate is blocked (none): re-gate it" "without a verdict source, green alone does not clear a blocked gate"
+expect "no-verdict passed #1 @abcdef123 merge-ready" "but passed checks do"
 expect "held-line #1 @abcdef123 converge READY but held False False True" "a missing approval cannot trigger a merge heartbeat"
 expect "ready #1 @abcdef123 merge-ready" "READY on a green, pushed head is merge-ready"
 expect "unpushed #1 @abcdef123 converge READY with unpushed commits: have its session push them" "but never with commits only on the disk"
