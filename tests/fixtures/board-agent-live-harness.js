@@ -643,6 +643,18 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   // --- a request in the history takes the caret back from the composer ---------------
   box.focus = () => { document.activeElement = box; };
   box.blur = () => { document.activeElement = null; };
+  // The page's own markup starts this panel hidden. Open, it would take the Escape below.
+  el("update-panel").hidden = true;
+  // As in a browser, a key stopped in the capture phase reaches no listener after it.
+  const press = (key, target = document.body) => {
+    let on = true;
+    const ev = { key, code: "", target, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false,
+      preventDefault() {}, stopPropagation() { on = false; } };
+    const all = document.listeners.keydown;
+    all.slice(0, all.capturing).forEach(fn => fn(ev));
+    if (on) all.slice(all.capturing).forEach(fn => fn(ev));
+    return on;
+  };
   mountAgentSession("rocket-pr-8");
   check("a session with nothing to answer opens with the caret in its composer", document.activeElement === box, document.activeElement === box);
   deliver(streams[streams.length - 1], E("state", { state: "working" }),
@@ -651,7 +663,7 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   check("a request arriving with the history takes the caret out of the composer", document.activeElement !== box, document.activeElement === box);
   posts.length = 0;
   check("so y answers the request instead of typing into the composer",
-    agentKey({ key: "y", target: document.body, preventDefault() {} }) && posts.length === 1
+    press("y") && posts.length === 1
     && posts[0][1].command === "approve" && posts[0][1].request === "r9", posts);
   closeTerminal();
   for (const [how, move] of [
@@ -678,19 +690,18 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
       placed && document.activeElement !== box && el("agv-cp").hidden && box.value === "also check the",
       [placed, document.activeElement === box, el("agv-cp").hidden, box.value]);
     const clock = Date.now, at = clock();
-    // As in a browser, a key dropped on its way down never reaches the view's own keys.
-    const press = (key, ms, target = document.body) => {
-      let on = true;
+    const pressAt = (ms, key, target) => {
       Date.now = () => at + ms;
-      const ev = { key, target, preventDefault() {}, stopPropagation() { on = false; } };
-      agentHoldKey(ev);
-      if (on) agentKey(ev);
-      return on;
+      return press(key, target);
     };
+    const closes = [], closeReal = closeInnermostView;
+    closeInnermostView = escape => closes.push(escape);
     check(`the next keys of a reader who ${how} it answer nothing`,
-      !press("y", 0) && !press("y", 900) && !press("y", 1800) && !posts.length, posts);
-    check("Escape and an answer's own field still take them", press("Escape", 1900) && press("y", 1900, { tagName: "TEXTAREA" }) && !posts.length, posts);
-    check("and a key after a pause answers the request", press("y", 3000) && posts.length === 1 && posts[0][1].request === "r10", posts);
+      !pressAt(0, "y") && !pressAt(900, "y") && !pressAt(1800, "y") && !posts.length, posts);
+    check("Escape and an answer's own field still take them", pressAt(1900, "Escape") && JSON.stringify(closes) === "[true]"
+      && pressAt(1900, "y", { tagName: "TEXTAREA" }) && !posts.length, [closes, posts]);
+    closeInnermostView = closeReal;
+    check("and a key after a pause answers the request", pressAt(3000, "y") && posts.length === 1 && posts[0][1].request === "r10", posts);
     Date.now = clock;
     deliver(streams[streams.length - 1], E("approval.resolved", { request: "r10", decision: "accept" }));
     await later(5);
