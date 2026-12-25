@@ -271,6 +271,7 @@ class RepoSetup:
 
     def _prepare(self, one: Setup, path: Path) -> None:
         if one.new:
+            _refuse_running(path)
             _clone(one.repo, path)
             _forget_boards(path)
         one.name = self._configure(one.repo, path)
@@ -611,6 +612,24 @@ def _board_roots() -> list[tuple[Path, str]]:
     """Returns the state directory of each board, running or not, with its checkout."""
     dirs = [lock.parent for lock in state.state_root().glob(f"*/{state.LOCK_FILE}")]
     return [(held, root) for held in dirs if (root := state.last_root(held.name))]
+
+
+def _refuse_running(path: Path) -> None:
+    """Raises `RuntimeError` when a board still runs from an earlier checkout at `path`.
+
+    `_forget_boards` keeps the lock of such a board, which would let the new checkout start
+    before the user has read its settings.
+    """
+    wanted = str(path.resolve()).casefold()
+    for state_dir, root in _board_roots():
+        # Only the names of folders that are gone can be compared. macOS usually ignores their case.
+        gone = not os.path.exists(root) and root.casefold() == wanted
+        held = state.holder(state_dir) if gone or _same_folder(root, path) else None
+        if held is not None:
+            raise RuntimeError(
+                f"the board {state_dir.name} still runs from {shown(root)}"
+                f" (pid {held.get('pid', 'unknown')}). Stop it and try again"
+            )
 
 
 def _forget_boards(path: Path) -> None:

@@ -592,14 +592,18 @@ for new in True False; do
 done
 [ ! -e "$PULLMAN_STATE_ROOT/armed/board.lock" ] && pass "a new checkout in the folder of an old one is asked about until the user agrees" ||
     fail "the old board can still start the new checkout"
-# ran_and_gone <board name>: runs the board of the checkout once, then moves its folder away
+# ran_and_gone <board name>: runs the board of the checkout, moves its folder away, and stops the
+# board once a new checkout there was refused
 ran_and_gone() {
     repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
     [ "$(added acme/armed)" = "asking $1 False" ] || fail "before the board $1 ran: $(added acme/armed)"
     agree acme/armed "$(settings_of acme/armed)" >/dev/null
     [ "$(added acme/armed)" = "ready $1 False" ] || fail "the board $1 did not start: $(added acme/armed)"
-    (cd "$HOME/GIT/armed" && python3 "$BOARD" stop >/dev/null) || fail "no board $1 ran"
     mv "$HOME/GIT/armed" "$HOME/gone-$1"
+    repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
+    added acme/armed | contains "^failed .*the board $1 still runs from ~/GIT/armed (pid [0-9]*)" && [ ! -e "$HOME/GIT/armed" ] &&
+        pass "nothing is checked out where the board $1 still runs" || fail "a checkout under the running board $1: $(added acme/armed)"
+    (cd "$HOME/gone-$1" && python3 "$BOARD" stop >/dev/null) || fail "no board $1 ran"
 }
 ran_and_gone armed
 armed 1 armoured
