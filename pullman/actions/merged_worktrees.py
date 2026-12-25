@@ -142,11 +142,11 @@ def _settle_move(path: Path) -> None:
     record.unlink()
 
 
-def _movable(board, number: str, kind: str, home: Path, path: Path, engine: object) -> bool:
+def _movable(board, number: str, kind: str, path: Path, engine: object) -> bool:
     """Whether the rebuilt worktree at `path` is outdated and no work or agent is in the way."""
     if not outdated(board, number, path):
         return False
-    if worktree_holders(number, kind, engine, path, home, board.drivers):
+    if worktree_holders(number, kind, engine, path, path, board.drivers):
         return False
     name = sessions.session_name(number, kind)
     # An exited terminal keeps its last screen, which can read as busy.
@@ -166,7 +166,7 @@ def _catch_up(board, number: str, kind: str, home: Path, path: Path, tree: dict)
     engine = backends.current()
     if not tree.get("detached") or not marker.is_file():
         return
-    if not _movable(board, number, kind, home, path, engine):
+    if not _movable(board, number, kind, path, engine):
         return
     # The snapshot can be older than the checkout.
     pull = _read_pull(board, number, fresh=True)
@@ -181,7 +181,7 @@ def _catch_up(board, number: str, kind: str, home: Path, path: Path, tree: dict)
         return
     _fetch(home, oid)
     # A message can start a turn during the fetch.
-    if not _movable(board, number, kind, home, path, engine):
+    if not _movable(board, number, kind, path, engine):
         return
     name = sessions.session_name(number, kind)
     if not session_ended(name, engine, board.drivers):
