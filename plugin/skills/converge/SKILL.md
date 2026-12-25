@@ -11,7 +11,7 @@ Drive a branch to merge-ready. Review, fix, judge, repeat, until the verdict is 
 
 Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter or more specific, for example about pushing or which checks to run.
 
-**Run `pullman context --rules converge` first and follow what it prints.** Those are extra rules for this skill, from the repository and from the user, and they win over the text below. Exit `127` means no Pullman is installed, so there are none. On any other failure, stop and report the error.
+**Run `pullman context --rules converge` first and follow what it prints.** Those are extra rules for this skill, from the repository and from the user, and they win over the text below. If it fails, stop and report the error.
 
 ## Where it runs
 
