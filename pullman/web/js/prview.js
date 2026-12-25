@@ -361,6 +361,7 @@ const CONVERGE_FAILED = {
   "fix-failed": "converge stopped: fixer died, check the worktree",
   "gate-failed": "converge stopped: gate agent died, check the worktree",
   "verdict-failed": "converge stopped: verdict agent died, check the worktree",
+  "decision-unapplied": "converge stopped: an answer was not applied, check its session",
 };
 // The same stops for a run whose gate is the pull request's CI.
 const CONVERGE_FAILED_CI = {

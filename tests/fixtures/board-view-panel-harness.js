@@ -48,6 +48,11 @@ show(401);
 check("a conflict fills Rebase alone, though converge stopped on it", filled() === "Rebase" && card().includes("pv-act-converge"), [filled(), words(card())]);
 show(412);
 check("a pull request that is ready fills Merge alone, though it was never converged", filled() === "Merge" && card().includes("Not converged yet"), filled());
+const reviewed = WFLOW["412"];
+show(412, { ...reviewed, ...cv({ stop: "decision-unapplied", verdict: "READY" }) });
+check("an answer that was not applied keeps an approved pull request from ready", words(card()).includes("An answer was not applied, check its session.")
+  && filled() === "nothing" && !words(head()).includes("Ready to merge"), [filled(), words(head()), words(card())]);
+show(412, reviewed);
 for (const [number, missing] of [[401, "rebase"], [412, "merge"]]) {
   STATE.features[missing] = false;
   show(number);
