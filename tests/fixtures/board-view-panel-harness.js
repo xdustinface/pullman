@@ -40,6 +40,15 @@ show(409, { ...cv({ running: true, cycle: 2, budget: 5, phase: "fix" }), converg
 check("a run going on counts its cycles and has no Converge button", words(card()).includes("cycle 2 of 5") && !card().includes("pv-act-converge"), words(card()));
 show(409, cv({ stop: "<b>odd</b>", cycle: 1 }), plain);
 check("a stop the page does not know is named, escaped", card().includes("It ended with &lt;b&gt;odd&lt;/b&gt;, check its session."), card());
+for (const [name, flow] of [["never converged", {}], ["changed since", cv({ stop: "ready", verdict: "READY", stale: true, moved: true })]]) {
+  const stacked = show(409, flow, { ...plain, base: pull(412).branch });
+  check(`a stacked one ${name} offers no Converge and says what it waits for`,
+    !facts().includes("pv-act-converge") && filled() === "nothing" && words(card()).includes("once #412 has merged"), [filled(), words(card())]);
+  check(`nor does its folded panel, ${name}`, !pullTiles(stacked).includes('data-pv-act="converge"'), pullTiles(stacked));
+}
+show(409, {}, { base: "release/2" });
+check("a base that is no open pull request's branch keeps Converge", filled() === "Converge", filled());
+show(409, {}, { base: "main" });
 show(405);
 check("a question of converge stands in the card, escaped",
   words(card()).startsWith("Converge asks you") && words(card()).includes("Should the settings page keep the old URL as a redirect?"), words(card()));

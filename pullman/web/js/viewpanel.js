@@ -176,6 +176,10 @@ function openViewMenu(button) {
 
 // What the card calls a converge that waits on the reader, by the kind of its need.
 const CONVERGE_WAITS = { approval: "Converge used up its cycles", contested: "Converge contested", error: "Converge stopped on an error" };
+/* The open pull request this one is stacked on, or undefined. The server refuses a converge until
+   that one merges, as `stacked_on` finds it. */
+const stackedOn = pr => pr.base && (STATE.pulls || []).find(p => p.branch === pr.base && p.number !== pr.number && !finishedPull(p));
+
 const RUN_AGAIN = "Run it again to review what changed.";
 
 /* The shown agent session's converge run that is at `status`, or null. */
@@ -192,6 +196,7 @@ function convergeState(pr) {
   // Without a worktree of the branch it cannot run here.
   if (!canAct(pr) || !feature("converge") || !(pr.worktree || wf.converge || live)) return null;
   const says = (tone, word, why = "", at = null, rest = {}) => ({ tone, word, why, at, ...rest });
+  const below = stackedOn(pr), due = !below, waits = below && `It can run once #${below.number} has merged.`;
   const need = prNeed(pr), shown = wfDisplay(pr.number), failed = convergeFailure(pr.number), err = wf.api_error;
   if (need && need.session === "converge") {
     return says(NEED_GROUPS[NEED_KINDS[need.kind].group][2], CONVERGE_WAITS[need.kind] || "Converge asks you", needDetail(need), need.since);
@@ -219,13 +224,13 @@ function convergeState(pr) {
   if (died || (cv.stop && (cv.cycle != null || cv.verdict))) {
     if (cv.stale) {
       return says("idle", cv.moved ? "Changed since Converge" : "Converge may be out of date",
-        cv.moved || !cv.stale_reason ? RUN_AGAIN : esc(capitalised(cv.stale_reason)), cv.at, { due: true });
+        waits || (cv.moved || !cv.stale_reason ? RUN_AGAIN : esc(capitalised(cv.stale_reason))), cv.at, { due });
     }
     if (cv.verdict && String(cv.verdict).toUpperCase() !== "READY")
       return says("warn", "Converge left findings", "Address them, or run it again.", cv.at);
     return says("ok", "Converge finished", "It reviewed the branch and has nothing left to fix.", cv.at);
   }
-  return says("idle", "Not converged yet", "It reviews the branch and fixes what it finds, until it is ready.", null, { due: true });
+  return says("idle", "Not converged yet", waits || "It reviews the branch and fixes what it finds, until it is ready.", null, { due });
 }
 
 const CONVERGE_ICONS = { run: VIEW_ICONS.run, ok: VIEW_ICONS.ok, warn: VIEW_ICONS.warn, bad: VIEW_ICONS.warn, idle: VIEW_ICONS.loop };
@@ -236,8 +241,11 @@ function stoppableRun() {
   return run && agentHostTakes(AGENT_VIEW, "stop_workflow") ? run : null;
 }
 
+// Whether a press on Converge can start a run now.
+const canConverge = (pr, state) => pr.worktree && state.tone !== "run" && !stackedOn(pr);
+
 function convergeCard(pr, state) {
-  const run = stoppableRun(), again = pr.worktree && state.tone !== "run";
+  const run = stoppableRun(), again = canConverge(pr, state);
   const act = run ? flowButtons(run, AGENT_VIEW)
     : again ? actionButton("converge", pr, `rbtn${state.due && !conflicts(pr) && !readyToMerge(pr) ? " go" : ""}`) : "";
   const age = state.note ? esc(state.note) : state.at ? `${ageSpan(state.at, "", true)} ago` : "";
@@ -357,7 +365,7 @@ function pullTiles(pr) {
     ? toolTile(`data-agact="flowstop" data-sure="1" data-item="${esc(run.item)}"`, VIEW_ICONS.stop, "Stop it", "The step in progress is lost")
     : run ? toolTile(`data-agact="flowstop" data-item="${esc(run.item)}"`, VIEW_ICONS.stop, "Stop", "Stop this converge") : "";
   return (state ? `<button class="pvtile s-${state.tone}" data-view-fold title="${esc(state.word)}. Shows the panel">${CONVERGE_ICONS[state.tone]}<span>${esc(state.word)}</span></button>` : "")
-    + `<div class="pvtools">${stop || (state && state.tone !== "run" && pr.worktree ? act("converge", VIEW_ICONS.loop) : "")}`
+    + `<div class="pvtools">${stop || (state && canConverge(pr, state) ? act("converge", VIEW_ICONS.loop) : "")}`
     + `${canAct(pr) && feature("gate") ? toolTile("data-pv-gate", VIEW_ICONS.gate, "Gate", `Runs ${STATE.project.gate_run} in the branch's worktree`) : ""}`
     + `${ownButtons(pr).map(a => act(a.id, VIEW_ICONS.play)).join("")}${pr && prByNumber(PRVIEW) ? editorButton(pr.worktree, true) : ""}`
     + `${PRVIEW_LIVE.length ? toolTile(`data-pr-park="${esc(PRVIEW)}"`, VIEW_ICONS.pause, "Park", PARK_HINT) : ""}</div>`;
