@@ -3390,7 +3390,8 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvexcerpt td { padding: 0; vertical-align: top; }
 .pvexcerpt td.pvn { text-align: right; padding: 0 10px 0 4px; color: var(--faint); -webkit-user-select: none; user-select: none; font-size: calc(11.5px * var(--code-size-scale, 1)); }
 .pvexcerpt td.pvc { position: relative; padding: 0 16px 0 22px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
-.pvmk { position: absolute; left: 8px; color: var(--mut); }
+/* No pointer events, so a drag that starts on the mark selects the code beside it, unless a `.pvplus` covers the mark. */
+.pvmk { position: absolute; left: 8px; color: var(--mut); pointer-events: none; -webkit-user-select: none; user-select: none; }
 .pvexcerpt tr.add td { background: var(--ok-wash); }
 .pvexcerpt tr.add td.pvn { background: color-mix(in srgb, var(--ok) 24%, transparent); color: var(--ink2); }
 .pvexcerpt tr.del td { background: var(--bad-wash); }
