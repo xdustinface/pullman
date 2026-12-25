@@ -388,14 +388,13 @@ function convergeCleared(wf, pr) {
     || (pr.verdict === "none" ? checksStep(pr).tone === "ok" : pr.bucket === "green");
 }
 
-/* Why the converge of a pull request stopped before it was ready, or "". A dead agent leaves a dirty
-   tree, which reads as stale, so only a commit past the run clears one of `CONVERGE_FAILED`. */
+/* Why the converge of a pull request stopped before it was ready, or "". Uncommitted edits also read
+   as stale, so only a commit past the run clears the stop. */
 function convergeFailure(number) {
   const wf = WFLOW[String(number)] || {}, cv = wf.converge;
-  if (!cv || !cv.stop) return "";
+  if (!cv || !cv.stop || cv.moved) return "";
   const failed = (cv.gate_kind === "ci" && CONVERGE_FAILED_CI[cv.stop]) || CONVERGE_FAILED[cv.stop];
-  if (failed) return cv.moved ? "" : failed;
-  if (cv.stale) return "";
+  if (failed) return failed;
   const short = (cv.gate_kind === "ci" && CONVERGE_SHORT_CI[cv.stop]) || CONVERGE_SHORT[cv.stop];
   if (short) return convergeCleared(wf, prByNumber(number) || {}) ? "" : short;
   // Without a verdict, a stop the page does not know is no clean end. Only a converge counts cycles.
