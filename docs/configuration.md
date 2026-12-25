@@ -368,7 +368,7 @@ A repo with an app for two platforms could keep this in `.pullman/rules/check.md
 - Never call a pull request ready while its screenshots show the old screen.
 ```
 
-The rules add to the built-in text or change it. They are told never to loosen the safety rules, such as pushing without a lease or merging around a failed check. That is an instruction and not a lock, so keep branch protection on. A pull request's own copy of the file has no effect until it is merged and the main checkout has it.
+The rules add to the built-in text or change it. They are told never to loosen the safety rules, such as never merging around a failed check, or never merging an outside contribution without the owner's approval for that pull request at its current head. That is an instruction and not a lock, so keep branch protection on. A pull request's own copy of the file has no effect until it is merged and the main checkout has it.
 
 `pullman context --rules check` prints what a skill gets, and `pullman doctor` lists the files in use. A rule that every session needs belongs in `CLAUDE.md` or `AGENTS.md` instead. To replace a whole brief, use `brief_dir` in [`[claude]`](#claude).
 
