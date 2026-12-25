@@ -6925,7 +6925,7 @@ tree = {"path": str(repo), "head": git("rev-parse", "HEAD").stdout.decode().stri
 
 def view():
     w = provider.judge(tree, provider.cleanliness([str(repo)])[str(repo)])
-    return w, prruns.load(str(repo), "feat/x", w.tree_hash, w.head, w.dirty)
+    return w, prruns.load(str(repo), "feat/x", w.tree_hash, w.head, w.dirty or w.untracked)
 
 w, _ = view()
 if w.tree_hash is not None:
@@ -6961,11 +6961,23 @@ ended.wait()
 _, run = view()
 if not run["dead"] or run["moved"]:
     raise SystemExit(f"a run that died after its own commit, over edits, must not read moved: {run}")
-git("commit", "-qam", "three")
+git("checkout", "-q", "a.txt")
+(repo / "new.txt").write_text("three\n")
+_, run = view()
+if run["moved"]:
+    raise SystemExit(f"nor over a new file: {run}")
+unread = lambda head, **more: prruns.load(str(repo), "feat/x", None, head, **more)["moved"]
+if unread(tree["head"]):
+    raise SystemExit("a dead run over a tree nobody has read must not read moved")
+git("add", "-A")
+git("commit", "-qm", "three")
 tree["head"] = git("rev-parse", "HEAD").stdout.decode().strip()
 _, run = view()
 if not run["moved"]:
     raise SystemExit(f"it reads moved once those edits are committed: {run}")
+(repo / ".pr-runs" / "feat__x.json").write_text(json.dumps(record))
+if not unread(tree["head"]) or unread(record["head_sha"]) or unread(None):
+    raise SystemExit("over a tree nobody has read, a finished run is moved by a newer commit alone")
 print("ok")
 PROBE
 )

@@ -155,7 +155,9 @@ class Worktree:
     detached: bool = False
     ahead: int | None = None
     behind: int | None = None
+    # `dirty` is about the files git tracks only.
     dirty: bool | None = None
+    untracked: bool | None = None
     tree_hash: str | None = None
     gates: tuple[GateRun, ...] = ()
     verdict: str = "unverified"

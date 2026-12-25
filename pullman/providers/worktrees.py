@@ -292,6 +292,7 @@ class WorktreeProvider:
             branch=tree.get("branch"),
             detached=bool(tree.get("detached")),
             dirty=None if clean is None else clean.get("dirty"),
+            untracked=None if clean is None else clean.get("untracked"),
             tree_hash=tree_hash,
             gates=tuple(gates),
             verdict=verdict,
