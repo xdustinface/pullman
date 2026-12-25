@@ -198,7 +198,7 @@ claude plugin marketplace add ~/pullman
 claude plugin install pullman@pullman
 ```
 
-The setup and `pullman init` turn the skills on when the plugin is already installed, and `pullman doctor` says whether it is. For a board you set up before, open **Actions** in Settings, choose `pullman` under **PR commands** and enter `/pullman:pr` and a space as the **Task prefix**. Then save the file and restart the board. You can also write both into its config [as shown above](#turn-on-more), or name your own commands instead, one per button, such as `review = "/check {pr}"`. `{pr}`, `{base}` and `{branch}` are filled in from the pull request.
+The setup and `pullman init` turn the skills on when the plugin is already installed, and `pullman doctor` says whether it is. For a board you set up before, open **Actions** in Settings, choose `pullman` under **PR commands** and enter `/pullman:pr` and a space as the **Task prefix**. Then save the file and restart the board. You can also write both into its config [as shown above](#turn-on-more), or name your own commands instead, one per button, such as `converge = "/converge"`. `{pr}`, `{base}` and `{branch}` are filled in from the pull request.
 
 The skills read the project's trunk and gate with `pullman context --json`. The plugin brings its own `pullman` command for that. It runs the Pullman of the board that started the session, else a `pullman` on your `PATH`, else the clone you installed the plugin from.
 
