@@ -465,7 +465,7 @@ fetch = async (url, opts) => {
   // Every click listener sees the press. `Element` only for their `instanceof` checks.
   globalThis.Element = class {};
   const target = { closest: sel => (sel === "[data-pv-merge]" ? target : null) };
-  const click = () => (document.listeners.click || []).forEach(fn => fn({ target, stopPropagation() {} }));
+  const click = (detail = 1) => (document.listeners.click || []).forEach(fn => fn({ target, detail, stopPropagation() {} }));
   posted = [];
   const merges = () => posted.filter(p => p.startsWith("/api/session ") && p.includes('"action":"merge"')).length;
   click();
@@ -480,6 +480,13 @@ fetch = async (url, opts) => {
   await tick();
   Date.now = now;
   check("a later click merges again", merges() === 2, posted.join());
+  PR_ACTION_ARMED.add("412:merge");
+  click(2);
+  await tick();
+  check("the second click of a double click does not confirm a refused merge", merges() === 2, posted.join());
+  click();
+  await tick();
+  check("while a click of its own does", merges() === 3, posted.join());
 
   process.exit(fails ? 1 : 0);
 })();

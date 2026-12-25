@@ -492,7 +492,9 @@ document.addEventListener("click", ev => {
   const act = b.dataset.coact;
   if (act === "send") sendCoordMessage();
   else if (act === "merging") toggleCoordMerging();
-  else if (act === "merge") mergeFromCoordinator(b.dataset.pr);
+  else if (act === "merge") {
+    if (!(ev.detail > 1)) mergeFromCoordinator(b.dataset.pr);
+  }
   else if (act === "answer") {
     const need = (((coordState() || {}).report || {}).needs_you || [])[+b.dataset.q];
     if (need) answerCoordinator(+b.dataset.q, need.options[+b.dataset.opt] || "");
