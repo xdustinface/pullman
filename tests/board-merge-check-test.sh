@@ -153,20 +153,19 @@ assert review_card().approvals_error and not review_card().missing_approvers
 assert "gh api graphql" in blocked()[0]
 assert "gh api graphql" in hold()
 assert github.summarise_checks([dict(ok, status="REQUESTED", conclusion=None), tests], 5, settings.github.required_checks)[0] == "running"
-# The review bot's own approval of the head commit, whose config leaves out `[bot]`.
+# The review bot approves through its check on the head commit, whatever its reviews say.
 followed = replace(settings.github, required_approvers=(), review_bot=config.ReviewBotConfig("Reviewer", "build"))
 follower = github.GitHubPRProvider(followed)
 def bot_card():
     return github.to_pull_request(follower.view("42"), followed)
-for nodes, approved in [
-    ([bot], True), ([dict(bot, author={"login": "reviewer", "__typename": "User"})], True),
-    ([dict(bot, commit={"oid": "b"*40})], False), ([bot, dict(bot, state="DISMISSED")], False),
-    ([dict(bot, author={"login": "someone", "__typename": "User"})], False),
+for rollup, nodes, approved in [
+    ([ok], [], True), ([dict(ok, conclusion="NEUTRAL")], [bot], False),
+    ([dict(ok, status="IN_PROGRESS", conclusion=None)], [bot], False), ([tests], [bot], False),
+    ([dict(ok, startedAt="2026-01-01T00:00:00Z"),
+      dict(ok, conclusion="NEUTRAL", startedAt="2026-01-01T01:00:00Z")], [bot], False),
 ]:
-    write(pr, [nodes])
-    assert bot_card().bot_approved == approved, nodes
-(root/"reviews").write_text("bad json")
-assert not bot_card().bot_approved and bot_card().approvals_error is None
+    write(dict(pr, statusCheckRollup=rollup), [nodes])
+    assert bot_card().bot_approved == approved, rollup
 write(pr, [[]])
 # The board must stop before starting a session or cancelling a pending message.
 board = SimpleNamespace(cfg=settings, github=True, snapshot=lambda: {"pulls": [{"number":42, "head_sha":sha}]})

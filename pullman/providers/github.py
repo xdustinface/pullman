@@ -1007,13 +1007,10 @@ class GitHubPRProvider:
 
     def _attach_approvals(self, pulls: list[dict]) -> None:
         """Use the same review evidence for queue cards and individual review cards."""
-        if pulls and (self.cfg.required_approvers or self.cfg.review_bot):
+        if pulls and self.cfg.required_approvers:
             try:
                 approved = approvals(self.cfg.repo, [p["number"] for p in pulls])
             except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
-                # The review bot's approval alone holds no card back.
-                if not self.cfg.required_approvers:
-                    return
                 # A failed lookup gives no evidence either way. Keep the cards visible.
                 reason = (
                     str(exc)[:200]
@@ -1941,17 +1938,6 @@ def missing_approvers(cfg: GitHubConfig, approved: dict, head: str) -> tuple[str
     )
 
 
-def bot_approved(cfg: GitHubConfig, approved: dict, head: str) -> bool:
-    """Whether the review bot approved the commit `head`.
-
-    `approvals` adds `[bot]` to a bot's login, which `[github.review_bot]` leaves out.
-    """
-    if not cfg.review_bot or not head:
-        return False
-    login = cfg.review_bot.login.lower()
-    return head in (approved.get(login), approved.get(f"{login}[bot]"))
-
-
 def reactions(node: dict) -> list[dict]:
     """Returns each reaction a text has, with its count and whether the viewer is in it.
 
@@ -2781,6 +2767,7 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         missing_approvers=()
         if raw.get("approvalsError")
         else missing_approvers(cfg, raw.get("approvedHeads", {}), raw.get("headRefOid") or ""),
-        bot_approved=bot_approved(cfg, raw.get("approvedHeads", {}), raw.get("headRefOid") or ""),
+        bot_approved=bool(cfg.review_bot)
+        and not _checks(raw.get("statusCheckRollup"), (cfg.review_bot.check,)),
         fork=bool(raw.get("isCrossRepository")),
     )
