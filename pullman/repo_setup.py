@@ -426,6 +426,9 @@ class RepoAdder(RepoSetup):
         if payload.get("repo"):
             return super().place(payload)
         folder = _folder(payload.get("path"))
+        # `main_of` also takes a folder that is gone, which here is a typo below a checkout.
+        if not os.path.isdir(folder):
+            raise ActionError(f"{shown(folder)} is not a folder", 409)
         main = checkouts.main_of(folder)
         repos = checkouts.repos_of(main) if main else ()
         if main is None or not repos:
