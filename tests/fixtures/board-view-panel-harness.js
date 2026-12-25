@@ -77,7 +77,11 @@ for (const [name, remote, merges] of [["not pushed yet", "b".repeat(40), false],
   const need = prNeed(pr);
   check(`and ${name}, they ${merges ? "ask" : "do not ask"} for a merge in Needs you`, (!!need && need.kind === "merge") === merges, [need, wfDisplay(412)]);
 }
-show(412, reviewed, { local_head: null, remote_head: null, ...ready412 });
+const passing = { name: "unit", state: "passed" };
+show(412, reviewed, { local_head: null, remote_head: null, ...ready412, check_list: [passing],
+  display_checks: [passing, { name: "flaky", state: "failed" }] });
+check("a failed check the board ignores leaves it ready", words(head()).includes("Ready to merge") && filled() === "Merge", [words(head()), filled()]);
+show(412, reviewed, { display_checks: null, ...ready412 });
 for (const [number, missing] of [[401, "rebase"], [412, "merge"]]) {
   STATE.features[missing] = false;
   show(number);

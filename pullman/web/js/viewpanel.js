@@ -59,7 +59,8 @@ function nextActions(pr) {
   return conflicts(pr) ? acts.reverse() : acts;
 }
 
-const readyToMerge = pr => canAct(pr) && !conflicts(pr) && prStanding(pr).tone === "ok";
+// Judged on the board's own record. The one in view also lists checks the board ignores.
+const readyToMerge = pr => canAct(pr) && !conflicts(pr) && prStanding(prByNumber(PRVIEW)).tone === "ok";
 
 /* What stands out about merging the pull request, or "". */
 function mergeWord(pr) {
