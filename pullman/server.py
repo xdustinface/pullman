@@ -2363,7 +2363,8 @@ in <code>{path}</code>.</p></main>
             view = "agent" if command == "restart" else str(payload.get("view") or "")
             force, restart = bool(payload.get("force")), command == "restart"
             root = board.cfg.repo_root
-            switch_view(root, name, view, engine, drivers, force, restart, restore)
+            tree = self._pull_worktree(board, number) if restore else None
+            switch_view(root, name, view, engine, drivers, force, restart, restore, tree)
             board.forget_sessions()
             self._json(HTTPStatus.OK, {"ok": True, "session": name, **drivers.describe(name)})
             return
@@ -2377,7 +2378,9 @@ in <code>{path}</code>.</p></main>
         if command == "send" and drivers.running(name) is None:
             if engine.exists(name):
                 raise ActionError("that session runs in a terminal now, open it there", 409)
-            switch_view(board.cfg.repo_root, name, "agent", engine, drivers, restore=restore)
+            tree = self._pull_worktree(board, number) if restore else None
+            root = board.cfg.repo_root
+            switch_view(root, name, "agent", engine, drivers, restore=restore, tree=tree)
             board.forget_sessions()
         subject = backlog_subject(name) if command in ("send", "steer") else None
         if subject is not None:

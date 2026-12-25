@@ -3853,7 +3853,7 @@ import http.client, threading, types
 from pullman import attention, drivers, server, sessions, work_stage, workflow, workflow_poll
 sessions.adopt("rocket")
 pulls = [{"number": n, "head_sha": "abc", "branch": "b" + str(n), "state": "OPEN"} for n in (2, 3)]
-board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root=WORK), features={}, accounts=None, forget_sessions=lambda: None, forget_snapshot=lambda: None,
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root=WORK), pull=lambda number: {"worktree": str(WORK)}, features={}, accounts=None, forget_sessions=lambda: None, forget_snapshot=lambda: None,
                               opened_prs=lambda: {}, finished_prs=lambda *_: {}, work_facts=lambda: {}, snapshot=lambda: {"pulls": pulls, "todos": [], "worktrees": []})
 httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -4651,6 +4651,16 @@ for view, command, want in (("terminal", "claude -- try --model haiku", None), (
     if flag(args, "--model") != want:
         raise SystemExit("a terminal running " + repr(command) + " reopened in " + view + " with " + repr(args))
 settings.set_personal("repo", {"job_main": None})
+# An old review session in the main checkout is a second writer once the branch is checked out there.
+beside = sessions.Session(name="rocket-pr-7-review", pr="7", kind="review", touched=1.0)
+term.live, term.launched = (lambda: [beside]), (lambda name: (WORK, None))
+try:
+    pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, force=True, restart=True, tree=WORK)
+    raise SystemExit("a session restarted beside an old review session on its branch")
+except ActionError as exc:
+    if "review session works in that worktree" not in str(exc):
+        raise SystemExit("the refusal beside a review session was " + str(exc))
+pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, force=True, restart=True)
 board.end("rocket-pr-7")
 print("ok")'
 

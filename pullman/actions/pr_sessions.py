@@ -992,6 +992,7 @@ def switch_view(
     force: bool = False,
     restart: bool = False,
     restore: Callable[[], object] | None = None,
+    tree: Path | None = None,
 ) -> None:
     """Moves the session `name` to `view`, `terminal` or `agent`, on the same conversation.
 
@@ -1003,7 +1004,8 @@ def switch_view(
 
     `restore` brings back the worktree of the conversation, and refuses one that no longer belongs
     to the pull request. It is called when no agent runs the session or its folder is gone, so a
-    running session that still has its folder moves without it.
+    running session that still has its folder moves without it. `tree` is where the pull
+    request's branch was checked out before that, if anywhere.
     Refused when something else started the session meanwhile.
     """
     if view not in settings.SESSION_VIEWS:
@@ -1041,9 +1043,10 @@ def switch_view(
             )
             launch = resume_launch(repo_root, pr, kind, engine, drivers)
             home = todos.main_checkout(repo_root)
-            # Without a worktree of its own, a pull request's sessions run in the main checkout.
-            tree = None if launch.cwd.resolve() == home.resolve() else launch.cwd
-            holders = worktree_holders(pr, kind, engine, launch.cwd, tree, drivers)
+            # A pull request without a worktree runs its sessions in the main checkout too, so
+            # only `tree` tells whether that one has the branch.
+            own = tree if launch.cwd.resolve() == home.resolve() else launch.cwd
+            holders = worktree_holders(pr, kind, engine, launch.cwd, own, drivers)
             if holders:
                 raise ActionError(
                     f"#{pr}'s {', '.join(holders)} session works in that worktree, "
