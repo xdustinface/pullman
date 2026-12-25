@@ -12,7 +12,6 @@
 const AGENT_SPECS = {
   claude: {
     name: "Claude", sigil: "/", busySend: "Queue", busyHint: "Sent at Claude's next step",
-    busyNote: "A message now is sent at Claude's next step.",
     modes: [["default", "Ask before acting"], ["acceptEdits", "Accept edits"], ["plan", "Plan only"],
       ["auto", "Auto"], ["dontAsk", "Refuse unless allowed"], ["bypassPermissions", "Never ask"]],
     modeTitle: "Permission mode, from the next turn",
@@ -22,12 +21,11 @@ const AGENT_SPECS = {
   },
   antigravity: {
     name: "Google Antigravity", sigil: "/", busySend: "Send", busyHint: "Use Later to queue a message",
-    busyNote: "Use Later to queue a message.", modes: [], modeTitle: "", modeValue: () => "",
+    modes: [], modeTitle: "", modeValue: () => "",
     run: "Allow", stop: "Deny",
   },
   codex: {
     name: "Codex", sigil: "$", busySend: "Steer", busyHint: "Added to the running turn",
-    busyNote: "A message now is added to the running turn.",
     modes: [["on-request|workspace-write", "On request · write"], ["untrusted|workspace-write", "Every command · write"],
       ["never|workspace-write", "Never ask · write"], ["on-request|read-only", "On request · read only"],
       ["never|danger-full-access", "Never ask · full access"]],
@@ -301,8 +299,9 @@ function agentSent(text) {
 const agentSentBy = ev => (ev.origin === "task" ? { text: String(ev.text || ""), from: "Background task", task: true } : agentSent(ev.text));
 
 const agentPending = m => m.order.map(id => m.reqs[id]).filter(r => r.decision === undefined);
-/* Whether the agent is stopped until a request is answered. The composer is hidden meanwhile. */
-const agentAsking = m => AGENT_BUSY.has(m.state) && agentPending(m).length > 0;
+/* Whether a request waits for an answer. A subagent or a Converge run can ask while the agent's
+   own turn is over. The composer is hidden meanwhile. */
+const agentAsking = m => agentPending(m).length > 0;
 const agentCurrent = m => m.turns[m.turns.length - 1] || null;
 
 // ---------------------------------------------------------------------------
@@ -1728,7 +1727,7 @@ window.addEventListener("resize", agentFitComposer);
 /* Puts the caret in the composer, and says whether it went. Refused while a request waits,
    so the request bar's single keys answer it. */
 function focusComposer() {
-  if (agentPending(AGENT_VIEW.m).length) return false;
+  if (agentAsking(AGENT_VIEW.m)) return false;
   el("agv-in").focus({ preventScroll: true });
   AGENT_VIEW.caretAuto = true;
   return true;
@@ -1893,13 +1892,11 @@ function agentRenderNote(v) {
   const { m, spec } = v, note = el("agv-note");
   // The view outlives its markup while another pull request view mounts.
   if (!note) return;
-  const asks = agentPending(m).length > 0, flow = flowNote(m, spec);
+  const asks = agentAsking(m), flow = flowNote(m, spec);
   note.innerHTML = (AGENT_HOLD
     ? "<span>Reading the history</span>"
-    : asks && el("agv-cp").hidden
-    ? `<span class="t-warn">Answer ${esc(spec.name)} above to write to it again.</span><span>Or stop the turn with ${agentKeycap("esc")}</span>`
     : asks
-    ? `<span class="t-warn">Answer above to let it go on.</span><span>${esc(spec.busyNote)}</span>`
+    ? `<span class="t-warn">Answer ${esc(spec.name)} above to write to it again.</span>${agentMayRun(v) ? `<span>Or stop the turn with ${agentKeycap("esc")}</span>` : ""}`
     : flow || `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`);
   agentFollowStatus(v, !AGENT_HOLD && !v.rest && !asks && !flow);
 }

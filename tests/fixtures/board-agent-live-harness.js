@@ -667,6 +667,24 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
     check(`${agent}: so y answers the request instead of typing into the composer`,
       press("y") && posts.length === 1
       && posts[0][1].command === "approve" && posts[0][1].request === "r9", posts);
+    // A subagent or a Converge run can ask while the session's own turn is over.
+    deliver(streams[streams.length - 1], E("approval.resolved", { request: "r9", decision: "accept" }), E("state", { state: "idle" }));
+    await later(5);
+    const back = focusComposer() && !el("agv-cp").hidden;
+    posts.length = 0;
+    deliver(streams[streams.length - 1],
+      E("approval.request", { request: "r13", kind: "command", turn: "t9", item: "c13", title: "rm -rf build", choices: ["accept", "decline"] }));
+    await later(5);
+    check(`${agent}: a request between turns hides the composer and takes its caret`,
+      back && AGENT_VIEW.m.state === "idle" && el("agv-cp").hidden && document.activeElement !== box,
+      [back, AGENT_VIEW.m.state, el("agv-cp").hidden, document.activeElement === box]);
+    check(`${agent}: its status line asks for the answer and offers no Escape`,
+      el("agv-note").innerHTML.includes("above to write to it again.") && !el("agv-note").innerHTML.includes(agentKeycap("esc")), el("agv-note").innerHTML);
+    check(`${agent}: y answers it`, press("y") && posts.length === 1
+      && posts[0][1].command === "approve" && posts[0][1].request === "r13", posts);
+    deliver(streams[streams.length - 1], E("approval.resolved", { request: "r13", decision: "accept" }));
+    await later(5);
+    check(`${agent}: and the composer comes back once it is answered`, !el("agv-cp").hidden, el("agv-cp").hidden);
     closeTerminal();
     for (const [how, move] of [
       ["clicks into", () => box.dispatchEvent({ type: "pointerdown", target: box })],
