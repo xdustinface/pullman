@@ -49,17 +49,22 @@ Stop at the first rule that applies.
 - **Closed without merging.** Stop and report it.
 - **Draft.** Stop and tell the user to mark it ready first.
 - **Unknown mergeability.** GitHub computes `mergeable` in the background. Wait a few seconds and read it again, up to three times. If it never settles, stop.
-- **Conflicting** (`mergeable` is `CONFLICTING` or `mergeStateStatus` is `DIRTY`). Never resolve conflicts as part of a merge. Run the `rebase` skill with the arguments `<baseRefName> <headRefName>` the way step 10 describes, tell the user the merge waits for that rebase, and stop. For a fork's pull request, stop and say the contributor has to rebase it.
+- **Conflicting** (`mergeable` is `CONFLICTING` or `mergeStateStatus` is `DIRTY`). Never resolve conflicts as part of a merge. Run the `/pullman:rebase` skill in this session with the arguments `<baseRefName> <headRefName>`, tell the user the merge waits for that rebase, and stop. For a fork's pull request, stop and say the contributor has to rebase it.
 - **Local branch differs from the remote.** If the branch exists locally, compare it: `git -C <MAIN> rev-list --left-right --count refs/heads/<headRefName>...refs/remotes/origin/<headRefName>`.
   - Ahead only: push the local commits with `git -C <worktree> push` from the branch's worktree, then read `mergeable` and `headRefOid` again. Report the commits you pushed. If the push is refused, stop.
   - Behind, or diverged both ways: stop and report the counts. The remote has commits the local branch lacks, and that is the user's to reconcile.
 
 ## Step 3: Check the live merge requirements
 
-In the trusted main checkout, confirm `owner/repo` with `gh repo view --json nameWithOwner` and compare it with the intended target. Read `pullman context --json` again immediately before merging. Stop on an error or if either list below is missing. Upgrade Pullman if the command does not expose the lists.
+In the trusted main checkout, confirm `owner/repo` with `gh repo view --json nameWithOwner` and compare it with the intended target. Then run this immediately before merging:
 
-- If `required_checks` or `required_approvers` is nonempty, run `pullman merge-check --repo <owner/repo> --pr <pr> --head <headRefOid>`. It checks the board's rules and the live GitHub merge state. Stop on any error, missing command or nonzero exit and report the blockers.
-- If both lists are empty, use GitHub's requirements. Run `gh pr checks <pr> --repo <owner/repo> --required --json name,state,bucket,link`. When GitHub has no required checks, read all checks without `--required`. Require every selected check to pass or be skipped. If no checks were reported, proceed only after verifying the repository has no workflows. Stop on read errors, pending jobs, cancelled jobs or failures and report them with links. Confirm the live PR is still open, ready for review and mergeable at the same head, with no outstanding review requirement, changes requested or GitHub block.
+```sh
+pullman merge-check --repo <owner/repo> --pr <pr> --head <headRefOid>
+```
+
+It checks the board's required checks and approvers, the reported checks and GitHub's live merge state. On a missing command, an error or a nonzero exit, report the blockers and stop.
+
+A pull request with no checks at all passes it. Look at `gh pr checks <pr> --repo <owner/repo>` first. If it reports no checks and a workflow in `.github/workflows` runs for this pull request, its checks have not started yet. Wait for them and run `pullman merge-check` again.
 
 Never bypass a check, even on a documentation change. Repeat after any wait or push. Recheck ownership and approval if the head changes.
 
@@ -114,7 +119,7 @@ A fetch moves `origin/<baseRefName>` but not the local branch.
 
 ## Step 10: Rebase the stacked pull requests
 
-Each retargeted pull request still carries the merged branch's commits. A squash or rebase merge rewrote them, so a plain rebase would replay them again. For each, run the `rebase` skill with the arguments `<baseRefName> <child branch> --upstream <headRefOid>`. It replays only the child's own commits, verifies the replay and pushes with a lease. That skill starts only from a typed command, so read `rebase/SKILL.md` in the parent of this skill's base directory and follow it in this session. Do not hand it to a subagent, since the skill spawns its own verifying agent. If the rebase stops on a conflict it cannot resolve, or its verification finds problems, leave that pull request for the user and move on.
+Each retargeted pull request still carries the merged branch's commits. A squash or rebase merge rewrote them, so a plain rebase would replay them again. For each, run the `/pullman:rebase` skill in this session with the arguments `<baseRefName> <child branch> --upstream <headRefOid>`. It replays only the child's own commits, verifies the replay and pushes with a lease. Do not hand it to a subagent, since the skill spawns its own verifying agent. If the rebase stops on a conflict it cannot resolve, or its verification finds problems, leave that pull request for the user and move on.
 
 Skip a child whose `isCrossRepository` is true. Its head branch lives in the contributor's fork, and a branch of the same name here or on `origin` is a different branch. Report that the contributor has to rebase it.
 
@@ -138,6 +143,7 @@ This runs last, because the session's own directory may be the worktree it remov
      - It fails: the local branch has commits that are not in the merge. Push them, keep the branch and the worktree, and report which commits they are: `git -C <MAIN> log <headRefOid>..refs/heads/<headRefName>`.
    - **The worktree is dirty**: `git worktree remove` refuses it. Never pass `--force`. Report the dirty paths and leave it.
    - `-D` is needed because a squash or rebase merge leaves the branch looking unmerged to git. It is safe only because the test just proved the branch is the merged head or an ancestor of it.
+   - **The removal failed halfway**: `git -C <MAIN> worktree list` no longer shows `<path>`, but the folder exists because a build or an editor still wrote to it. Git had already found it clean, so only ignored files are left. Check that `<path>` is the worktree's path from item 1 and holds no `.git`, delete that folder, then run the head test and `branch -D` again.
 4. Run `git -C <MAIN> worktree prune`.
 
 ## Output
@@ -153,7 +159,7 @@ One line per action:
 - Remote branch: deleted, already gone, kept because commits landed after the merge (with their subjects), or left to the contributor because it lives in a fork.
 - Local base: fast-forwarded, or left as it was and why.
 - Head check: `head still <short id> at teardown`, `local branch <n> commits behind the merged head`, or `teardown stopped: <n> commits landed after the merge` with their subjects.
-- Worktree: removed, none, kept because it is dirty (with the paths), or skipped because it is the main checkout.
+- Worktree: removed, removed with a leftover folder deleted, none, kept because it is dirty (with the paths), or skipped because it is the main checkout.
 - Local branch: deleted, or kept and why.
 
 End with:
