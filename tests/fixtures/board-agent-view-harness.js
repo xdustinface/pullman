@@ -1546,6 +1546,20 @@ agentEvents(started("Second try"));
 check("the next start drops the one that never went", shows("Keep me too") === 0 && shows("Second try") === 1, upNext());
 v = mount("codex", started("Use 20s"));
 check("a new Codex session shows its prompt the same way", upNext() === "Up next 1 Once Codex runs ↳ Use 20s", upNext());
+for (const agent of Object.keys(AGENT_SPECS)) {
+  SEQ = 0;
+  const echo = () => E("message", { turn: "o", item: "uo", role: "user", text: "Compact first" });
+  v = mount(agent, agent === "antigravity" ? [E("turn.start", { turn: "o" }), echo()]
+    : [E("turn.start", { turn: "o", prompt: "Compact first" }), E("state", { state: "working" })]);
+  check(`a view opened on a running ${agent} turn shows its prompt before any echo`,
+    shows("Compact first") === 1 && !text(all()).includes("No prompt recorded"), text(all()));
+  if (agent === "antigravity") continue;
+  agentEvents([echo()]);
+  check(`the ${agent} echo takes its place`, shows("Compact first") === 1 && v.m.turns[0].prompt.id === "uo", text(all()));
+}
+SEQ = 0;
+v = mount("claude", [E("turn.start", { turn: "b", prompt: "Run Pullman Converge for PR #7 in this worktree.\nRead the brief." })]);
+check("a prompt Pullman sent names it before the echo", v.m.turns[0].prompt.from === "Pullman", v.m.turns[0].prompt);
 
 // --- a turn with nothing in it ------------------------------------------------------
 SEQ = 0;

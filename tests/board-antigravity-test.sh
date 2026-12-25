@@ -63,7 +63,11 @@ for name in ("allow", "deny", "cancel", "interrupt", "exit", "invalid", "nested"
         cid = d.open(home)
         assert cid == "antigravity:conv-17"
         receipt = d.send("test")
-        assert receipt == {"turn": next(e["turn"] for e in d.history() if e["type"] == "turn.start")}
+        log = d.history()
+        began = next(i for i, e in enumerate(log) if e["type"] == "turn.start")
+        assert receipt == {"turn": log[began]["turn"]}
+        # The prompt follows at once, so the page never shows the turn without it.
+        assert (log[began + 1]["type"], log[began + 1]["text"]) == ("message", "test"), log[began + 1]
         if case in ("exit", "invalid", "nested"):
             wait(d, "exited")
             end = next(e for e in d.history() if e["type"] == "turn.end")

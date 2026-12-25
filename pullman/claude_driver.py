@@ -402,6 +402,8 @@ class ClaudeSession(Emitter):
         self._turn_lock = threading.Lock()
         # The prompt `send` gave Claude, as `(uuid, text)`, until Claude has taken it.
         self._starting: tuple[str, str] | None = None
+        # The messages Claude has taken for the turn it opens next, by uuid.
+        self._taken: dict[str, str] = {}
         self._queued: list[str] = []
 
     # -- the contract ---------------------------------------------------------
@@ -961,6 +963,12 @@ class ClaudeSession(Emitter):
                 self._steered.setdefault(item, starting[1])
             elif state in ("cancelled", "completed"):
                 self._took(item)
+        if state == "started" and self.turn is None:
+            sent = {**dict([starting] if starting else []), **self._steered}
+            if item in sent:
+                self._taken[item] = sent[item]
+        elif state in ("cancelled", "completed"):
+            self._taken.pop(item, None)
         if item not in self._steered:
             return
         if state != "queued":
@@ -992,7 +1000,10 @@ class ClaudeSession(Emitter):
             self._begun = False
             self._pick_runs = self._picked
             self._effort_runs = self._effort_picked
-            self._emit("turn.start", turn=self.turn)
+            # Claude replays the prompt only once it has handled it, which waits for a compaction.
+            prompt = "\n".join(self._taken.values())
+            self._taken.clear()
+            self._emit("turn.start", turn=self.turn, **({"prompt": prompt} if prompt else {}))
             self._settle()
 
     def _on_system(self, message: dict) -> None:

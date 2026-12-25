@@ -32,7 +32,7 @@ Every event is one JSON object with the same envelope:
 | Event | Fields | Meaning |
 | --- | --- | --- |
 | `state` | `state` | The conversation's state changed. Sent only on a change. |
-| `turn.start` | `turn`, `backfill`? | The agent started working on a prompt. |
+| `turn.start` | `turn`, `prompt`?, `backfill`? | The agent started working on a prompt. `prompt` is the text the driver sent for the turn, when it knows it. The page shows it until the turn's user `message` takes its place, which Claude sends only after any compaction. Antigravity leaves it out, since its user `message` follows at once. |
 | `turn.end` | `turn`, `status`, `error`?, `lost`?, `backfill`? | The turn ended: `completed`, `interrupted` or `failed`. `lost` marks a turn that failed because its agent exited or the connection broke, not because of an API error. For Codex, a later `backfill` replaces it when Codex had completed the turn. |
 | `message.delta` | `turn`, `item`, `text` | A piece of a message still being written. |
 | `message` | `turn`, `item`, `role`, `text`, `phase`?, `origin`?, `backfill`? | A whole message. `role` is `user` or `assistant`. Codex marks assistant messages `commentary` or `final_answer` in `phase`. `origin` is `task` on a user message the agent wrote itself when a background task ended, and `text` is then the task's summary. A task that reported while still running has such a message only as `backfill`. |
@@ -227,7 +227,7 @@ Only one Codex process can hold a conversation at a time, and the daemon keeps o
 | `thread/unsubscribe` | `stop` |
 | `thread/status/changed` | `state`: `idle` and `notLoaded` are `idle`, `active` is `working` unless flagged `waitingOnApproval` or `waitingOnUserInput`, `systemError` is `error` |
 | `thread/closed` | `state` `exited` |
-| `turn/started`, `turn/completed` | `turn.start`, `turn.end` |
+| `turn/started`, `turn/completed` | `turn.start`, `turn.end`. `prompt` is set when the turn is the one Codex named in its reply to `turn/start`. |
 | `item/agentMessage/delta` | `message.delta` |
 | `item/completed` for `userMessage` and `agentMessage` | `message` |
 | `item/started`, `item/completed` for tool items | `tool.start`, `tool.end` |
@@ -280,7 +280,7 @@ The board restarts an outdated host by itself (`code_restart.py`), one session a
 | `control_request` `initialize` | sent on starting, answered with the models, the version and the slash commands, which become the first `skills`. Each is described by its `menuDescription`, else by its `description` without the `descriptionEnding` that names where it comes from. |
 | a `user` line | `send`, and `steer` while a turn runs, which gives the line a `uuid` |
 | `control_request` `interrupt`, `cancel_async_message`, `background_tasks`, `stop_task`, `set_model`, `apply_flag_settings` with an `effortLevel`, `set_permission_mode` | `interrupt`, `unqueue`, `background`, `stop_workflow` and `stop_task`, `set_model`, `set_effort`, `set_mode` |
-| `command_lifecycle` | `queued`, when a message sent with a `uuid` joins Claude's queue or leaves it |
+| `command_lifecycle` | `queued`, when a message sent with a `uuid` joins Claude's queue or leaves it. Those `started` between two turns are the `prompt` of the next `turn.start`. |
 | closing stdin | `stop` |
 | `system/init` | `turn.start`, since Claude sends it as each turn begins. Its `uuid` is the turn's id. The first is checked for `capabilities`. Its `skills` and `slash_commands` give each entry of `skills` its `kind`. |
 | `system/commands_changed` | `skills`, from its `commands` |
