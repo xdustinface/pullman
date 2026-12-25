@@ -377,8 +377,19 @@ const CONVERGE_SHORT_CI = {
 /* Whether what a run stopped short of has come since. */
 function convergeCleared(wf, pr) {
   if (wf.converge.stop !== "gate-blocked") return !!pr.bot_approved && !headsDiffer(pr);
+  if (handGateFailed(wf)) return false;
   return (["running", "passed"].includes(wf.gate) && !wf.gate_stale)
     || (pr.verdict === "none" ? checksStep(pr).tone === "ok" : pr.bucket === "green");
+}
+
+// Whether a gate started on the board failed on this head, where no gate artifact decides that.
+function handGateFailed(wf) {
+  return !feature("gate_verdicts") && wf.gate === "failed" && !wf.gate_stale;
+}
+
+// Whether a converge judged other files than the branch has. Only a converge counts cycles.
+function convergeOutdated(cv) {
+  return !!(cv.stale && cv.stop && (cv.verdict || cv.cycle != null));
 }
 
 /* Why the converge of a pull request stopped before it was ready, or "". Uncommitted edits also read
@@ -540,9 +551,9 @@ function wfDisplay(number) {
   // nothing has a verdict yet.
   if (ws === "idle" && !ticks.length && !wf.review && !wf.gate)
     return { tone: "idle", label: "task open, not running", ticks, rank: 4 };
-  // A stale verdict only. A finished work run may never have converged and have no
-  // verdict, and then the review and gate state below is what counts.
-  if (cv && cv.stale && cv.stop && cv.verdict)
+  // A finished work run may never have converged, and then the review and gate state below is
+  // what counts.
+  if (cv && convergeOutdated(cv))
     return { tone: "warn", label: `${cv.stage || "a run"} judged an older tree — ${cv.stale_reason || "re-run it"}`, ticks, rank: 4 };
   if (cs === "ended" && !cv)
     return { tone: "idle", label: "converge session ended — nothing recorded", ticks, rank: 4 };

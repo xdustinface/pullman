@@ -63,6 +63,8 @@ Each line names what its pull request needs. Do that once per head, and record i
 - **converge READY but its gate is blocked**: find what stopped the gate. When it has passed, such as a build slot that is free again, start the converge again through the board. Otherwise put it in `needs_you`. Never report it as merge-ready.
 - **changed since its converge**: start its converge again, because nobody has reviewed the new commits.
 - **converge READY but differs from GitHub**: the worktree and GitHub hold different commits. Message its converge session to push when the worktree is ahead, or to pull when GitHub is.
+- **converge READY but its worktree has other files**: the review does not cover them. Message its converge session to commit what belongs to the branch, or to say what the rest is. Never have edits thrown away.
+- **converge READY but its gate failed**: someone started the gate on the board and it failed on this head. Read its log, and message the converge session to fix what the branch broke. Never report it as merge-ready.
 - **converge READY, gate** and a verdict: reviewed but not verified. Report it with what the gate says, never as merge-ready.
 - **converge stopped** for another reason: read the stop. Act when a line above covers it, otherwise put it in `needs_you`.
 - **converge READY but waiting** means a named review or GitHub update is pending. Leave the PR out of the merge order until it clears.

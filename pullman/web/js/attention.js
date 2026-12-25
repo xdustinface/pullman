@@ -250,6 +250,7 @@ function prStanding(pr) {
     return shown.claim ? says(shown.tone, shown.claim, "", cv.at) : says(shown.tone, ...labelParts(shown.label), cv.at);
   }
   if (gate && gate.tone === "bad") return says("bad", "Gate failed", esc(gate.detail));
+  if (handGateFailed(wf)) return says("bad", "Gate failed", "Its log says why.");
   if (review.tone === "bad") return says("warn", "Changes requested");
   const turn = [checks, ...own].find(s => s.tone === "bad" || s.tone === "warn");
   if (turn) return says(turn.tone, `${turn.label}: ${turn.word}`, esc(turn.detail));

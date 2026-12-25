@@ -394,13 +394,13 @@ def _gate_state(gate: dict) -> str:
     return "running" if _pid_alive(int(gate.get("pid") or 0)) else "failed"
 
 
-def gate_passed(pr: str, head: str) -> bool:
-    """Whether the gate the board last started for this pull request passed on `head`."""
+def gate_on(pr: str, head: str) -> str | None:
+    """How the last gate the board started for this pull request went, None when not on `head`."""
     try:
         gate = _load(pr).get("gate") or {}
     except UnreadableState:
-        return False
-    return bool(gate) and gate.get("sha") == head and _gate_state(gate) == "passed"
+        return None
+    return _gate_state(gate) if gate and gate.get("sha") == head else None
 
 
 def snapshot(

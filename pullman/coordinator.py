@@ -220,14 +220,31 @@ def _reviewed(pull: dict) -> bool:
     return str(run.get("verdict") or "").upper() == "READY"
 
 
-def _gated(pull: dict, stop: str | None) -> bool:
+def _hand_gate(pull: dict) -> str | None:
+    """How a gate started on the board went on this head, where no gate artifact decides that."""
+    verdict = str(pull.get("verdict") or "")
+    if verdict != "none" and not verdict.startswith("checks_"):
+        return None
+    return workflow.gate_on(str(pull.get("number")), str(pull.get("head_sha") or ""))
+
+
+def _gated(pull: dict, stop: str | None, hand: str | None) -> bool:
     """Whether a green pull request passed a gate, also when its run stopped before that."""
+    if hand in ("failed", "running"):
+        return False
     # Without a verdict source every open pull request is green, so green alone proves no gate.
     if stop in ("gate-blocked", *BOT_STOPS) and pull.get("verdict") == "none":
-        return pull.get("checks") == "passed" or workflow.gate_passed(
-            str(pull.get("number")), str(pull.get("head_sha") or "")
-        )
+        return pull.get("checks") == "passed" or hand == "passed"
     return True
+
+
+def _kept_back(edited: bool, hand: str | None) -> str | None:
+    """What keeps a reviewed pull request back that the run itself did not stop on."""
+    if edited:
+        return " but its worktree has other files: look for uncommitted edits"
+    return {"failed": " but its gate failed: read its log", "running": ", gate running"}.get(
+        hand or ""
+    )
 
 
 def classify(
@@ -260,7 +277,10 @@ def classify(
     pushed = (pull.get("local_head") or {}).get("sha") == (pull.get("remote_head") or {}).get("sha")
     # Ahead of the stops, so a gate re-run by hand that went green reads as
     # ready even while the card still carries the stop it was blocked on.
-    if ready and pull.get("bucket") == "green" and pushed and _gated(pull, stop):
+    edited = ready and bool(run.get("stale"))
+    hand = _hand_gate(pull) if ready else None
+    green = pull.get("bucket") == "green" and _gated(pull, stop, hand)
+    if ready and green and pushed and not edited:
         if pull.get("hold"):
             waiting = (
                 pull.get("approvals_error")
@@ -282,8 +302,11 @@ def classify(
         return f"{tag} converge spent its cycle budget short of ready{unasked}"
     if stop == "not-converging":
         return f"{tag} converge is contested: a blocker came back unchanged{unasked}"
-    if moved and (run.get("verdict") or stop in BOT_STOPS):
+    # Only a converge counts cycles, so a stop of the `pr` skill asks for nothing here.
+    if moved and (run.get("verdict") or run.get("cycle") is not None or stop in BOT_STOPS):
         return f"{tag} changed since its converge: start it again"
+    if ready and (kept := _kept_back(edited, hand)):
+        return f"{tag} converge READY{kept}"
     if stop == "gate-blocked" and run.get("gate_kind") == "ci":
         return f"{tag} converge READY but its CI could not run: re-run its CI"
     if stop == "gate-blocked":

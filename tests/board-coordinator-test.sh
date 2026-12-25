@@ -71,7 +71,7 @@ expect "merge True" "and on when asked for"
 
 echo "== one line per pull request =="
 OUT=$(py <<'PY'
-import pathlib, re, sys
+import os, pathlib, re, sys
 from pullman import coordinator, state, workflow
 state.adopt(pathlib.Path(sys.argv[1]) / "state-lines")
 now = 10_000_000.0
@@ -122,6 +122,18 @@ for stop in ("bot-held", "bot-silent"):
 print("unsettled", [stop for stop in coordinator.UNSETTLED_STOPS if stopped_short(stop, bot_approved=True).endswith(coordinator.MERGE_READY)],
       stopped_short("decision-unapplied"))
 print("ready", line(pr_run={"verdict": "READY"}, bucket="green"))
+print("edited", line(pr_run={"stop": "ready", "verdict": "READY", "stale": True}, bucket="green"))
+for code in ("1", ""):
+    passed.write_text(code) if code else passed.unlink()
+    workflow.record_gate("1", os.getpid(), "abcdef1234567", "log", str(passed))
+    for verdict in ("checks_passed", "none"):
+        print("hand", code, verdict, line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green", verdict=verdict, checks="passed"))
+    print("hand", code, "artifact", line(pr_run={"stop": "ready", "verdict": "READY"}, bucket="green", verdict="verified"))
+passed.write_text("1")
+hand_failed = line(pr_run={"verdict": "READY"}, bucket="green", verdict="checks_passed")
+passed.write_text("0")
+for cycle in (1, None):
+    print("later", cycle, line(pr_run={"stop": "fix-failed", "cycle": cycle, "stale": True, "moved": True}))
 later = {"stop": "ready", "verdict": "READY", "stale": True, "moved": True}
 print("moved", line(pr_run=later, bucket="green"), coordinator.held_back([pull(1, pr_run=later, hold="it is behind")], {"1": ""}))
 def held(why, **kw):
@@ -149,6 +161,7 @@ every = [held_line, waiting, line(mergeable="CONFLICTING"), line(pr_run={"dead":
          line(pr_run={"stop": "gate-blocked", "verdict": "READY", "gate_kind": "ci"}),
          line(pr_run={"verdict": "READY"}), line(pr_run={"verdict": "READY"}, bucket="green"),
          line(pr_run={"verdict": "READY"}, bucket="green", local_head={"sha": "fff"}), line(pr_run=later), line(),
+         hand_failed, line(pr_run={"verdict": "READY", "stale": True}),
          coordinator.classify(pull(1), "dev", now, error=stopped),
          *coordinator.changes({"9": "#9 gone"}, {})]
 brief = (pathlib.Path(coordinator.__file__).parent / "prompts" / "coordinator.md").read_text()
@@ -193,6 +206,14 @@ expect "unsettled [] #1 @abcdef123 converge stopped decision-unapplied" "an olde
 expect "held-line #1 @abcdef123 converge READY but held False False True" "a missing approval cannot trigger a merge heartbeat"
 expect "moved #1 @abcdef123 changed since its converge: start it again []" "commits after a READY are not reviewed, so it is neither ready nor held"
 expect "ready #1 @abcdef123 merge-ready" "READY on a green, pushed head is merge-ready"
+expect "edited #1 @abcdef123 converge READY but its worktree has other files: look for uncommitted edits" "and never over edits the review did not see"
+for verdict in checks_passed none; do
+	expect "hand 1 $verdict #1 @abcdef123 converge READY but its gate failed: read its log" "a gate started by hand that failed on this head outranks green CI ($verdict)"
+	expect "hand  $verdict #1 @abcdef123 converge READY, gate running" "and one still running is waited for ($verdict)"
+done
+expect "hand 1 artifact #1 @abcdef123 merge-ready" "but a board with gate artifacts goes by those"
+expect "later 1 #1 @abcdef123 changed since its converge: start it again" "commits after a converge that stopped without a verdict ask for another"
+expect "later None #1 @abcdef123 converge stopped fix-failed" "but not after a run that was no converge"
 expect "unpushed #1 @abcdef123 converge READY but differs from GitHub: have its session push or pull" "but never with other commits on the disk"
 expect "fresh #1 @abcdef123 not converged yet" "a pull request with no run asks for one"
 expect "behind True" "falling further behind dev changes nothing, so a merge to dev wakes nobody"
