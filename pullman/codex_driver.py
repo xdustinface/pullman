@@ -1835,7 +1835,6 @@ class CodexDriver(Emitter):
             self._settle(_state_of(params.get("status")))
         elif method == "turn/started":
             self.turn = (params.get("turn") or {}).get("id") or self.turn
-            self._retrying = False
             with self._begin_lock:
                 self._started.add(self.turn)
                 self._begun = self.turn
@@ -1880,8 +1879,6 @@ class CodexDriver(Emitter):
             self._emit("notice", level=level, text=text)
         elif method in ("warning", "configWarning", "deprecationNotice"):
             text = params.get("message") or params.get("summary") or ""
-            # Codex sends the request again over HTTPS, so this warning is a retry too.
-            self._retrying |= text.startswith("Falling back from WebSockets")
             self._emit("notice", level="warning", text=text)
         elif method == "thread/closed":
             self.turn = None
@@ -1974,9 +1971,7 @@ class CodexDriver(Emitter):
             self._emit("tool.start", **fields)
 
     def _item_started(self, turn: str | None, item: dict, parent: str | None = None) -> None:
-        # Codex reports a subagent's end on the main thread, although the main agent did nothing.
-        agent_over = item.get("type") == "subAgentActivity" and item.get("kind") in AGENT_ENDS
-        if self._retrying and not parent and not agent_over:
+        if self._retrying and not parent:
             self._retrying = False
             self._emit("retry.over", turn=turn)
         self._adopt_live(turn, item, parent)

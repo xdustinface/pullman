@@ -86,7 +86,7 @@ const AGENT_STALE = /^(?:(?:that|this|another)\b.*\b(?:notice|watch(?:er|es)?|ti
 // A report longer than this has something to say, however it opens.
 const AGENT_QUIET_MAX = 400;
 // The notices the agents log while they cannot reach their service, in their own words.
-const AGENT_RETRY = /^(?:Claude is retrying\b|Reconnecting\.\.\.|Falling back from WebSockets\b)/;
+const AGENT_RETRY = /^(?:Claude is retrying\b|Reconnecting\.\.\.)/;
 const AGENT_STATE_WORD = {
   starting: "starting", working: "working", waiting_approval: "waiting on you", waiting_input: "waiting on you",
   idle: "idle", exited: "exited", error: "error",
@@ -143,8 +143,6 @@ function agentFold(events, sent) {
   // The next live turn takes the notices logged while the process was down or starting. A turn
   // read back from history never does, since nobody started it from here.
   const claim = t => { t.notes.push(...m.held); m.held = []; };
-  // A reply that is cut off may get no closing `message`, so it stops being live here.
-  const drop = t => { if (t.writing) t.writing.live = false; t.writing = null; };
   // A message without an `item` is the prompt a start waits to send. Its turn shows it until the
   // agent's echo takes its place, whatever the agent made of the words.
   const launching = q => q.item == null;
@@ -153,10 +151,9 @@ function agentFold(events, sent) {
     let t = m.turns.find(x => x.id === id);
     if (!t) {
       // `before` is the plan's limits as the turn started, so its line can say what it used.
-      // `beat` is when the agent last did something, `retry` since when it cannot reach its service,
-      // and `writing` the reply it is on.
+      // `beat` is when the agent last did something, and `retry` since when it cannot reach its service.
       t = { id, n: m.turns.length + 1, at, end: null, status: "running", prompt: null, items: [],
-        notes: [], cost: null, before: m.limits, limits: null, error: null, beat: at, retry: null, writing: null };
+        notes: [], cost: null, before: m.limits, limits: null, error: null, beat: at, retry: null };
       m.turns.push(t);
     }
     return t;
@@ -165,7 +162,7 @@ function agentFold(events, sent) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
     if (m.held.length && ev.turn != null && !ev.backfill) claim(t);
     // An event read back from history can be dated before one already logged.
-    if (t && agentBeats(ev, t, m)) { drop(t); Object.assign(t, { beat: Math.max(t.beat, ev.at), retry: null }); }
+    if (t && agentBeats(ev)) Object.assign(t, { beat: Math.max(t.beat, ev.at), retry: null });
     if (ev.type === "state") {
       // Notices still held when another start begins came from a start that served no turn.
       if (ev.state === "starting" && m.held.length) { (t ? t.items : m.notes).push(...m.held); m.held = []; }
@@ -176,7 +173,6 @@ function agentFold(events, sent) {
         for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
         // A process that is gone logs no end for the calls it was on. `lost` marks those.
         for (const tl of Object.values(tools)) if (tl.status === "running") Object.assign(tl, { status: "failed", end: ev.at, lost: true });
-        if (t) { drop(t); t.retry = null; }
         flowsLost(m, ev.at);
         // Claude's background tasks and the messages it queued end with its process. A prompt
         // the start never sent stays, so its words are not lost.
@@ -187,8 +183,7 @@ function agentFold(events, sent) {
       t.prompt = { t: "user", id: "launch", at: ev.at, text: m.queued.find(launching).text };
       m.queued = m.queued.filter(q => !launching(q));
     } else if (ev.type === "turn.end" && t) {
-      drop(t);
-      Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits, retry: null });
+      Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
       // A Claude resumed after losing a background agent opens and ends a turn without doing anything.
       // Older logs lack the notice that names the agent, so the turn has no prompt either. The
       // notices it claimed go back to `held` for the next live turn.
@@ -201,11 +196,8 @@ function agentFold(events, sent) {
       if (!it) { it = msgs[ev.item] = { t: "msg", id: ev.item, text: "", at: ev.at }; t.items.push(it); }
       it.text += ev.text;
       it.live = true;
-      t.writing = it;
     } else if (ev.type === "message" && t && ev.role === "user") {
       const it = Object.assign({ t: "user", id: ev.item, at: ev.at }, agentSentBy(ev));
-      // Words sent to the agent cut its reply off. A background task's notice does not.
-      if (!it.task) drop(t);
       // The first words of a turn are its prompt. Any later ones steered it. A notice can come
       // before the prompt, since Claude retries a failing request before it echoes the words.
       if (standsIn(t) || !t.prompt && t.items.every(i => i.t === "note")) t.prompt = it;
@@ -255,8 +247,6 @@ function agentFold(events, sent) {
       if (ev.limits && t && t.status === "running") t.limits = ev.limits;
       // Only the last request's tokens fill the context. `tokens` counts a whole turn or thread.
       if (ev.last) m.usage = Object.assign({}, m.usage, { tokens: ev.last });
-      // Codex sends `last` after each step, so `next` is where the step after a running call begins.
-      if (ev.last && t) for (const i of t.items) if (i.t === "tool" && i.status === "running") i.next ??= t.items.length;
       if (ev.context_window) m.usage = Object.assign({}, m.usage, { window: ev.context_window });
       if (ev.total_cost_usd != null) m.cost = ev.total_cost_usd;
       if (t && ev.cost_usd != null) t.cost = (t.cost || 0) + ev.cost_usd;
@@ -268,11 +258,7 @@ function agentFold(events, sent) {
     } else if (ev.type === "skills") {
       m.skills = ev.skills || [];
     } else if (ev.type === "tasks") {
-      const tasks = ev.tasks || [];
-      // A call that moves to the background hands the turn back to the agent here. `agentBeats`
-      // skips the `tool.end` that follows when the agent already went on to a later step.
-      if (t && t.items.some(i => i.t === "tool" && i.status === "running" && !agentInBackground(i, m) && agentInBackground(i, { tasks }))) t.beat = ev.at;
-      m.tasks = tasks;
+      m.tasks = ev.tasks || [];
     } else if (ev.type === "queued") {
       m.queued = ev.messages || [];
     } else if (ev.type === "notice") {
@@ -280,7 +266,7 @@ function agentFold(events, sent) {
       // One logged while the process is down or starting comes from starting it again, so `held`
       // keeps it for the turn that start serves.
       const note = { t: "note", id: `note:${ev.seq}`, at: ev.at, level: ev.level, text: ev.text };
-      if (t && t.status === "running" && AGENT_RETRY.test(ev.text)) { drop(t); t.retry ??= ev.at; }
+      if (t && AGENT_RETRY.test(ev.text)) t.retry ??= ev.at;
       (!t ? m.notes : m.state === "exited" || m.state === "starting" ? m.held : t.items).push(note);
     }
   }
@@ -296,13 +282,10 @@ function agentFold(events, sent) {
   return m;
 }
 
-/* Whether `ev` is the agent itself getting on with its turn. A subagent's steps, the answer to its
-   request, a message sent to the agent and a notice are not. Nor is a call's output, which a command
-   in the background prints too, or the end of a background task the agent moved on from or of a
-   `detached` subagent, which work beside the agent. `t` is the turn of `ev`. */
-const agentBeats = (ev, t, m) => ev.parent == null && (ev.type === "tool.start" || ev.type === "message.delta"
-  || (ev.type === "tool.end" && !ev.detached && !agentLeftBehind({ id: ev.item }, t, m))
-  || ev.type === "retry.over" || (ev.type === "approval.resolved" && (m.reqs[ev.request] || {}).parent == null) || (ev.type === "message" && ev.role !== "user") || (ev.type === "usage" && !!ev.last));
+/* Whether `ev` is the agent itself getting on with its turn. A subagent's steps, a message sent to
+   the agent, a notice and a call's output, which a command in the background prints too, are not. */
+const agentBeats = ev => ev.parent == null && (["tool.start", "tool.end", "message.delta", "approval.resolved", "retry.over"].includes(ev.type)
+  || (ev.type === "message" && ev.role !== "user") || (ev.type === "usage" && !!ev.last));
 
 /* What a user message says and, when the reader did not send it, who did: another session by
    its name, or Pullman. Claude wraps another session's message in a tag and follows it with a
@@ -399,15 +382,6 @@ const agentToolWaiting = (tl, m) => !!tl.asked && !!m.reqs[tl.asked] && m.reqs[t
 const agentToolRunning = (tl, m) => tl.status === "running" && !agentToolWaiting(tl, m);
 /* Whether a tool call started a task that still runs in the background. */
 const agentInBackground = (tl, m) => m.tasks.some(task => task.item === tl.id);
-/* Whether the agent moved on from call `tl` of turn `t`, which runs in the background. Codex also
-   lists the commands it still waits on. Only a call or reply of a later step, a retried request or
-   the end of the turn shows that it does not wait. Calls started together are one step. */
-function agentLeftBehind(tl, t, m) {
-  if (!agentInBackground(tl, m)) return false;
-  const at = t.items.findIndex(i => i.id === tl.id), { next = Infinity } = t.items[at] || {};
-  return t.status !== "running" || t.items.some((i, n) => (i.t === "note" ? n > at && AGENT_RETRY.test(i.text)
-    : n >= next && (i.t === "tool" || i.t === "msg")));
-}
 
 /* The tool call `item` of the conversation itself, not of a subagent, or null. */
 function agentCall(m, item) {
@@ -431,13 +405,17 @@ function agentTaskWords(tasks) {
 
 /* What turn `t` is on: a word, since when, and the newest call it runs, if any. */
 function agentStep(t, m) {
-  const items = t ? t.items : [];
-  if (t && t.retry != null) return { word: "trying again", at: t.retry };
-  if (t && t.writing) return { word: "writing", at: t.writing.at };
-  // Codex logs no end for a command it moved to the background, or for a `detached` subagent, until
-  // that is over. The agent works on beside a subagent, and beside a command once it moved on.
-  const running = items.filter(i => i.t === "tool" && agentToolRunning(i, m) && !agentLeftBehind(i, t, m) && !i.detached);
-  if (!running.length) return { word: "thinking", at: t ? t.beat : null };
+  if (!t || t.status !== "running") return { word: "thinking", at: null };
+  if (t.retry != null) return { word: "trying again", at: t.retry };
+  // The agent's own entries and the reader's words. A reply cut off mid-stream stays live, so only the newest counts.
+  const own = t.items.filter(i => i.t === "tool" || i.t === "msg" || (i.t === "user" && !i.task));
+  const last = own.at(-1);
+  if (last && last.t === "msg" && last.live) return { word: "writing", at: last.at };
+  // Codex lists a command as in the background while it still waits on it. Only a later step or
+  // reply shows that it went on. It works on beside a `detached` subagent from the start.
+  const wentOn = tl => agentInBackground(tl, m) && own.slice(own.indexOf(tl) + 1).some(i => i.t !== "user");
+  const running = own.filter(i => i.t === "tool" && agentToolRunning(i, m) && !i.detached && !wentOn(i));
+  if (!running.length) return { word: "thinking", at: t.beat };
   // A call that needed approval runs from the answer on.
   const since = running.map(tl => (tl.asked && m.reqs[tl.asked].settled) || tl.at);
   return { word: "running", at: Math.min(...since), tool: running.at(-1) };
@@ -809,14 +787,15 @@ function agentAnswerRow(it, spec, full, meta = "", below = "") {
     + (more || meta ? `<div class="agmeta">${more}${meta}</div>` : "") + below);
 }
 
-/* The row that ends the running turn `t`: what the agent is on and for how long. The agents log
-   nothing while they think or write a command, so without it the rail reads as finished. */
-function agentNowRow(t, m) {
+/* The row that ends the history while a turn runs: what the agent is on and for how long. The agents
+   log nothing while they think or write a command, so without it the history reads as finished. */
+function agentNowRow(m) {
+  const t = agentCurrent(m);
   // A message just sent stands in for its turn before the agent reports that it works.
-  const sent = m.state === "idle" && !!t.prompt && t.prompt.id === "sent";
-  if (t !== agentCurrent(m) || t.status !== "running" || (m.state !== "working" && !sent) || agentPending(m).length) return "";
+  const sent = m.state === "idle" && !!t && !!t.prompt && t.prompt.id === "sent";
+  if (!t || t.status !== "running" || (m.state !== "working" && !sent) || agentPending(m).length) return "";
   const { word, at } = agentStep(t, m);
-  return agentRow("sub now", "", null, `<div class="agnow">${checkGlyph("running")}<span>${agentCap(word)}</span>${at != null ? ageSpan(at, "", true) : ""}</div>`);
+  return agentRow("sub now", "", null, `<div class="agnow">${checkGlyph("running")}<span>${agentCap(word)}</span>${ageSpan(at, "", true)}</div>`);
 }
 
 /* A silence between two entries, written out. Before a turn's first words the session
@@ -873,22 +852,12 @@ function agentTurnBody(t, m, spec, prev) {
     else if (it.t === "note") chunks.push([agentAside("", agentNotice(it)), it.at, it.at]);
   });
   let end = null;
-  const body = chunks.map(c => {
+  return chunks.map(c => {
     const [html, from, to] = c.parts ? [agentWorkHTML(c.parts, t, m, c === tail), ...agentSpan(c.parts)] : c;
     const gap = end != null && from != null ? agentPause(from - end, null) : "";
     if (to != null) end = to;
     return gap + html;
   }).join("");
-  // Without a body the turn's line stands alone and says it. Under the cards of the turn's workflows
-  // the row follows them instead.
-  return body && body + (flowsUnder(t, m).length ? "" : agentNowRow(t, m));
-}
-
-/* The card of turn `t` with what its workflows leave under it. The row that ends a running turn comes
-   after those. Without any, `agentTurnHTML` draws it, inside an open card or under a folded one. */
-function agentTurnFlows(t, v) {
-  const flows = flowsAfter(t, v);
-  return agentTurnHTML(t, v.m, v.spec, t === agentCurrent(v.m)) + (flows && flows + agentNowRow(t, v.m));
 }
 
 /* What a turn cost, or how much of the plan's shortest limit it used, for the turn's line. */
@@ -999,18 +968,16 @@ function agentTurnAsk(t, spec, open) {
    An open turn's line is no `<button>`, since its prompt holds links and text to select. A turn
    with nothing more to show than its line has no fold. A turn nobody sent folds to
    `agentLineHTML` instead, and starts folded unless it is active. A folded turn's errors show
-   under its line, and so does the row that ends a running turn. `under` draws the card open under
-   the reader's own messages, which `agentExchangeHTML` drew, so the line leaves out a prompt of
-   theirs. */
+   under its line. `under` draws the card open under the reader's own messages, which
+   `agentExchangeHTML` drew, so the line leaves out a prompt of theirs. */
 function agentTurnHTML(t, m, spec, current, under) {
   const auto = agentAuto(t, spec);
   const bare = !under && !auto && !agentTurnItems(t, m).length && !t.notes.length && !(t.prompt && agentLong(t.prompt.text));
   const at = m.turns.indexOf(t);
   const dflt = agentActive(t, m) || (!auto && at >= m.turns.length - 2);
   const open = under || bare || agentOpen(t.id, dflt, t.items);
-  // With workflow cards under the turn, `agentTurnFlows` adds the row after them.
-  const after = open ? "" : agentErrors([t]).join("") + (flowsUnder(t, m).length ? "" : agentNowRow(t, m));
-  if (auto && !open) return agentLineHTML(t, m) + after;
+  const errors = open ? "" : agentErrors([t]).join("");
+  if (auto && !open) return agentLineHTML(t, m) + errors;
   const tag = open ? "div" : "button";
   const fold = bare ? "" : `${open ? ` role="button" tabindex="0"` : ""} data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"`;
   const files = agentFiles(t);
@@ -1027,7 +994,7 @@ function agentTurnHTML(t, m, spec, current, under) {
     + `<span class="what">${ask}${got ? `<span class="got">${got}</span>` : ""}`
     + `${upnextFrom(t) ? `<span class="got upfrom">Sent from Up next</span>` : ""}</span>`
     + `<span class="facts">${esc(facts)}${files.length ? `<span class="files" title="${esc(files.join(", "))}">${esc(files.join(", "))}</span>` : ""}</span></${tag}>`
-    + `${body ? `<div class="tbody">${body}</div>` : ""}</div>${after}`;
+    + `${body ? `<div class="tbody">${body}</div>` : ""}</div>${errors}`;
 }
 
 /* A folded turn nobody sent, as one line: when, what started it, the first line of what the
@@ -1103,7 +1070,8 @@ function agentNews(t, m) {
 function agentFoldHTML(turns, key, v) {
   if (!turns.length) return "";
   const { m, spec } = v;
-  const one = t => agentTurnFlows(t, v);
+  const cur = agentCurrent(m);
+  const one = t => agentTurnHTML(t, m, spec, t === cur) + flowsAfter(t, v);
   const kept = turns.filter(t => agentInSight(t, m));
   const list = html => (html ? `<div class="aglines">${html}</div>` : "");
   if (kept.length === turns.length) return agentAside("", list(turns.map(one).join("")));
@@ -1209,8 +1177,7 @@ function agentOutcomeHTML(t, said, v, full) {
     : meta || card ? agentAside("", (meta ? `<div class="agmeta">${meta}</div>` : "") + card) : "";
   const errors = open ? [] : agentErrors([t]);
   const flows = flowsAfter(t, v);
-  // An open card ends with the row itself, unless a workflow's card follows it.
-  return html + errors.map(note => agentAside("", note)).join("") + (flows ? agentAside("", flows) : "") + (open && !flows ? "" : agentNowRow(t, m));
+  return html + errors.map(note => agentAside("", note)).join("") + (flows ? agentAside("", flows) : "");
 }
 
 /* A turn the reader wrote in: each of their messages on the rail, then the answer to it, the last
@@ -1988,6 +1955,7 @@ function agentDraw(v) {
   const pinned = flowPinHTML(v);
   el("agv-flow").hidden = !pinned;
   patchHTML(el("agv-flow"), pinned);
+  const cur = agentCurrent(m);
   const yours = m.turns.filter(t => agentMine(t).length);
   const stretches = agentStretches(m, spec);
   // A history without a message of the reader's or a run has no rail to hang its cards beside.
@@ -2002,12 +1970,12 @@ function agentDraw(v) {
       from = chunks.length;
       chunks.push(agentExchangeHTML(t, v, yours.indexOf(t) >= yours.length - 2));
     } else if (agentApart(t, spec)) chunks.push(agentRunHTML(s, v, !yours.length || yours.at(-1).n < t.n));
-    else chunks.push(beside(agentTurnFlows(t, v)));
+    else chunks.push(beside(agentTurnHTML(t, m, spec, t === cur) + flowsAfter(t, v)));
   }
   if (!yours.length) from = Math.max(0, chunks.length - 1);
   // The notes from before the first turn come first.
   patchHTML(el("agv-pastcol"), m.notes.map(agentNotice).join("") + chunks.slice(0, from).join(""));
-  patchHTML(el("agv-col"), chunks.slice(from).join("") + m.held.map(agentNotice).join(""));
+  patchHTML(el("agv-col"), chunks.slice(from).join("") + m.held.map(agentNotice).join("") + agentNowRow(m));
   const mine = yours.flatMap(agentMine);
   el("agv-jump").hidden = mine.length < 2;
   patchHTML(el("agv-jump"), mine.length < 2 ? "" : agentJumpHTML(mine, v));
@@ -2130,7 +2098,7 @@ function agentJump(id, by) {
   row.classList.add("landed");
 }
 
-/* Hides the status line's chip and words while the row or chip `agentFollowStatus` watches is in view. */
+/* Hides the status line's chip and words while the row that ends the history, which says the same, is in view. */
 function agentWatchStatus(v) {
   if (!window.IntersectionObserver) return;
   const note = el("agv-note");
@@ -2140,16 +2108,10 @@ function agentWatchStatus(v) {
   }, { root: el("agv-tx"), threshold: .5 });
 }
 
-/* Watches the row that ends the running turn, or the chip on the turn's line without one, as drawn
-   now. Without either, or unless the status line `repeats` it, the status line shows. The row does not
-   name a running command, so the status line also shows whenever neither the turn's line nor an open
-   stretch of work does. */
+/* Watches the row that ends the history as drawn now. Without one, or unless the status line
+   `repeats` it, the status line shows. */
 function agentFollowStatus(v, repeats) {
-  const col = el("agv-col");
-  const row = col.querySelector(".agrow.now"), line = col.querySelector(".agturn.cur > .trow .got > .chip");
-  const { tool } = agentStep(agentCurrent(v.m), v.m);
-  const shut = tool && col.querySelector(".agrow.work.live:not(.open)");
-  const chip = !repeats || (tool && !line) ? null : shut ? line : row || line;
+  const chip = repeats ? el("agv-col").querySelector(".agrow.now") : null;
   if (!v.statusWatch || chip === v.statusChip) return;
   v.statusWatch.disconnect();
   v.statusChip = chip;

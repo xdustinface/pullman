@@ -2290,32 +2290,27 @@ if busy() or queued() != [["first"], [], ["recalled"], []]:
     raise SystemExit("still held a place after " + repr(queued()))
 print("ok")'
 
-probe "Claude and Codex say once that a retry got through, and a retry that ended with its turn is not carried on" '
+probe "Claude and Codex say once that a retry got through" '
 from pullman.claude_driver import ClaudeSession
-def told(session):
-    texts = ("Claude is retrying", "Reconnecting", "Falling back")
-    return [e.get("turn", "retry") for e in session.log.read()
-            if e["type"] == "retry.over" or (e["type"] == "notice" and e["text"].startswith(texts))]
+told = lambda session: [e["type"] for e in session.log.read()
+                        if e["type"] == "retry.over" or e.get("text", "").startswith(("Claude is retrying", "Reconnecting"))]
 claude = ClaudeSession("rocket-cl-retry", **fake("turn"))
 begin = {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg_1"}}}
 retry = {"type": "system", "subtype": "api_retry", "error": "overloaded"}
-init = lambda turn: {"type": "system", "subtype": "init", "uuid": turn}
-for message in (init("t1"), begin, retry, retry, {**begin, "parent_tool_use_id": "toolu_1"}, begin, begin,
-                retry, {"type": "result", "subtype": "success"}, init("t2"), begin):
+for message in ({"type": "system", "subtype": "init", "uuid": "t1"}, begin, retry, retry, {**begin, "parent_tool_use_id": "toolu_1"}, begin, begin):
     claude._on_message(message)
-if told(claude) != ["retry", "retry", "t1", "retry"]:
+if told(claude) != ["notice", "notice", "retry.over"]:
     raise SystemExit("Claude told " + repr(told(claude)))
 codex = CodexDriver("rocket-codex-retry", **argvs("turn"))
 codex.thread, codex._children = TH, {"child": ("call", "t1")}
-def hear(method, turn="t1", thread=TH, **params):
-    codex._on_notification(method, {"threadId": thread, "turnId": turn, "turn": {"id": turn, "status": "completed"}, **params})
-begun = lambda *where: hear("item/started", *where, item={"type": "reasoning", "id": "r"})
-retries = lambda: hear("error", willRetry=True, error={"message": "Reconnecting... 1/5"})
-agent_over = lambda: hear("item/started", item={"type": "subAgentActivity", "id": "subagent-completed-1", "kind": "completed", "agentThreadId": "child"})
-hear("turn/started"), begun(), retries(), agent_over(), retries(), begun("t1", "child"), begun(), begun()
-retries(), hear("turn/completed"), hear("turn/started", "t2"), begun("t2")
-hear("warning", "t2", message="Falling back from WebSockets to HTTPS transport"), begun("t2"), begun("t2")
-if told(codex) != ["retry", "retry", "t1", "retry", "retry", "t2"]:
+def hear(method, thread=TH, **params):
+    codex._on_notification(method, {"threadId": thread, "turnId": "t1", "turn": {"id": "t1"}, **params})
+begun = lambda thread=TH: hear("item/started", thread, item={"type": "reasoning", "id": "r"})
+hear("turn/started"), begun(), hear("error", willRetry=True, error={"message": "Reconnecting... 1/5"}), begun("child")
+if told(codex) != ["notice"]:
+    raise SystemExit("a subagent ended the retry: " + repr(told(codex)))
+begun(), begun()
+if told(codex) != ["notice", "retry.over"]:
     raise SystemExit("Codex told " + repr(told(codex)))
 print("ok")'
 
@@ -3079,7 +3074,7 @@ inside = [(e["type"], e["title"], e["turn"], e.get("output")) for e in starts + 
 if inside != [("tool.start", "/bin/zsh -lc '"'"'echo hi'"'"'", end["turn"], None), ("tool.end", "/bin/zsh -lc '"'"'echo hi'"'"'", end["turn"], "hi\n")]:
     raise SystemExit("inside the agent call " + repr(inside))
 done = next(e for e in ends if e["item"] == CALL)
-if (done["status"], done["output"], done.get("detached")) != ("completed", "finished", True) or done["seq"] < max(e["seq"] for e in ends if e.get("parent") == CALL):
+if (done["status"], done["output"]) != ("completed", "finished") or done["seq"] < max(e["seq"] for e in ends if e.get("parent") == CALL):
     raise SystemExit("the agent call ended as " + repr(done))
 # The subagent'"'"'s own messages, turn and states stay out of the conversation.
 said = [e["text"] for e in of(driver, "message")]
@@ -3215,9 +3210,6 @@ if calls != want:
     raise SystemExit("logged " + repr(calls))
 if "finished" in [e.get("text") for e in fresh if e["type"] == "message"]:
     raise SystemExit("the subagent said its answer into the conversation")
-# The calls that stand for a subagent, read from the history or live, are the detached ones.
-if {e["item"] for e in fresh if e.get("detached")} != {"call_rocketsub0009", "call_rocketsub0001"}:
-    raise SystemExit("detached " + repr([e for e in fresh if e.get("detached")]))
 # Only the spawn ended while its subagent worked on.
 if [e["item"] for e in fresh if e.get("background")] != ["call_rocketsub0030"]:
     raise SystemExit("marked as in the background " + repr([e for e in fresh if e.get("background")]))

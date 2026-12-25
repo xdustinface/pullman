@@ -231,22 +231,6 @@ const many = Array.from({ length: 8 }, (_, i) => `P${i}`);
 v = mount([...turn("a", "Sweep it"), other(many.map(p => step(1, p, "done")), many, ended)]);
 fold("wf_1:steps");
 check("many phases fold into rows", !open().includes("flowstrip") && card(open()).includes("8 phases 8 agents") && card(open()).includes("P7 1 agent"), card(open()));
-// A turn of the reader's, one Claude started itself and a Codex turn without a prompt are each drawn their own way.
-for (const [whose, agent, prompt] of [["your turn", "claude", "Sweep it"], ["a turn nobody sent", "claude"], ["a turn without a prompt", "codex"]]) {
-  for (const [how, more] of [["with a running workflow", {}], ["with an ended workflow", ended], ["without a workflow", null]]) {
-    const call = { turn: "a", item: "w1", kind: "tool", title: more ? "Workflow bug-sweep" : "Look around" };
-    const events = [E("state", { state: "working" }), E("turn.start", { turn: "a" }),
-      ...(prompt ? [E("message", { turn: "a", item: "au", role: "user", text: prompt })] : []), E("tool.start", call), E("tool.end", { ...call, status: "completed" }),
-      ...(more ? [other([step(1, "Look", more.status ? "done" : "running")], ["Look"], more)] : [])];
-    mountAgentView(el("pv-term"), { session: "s", agent, events, models: [["m1", "One"]] });
-    const isOpen = () => /class="agturn[^"]* open/.test(open());
-    const rowLast = () => open().split('class="agrow sub now"').length === 2 && open().includes('class="flowcard') === !!more
-      && open().lastIndexOf('class="flowcard') < open().indexOf('class="agrow sub now"') && /Thinking \S+$/.test(text(open()));
-    check(`${whose} going on ${how} ends with one row`, isOpen() && rowLast(), text(open()));
-    agentAct("fold", { key: "a", open: "1" });
-    check(`and so does ${whose} folded ${how}`, !isOpen() && rowLast(), text(open()));
-  }
-}
 
 // --- the sample data -----------------------------------------------------------------
 check("the sample data draws no run unasked", !makeAgentFixture("claude").events.some(e => e.type === "workflow"));

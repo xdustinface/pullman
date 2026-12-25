@@ -991,7 +991,6 @@ class ClaudeSession(Emitter):
         if self.turn is None:
             self.turn = turn or str(uuid.uuid4())
             self._interrupted = False
-            self._retrying = False
             self._begun = False
             self._pick_runs = self._picked
             self._effort_runs = self._effort_picked
