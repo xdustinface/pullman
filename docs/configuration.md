@@ -370,6 +370,8 @@ A repo with an app for two platforms could keep this in `.pullman/rules/check.md
 
 The rules add to the built-in text or change it. They are told never to loosen the safety rules, such as never merging around a failed check, or never merging an outside contribution without the owner's approval for that pull request at its current head. That is an instruction and not a lock, so keep branch protection on. The repo's rules are those of whatever the main checkout has checked out. A copy in another worktree has no effect, but a pull request checked out in the main checkout supplies the rules for its own review. So review an outside pull request in its own worktree.
 
+A session gets the rules for its brief when it starts, and a Claude session again when it resumes. A resumed Codex or Antigravity conversation keeps the brief it started with, so a rule added or changed later reaches only new ones.
+
 `pullman context --rules check` prints what a skill gets, and `pullman doctor` lists the files in use. A rule that every session needs belongs in `CLAUDE.md` or `AGENTS.md` instead. To replace a whole brief, use `brief_dir` in [`[claude]`](#claude).
 
 ## `[codex]`
