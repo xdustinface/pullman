@@ -31,8 +31,8 @@ INTRO = (
 def folders(root: Path, board: str) -> tuple[Path, ...]:
     """Returns the folders that can hold rules, the one that wins last.
 
-    The repo's are read from the main checkout of `root`, so a pull request cannot change the
-    rules it is reviewed by.
+    The repo's are read from the main checkout of `root`, whatever it has checked out. A pull
+    request checked out there supplies its own rules. One in another worktree does not.
     """
     user = config.user_dir() / "rules"
     return user, todos.main_checkout(root) / REPO_DIR, user / board
