@@ -669,11 +669,33 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
     mountAgentSession("rocket-pr-8");
     const placed = document.activeElement === box;
     move();
+    box.value = "also check the";
+    posts.length = 0;
     deliver(streams[streams.length - 1], E("state", { state: "working" }),
       E("approval.request", { request: "r10", kind: "command", turn: "t10", item: "c10", title: "rm -rf build", choices: ["accept", "decline"] }));
     await later(5);
-    check(`a reader who ${how} the composer keeps the caret there when a request arrives`,
-      placed && document.activeElement === box, [placed, document.activeElement === box]);
+    check(`a request hides the composer of a reader who ${how} it and keeps their words`,
+      placed && document.activeElement !== box && el("agv-cp").hidden && box.value === "also check the",
+      [placed, document.activeElement === box, el("agv-cp").hidden, box.value]);
+    const clock = Date.now, at = clock();
+    // As in a browser, a key dropped on its way down never reaches the view's own keys.
+    const press = (key, ms, target = document.body) => {
+      let on = true;
+      Date.now = () => at + ms;
+      const ev = { key, target, preventDefault() {}, stopPropagation() { on = false; } };
+      agentHoldKey(ev);
+      if (on) agentKey(ev);
+      return on;
+    };
+    check(`the next keys of a reader who ${how} it answer nothing`,
+      !press("y", 0) && !press("y", 900) && !press("y", 1800) && !posts.length, posts);
+    check("Escape and an answer's own field still take them", press("Escape", 1900) && press("y", 1900, { tagName: "TEXTAREA" }) && !posts.length, posts);
+    check("and a key after a pause answers the request", press("y", 3000) && posts.length === 1 && posts[0][1].request === "r10", posts);
+    Date.now = clock;
+    deliver(streams[streams.length - 1], E("approval.resolved", { request: "r10", decision: "accept" }));
+    await later(5);
+    check("the composer comes back with the words left in it", !el("agv-cp").hidden && box.value === "also check the", box.value);
+    box.value = "";
     closeTerminal();
     document.activeElement = null;
   }

@@ -301,6 +301,8 @@ function agentSent(text) {
 const agentSentBy = ev => (ev.origin === "task" ? { text: String(ev.text || ""), from: "Background task", task: true } : agentSent(ev.text));
 
 const agentPending = m => m.order.map(id => m.reqs[id]).filter(r => r.decision === undefined);
+/* Whether the agent is stopped until a request is answered. The composer is hidden meanwhile. */
+const agentAsking = m => AGENT_BUSY.has(m.state) && agentPending(m).length > 0;
 const agentCurrent = m => m.turns[m.turns.length - 1] || null;
 
 // ---------------------------------------------------------------------------
@@ -1626,7 +1628,7 @@ function mountAgentView(host, opts) {
     pr: PRVIEW, session: opts.session, agent: opts.agent, spec, host,
     model: opts.model, effort: opts.effort || "", mode: spec.modeValue(opts.mode), models: opts.models || [],
     events: [], m: agentFold([]), open: new Set(), batch: [], tab: null, queued: [], sent: null, asks: {}, answered: {}, skill: 0,
-    recall: null, caretAuto: false, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
+    recall: null, caretAuto: false, keysHeld: 0, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
     // Cut outputs drawn, by `seq`: "wanted", "loading", or `{error}` once the fetch failed.
     outputs: new Map(),
     statusWatch: null, statusChip: null, here: null, over: null, barTimer: null,
@@ -1841,9 +1843,10 @@ function agentEvents(list, held) {
   // `after` was counted while the view held no turns yet.
   if (held && v.sent) v.sent.after = agentFold(v.events).turns.filter(t => t.at < v.sent.at).length;
   v.m = agentFold(v.events, v.sent);
-  // A caret the view put in the composer, with nothing typed since, gives way to a request,
-  // so the request bar's single keys answer it.
-  if (v.caretAuto && agentPending(v.m).length && document.activeElement === el("agv-in")) {
+  // The composer hides while the agent asks, so its caret goes too and single keys answer the
+  // request. A reader who may be typing there has their next keys held first.
+  if (agentAsking(v.m) && document.activeElement === el("agv-in")) {
+    if (!v.caretAuto) v.keysHeld = Date.now() + AGENT_KEYS_HELD_MS;
     v.caretAuto = false;
     el("agv-in").blur();
   }
@@ -1943,8 +1946,7 @@ function agentDraw(v) {
   patchHTML(el("agv-jump"), mine.length < 2 ? "" : agentJumpHTML(mine, v));
   const busy = AGENT_BUSY.has(m.state);
   // While the agent asks, the composer gives way, so the answers are the only way on.
-  // It stays while the reader types in it, so their next keys never pick an answer.
-  const asking = busy && reqs.length > 0 && document.activeElement !== el("agv-in");
+  const asking = agentAsking(m);
   const cp = el("agv-cp");
   const shown = cp.hidden && !asking;
   // The status line sits in the composer, so it steps out while the composer is hidden.
@@ -2820,6 +2822,20 @@ function agentLeaveField(target) {
   return true;
 }
 
+// How long the reader must pause before a key answers a request that took the composer from them.
+const AGENT_KEYS_HELD_MS = 1000;
+
+/* Drops the keys of a reader still typing as a request hides the composer, so none of them
+   answers it. Each one starts the pause again. Escape still stops the turn. */
+function agentHoldKey(ev) {
+  const v = AGENT_VIEW;
+  if (!agentViewLive() || Date.now() >= v.keysHeld || !agentAsking(v.m)) return;
+  if (ev.key === "Escape" || ev.metaKey || ev.ctrlKey || ev.altKey || isTyping(ev.target)) return;
+  v.keysHeld = Date.now() + AGENT_KEYS_HELD_MS;
+  ev.preventDefault();
+  ev.stopPropagation();
+}
+
 /* The view's single keys, outside any text field. Answers go to the request whose tab
    is open when they fit it, else to the first request they fit. Ctrl+B is taken anywhere in the
    view, as Claude's terminal takes it, but only while something can go to the background.
@@ -2891,6 +2907,7 @@ function agentAskKey(ev, r) {
   return false;
 }
 
+document.addEventListener("keydown", agentHoldKey, true);
 document.addEventListener("keydown", agentKey);
 
 /* Opens the fixture's session of `agent` in the PR view, for screenshots. */
