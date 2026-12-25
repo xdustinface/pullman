@@ -7,6 +7,8 @@ const qs = k => new URLSearchParams(location.search).get(k);
 const el = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Joins words as a sentence lists them: "a, b and c".
+const andList = words => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words.join(""));
 // Turns `esc`-ed text back into what was written.
 const unesc = s => s.replace(/&(amp|lt|gt|quot|#39);/g, (e, name) =>
   ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" }[name]));

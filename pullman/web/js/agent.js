@@ -390,9 +390,8 @@ const agentTurnTasks = (t, m) => m.tasks.filter(task => t.items.some(i => i.t ==
 /* Background tasks counted by kind: "2 agents and 1 command". */
 function agentTaskWords(tasks) {
   const kind = task => (task.kind === "agent" || task.kind === "command" ? task.kind : "task");
-  const words = ["agent", "command", "task"].map(k => [tasks.filter(task => kind(task) === k).length, k])
-    .filter(([n]) => n).map(([n, k]) => agentCount(n, `1 ${k}`, `# ${k}s`));
-  return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words.join("");
+  return andList(["agent", "command", "task"].map(k => [tasks.filter(task => kind(task) === k).length, k])
+    .filter(([n]) => n).map(([n, k]) => agentCount(n, `1 ${k}`, `# ${k}s`)));
 }
 
 /* What the agent is doing right now, in a few words. */
