@@ -188,7 +188,7 @@ function convergeState(pr) {
   // Without a worktree of the branch it cannot run here.
   if (!canAct(pr) || !feature("converge") || !(pr.worktree || wf.converge || live)) return null;
   const says = (tone, word, why = "", at = null, rest = {}) => ({ tone, word, why, at, ...rest });
-  const need = prNeed(pr), shown = wfDisplay(pr.number), failed = convergeFailure(cv), err = wf.api_error;
+  const need = prNeed(pr), shown = wfDisplay(pr.number), failed = convergeFailure(pr.number), err = wf.api_error;
   if (need && need.session === "converge") {
     return says(NEED_GROUPS[NEED_KINDS[need.kind].group][2], CONVERGE_WAITS[need.kind] || "Converge asks you", needDetail(need), need.since);
   }
@@ -209,17 +209,17 @@ function convergeState(pr) {
     return says("run", "Converge is working", esc(capitalised(doing)), null, { note: cycle });
   }
   if (cv.stop === "base-broken") return says("idle", "Converge waits", shown ? esc(capitalised(shown.label)) : "", cv.at);
-  if (cv.dead && cv.stage === "converge") return says("bad", "Converge died mid-run", "Look at the worktree before you run it again.", cv.at);
+  const died = cv.dead && cv.stage === "converge";
+  if (died && !cv.moved) return says("bad", "Converge died mid-run", "Look at the worktree before you run it again.", cv.at);
   // A `/pr` run records its stop here too, without a cycle or a verdict.
-  if (cv.stop && (cv.cycle != null || cv.verdict)) {
+  if (died || (cv.stop && (cv.cycle != null || cv.verdict))) {
     if (cv.stale) {
       return says("idle", cv.moved ? "Changed since Converge" : "Converge may be out of date",
         cv.moved || !cv.stale_reason ? RUN_AGAIN : esc(capitalised(cv.stale_reason)), cv.at, { due: true });
     }
     if (cv.verdict && String(cv.verdict).toUpperCase() !== "READY")
       return says("warn", "Converge left findings", "Address them, or run it again.", cv.at);
-    return cv.stop === "ready" ? says("ok", "Converge finished", "It reviewed the branch and has nothing left to fix.", cv.at)
-      : says("warn", "Converge stopped", `It ended with ${esc(cv.stop)}. Its session says why.`, cv.at);
+    return says("ok", "Converge finished", "It reviewed the branch and has nothing left to fix.", cv.at);
   }
   return says("idle", "Not converged yet", "It reviews the branch and fixes what it finds, until it is ready.", null, { due: true });
 }

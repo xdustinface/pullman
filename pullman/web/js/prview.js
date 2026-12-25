@@ -368,10 +368,33 @@ const CONVERGE_FAILED_CI = {
   "gate-failed": "converge stopped: CI agent died, check the worktree",
 };
 
-/* Why the run a record describes stopped, when only a person can clear it, or "". A dead agent
-   leaves a dirty tree, which reads as stale, so only a commit past the run clears it. */
-function convergeFailure(cv) {
-  return cv && !cv.moved && ((cv.gate_kind === "ci" && CONVERGE_FAILED_CI[cv.stop]) || CONVERGE_FAILED[cv.stop]) || "";
+// The stops that end a run cleanly or ask the reader, each drawn in its own way.
+const CONVERGE_KNOWN = ["ready", "needs-input", "needs-approval", "not-converging", "base-broken"];
+// Stops short of ready, whatever the verdict says. Its gate or the review bot can still clear one.
+const CONVERGE_SHORT = {
+  "gate-blocked": "converge stopped: its gate could not run, check its session",
+  "bot-held": "converge stopped: the review bot has not approved, check its session",
+  "bot-silent": "converge stopped: no review from the bot, check its session",
+};
+
+/* Whether what a run stopped short of has come since. The coordinator reads a gate the same way. */
+function convergeCleared(wf, pr) {
+  if (wf.converge.stop !== "gate-blocked") return pr.review === "APPROVED";
+  return (["running", "passed"].includes(wf.gate) && !wf.gate_stale)
+    || (pr.verdict === "none" ? checksStep(pr).tone === "ok" : pr.bucket === "green");
+}
+
+/* Why the converge of a pull request stopped before it was ready, or "". A dead agent leaves a dirty
+   tree, which reads as stale, so only a commit past the run clears one of `CONVERGE_FAILED`. */
+function convergeFailure(number) {
+  const wf = WFLOW[String(number)] || {}, cv = wf.converge;
+  if (!cv || !cv.stop) return "";
+  const failed = (cv.gate_kind === "ci" && CONVERGE_FAILED_CI[cv.stop]) || CONVERGE_FAILED[cv.stop];
+  if (failed) return cv.moved ? "" : failed;
+  if (cv.stale) return "";
+  if (CONVERGE_SHORT[cv.stop]) return convergeCleared(wf, prByNumber(number) || {}) ? "" : CONVERGE_SHORT[cv.stop];
+  // Without a verdict, a stop the page does not know is no clean end. Only a converge counts cycles.
+  return cv.cycle == null || cv.verdict || CONVERGE_KNOWN.includes(cv.stop) ? "" : `converge stopped: it ended with ${cv.stop}, check its session`;
 }
 
 /* The phase a run record names. A gate on the pull request's CI reads as CI, since
@@ -455,8 +478,8 @@ function wfDisplay(number) {
     return { tone: "bad", label: `stopped on an API error: ${err.text}`, ticks, rank: 2 };
   if (err)
     return { tone: "warn", label: `stopped on an API error, ${apiRetryWhen(err)}`, ticks, rank: 2, word: "retrying" };
-  const failed = convergeFailure(cv);
-  if (failed) return { tone: "bad", label: failed, ticks, rank: 2 };
+  const failed = convergeFailure(number);
+  if (failed) return { tone: CONVERGE_FAILED[cv.stop] ? "bad" : "warn", label: failed, ticks, rank: 2 };
   // A settled artifact outranks a live session, which stays open and printing long
   // after the verdict. Liveness can contradict a run that claims it died
   // (`workAlive` below), never one that finished.
@@ -496,6 +519,9 @@ function wfDisplay(number) {
     return { tone: "warn", label: `converge at ${where} has stopped moving${wfStampAge(cv)}`, ticks, rank: 2,
       word: "stalled" };
   }
+  // A converge that died leaves a dirty tree, so only a commit past it clears the warning.
+  if (cv && cv.dead && cv.stage === "converge" && !cv.moved)
+    return { tone: "bad", label: "converge died mid-run: look at the worktree before you run it again", ticks, rank: 2 };
   if (cs === "idle")
     return { tone: "idle", label: "converge session open, not running", ticks, rank: 4 };
   // Named from the artifact's stage, since most task sessions never converge. Only

@@ -29,8 +29,7 @@ for (const [name, flow, tone, word, next] of [
   ["a push after the run asks for another", cv({ stop: "ready", verdict: "READY", stale: true, moved: true }), "idle", "Changed since Converge", "Converge"],
   ["a run that died says so", cv({ dead: true }), "bad", "Converge died mid-run", "nothing"],
   ["also with the dirty tree it left behind", cv({ dead: true, stale: true }), "bad", "Converge died mid-run", "nothing"],
-  ["a READY verdict whose gate could not run is no clean finish", cv({ stop: "gate-blocked", verdict: "READY" }), "warn", "Converge stopped", "nothing"],
-  ["nor is a review bot that holds its approval", cv({ stage: "publish", stop: "bot-held", cycle: 1 }), "warn", "Converge stopped", "nothing"],
+  ["a review bot that holds its approval is no clean finish", cv({ stage: "publish", stop: "bot-held", cycle: 1 }), "warn", "Converge stopped", "nothing"],
   ["a push after a stop without a verdict asks for another", cv({ stop: "bot-held", cycle: 1, stale: true, moved: true }), "idle", "Changed since Converge", "Converge"],
   ["a stop of the pr skill is none of converge", cv({ stage: "publish", stop: "ready-to-push", cycle: null }), "idle", "Not converged yet", "Converge"],
 ]) {
@@ -40,7 +39,7 @@ for (const [name, flow, tone, word, next] of [
 show(409, { ...cv({ running: true, cycle: 2, budget: 5, phase: "fix" }), converge_session: "running" }, plain);
 check("a run going on counts its cycles and has no Converge button", words(card()).includes("cycle 2 of 5") && !card().includes("pv-act-converge"), words(card()));
 show(409, cv({ stop: "<b>odd</b>", cycle: 1 }), plain);
-check("a stop the page does not know is named, escaped", card().includes("It ended with &lt;b&gt;odd&lt;/b&gt;."), card());
+check("a stop the page does not know is named, escaped", card().includes("It ended with &lt;b&gt;odd&lt;/b&gt;, check its session."), card());
 show(405);
 check("a question of converge stands in the card, escaped",
   words(card()).startsWith("Converge asks you") && words(card()).includes("Should the settings page keep the old URL as a redirect?"), words(card()));
@@ -48,11 +47,28 @@ show(401);
 check("a conflict fills Rebase alone, though converge stopped on it", filled() === "Rebase" && card().includes("pv-act-converge"), [filled(), words(card())]);
 show(412);
 check("a pull request that is ready fills Merge alone, though it was never converged", filled() === "Merge" && card().includes("Not converged yet"), filled());
-const reviewed = WFLOW["412"];
-show(412, { ...reviewed, ...cv({ stop: "decision-unapplied", verdict: "READY" }) });
-check("an answer that was not applied keeps an approved pull request from ready", words(card()).includes("An answer was not applied, check its session.")
-  && filled() === "nothing" && !words(head()).includes("Ready to merge"), [filled(), words(head()), words(card())]);
-show(412, reviewed);
+// The header, the card and the queue follow one rule on a converge that stopped short of ready.
+const reviewed = WFLOW["412"], ready412 = { ...pull(412) }, SHORT = "Converge stopped", DONE = "Converge finished";
+for (const [name, more, flow, fields, word, merges] of [
+  ["an answer that was not applied", { stop: "decision-unapplied" }, {}, {}, SHORT, false],
+  ["a gate that could not run", { stop: "gate-blocked" }, {}, { bucket: "active", verdict: "blocked" }, SHORT, false],
+  ["the same gate, passed since", { stop: "gate-blocked" }, { gate: "passed" }, {}, DONE, true],
+  ["CI that could not run", { stop: "gate-blocked", gate_kind: "ci" }, {}, { verdict: "none", check_list: [] }, SHORT, false],
+  ["the same CI, passed since", { stop: "gate-blocked", gate_kind: "ci" }, {}, { verdict: "none" }, DONE, true],
+  ["a review bot that has not approved", { stop: "bot-held" }, {}, { review: "REVIEW_REQUIRED" }, SHORT, false],
+  ["a review bot that stayed silent", { stop: "bot-silent" }, {}, { review: "REVIEW_REQUIRED" }, SHORT, false],
+  ["a review bot that approved since", { stop: "bot-held" }, {}, { review: "APPROVED" }, DONE, true],
+  ["a run that died in a dirty tree", { stop: null, dead: true, stale: true }, { converge_session: "idle" }, {}, "Converge died mid-run", false],
+]) {
+  STATE.features.gate_verdicts = !("verdict" in fields);
+  const pr = show(412, { ...reviewed, gate: null, ...cv({ verdict: "READY", cycle: 1, ...more }), ...flow }, { ...ready412, ...fields });
+  const got = [card().includes(word), filled() === (merges ? "Merge" : "nothing"), words(head()).includes("Ready to merge") === merges,
+    (reviewStep(pr).tone === "ok") === merges];
+  check(`${name} ${merges ? "leaves it ready" : "keeps it from ready"}, in the header, the card and the queue`, got.every(Boolean),
+    [got, filled(), words(head()), words(card()), prStanding(pr)]);
+}
+STATE.features.gate_verdicts = true;
+show(412, reviewed, { local_head: null, remote_head: null, ...ready412 });
 for (const [number, missing] of [[401, "rebase"], [412, "merge"]]) {
   STATE.features[missing] = false;
   show(number);
