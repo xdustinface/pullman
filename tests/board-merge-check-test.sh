@@ -169,10 +169,13 @@ for rollup, nodes, approved in [
 # Its own check proves no build, and neither does one the CI gate skips.
 followed = replace(followed, required_checks=(), review_bot=config.ReviewBotConfig("Reviewer", "build", ci_skip=("human",)))
 human = {"context": "human", "state": "SUCCESS"}
+skipped = dict(ok, name="lint", conclusion="SKIPPED")
 for rollup, required, passed in [
     ([ok], (), False), ([ok, human], (), False), ([ok, tests], (), True), ([tests], ("build", "tests"), True),
     ([ok, dict(tests, state="PENDING")], (), False), ([ok, dict(tests, state="FAILURE")], (), False),
     ([ok], ("build",), False), ([ok, human], ("tests",), False),
+    ([ok, skipped], (), True), ([ok, skipped], ("tests",), False), ([ok, skipped, dict(tests, state="FAILURE")], (), False),
+    ([ok, skipped, dict(ok, name="slow", status="IN_PROGRESS", conclusion=None)], (), False),
 ]:
     write(dict(pr, statusCheckRollup=rollup), [[]])
     card = github.to_pull_request(follower.view("42"), replace(followed, required_checks=required))
