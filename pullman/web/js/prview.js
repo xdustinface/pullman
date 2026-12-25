@@ -377,7 +377,7 @@ const CONVERGE_SHORT = {
   "bot-silent": "converge stopped: no review from the bot, check its session",
 };
 
-/* Whether what a run stopped short of has come since. The coordinator reads a gate the same way. */
+/* Whether what a run stopped short of has come since. */
 function convergeCleared(wf, pr) {
   if (wf.converge.stop !== "gate-blocked") return !!pr.bot_approved;
   return (["running", "passed"].includes(wf.gate) && !wf.gate_stale)
