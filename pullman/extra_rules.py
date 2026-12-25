@@ -46,7 +46,8 @@ def text(name: str, root: Path, board: str) -> str:
     sections = []
     for folder in folders(root, board):
         path = folder / f"{name}.md"
-        if path.is_file() and (rules := path.read_text("utf-8").strip()):
+        # A broken symlink is no file, but reading it raises the error the caller reports.
+        if (path.is_symlink() or path.is_file()) and (rules := path.read_text("utf-8").strip()):
             sections.append(f"## From {path}\n\n{rules}")
     return "\n\n".join([INTRO.format(name=name), *sections]) if sections else ""
 
