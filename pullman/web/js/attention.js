@@ -272,6 +272,8 @@ function prStanding(pr) {
   if (merge.tone !== "ok") return says(merge.tone, `Reviewed, ${merge.word}`, esc(merge.detail), cv.at);
   // A board without a Gate step has nothing else that waits for it.
   if (wf.gate === "running") return prWorking(pr);
+  if (BOT_STOPS.includes(cv.stop) && !gateProven(wf, pr))
+    return says("warn", "Reviewed, but no CI passed", "No check besides the review bot's passed on this commit. Run its CI, or the gate.", cv.at);
   return says("ok", "Ready to merge", `Reviewed${gate ? ", and the gate passed" : checks.tone === "ok" ? ", and the checks passed" : ""}`, cv.at);
 }
 

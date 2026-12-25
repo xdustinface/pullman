@@ -106,7 +106,7 @@ print("blocked", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, verdi
 print("blocked-ci", line(pr_run={"stop": "gate-blocked", "verdict": "READY", "gate_kind": "ci"}, verdict="unverified"))
 print("regated", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green"))
 for checks in ("none", "passed"):
-    print("no-verdict", checks, line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green", verdict="none", checks=checks))
+    print("no-verdict", checks, line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green", verdict="none", checks=checks, ci_passed=checks == "passed"))
 def stopped_short(stop, **kw):
     return line(pr_run={"stop": stop, "verdict": "READY"}, bucket="green", **kw)
 workflow.directory().mkdir(parents=True, exist_ok=True)
@@ -119,6 +119,10 @@ for stop in ("bot-held", "bot-silent"):
     print(stop, stopped_short(stop), "|", stopped_short(stop, bot_approved=True))
     approved = {"pr_run": {"stop": stop}, "bucket": "green", "bot_approved": True}
     print(stop, "alone", line(**approved), "|", line(**approved, verdict="none", head_sha="9" * 13))
+for verdict in ("none", "checks_passed"):
+    for stop in ("gate-blocked", "bot-held", "bot-silent"):
+        print("bot-only", verdict, stop, [stopped_short(stop, bot_approved=True, verdict=verdict, checks="passed", ci_passed=ci, head_sha="9" * 13)
+                                          for ci in (False, True)])
 print("unsettled", [stop for stop in coordinator.UNSETTLED_STOPS if stopped_short(stop, bot_approved=True).endswith(coordinator.MERGE_READY)],
       stopped_short("decision-unapplied"))
 print("ready", line(pr_run={"verdict": "READY"}, bucket="green"))
@@ -127,7 +131,7 @@ for code in ("1", ""):
     passed.write_text(code) if code else passed.unlink()
     workflow.record_gate("1", os.getpid(), "abcdef1234567", "log", str(passed))
     for verdict in ("checks_passed", "none"):
-        print("hand", code, verdict, line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green", verdict=verdict, checks="passed"))
+        print("hand", code, verdict, line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green", verdict=verdict, checks="passed", ci_passed=True))
     print("hand", code, "artifact", line(pr_run={"stop": "ready", "verdict": "READY"}, bucket="green", verdict="verified"))
 passed.write_text("1")
 hand_failed = line(pr_run={"verdict": "READY"}, bucket="green", verdict="checks_passed")
@@ -201,6 +205,12 @@ expect "bot-held #1 @abcdef123 converge stopped bot-held | #1 @abcdef123 merge-r
 expect "bot-silent #1 @abcdef123 converge stopped bot-silent | #1 @abcdef123 merge-ready" "and so does one that stayed silent"
 for stop in bot-held bot-silent; do
 	expect "$stop alone #1 @abcdef123 merge-ready | #1 @999999999 converge READY, gate none" "an approval after $stop stands in for the verdict, but not for a gate"
+done
+for verdict in none checks_passed; do
+	for stop in bot-held bot-silent; do
+		expect "bot-only $verdict $stop ['#1 @999999999 converge READY, gate none', '#1 @999999999 merge-ready']" "the review bot's own check proves no gate after $stop ($verdict)"
+	done
+	expect "bot-only $verdict gate-blocked ['#1 @999999999 converge READY but its gate is blocked ($verdict): re-gate it', '#1 @999999999 merge-ready']" "nor after a blocked gate ($verdict)"
 done
 expect "unsettled [] #1 @abcdef123 converge stopped decision-unapplied" "an older READY never clears a run that still waits on something"
 expect "held-line #1 @abcdef123 converge READY but held False False True" "a missing approval cannot trigger a merge heartbeat"

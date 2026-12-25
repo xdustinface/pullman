@@ -232,10 +232,13 @@ def _gated(pull: dict, stop: str | None, hand: str | None) -> bool:
     """Whether a green pull request passed a gate, also when its run stopped before that."""
     if hand in ("failed", "running"):
         return False
-    # Without a verdict source every open pull request is green, so green alone proves no gate.
-    if stop in ("gate-blocked", *BOT_STOPS) and pull.get("verdict") == "none":
-        return pull.get("checks") == "passed" or hand == "passed"
-    return True
+    verdict = str(pull.get("verdict") or "")
+    if stop not in ("gate-blocked", *BOT_STOPS) or hand == "passed":
+        return True
+    # Without a verdict source every open pull request is green, whatever its checks say.
+    if verdict == "none":
+        return bool(pull.get("ci_passed")) and pull.get("checks") == "passed"
+    return bool(pull.get("ci_passed")) or not verdict.startswith("checks_")
 
 
 def _kept_back(edited: bool, hand: str | None) -> str | None:
@@ -314,7 +317,9 @@ def classify(
     if ready:
         if not pushed:
             return f"{tag} converge READY but differs from GitHub: have its session push or pull"
-        return f"{tag} converge READY, gate {pull.get('verdict')}"
+        # Green checks that still prove no gate are the review bot's own.
+        gate = "none" if pull.get("bucket") == "green" else pull.get("verdict")
+        return f"{tag} converge READY, gate {gate}"
     if stop:
         return f"{tag} converge stopped {stop}"
     return f"{tag} not converged yet"

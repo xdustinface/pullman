@@ -272,7 +272,7 @@ function reviewStep(pr) {
   if (cv.running || (flow.converge_session === "running" && !settled))
     return step("run", cv.running && cv.cycle ? `cycle ${cv.cycle}/${cv.budget || "?"}` : "running");
   // The review bot's approval stands in for the verdict its run ended without.
-  const cleared = ["bot-held", "bot-silent"].includes(cv.stop) && convergeCleared(flow, pr);
+  const cleared = BOT_STOPS.includes(cv.stop) && convergeCleared(flow, pr);
   const ready = ((said === "READY" || cleared) && !cv.stale) || flow.review === "ready";
   // A review of an older tree is owed again, so it outranks what GitHub says.
   if (!ready && convergeOutdated(cv)) return step("warn", "stale");

@@ -216,6 +216,8 @@ class PullRequest:
     approvals_error: str | None = None
     # Whether the `[github.review_bot]` check passed on `head_sha`, which is the bot's approval.
     bot_approved: bool = False
+    # Whether CI passed, leaving out the checks Converge's CI gate leaves out as well.
+    ci_passed: bool = False
     merge_blockers: tuple[str, ...] = ()
     # A fork's head branch is not the local branch of the same name.
     fork: bool = False

@@ -374,12 +374,22 @@ const CONVERGE_SHORT_CI = {
   "gate-blocked": "converge stopped: its CI could not run, run it again",
 };
 
+// The stops that wait on the review bot, which come before the gate.
+const BOT_STOPS = ["bot-held", "bot-silent"];
+
 /* Whether what a run stopped short of has come since. */
 function convergeCleared(wf, pr) {
   if (wf.converge.stop !== "gate-blocked") return !!pr.bot_approved && !headsDiffer(pr);
+  return (wf.gate === "running" && !wf.gate_stale) || gateProven(wf, pr);
+}
+
+/* Whether a gate passed on this head. The review bot's own check is part of the checks, so green
+   checks alone do not prove one. */
+function gateProven(wf, pr) {
   if (handGateFailed(wf)) return false;
-  return (["running", "passed"].includes(wf.gate) && !wf.gate_stale)
-    || (pr.verdict === "none" ? checksStep(pr).tone === "ok" : pr.bucket === "green");
+  if (wf.gate === "passed" && !wf.gate_stale) return true;
+  if (feature("gate_verdicts")) return pr.bucket === "green";
+  return !!pr.ci_passed && (pr.verdict === "none" ? checksStep(pr).tone === "ok" : pr.bucket === "green");
 }
 
 // Whether a gate started on the board failed on this head, where no gate artifact decides that.

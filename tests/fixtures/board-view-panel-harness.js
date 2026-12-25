@@ -48,7 +48,7 @@ check("a conflict fills Rebase alone, though converge stopped on it", filled() =
 show(412);
 check("a pull request that is ready fills Merge alone, though it was never converged", filled() === "Merge" && card().includes("Not converged yet"), filled());
 // The header, the card and the queue follow one rule on a converge that stopped short of ready.
-const reviewed = WFLOW["412"], ready412 = { local_head: null, remote_head: null, bot_approved: false, ...pull(412) }, SHORT = "Converge stopped", DONE = "Converge finished",
+const reviewed = WFLOW["412"], ready412 = { local_head: null, remote_head: null, bot_approved: false, ci_passed: true, ...pull(412) }, SHORT = "Converge stopped", DONE = "Converge finished",
   OUTDATED = ["Changed since Converge", "Converge may be out of date"];
 for (const [name, more, flow, fields, word, merges] of [
   ["an answer that was not applied", { stop: "decision-unapplied" }, {}, {}, SHORT, false],
@@ -61,6 +61,10 @@ for (const [name, more, flow, fields, word, merges] of [
   ["an approval that is not the review bot's for this commit", { stop: "bot-silent" }, {}, { review: "APPROVED" }, SHORT, false],
   ["a review bot that approved since", { stop: "bot-held" }, {}, { bot_approved: true }, DONE, true],
   ["a review bot that approved a run without a verdict", { stop: "bot-held", verdict: null }, { review: null }, { bot_approved: true, review: "REVIEW_REQUIRED" }, DONE, true],
+  ["a review bot that approved a commit whose CI never ran", { stop: "bot-held", verdict: null }, { review: null }, { verdict: "none", bot_approved: true, ci_passed: false }, DONE, false],
+  ["the same on a board that goes by the checks", { stop: "bot-silent", verdict: null }, { review: null }, { verdict: "checks_passed", bot_approved: true, ci_passed: false }, DONE, false],
+  ["the same with the gate passed by hand", { stop: "bot-silent", verdict: null }, { review: null, gate: "passed" }, { verdict: "none", bot_approved: true, ci_passed: false }, DONE, true],
+  ["CI that could not run, with the review bot's check passed", { stop: "gate-blocked", gate_kind: "ci" }, {}, { verdict: "none", ci_passed: false }, SHORT, false],
   ["a push after a stop without a verdict", { stop: "needs-approval", verdict: null, stale: true, moved: true }, { review: null }, { review: "APPROVED" }, "Changed since Converge", false],
   ["a review bot's approval over uncommitted edits", { stop: "bot-held", verdict: null, stale: true }, { review: null }, { bot_approved: true, review: "APPROVED" }, "Converge may be out of date", false],
   ["a gate run again by hand that failed, with CI passed", { stop: "gate-blocked" }, { gate: "failed" }, { verdict: "checks_passed" }, SHORT, false],
@@ -76,7 +80,7 @@ for (const [name, more, flow, fields, word, merges] of [
   STATE.features.gate_verdicts = !("verdict" in fields);
   const pr = show(412, { ...reviewed, gate: null, ...cv({ verdict: "READY", cycle: 1, ...more }), ...flow }, { ...ready412, ...fields });
   const got = [card().includes(word), filled() === (merges ? "Merge" : OUTDATED.includes(word) ? "Converge" : "nothing"), words(head()).includes("Ready to merge") === merges,
-    (reviewStep(pr).tone === "ok") === merges];
+    (reviewStep(pr).tone === "ok") === (word === DONE)];
   check(`${name} ${merges ? "leaves it ready" : "keeps it from ready"}, in the header, the card and the queue`, got.every(Boolean),
     [got, filled(), words(head()), words(card()), prStanding(pr)]);
   if (more.stop === "gate-blocked" && !merges)

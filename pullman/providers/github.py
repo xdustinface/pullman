@@ -2637,6 +2637,16 @@ def summarise_checks(
     return "none", note, ()
 
 
+def ci_passed(rollup: object, cfg: GitHubConfig) -> bool:
+    """Whether checks passed besides the review bot's and its `ci_skip`, which prove no build."""
+    bot = cfg.review_bot
+    skipped = {bot.check, *bot.ci_skip} if bot else set()
+    checks = rollup if isinstance(rollup, list) else []
+    rest = [c for c in checks if isinstance(c, dict) and check_name(c) not in skipped]
+    required = tuple(name for name in cfg.required_checks if name not in skipped)
+    return summarise_checks(rest, cfg.check_noise_seconds, required)[0] == "passed"
+
+
 def without_held_out(
     rollup: object, steps: tuple[StepConfig, ...]
 ) -> tuple[object, frozenset[str]]:
@@ -2769,5 +2779,6 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         else missing_approvers(cfg, raw.get("approvedHeads", {}), raw.get("headRefOid") or ""),
         bot_approved=bool(cfg.review_bot)
         and not _checks(raw.get("statusCheckRollup"), (cfg.review_bot.check,)),
+        ci_passed=ci_passed(rollup, cfg),
         fork=bool(raw.get("isCrossRepository")),
     )
