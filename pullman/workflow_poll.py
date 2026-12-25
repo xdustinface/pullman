@@ -114,7 +114,7 @@ def session_facts(engine, live_sessions: list) -> dict[str, tuple[bool, float | 
         return sess.name, (
             engine.exited(sess.name),
             engine.silent_for(sess.name),
-            engine.screen(sess.name),
+            engine.without_hint(sess.name, engine.screen(sess.name)),
         )
 
     workers = min(SESSION_FACT_WORKERS, len(live_sessions))

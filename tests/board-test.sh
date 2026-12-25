@@ -8032,6 +8032,85 @@ else
     fail "session read batching: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
 fi
 
+section "a hint Claude writes into its empty input box is not a prompt somebody typed"
+# Only the styled dump tells them apart: a hint is dim. Taken for a draft, it holds an account
+# move forever, and an account a session still runs on cannot be removed.
+if OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
+import sys
+
+from pullman import backends, sessions, workflow_poll
+from pullman.account_moves import typed_but_not_sent
+from pullman.conversations import without_escapes
+
+HINT = "\x1b[0m\x1b[2mOnce fixed, send a message\x1b[0m"
+WORDS = "Once fixed, send a message"
+RULE = "\x1b[0m\x1b[38;2;136;136;136m" + "─" * 40 + "\x1b[0m"
+
+def screen(box, top=RULE):
+    # The footer is dim too, and has to stay on the screen.
+    return "\r\n".join(["❯ an earlier prompt", "its reply", top, *box, RULE, "\x1b[2m  ? for shortcuts\x1b[0m"])
+
+class Styled(backends.ZmxBackend):
+    def __init__(self, plain, styled):
+        super().__init__()
+        self.plain, self.styled, self.dumps = plain, styled, []
+    def _run(self, *args, cwd=None, timeout=15):
+        if args[0] != "history":
+            return ""
+        self.dumps.append(args[2:])
+        if args[2:] != ("--vt",):
+            return self.plain
+        if isinstance(self.styled, Exception):
+            raise self.styled
+        return self.styled
+
+hint = screen(["❯\xa0" + HINT])
+draft = screen(["❯\xa0" + WORDS])
+scrolled = screen(["  \x1b[2msend a message\x1b[0m"], top="─── ↑ 1 more ───")
+cases = {
+    # what: (styled dump, text of the plain dump or None for the same, reads as typed)
+    "a hint": (hint, None, False),
+    "a coloured hint": (screen(["❯\xa0\x1b[0m\x1b[2m\x1b[38;2;1;2;3m" + WORDS + "\x1b[0m"]), None, False),
+    "a wrapped hint": (screen(["❯\xa0\x1b[2mOnce fixed,\x1b[0m", "  \x1b[2msend a message\x1b[0m"]), None, False),
+    "a draft of the same words": (draft, None, True),
+    "a coloured draft": (screen(["❯\xa0\x1b[38;2;1;2;3m" + WORDS + "\x1b[0m"]), None, True),
+    "a draft with a dim completion": (screen(["❯\xa0/mod\x1b[2mel\x1b[0m"]), None, True),
+    "a draft over a dim row": (screen(["❯\xa0fix it", "  \x1b[2mand more\x1b[0m"]), None, True),
+    "a scrolled box": (scrolled, None, True),
+    "a draft typed before the styled dump": (draft, hint, True),
+    "a draft cleared before the styled dump": (hint, screen(["❯\xa0run the gate"]), True),
+    "an empty dump": ("", hint, True),
+    "a failed dump": (sessions.SessionError("late"), hint, True),
+}
+bad = []
+one = sessions.Session("rocket-pr-1", "1", "main", 0.0)
+for what, (styled, shown, typed) in cases.items():
+    plain = without_escapes(shown or styled)
+    eng = Styled(plain, styled)
+    with eng.batch():
+        read = workflow_poll.session_facts(eng, [one])[one.name][2]
+        if eng.text(one.name) != plain:
+            bad.append(f"{what}: the styled dump was kept as the plain one")
+    if typed_but_not_sent(read) is not typed:
+        bad.append(f"{what} reads as typed: {not typed}")
+    if typed and read != eng.screen(one.name):
+        bad.append(f"{what} changed the screen")
+    if "? for shortcuts" not in read or "its reply" not in read:
+        bad.append(f"{what} lost the rest of the screen")
+eng = Styled(without_escapes(screen(["❯\xa0"])), hint)
+workflow_poll.session_facts(eng, [one])
+if ("--vt",) in eng.dumps:
+    bad.append("an empty box was dumped a second time")
+if bad:
+    sys.exit("; ".join(bad))
+print("ok")
+PY
+    ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
+    pass "a dim hint leaves the box empty, and anything that could be a draft stays one"
+else
+    fail "input box hints: $(echo "$OUT" | grep -v '^ok$' | tail -3 | tr '\n' ' ')"
+fi
+
 section "a poll whose only news is its own freshness repaints nothing"
 # The ETag covers each panel's freshness stamp, so `content_version` tells the page
 # whether anything it draws has moved.
