@@ -6611,6 +6611,25 @@ expect_bar "failed not added" "one that failed keeps its tab"
 expect_bar "ready -" "and the tab is gone once it is there"
 expect_bar "said acme/probe brings its own settings. Look at them before its board starts [Look] | acme/probe could not be added: no such repo [Try again] | acme/probe is ready [Open]" "a toast says once that it waits, and how each ended"
 
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+{
+  const segs = el("repo-segs"), told = [];
+  const tab = (name, dataset) => Object.assign(document.createElement("span"), { dataset, focus: () => told.push(name) });
+  const tabs = () => [tab("open", {}), tab("web", { repo: "web" }), tab("armed", { addAnswer: "acme/armed" }), tab("gone", { addAgain: "acme/gone" })];
+  segs.contains = node => segs.children.includes(node);
+  // The redraw leaves the same tabs as new elements.
+  Object.defineProperty(segs, "innerHTML", { configurable: true, set() { this.replaceChildren(...tabs()); } });
+  for (const at of [0, 1, 2, 3]) {
+    segs.replaceChildren(...tabs());
+    document.activeElement = segs.children[at];
+    writeTabs("<span></span>");
+  }
+  console.log("focus", told.join(" "));
+}
+JS
+)
+expect_bar "focus open web armed gone" "a redraw keeps the focus on the tab that had it, also on one that waits or failed"
+
 section "the dialog that adds a repo"
 OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
 (async () => {

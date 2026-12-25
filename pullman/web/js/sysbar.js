@@ -544,8 +544,8 @@ function writeTabs(html) {
   const segs = el("repo-segs"), had = document.activeElement, { dismissed } = TAB_CARD;
   const tab = segs.contains(had) ? [...segs.children].find(t => t.contains(had)) : null;
   segs.innerHTML = SEGS_DRAWN = html;
-  // The open repo's tab is the one without `data-repo`.
-  const now = tab && [...segs.children].find(t => t.dataset.repo === tab.dataset.repo);
+  // The open repo's tab has none of these.
+  const now = tab && [...segs.children].find(t => ["repo", "addAnswer", "addAgain"].every(k => t.dataset[k] === tab.dataset[k]));
   if (!now) return;
   const same = had !== tab && [...now.querySelectorAll("button")]
     .find(b => Object.keys(had.dataset).every(k => b.dataset[k] === had.dataset[k]));
