@@ -380,6 +380,8 @@ for (const agent of Object.keys(AGENT_SPECS)) {
   step("a message read back from history does not turn its time back", "Thinking 2m", said("w", "r0", "One.\n\nTwo.", ago(300), { backfill: true }));
   step("a reply streams in, also past a background task's notice", "Writing 50s", E("message.delta", { turn: "w", item: "m1", text: "So ", at: ago(50) }),
     E("message", { turn: "w", item: "uw3", role: "user", origin: "task", text: "The build ended", at: ago(48) }));
+  const beside = (item, at) => E("tool.start", { turn: "w", item, kind: "agent", title: "scan", detached: true, at });
+  step("a subagent logged while it writes does not hide the reply", "Writing 50s", beside("d0", ago(50)));
   step("a reply your message cut off is no longer written", "Thinking 50s", E("message", { turn: "w", item: "uw4", role: "user", text: "Stop that", at: ago(45) }));
   for (const words of ["Claude is retrying: unknown", "Reconnecting... 2/5"]) {
     step(`"${words}" says it tries again, counted from the first notice`, "Trying again 40s",
@@ -387,9 +389,10 @@ for (const agent of Object.keys(AGENT_SPECS)) {
     step("until the service answers", "Thinking 20s", E("retry.over", { turn: "w", at: ago(20) }));
   }
   step("a subagent's step is not the agent's own", "Thinking 20s", E("tool.start", { turn: "w", item: "x1", parent: "s1", kind: "command", title: "ls", at: ago(5) }));
-  step("nor is a subagent working beside it", "Thinking 19s", E("tool.start", { turn: "w", item: "d1", kind: "agent", title: "scan", detached: true, at: ago(19) }));
+  step("nor is a subagent working beside it", "Thinking 19s", beside("d1", ago(19)));
   const listed = E("tasks", { tasks: [{ task_id: "7", item: "b1", kind: "command", title: "make a", started: ago(18) }], at: ago(18) });
   step("a command listed as in the background is what it is on until it goes on", "Running 18s", E("tool.start", { ...make, item: "b1", at: ago(18) }), listed);
+  step("a subagent logged after it does not show that it went on", "Running 18s", beside("d2", ago(17)));
   step("and no longer once it does", "Thinking 15s", said("w", "r2", "It builds.", ago(15)));
   step("a request that waits on you takes its place", "", E("tool.start", { ...make, item: "s9", title: "make b", at: ago(9) }), E("approval.request", { turn: "w", request: "rn", item: "s9", kind: "command", title: "make b", choices: ["accept"], at: ago(4) }));
   step("an approved step runs from your answer on", "Running 3s", E("approval.resolved", { request: "rn", decision: "accept", at: ago(3) }));

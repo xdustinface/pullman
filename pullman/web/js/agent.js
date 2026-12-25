@@ -406,13 +406,14 @@ function agentStep(t, m) {
   if (!t || t.status !== "running") return { word: "thinking", at: null };
   if (t.retry != null) return { word: "trying again", at: t.retry };
   // The agent's own entries and the reader's words. A reply cut off mid-stream stays live, so only the newest counts.
-  const own = t.items.filter(i => i.t === "tool" || i.t === "msg" || (i.t === "user" && !i.task));
+  // The agent works on beside a `detached` subagent from the start, and its call can be logged late.
+  const own = t.items.filter(i => (i.t === "tool" && !i.detached) || i.t === "msg" || (i.t === "user" && !i.task));
   const last = own.at(-1);
   if (last && last.t === "msg" && last.live) return { word: "writing", at: last.at };
   // Codex lists a command as in the background while it still waits on it. Only a later step or
-  // reply shows that it went on. It works on beside a `detached` subagent from the start.
+  // reply shows that it went on.
   const wentOn = tl => agentInBackground(tl, m) && own.slice(own.indexOf(tl) + 1).some(i => i.t !== "user");
-  const running = own.filter(i => i.t === "tool" && agentToolRunning(i, m) && !i.detached && !wentOn(i));
+  const running = own.filter(i => i.t === "tool" && agentToolRunning(i, m) && !wentOn(i));
   if (!running.length) return { word: "thinking", at: t.beat };
   // A call that needed approval runs from the answer on.
   const since = running.map(tl => (tl.asked && m.reqs[tl.asked].settled) || tl.at);
