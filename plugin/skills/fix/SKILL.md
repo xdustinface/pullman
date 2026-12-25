@@ -60,6 +60,7 @@ Filter by the argument from above. Then print the target worktree, why it is the
 
 Spawn one general-purpose agent, on the most capable model available. Its working directory is the worktree from step 2: every command and every file path it uses points there. Its brief:
 
+- **Follow the extra rules**: what `pullman context --rules fix` printed, word for word. Leave this item out when there are none.
 - **Address the findings one at a time**, in the order given.
 - **Before each edit**, read the cited file and the code around it again. Confirm the finding still applies, because the code may have moved since the review. Find the callers, tests and neighbouring code the change could break.
 - **Make the smallest change** that fixes the finding. Do not refactor beyond it. Follow the repository's own conventions.
