@@ -376,6 +376,10 @@ const CONVERGE_SHORT = {
   "bot-held": "converge stopped: the review bot has not approved, check its session",
   "bot-silent": "converge stopped: no review from the bot, check its session",
 };
+// The same stops for a run whose gate is the pull request's CI.
+const CONVERGE_SHORT_CI = {
+  "gate-blocked": "converge stopped: its CI could not run, run it again",
+};
 
 /* Whether what a run stopped short of has come since. */
 function convergeCleared(wf, pr) {
@@ -392,7 +396,8 @@ function convergeFailure(number) {
   const failed = (cv.gate_kind === "ci" && CONVERGE_FAILED_CI[cv.stop]) || CONVERGE_FAILED[cv.stop];
   if (failed) return cv.moved ? "" : failed;
   if (cv.stale) return "";
-  if (CONVERGE_SHORT[cv.stop]) return convergeCleared(wf, prByNumber(number) || {}) ? "" : CONVERGE_SHORT[cv.stop];
+  const short = (cv.gate_kind === "ci" && CONVERGE_SHORT_CI[cv.stop]) || CONVERGE_SHORT[cv.stop];
+  if (short) return convergeCleared(wf, prByNumber(number) || {}) ? "" : short;
   // Without a verdict, a stop the page does not know is no clean end. Only a converge counts cycles.
   return cv.cycle == null || cv.verdict || CONVERGE_KNOWN.includes(cv.stop) ? "" : `converge stopped: it ended with ${cv.stop}, check its session`;
 }

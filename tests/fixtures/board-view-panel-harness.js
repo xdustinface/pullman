@@ -67,6 +67,8 @@ for (const [name, more, flow, fields, word, merges] of [
     (reviewStep(pr).tone === "ok") === merges];
   check(`${name} ${merges ? "leaves it ready" : "keeps it from ready"}, in the header, the card and the queue`, got.every(Boolean),
     [got, filled(), words(head()), words(card()), prStanding(pr)]);
+  if (more.stop === "gate-blocked" && !merges)
+    check(`${name} is named in the card`, words(card()).includes(`Its ${more.gate_kind === "ci" ? "CI" : "gate"} could not run`), words(card()));
 }
 STATE.features.gate_verdicts = true;
 for (const [name, remote, merges] of [["that differ from GitHub", "b".repeat(40), false], ["that GitHub has", "a".repeat(40), true]]) {
