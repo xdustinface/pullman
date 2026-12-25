@@ -34,8 +34,8 @@ The file is rewritten whole on every update. Write it atomically (to a temporary
 |-------|------|---------|
 | `schema` | integer | `1`. The board ignores a record with any other value |
 | `branch` | string | The branch, as git names it. The board ignores a record whose `branch` is not the worktree's branch |
-| `head_sha` | string | The commit the run last saw. For a `ready` or `gate-blocked` run, the commit its verdict covered |
-| `tree_hash` | string | The [tree hash](#the-tree-hash) of the worktree when the record was written, or of `head_sha` when the verdict of a `ready` or `gate-blocked` run covered another commit |
+| `head_sha` | string | The commit the run last saw |
+| `tree_hash` | string | The [tree hash](#the-tree-hash) of the worktree when the record was written |
 | `stage` | string | `plan`, `implement`, `converge` or `publish` |
 | `phase` | string | Where the run is within its stage. See below |
 | `cycle` | integer or null | The converge cycle the run is in |
@@ -49,7 +49,7 @@ The file is rewritten whole on every update. Write it atomically (to a temporary
 | `review_scope` | string or null | What the run reviews, in words |
 | `areas_reviewed` | list of strings | The review areas the run covered |
 | `classification` | object or null | How the areas were chosen. See below |
-| `verdict` | string or null | The review verdict: `READY` or `ADDRESS_FIRST`. A `READY` becomes null when the run stopped with `needs-input` or `decision-unapplied`, or when its result lists an answer in `decisionsUnapplied`. It also does when the run stopped for anything but `ready` or `gate-blocked` and the `READY` covered an earlier commit |
+| `verdict` | string or null | The review verdict: `READY` or `ADDRESS_FIRST`. A `READY` becomes null when the run stopped with `needs-input` or `decision-unapplied` |
 | `summary` | string or null | The verdict's summary |
 | `blockers` | list | What stands between the branch and `READY`, each `{"summary", "file", "line"}`. `file` and `line` may be null. The board reads them but does not show them |
 | `needs_input` | list | Questions the run needs a person to answer, each an object with a `title` or `question` |
@@ -95,7 +95,7 @@ A finished or dead record is **stale** when the worktree no longer has the tree 
 
 The board hashes a dirty worktree only when it holds a run record, during its background status scan. A stale record still shows, marked stale, and its verdict no longer counts.
 
-A finished or dead record has **moved** when the worktree's HEAD is no longer the record's `head_sha`: the branch was committed past the run. The board can tell even when it has no hash to compare. A record without `head_sha` counts any hash change as moved. A run that stopped on a failure keeps its warning until it has moved, since an agent that died mid-edit leaves a dirty tree behind.
+A stale record has also **moved** when the worktree's HEAD is no longer the record's `head_sha`: the branch was committed past the run. A record without `head_sha` counts any hash change as moved. A run that stopped on a failure keeps its warning until it has moved, since an agent that died mid-edit leaves a dirty tree behind.
 
 A fresh `READY` or `ADDRESS_FIRST` verdict in a finished record stands in for the pull request's review verdict when the review session has none, or only a stale one.
 
@@ -443,8 +443,6 @@ The `--result` file is the workflow's result object. Every field is optional:
 | Field | Goes to |
 |-------|---------|
 | `verdict.verdict`, `verdict.summary`, `verdict.whatThisDoes`, `verdict.versions`, `verdict.whatToTest` | `verdict`, `summary`, `what_this_does`, `versions`, `what_to_test` |
-| `verdict.head` | The commit the verdict covered. When it is not the worktree's `HEAD`, a `ready` or `gate-blocked` stop records it as `head_sha`, with that commit's `tree_hash`. For any other stop, a `READY` in `verdict` becomes null |
-| `decisionsUnapplied` | Not recorded. When it is not empty, a `READY` in `verdict` becomes null |
 | `verdict.blockers` | `blockers`. A blocker may be an object `{"summary", "file", "line"}` (`title` stands in for `summary`) or a string, whose leading `path:line` becomes `file` and `line` |
 | `reviewScope` | `review_scope` |
 | `classification.areas` (each `{"key", "include", "why"}`), `classification.pairCorrectness`, `classification.summary` | `classification`, with `source` `"classifier"`. The included areas also become `areas_reviewed` |

@@ -217,49 +217,10 @@ same("once decided the fixer has it", (states(e), results(e)[1][2]), ({"Fix this
 asked = [{"title": "Rename it?", "finding": "ann review 3"}]
 same("decided by its question", states(answered(fixed("abcdef1 fix: both"), decisions={"rename  it?": "Fix it"}, escalations=asked))["Rename it"], "fixed")
 same("another item decided", states(answered(None, decisions={"ann review 33": "Fix it"}))["Rename it"], "ask")
-thread = {"key": "thread:1", "rationale": "Right.", "file": "a.rs", "line": 3}
-seen = {"state": "changes", "items": [{"key": "thread:1", "source": "bot", "author": "bot", "lastSource": "bot", "lastAuthor": "bot"}]}
-def judged(*answers, decided=(), last=seen, comments=()):
-    """Runs one cycle over one thread per answer, the last reading `last` and still being fixed.
-
-    `comments` are the ids of the last comment in the thread, one per cycle, for a run that records them.
-    """
-    agents = []
-    for n, (summary, answer) in enumerate(zip(("First", "Second", "Third"), answers), 1):
-        ends = n == len(answers)
-        read = last if ends else seen
-        if comments:
-            read = {**read, "items": [{**read["items"][0], "lastId": comments[n - 1]}]}
-        agents += [(f"bot:wait:{n}", read), (f"bot:judge:{n}", {"items": [{**thread, "summary": summary, **answer}]}),
-                   (f"fix:review:{n}", None if ends else fixed("abcdef1 fix: it"))]
-    return run(*agents, args={"reviewBot": {"login": "bot"}, "decisions": dict.fromkeys(decided, "Do it")})
-twice = lambda first, second, *decided, last=seen: judged(first, second, decided=decided, last=last)
-ask, new = {"verdict": "ask"}, {"verdict": "ask", "newCase": True}
-e = twice(ask, {"verdict": "fix", "newCase": False}, "bot thread 1")
-same("a decided thread judged again", (states(e), [r[2] for r in results(e) if r[:2] == (2, "Verify")]), ({"First": "fixed"}, ["Nothing to check"]))
-same("a new case is asked", states(twice(ask, new, "bot thread 1")), {"First": "fixed", "Second": "ask"})
-same("and once decided the fixer has it", states(twice(ask, new, "bot thread 1", "bot thread case 2 1")), {"First": "fixed", "Second": "fixing"})
-for comment, want in (("C1", {"First": "fixed"}), ("C2", {"First": "fixed", "Second": "ask"})):
-    same("a new case only in a comment no fixer had, " + comment, states(judged(ask, new, decided=["bot thread 1"], comments=["C1", comment])), want)
-same("a question about a fixed thread", states(twice({"verdict": "fix"}, ask, "bot thread 1")), {"First": "fixed", "Second": "ask"})
-same("a new case from the bot is fixed", states(twice({"verdict": "fix"}, {"verdict": "fix", "newCase": True})), {"First": "fixed", "Second": "fixing"})
-same("and numbered as a case of its own", states(judged({"verdict": "fix"}, {"verdict": "fix", "newCase": True}, ask, decided=["bot thread case 3 1"])), {"First": "fixed", "Second": "fixed", "Third": "fixing"})
-wrong, back = {"verdict": "reject", "newCase": True}, {"verdict": "fix", "newCase": False}
-same("a rejected new case leaves a fixed thread at the case before it", states(judged({"verdict": "fix"}, wrong, back)), {"First": "fixed", "Second": "rejected", "Third": "fixing"})
-same("and a decided one", states(judged(ask, wrong, back, decided=["bot thread 1"])), {"First": "fixed", "Second": "rejected"})
-other = {"state": "changes", "items": [{**seen["items"][0], "lastSource": "other", "lastAuthor": "passerby"}]}
-e = twice({"verdict": "fix"}, {"verdict": "fix", "newCase": True}, last=other)
-same("a new case from anyone else is asked", (states(e), e["findings"][1]["by"]), ({"First": "fixed", "Second": "ask"}, ["passerby"]))
-same("and so is anything else they say, new case or not", states(twice({"verdict": "fix"}, {"verdict": "reject"}, last=other)), {"First": "fixed", "Second": "ask"})
-e = judged({"verdict": "fix"}, last=other)
-same("in a thread not fixed before too", (states(e), e["findings"][0]["by"]), ({"First": "ask"}, ["the review bot"]))
-late = {"verdict": "fix", "lastSource": "other", "lastAuthor": "passerby", "lastId": "C2"}
-same("a comment only the judge read counts", states(judged(late, comments=["C1"])), {"First": "ask"})
-for verdict in ("fix", "reject"):
-    cleared = {"verdict": verdict, "lastSource": "bot", "lastAuthor": "bot", "lastId": "C2"}
-    same("one the wait read is never cleared, judged " + verdict, states(judged(cleared, last=other)), {"First": "ask"})
-    same("nor is one it missed, judged " + verdict, states(judged(cleared, comments=["C1"])), {"First": "ask"})
-same("is decided as a case of its own", states(twice({"verdict": "fix"}, ask, "bot thread case 2 1")), {"First": "fixed", "Second": "fixing"})
+e = run(("bot:wait:1", {"state": "changes", "items": [{"key": "thread:1", "source": "bot", "author": "bot", "commenter": "passerby"}]}),
+        ("bot:judge:1", {"items": [{"key": "thread:1", "verdict": "fix", "summary": "Drop it", "rationale": "Right."}]}),
+        args={"reviewBot": {"login": "bot"}})
+same("a bot thread somebody else commented in is asked", states(e), {"Drop it": "ask"})
 print("ok")'
 
 probe "the budget comes from the arguments, as an object or as JSON text, and another workflow shows its phases alone" '

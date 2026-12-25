@@ -1624,14 +1624,12 @@ const BOT_WAIT_REPEATS = 28
 
 const BOT_ITEM = {
   type: 'object',
-  required: ['key', 'source', 'author', 'lastSource', 'lastAuthor', 'lastId', 'kind'],
+  required: ['key', 'source', 'author', 'commenter', 'kind'],
   properties: {
     key: { type: 'string' },
     source: { enum: ['bot', 'also', 'maintainer'] },
     author: { type: 'string' },
-    lastSource: { enum: ['bot', 'also', 'maintainer', 'other'] },
-    lastAuthor: { type: 'string' },
-    lastId: { type: 'string' },
+    commenter: { type: 'string' },
     kind: { enum: ['thread', 'review'] },
   },
 }
@@ -1655,12 +1653,9 @@ const BOT_JUDGED = {
       type: 'array',
       items: {
         type: 'object',
-        required: ['key', 'lastSource', 'lastAuthor', 'lastId', 'verdict', 'summary', 'rationale'],
+        required: ['key', 'verdict', 'summary', 'rationale'],
         properties: {
           key: { type: 'string' },
-          lastSource: BOT_ITEM.properties.lastSource,
-          lastAuthor: { type: 'string' },
-          lastId: { type: 'string' },
           verdict: { enum: ['fix', 'reject', 'ask'] },
           newCase: { type: 'boolean' },
           summary: { type: 'string' },
@@ -1708,15 +1703,13 @@ Exit 1 means GitHub could not be read. Run it again, and after three failures in
 \`state: "error"\`, \`head: ""\`, \`draft: false\` and no items.
 
 Report \`state\`, \`head\` and \`draft\` from the last call, and for every entry of its \`items\` array its
-\`key\`, \`source\`, \`author\`, \`lastSource\`, \`lastAuthor\`, \`lastId\` and \`kind\`, copied exactly. Copy nothing else.
+\`key\`, \`source\`, \`author\`, \`commenter\` and \`kind\`, copied exactly. Copy nothing else.
 
 Run nothing else. Do not read code, do not edit, do not commit, do not push, do not comment.`
 
-// The threads this run already acted on are named, so a new case raised in one is told apart from the
-// same complaint coming back. `decided` holds the `key` and `summary` of those the user decided.
-// `--seen` keeps the text of a comment posted since the wait's read away from the judge, because anyone
-// can write one and it could steer the verdict.
-const botJudgePrompt = (items, fixedBefore, decided) => `Decide what to do about the ${items.length} open review item(s) on
+// The threads this run already sent a fix for are named, so a new case raised in one is told apart
+// from the same complaint coming back.
+const botJudgePrompt = (items, fixedBefore) => `Decide what to do about the ${items.length} open review item(s) on
 pull request #${BOT.pr} in ${BOT.repo}.
 
 Working tree: ${cwd} (its HEAD is the pull request's head)
@@ -1724,21 +1717,12 @@ Diff: git -C ${CWD} diff ${RANGE}
 
 Read the items with this command, which prints JSON:
 
-  ${BOT_READ}${items
-    .filter((it) => it.kind === 'thread')
-    .map((it) => ` --seen ${sh(it.key)} ${sh(it.lastId)}`)
-    .join('')}
+  ${BOT_READ}
 
-Its \`items\` array holds each item's \`key\`, \`source\`, \`author\`, \`lastSource\`, \`lastAuthor\`, \`lastId\`,
-\`kind\`, \`path\`, \`line\`, \`body\` and the \`replies\` already in its thread. Judge exactly these keys and
-return one entry for each:
+Its \`items\` array holds each item's \`key\`, \`source\`, \`author\`, \`kind\`, \`path\`, \`line\`, \`body\` and the
+\`replies\` already in its thread. Judge exactly these keys and return one entry for each:
 
 ${items.map((it, i) => `${i + 1}. ${it.key} (${it.source}, ${it.author}, ${it.kind})`).join('\n')}
-
-In each entry, copy \`lastSource\`, \`lastAuthor\` and \`lastId\` exactly from the output you judged the item by.
-They can name a comment that \`replies\` leaves out, one posted since this run last read the thread. Judge
-the item without it, and do not look it up. Leave out an item the command no longer lists, since it was
-answered or closed in the meantime.
 
 Where an item comes from:
 - \`bot\`: ${BOT.login}, the reviewer this run follows.
@@ -1768,22 +1752,14 @@ When unsure about a critical or warning, choose fix or ask, never reject. Reject
 ${
   fixedBefore.length
     ? `
-This run already acted on these, and each is open again: ${fixedBefore.map((it) => it.key).join(', ')}.
+This run already pushed a fix for these, and each came back: ${fixedBefore.map((it) => it.key).join(', ')}.
 Judge what the last comment in the thread says now, and set \`newCase\`:
 - true: the earlier fix settled what it was asked to, and the last comment names a different case, such
   as another call site or the reverse order of the same steps. Cover only that case in \`summary\`,
   \`rationale\` and \`recommendation\`.
 - false: the last comment repeats the earlier complaint, says the fix did not work, or disagrees with how
   it was fixed. When you cannot tell, choose false.
-${
-  decided.length
-    ? `
-The user already decided these, and the answer may have changed no code:
-${decided.map((d) => `- ${d.key}: ${d.summary}`).join('\n')}
-Each is a new case only when its last comment raises something that line does not cover.
 `
-    : ''
-}`
     : ''
 }
 ${BATCH_TOOLS}
@@ -1848,38 +1824,26 @@ Never resolve a thread, never edit or commit anything. Report the titles you pos
 and any that failed in \`skipped\` with the error.`
 
 // A review item's title, made from its GitHub id so it reads the same on every run. A decision is
-// keyed on it, and a title the judge wrote fresh each time would match nothing on a resume. The case
-// number sits before the id, because `titlesMatch` would match a suffix to the first case's answer.
-const botTitle = (it, n = 1) =>
-  it.author + ' ' + it.kind + (n > 1 ? ' case ' + n : '') + ' ' + String(it.key).replace(/^[a-z]+:/, '')
-
-// Whether only review bots spoke in an item since it was last answered.
-const saidByBot = (it) => it.lastSource === 'bot' || it.lastSource === 'also'
+// keyed on it, and a title the judge wrote fresh each time would match nothing on a resume.
+const botTitle = (it) => it.author + ' ' + it.kind + ' ' + String(it.key).replace(/^[a-z]+:/, '')
 
 // The question an `ask` item puts to the user. The judge's own question when it wrote one, and a
 // plain fix, answer or leave choice otherwise, as for a maintainer's item it was told to assess.
-const botQuestion = (it, j, title, isNew) => {
-  const named = (who, source) => who + (source === 'maintainer' ? ', a maintainer,' : '')
-  // Another commenter may disagree with the thread's request, so the question never names them as the asker.
-  const joined = !saidByBot(it) && it.lastAuthor !== it.author
-  const asker = joined ? it.author + "'s thread" : isNew ? named(it.lastAuthor, it.lastSource) : named(it.author, it.source)
-  return {
-    title: j.summary,
-    finding: title,
-    question:
-      j.question ||
-      asker + ' asks: ' + j.summary + '. ' +
-        (joined ? named(it.lastAuthor || 'Someone', it.lastSource) + ' also commented there. ' : '') +
-        'What should this branch do?',
-    why: j.rationale,
-    recommended: j.recommended || '',
-    options: nonEmpty(j.options) || [
-      { label: 'Fix it', consequence: j.recommendation || 'the fixer makes the change the review asks for' },
-      { label: 'Answer in the thread', consequence: 'the fixer posts the reply you give and changes no code' },
-      { label: 'Leave it', consequence: 'nothing is changed and nothing is posted' },
-    ],
-  }
-}
+const botQuestion = (it, j, title) => ({
+  title: j.summary,
+  finding: title,
+  question:
+    j.question ||
+    it.author + (it.source === 'maintainer' ? ', a maintainer,' : '') + ' asks: ' + j.summary + '. ' +
+      (it.commenter && it.commenter !== it.author ? it.commenter + ' also commented there. ' : '') + 'What should this branch do?',
+  why: j.rationale,
+  recommended: j.recommended || '',
+  options: nonEmpty(j.options) || [
+    { label: 'Fix it', consequence: j.recommendation || 'the fixer makes the change the review asks for' },
+    { label: 'Answer in the thread', consequence: 'the fixer posts the reply you give and changes no code' },
+    { label: 'Leave it', consequence: 'nothing is changed and nothing is posted' },
+  ],
+})
 
 // The states of a head the bot has not reviewed yet.
 const BOT_UNREVIEWED = new Set(['waiting', 'missing', 'absent'])
@@ -1917,10 +1881,9 @@ const verdictPrompt = () => `Give the final merge-readiness verdict on this chan
 Working tree: ${cwd}
 Diff: git -C ${CWD} diff ${RANGE}
 
-Before you read anything, run \`git -C ${CWD} rev-parse HEAD\` and return the full commit it prints as
-\`head\`, copied exactly.
+Before you read anything, run \`git -C ${CWD} rev-parse HEAD\` and return the commit it prints as \`head\`.
 
-Once you have it, read these rubrics FIRST, together in one turn:
+Read these rubrics FIRST, together in one turn:
 ${R}/finding-format.md
 ${R}/correctness.md
 ${R}/reuse.md
@@ -2440,27 +2403,16 @@ let entry = 'review'
 
 // What the bot said on the lap that reached the verdict, in place of a verdict agent's summary.
 let botApproval = null
-// The full commit that approval covers.
-let botHead = null
 // Whether the next bot wait carries the review stamp: the first does, and one after a lap with no fixer.
 let botStampWait = true
-// Answered decisions a fixer has carried out, by item title, each with what the item asked for and the
-// fixer's skip note when it left one. Such an item stays open on GitHub until someone answers it there,
-// which this run may not do for a review body, so it is owed a reply rather than counted as a repeat.
+// Answered decisions a fixer has carried out, by item title, with its skip note when it left one. Such
+// an item stays open on GitHub until someone answers it there, which this run may not do for a review
+// body, so it is owed a reply rather than counted as a repeat.
 const botDecided = new Map()
-// The number of the last case fixed or asked about in a thread, by item key. In a thread already handed
-// to a fixer, a new case takes the next number, and so does a question. An answer then reaches the fixer
-// of its own case alone, and a resume replays the earlier one from cache. A rejected case is not counted,
-// or the run would forget that it already handled the one before it.
-const botCase = new Map()
-const caseTitle = (it) => botTitle(it, botCase.get(it.key))
 // The decided items still open at the last read.
 let botOwed = []
 // Titles of the review items already handed to a fixer.
 const botFixed = new Set()
-// The last comment each item had when a fixer was handed it, by item key. The judge can call that same
-// comment a new case again, as when the fixer skipped it and so posted no reply.
-const botHanded = new Map()
 
 while (cycle < budget) {
   cycle++
@@ -2511,9 +2463,8 @@ while (cycle < budget) {
       break
     }
     const open = (read.items || []).filter((it) => it && it.key)
-    botOwed = open.map(caseTitle).filter((t) => botDecided.has(t))
-    // A decided thread can hold a new case, so it is judged again. A review body never changes.
-    const items = open.filter((it) => !botDecided.has(caseTitle(it)) || it.kind === 'thread')
+    botOwed = open.map(botTitle).filter((t) => botDecided.has(t))
+    const items = open.filter((it) => !botDecided.has(botTitle(it)))
     const clean = state === 'approved' || (state === 'held' && read.draft)
     log('Cycle ' + cycle + ': ' + BOT.login + ' ' + state + ' on ' + head + ', ' + items.length + ' open item(s)')
 
@@ -2522,11 +2473,8 @@ while (cycle < budget) {
     const asks = []
     if (items.length) {
       phase('Verify')
-      const fixedBefore = items.filter((it) => botFixed.has(caseTitle(it)))
-      const decided = fixedBefore
-        .filter((it) => botDecided.has(caseTitle(it)))
-        .map((it) => ({ key: it.key, summary: botDecided.get(caseTitle(it)).summary }))
-      const judged = await agent(botJudgePrompt(items, fixedBefore, decided), {
+      const fixedBefore = items.filter((it) => botFixed.has(botTitle(it)))
+      const judged = await agent(botJudgePrompt(items, fixedBefore), {
         label: 'bot:judge:' + cycle,
         phase: 'Verify',
         schema: BOT_JUDGED,
@@ -2544,29 +2492,13 @@ while (cycle < budget) {
         const held = byKey.get(j.key)
         if (!held || calls.indexOf(j.verdict) < calls.indexOf(held.verdict)) byKey.set(j.key, j)
       }
-      for (const waited of items) {
-        const j = byKey.get(waited.key)
-        // Somebody can comment between the wait's read and the judge's, so the judge's read counts. It
-        // never clears a commenter the wait saw, since the judge reads text anyone can write. A last
-        // comment the wait did not see is a question whoever wrote it, since the judge never got its text.
-        const spoke = j && saidByBot(j) && !saidByBot(waited) ? waited : j
-        const it = j ? { ...waited, lastSource: spoke.lastSource, lastAuthor: spoke.lastAuthor, lastId: j.lastId } : waited
-        const unseen = !!j && j.lastId !== waited.lastId
-        const held = caseTitle(it)
-        const isNew = !!j && j.newCase === true && it.lastId !== botHanded.get(it.key)
-        if (botDecided.has(held)) {
-          if (!isNew) continue // still owed its reply
-          botOwed = botOwed.filter((t) => t !== held)
-        }
+      for (const it of items) {
+        const title = botTitle(it)
+        const j = byKey.get(it.key)
         if (!j) {
-          defer([held + ' — the judge returned nothing for it'])
+          defer([title + ' — the judge returned nothing for it'])
           continue
         }
-        // A maintainer's item is never acted on without the user's answer, whatever the judge said.
-        // Neither is a thread anyone but a review bot spoke in, since anyone can comment there.
-        const asking = it.source === 'maintainer' || j.verdict === 'ask' || !saidByBot(it) || unseen
-        const n = (botCase.get(it.key) || 1) + ((asking || isNew) && botFixed.has(held) ? 1 : 0)
-        const title = botTitle(it, n)
         const f = {
           severity: j.severity || 'warning',
           category: j.category || 'correctness',
@@ -2574,41 +2506,33 @@ while (cycle < budget) {
           file: j.file || '',
           line: j.line,
           title,
-          summary: j.summary,
           rationale: j.summary + (j.rationale ? '. ' + j.rationale : ''),
           recommendation: j.recommendation,
           thread: it.kind === 'thread' ? it.key.replace(/^thread:/, '') : null,
           source: it.source,
-          item: it,
+          newCase: j.newCase === true,
         }
+        // Only a review bot's word is acted on without the user's answer, whatever the judge said.
+        const asking = it.source === 'maintainer' || !!it.commenter || j.verdict === 'ask'
         const call = asking ? (answeredDecisionFor(title) ? 'fix' : 'ask') : j.verdict
         f.decided = asking && call === 'fix'
-        if (call !== 'reject') botCase.set(it.key, n)
         if (call === 'fix') fixes.push(f)
-        else if (call === 'ask') asks.push(botQuestion(it, j, title, isNew))
+        else if (call === 'ask') asks.push(botQuestion(it, j, title))
         else if (f.thread && j.reply) rejects.push({ title, thread: f.thread, reply: j.reply })
         else log('  left alone: ' + title + ' — ' + j.summary)
       }
     }
 
     if (fixes.length) {
-      const repeats = fixes.filter((f) => botFixed.has(f.title))
+      const repeats = fixes.filter((f) => botFixed.has(f.title) && !f.newCase && !f.decided)
       if (repeats.length > 0) {
         stop = 'not-converging'
-        // The questions stay out of `needsInput`, because this stop is not resumed with answers.
-        pending = [
-          ...[...repeats, ...fixes.filter((f) => !repeats.includes(f))].map((f) => f.title + ' — ' + f.rationale),
-          ...asks.map((q) => q.finding + ' — ' + q.title),
-          ...rejects.map((r) => r.title + ' — judged wrong, reply not posted: ' + r.reply),
-        ]
+        pending = [...repeats, ...fixes.filter((f) => !repeats.includes(f))].map((f) => f.title + ' — ' + f.rationale)
         history.push('cycle ' + cycle + ': ' + repeats.length + ' review item(s) came back after a fix')
         log('Cycle ' + cycle + ': not converging, ' + repeats.length + ' review item(s) came back after a fix')
         break
       }
-      fixes.forEach((f) => {
-        botFixed.add(f.title)
-        botHanded.set(f.item.key, f.item.lastId)
-      })
+      fixes.forEach((f) => botFixed.add(f.title))
       outstanding = fixes.map((f) => f.title + ' — ' + f.rationale)
 
       phase('Fix')
@@ -2635,7 +2559,7 @@ while (cycle < budget) {
         .filter((f) => f.decided)
         .forEach((f) => {
           const note = (fixed.skipped || []).find((x) => titlesMatch(norm(x.title), norm(f.title)))
-          botDecided.set(f.title, { summary: f.summary, note: (note && note.reason) || '' })
+          botDecided.set(f.title, (note && note.reason) || '')
         })
       history.push('cycle ' + cycle + ': fixed ' + fixes.length + ' review item(s) from GitHub')
       const fixStop = record(fixed)
@@ -2691,7 +2615,6 @@ while (cycle < budget) {
       history.push('cycle ' + cycle + ': ' + BOT.login + ' still ' + state + ', nothing left to act on')
       break
     }
-    botHead = read.head
     botApproval =
       BOT.login +
       (state === 'approved' ? ' approved ' + head : ' holds its approval of ' + head + ' only because the pull request is a draft')
@@ -2776,7 +2699,7 @@ while (cycle < budget) {
   if (startAt !== 'gate' && BOT) {
     // The bot's approval is the verdict. It carries no prose for the pull request body, so a bot run
     // leaves the body as it is.
-    verdict = { verdict: 'READY', head: botHead, summary: botApproval, blockers: [] }
+    verdict = { verdict: 'READY', summary: botApproval, blockers: [] }
   } else if (startAt !== 'gate') {
     phase('Verdict')
     log('Cycle ' + cycle + ': review clean, taking the verdict')
@@ -3010,10 +2933,8 @@ const unapplied = [
   ),
 ]
 if (unapplied.length && ['ready', 'gate-blocked', 'decision-unapplied'].includes(stop)) {
-  // The gate's obstacle still has to be cleared once the answers are applied.
-  const obstacle = stop === 'gate-blocked' ? pending : []
   stop = 'decision-unapplied'
-  pending = [...unapplied.map((t) => t + ' => ' + decisions[t]), ...obstacle]
+  pending = unapplied.map((t) => t + ' => ' + decisions[t])
   history.push('cycle ' + cycle + ': ' + unapplied.length + ' answered decision(s) never reached a fixer')
 }
 if (botOwed.length) {
@@ -3022,7 +2943,7 @@ if (botOwed.length) {
     ...botOwed.map(
       (t) =>
         'answer ' + t + ' on GitHub: your decision was applied, and the item stays open until someone replies there' +
-        (botDecided.get(t).note ? '. The fixer drafted: ' + botDecided.get(t).note : '')
+        (botDecided.get(t) ? '. The fixer drafted: ' + botDecided.get(t) : '')
     ),
   ]
 }

@@ -424,12 +424,6 @@ class Converge:
         self._keys: dict[str, dict] = {}
         # The GitHub id of each review bot's item, which the fixer knows it by, by finding id.
         self._github: dict[str, str] = {}
-        # The last case of each item fixed or asked about, by key, as converge numbers them.
-        self._cases: dict[str, int] = {}
-        # Whether the person had decided it, for each item and case handed to a fixer.
-        self._handed: dict[tuple[str, int], bool] = {}
-        # The last comment each of those items had when a fixer was handed it, by key.
-        self._handed_at: dict[str, object] = {}
         self.last = max((a["cycle"] for a in agents), default=1)
         for cycle in sorted({a["cycle"] for a in agents}):
             mine = [a for a in agents if a["cycle"] == cycle]
@@ -592,51 +586,13 @@ class Converge:
         kept, tally = [], dict.fromkeys(states, 0)
         for item in items.values():
             verdict = item["verdict"]
-            key = str(item.get("key") or "")
-            # The judge reads the thread after the wait did, so its word on who spoke last counts.
-            # Runs recorded before it gave one go by the wait's.
-            spoke = {k: item[k] for k in ("lastSource", "lastAuthor", "lastId") if k in item}
-            waited = raised.get(item.get("key"), {})
-            strangers = ("maintainer", "other")
-            # It never clears a commenter the wait saw, since the judge reads text anyone can write.
-            if waited.get("lastSource") in strangers and spoke.get("lastSource") not in strangers:
-                spoke = {k: v for k, v in spoke.items() if k == "lastId"}
-            origin = {**waited, **spoke}
-            # A comment a fixer was already handed is no new case, whatever the judge says. Runs
-            # recorded before `lastId` existed go by the judge alone.
-            last = origin.get("lastId")
-            new = item.get("newCase") is True and (last is None or last != self._handed_at.get(key))
-            source, author = origin.get("source"), origin.get("author")
-            # Runs recorded before `lastSource` existed name only who started the thread.
-            stranger = origin.get("lastSource") in strangers
-            unseen = None not in (last, waited.get("lastId")) and last != waited["lastId"]
-            if "lastSource" in origin and new:
-                source, author = origin["lastSource"], origin.get("lastAuthor")
-            case = self._cases.get(key, 1)
-            if self._handed.get((key, case)):
-                # Converge acts on a decided item again only for a new case.
-                if not new:
-                    continue
-                case += 1
-            # Converge leaves a maintainer's item to the person, whatever the judge said, and any
-            # thread somebody other than a review bot spoke in. A last comment the wait did not see
-            # counts as one, since only the judge says who wrote it.
-            if origin.get("source") == "maintainer" or stranger or unseen:
+            origin = raised.get(item.get("key"), {})
+            # Converge acts on nobody's word but a review bot's unasked, whatever the judge said.
+            if origin.get("source") == "maintainer" or origin.get("commenter"):
                 verdict = "ask"
-            # A question about an item already fixed is a case of its own, and so is a new case.
-            if (verdict == "ask" or new) and (key, case) in self._handed:
-                case += 1
             # Converge hands an item the person has decided to the fixer in the same cycle.
-            decided = verdict == "ask" and any(
-                _names(_norm(d), _case_title(item, case)) for d in self.decided
-            )
-            if decided:
+            if verdict == "ask" and any(_names(d, _github_id(item)) for d in self.decided):
                 verdict = "fix"
-            if verdict != "reject":
-                self._cases[key] = case
-            if verdict == "fix":
-                self._handed[key, case] = decided
-                self._handed_at[key] = last
             tally[verdict] += 1
             state = states[verdict]
             if state == "ask" and cycle < self.last:
@@ -645,9 +601,9 @@ class Converge:
             if verdict == "ask":
                 finding["ruled"] = item.get("question") or "What should this branch do?"
             by = "the review bot"
-            if source in ("also", "maintainer", "other"):
-                by = str(author or "a reviewer")
-            held = self._add(cycle, f"bot|{case}|{key}", finding, [by], state)
+            if origin.get("source") in ("also", "maintainer"):
+                by = str(origin.get("author") or "a reviewer")
+            held = self._add(cycle, f"bot|{item.get('key')}", finding, [by], state)
             self._github[held["id"]] = _github_id(item)
             if state == "open":
                 kept.append(held)
@@ -773,18 +729,11 @@ def _github_id(item: dict) -> str:
     return str(item.get("key") or "").partition(":")[2]
 
 
-def _case_title(item: dict, case: int) -> str:
-    """Returns the title converge gives a review bot's item, without its author."""
-    kind = str(item.get("key") or "").partition(":")[0]
-    return f"{kind} case {case} {_github_id(item)}" if case > 1 else f"{kind} {_github_id(item)}"
-
-
-def _names(text: str, name: str) -> bool:
-    """Whether `text` names a bot's item by `name`, its GitHub id or the end of its title.
-
-    The title is `<author> <kind> <id>`, with `case <n>` before the id from the second case on.
-    """
-    return bool(name) and re.search(rf"\s{re.escape(name)}(?![\w-])", text, re.I) is not None
+def _names(text: str, github_id: str) -> bool:
+    """Whether `text` holds the title converge gives a bot's item, `<author> <kind> <id>`."""
+    return bool(github_id) and (
+        re.search(rf"\s{re.escape(github_id)}(?![\w-])", text, re.I) is not None
+    )
 
 
 def _places(text: str, finding: dict) -> bool:

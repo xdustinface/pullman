@@ -101,14 +101,12 @@ def load(
     if stop is not None or dead:
         recorded = str(raw.get("tree_hash") or "")
         settled = "died" if dead else "finished"
-        # A record without its head, or a caller without one, falls back to the tree.
-        recorded_head = str(raw.get("head_sha") or "")
-        heads_known = bool(recorded_head and head)
-        moved = heads_known and recorded_head != head
         if recorded and worktree_tree_hash and recorded != worktree_tree_hash:
             stale = True
             stale_reason = f"the tree has moved since this run {settled}"
-            moved = moved or not heads_known
+            # A record without its head, or a caller without one, falls back to the tree.
+            recorded_head = str(raw.get("head_sha") or "")
+            moved = recorded_head != head if recorded_head and head else True
         elif recorded and worktree_tree_hash is None:
             stale = True
             stale_reason = "the worktree's tree has not been read, so it cannot be compared"

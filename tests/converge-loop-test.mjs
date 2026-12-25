@@ -149,7 +149,7 @@ console.log('\n1. A gate failure the fixer could not fix in the tree re-gates, i
   })
   const afterFirstGate = labels.slice(labels.indexOf('fix:gate:1') + 1)
   check(
-    'the result names the run that produced it and the commit its verdict covered',
+    'the result names the run that produced it',
     JSON.stringify(result.source) === JSON.stringify({ cwd: BASE_ARGS.cwd, ownerPid: BASE_ARGS.ownerPid, runId: BASE_ARGS.runId, head: READY_VERDICT.head }),
     JSON.stringify(result.source)
   )
@@ -1093,7 +1093,6 @@ console.log('\n32. A gate that could not run twice stops, and does not read as a
 
   const unapplied = await blocked({ ...BASE_ARGS, decisions: { [ESCALATED]: 'Treat it as an error' } })
   check('an answer that reached no fixer outranks the blocked gate', unapplied.result.stop === 'decision-unapplied', 'stop=' + unapplied.result.stop)
-  check('and both are outstanding, the answer first', /Treat it as an error/.test(unapplied.result.pending[0]) && /local\.properties/.test(unapplied.result.pending[1]), String(unapplied.result.pending))
 }
 
 console.log('\n33. A real gate failure still goes to a fixer')
@@ -1810,26 +1809,17 @@ const BOT_ARGS = {
   depth: undefined,
   reviewBot: { repo: 'o/r', pr: 7, login: 'manki-review', check: 'Manki', also: ['coderabbitai'], ci_skip: ['PR Hygiene'], request: '/manki review' },
 }
-const THREAD_BOT = { key: 'thread:T1', source: 'bot', author: 'manki-review', lastSource: 'bot', lastAuthor: 'manki-review', lastId: 'C1', kind: 'thread' }
-const THREAD_ALSO = { key: 'thread:T2', source: 'also', author: 'coderabbitai', lastSource: 'also', lastAuthor: 'coderabbitai', lastId: 'C20', kind: 'thread' }
-const THREAD_THIRD = { key: 'thread:T3', source: 'bot', author: 'manki-review', lastSource: 'bot', lastAuthor: 'manki-review', lastId: 'C30', kind: 'thread' }
-const REVIEW_MAINT = { key: 'review:99', source: 'maintainer', author: 'zoco', lastSource: 'maintainer', lastAuthor: 'zoco', lastId: '99', kind: 'review' }
+const THREAD_BOT = { key: 'thread:T1', source: 'bot', author: 'manki-review', commenter: '', kind: 'thread' }
+const THREAD_ALSO = { key: 'thread:T2', source: 'also', author: 'coderabbitai', commenter: '', kind: 'thread' }
+const REVIEW_MAINT = { key: 'review:99', source: 'maintainer', author: 'zoco', kind: 'review' }
 
-// Each label answered by `table`, the bot wait by the next entry of `waits`. The judge reads the same
-// last comment as that wait, unless its entry in `table` names another.
+// Each label answered by `table`, the bot wait by the next entry of `waits`.
 const botAnswer = (waits, table) => {
   let w = 0
-  let read = {}
   return (label, prompt, calls) => {
-    if (label.startsWith('bot:wait:')) return (read = waits[Math.min(w++, waits.length - 1)])
+    if (label.startsWith('bot:wait:')) return waits[Math.min(w++, waits.length - 1)]
     const hit = Object.keys(table).find((k) => label.startsWith(k))
-    const answer = hit === undefined ? undefined : typeof table[hit] === 'function' ? table[hit](prompt, calls) : table[hit]
-    if (hit !== 'bot:judge:' || !answer) return answer
-    const seen = (key) => {
-      const { lastSource, lastAuthor, lastId } = (read.items || []).find((it) => it.key === key) || {}
-      return { lastSource, lastAuthor, lastId }
-    }
-    return { ...answer, items: answer.items.map((j) => ({ ...seen(j.key), ...j })) }
+    return hit === undefined ? undefined : typeof table[hit] === 'function' ? table[hit](prompt, calls) : table[hit]
   }
 }
 const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).prompt || ''
@@ -1847,7 +1837,6 @@ console.log('\n73. An approving bot skips every local reviewer, and CI is the ga
   check('the wait is one foreground Bash call', promptAt(calls, 'bot:wait:1').includes('Run this in ONE Bash call, in the foreground (do NOT use `run_in_background`), with `timeout: 600000`:'))
   check('the gate is CI less the bot and the skipped checks', /converge-ci --repo o\/r --pr 7 --root \/tmp\/fake-worktree --skip 'Manki' --skip 'PR Hygiene'/.test(promptAt(calls, 'gate:1')))
   check('the verdict is the approval', /manki-review approved abcdef123/.test(result.summaryBlock), result.summaryBlock)
-  check('and names the full commit it covers', result.verdict.head === 'abcdef1234' && result.source.head === 'abcdef1234', JSON.stringify([result.verdict, result.source]))
   check('no body report, since no verdict agent wrote one', result.readyReport === null)
   check('the CI gate is returned as ci for the closing stamp', result.gateKind === 'ci', 'gateKind=' + result.gateKind)
   check('and no prompt names it, since prompts key the resume cache', !calls.some((c) => /--gate-kind|gateKind/.test(c.prompt)))
@@ -1893,7 +1882,6 @@ console.log('\n74. A bot run fixes and replies to bot items, and asks before tou
   const fix = promptAt(calls, 'fix:review:1')
   check('stopped for the maintainer question', result.stop === 'needs-input', 'stop=' + result.stop)
   check('the judge saw every item with its source', /thread:T1 \(bot, manki-review, thread\)[\s\S]*review:99 \(maintainer, zoco, review\)/.test(promptAt(calls, 'bot:judge:1')))
-  check("the judge reads each thread up to the wait's last comment", promptAt(calls, 'bot:judge:1').includes(' --root /tmp/fake-worktree --seen thread:T1 C1 --seen thread:T2 C20\n'))
   check('the fixer got the bot item with its thread', /manki-review thread T1[\s\S]*Thread: T1 \(bot\)/.test(fix), fix)
   check('the fixer did not get the maintainer item', !/zoco/.test(fix))
   check('the fixer posts the reject reply after its push', /thread T2: "The map is behind `state` already\."/.test(fix) && fix.indexOf('push origin HEAD') < fix.indexOf('thread T2'))
@@ -1923,26 +1911,17 @@ for (const order of [['fix', 'reject'], ['reject', 'fix'], ['ask', 'fix'], ['fix
   else check(said + ' is fixed', labels.includes('fix:review:1'), labels.join())
 }
 
-console.log('\n74b. A bot thread somebody else spoke in is a question on the first cycle too')
-const PASSERBY = { lastSource: 'other', lastAuthor: 'passerby' }
-const CLEARED = { lastSource: 'bot', lastAuthor: 'manki-review' }
-const READS = [
-  ['', PASSERBY, {}],
-  [' after a comment the wait missed', {}, { ...PASSERBY, lastId: 'C2' }],
-  [' by a judge that took the comment for the bot', PASSERBY, CLEARED],
-  [' by a judge that took a comment the wait missed for the bot', {}, { ...CLEARED, lastId: 'C2' }],
-]
-for (const [verdict, when, waited, judged] of ['fix', 'reject'].flatMap((v) => READS.map((r) => [v, ...r]))) {
+console.log('\n74b. A bot thread somebody else commented in is a question, whatever the judge said')
+for (const verdict of ['fix', 'reject']) {
   const { result, labels } = await run({
     args: BOT_ARGS,
-    answer: botAnswer([{ state: 'changes', head: 'abc', draft: false, items: [{ ...THREAD_BOT, ...waited }] }], {
-      'bot:judge:': { items: [{ key: 'thread:T1', verdict, summary: 'drop the lock', rationale: 'r', reply: 'no', ...judged }] },
+    answer: botAnswer([{ state: 'changes', head: 'abc', draft: false, items: [{ ...THREAD_BOT, commenter: 'passerby' }] }], {
+      'bot:judge:': { items: [{ key: 'thread:T1', verdict, summary: 'drop the lock', rationale: 'r', reply: 'no' }] },
     }),
   })
   const q = result.needsInput[0] || {}
-  check('judged ' + verdict + when + ', it reaches no fixer and gets no reply', result.stop === 'needs-input' && labels.join() === 'bot:wait:1,bot:judge:1', result.stop + ' ' + labels.join())
-  const asks = [waited, judged].some((r) => r.lastAuthor === 'passerby') ? "manki-review's thread asks: drop the lock. passerby also commented there." : 'manki-review asks: drop the lock. What'
-  check('and the question keeps the request apart from who spoke', q.finding === 'manki-review thread T1' && q.question.startsWith(asks), JSON.stringify(q))
+  check('judged ' + verdict + ', it reaches no fixer', result.stop === 'needs-input' && labels.join() === 'bot:wait:1,bot:judge:1', result.stop + ' ' + labels.join())
+  check('and the question names who else spoke', q.finding === 'manki-review thread T1' && /passerby also commented there/.test(q.question), JSON.stringify(q))
 }
 
 console.log('\n75. An answered maintainer question goes to the fixer, and its review left open is owed a reply, not a repeat')
@@ -2042,11 +2021,10 @@ console.log('\n78. A held review on a draft with nothing open is clean')
 {
   const { result } = await run({
     args: BOT_ARGS,
-    answer: botAnswer([{ state: 'held', head: 'abcdef1234', draft: true, items: [] }], { 'gate:': GREEN }),
+    answer: botAnswer([{ state: 'held', head: 'abc', draft: true, items: [] }], { 'gate:': GREEN }),
   })
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
   check('says the draft is the only hold', /only because the pull request is a draft/.test(result.summaryBlock))
-  check('and names the full commit it covers', result.verdict.head === 'abcdef1234' && result.source.head === 'abcdef1234', JSON.stringify([result.verdict, result.source]))
 }
 
 console.log('\n79. After a fix the run waits for the new review, and a thread back after a fix stops it')
@@ -2067,27 +2045,26 @@ console.log('\n79. After a fix the run waits for the new review, and a thread ba
   check('waited again after the fix', labels.includes('bot:wait:2'), labels.join(','))
   check('only the first wait stamps', !/--phase review/.test(promptAt(calls, 'bot:wait:2')))
   check('stopped not-converging', result.stop === 'not-converging', 'stop=' + result.stop)
-  check('the first judge is told of no earlier fix', !/already acted on these/.test(promptAt(calls, 'bot:judge:1')))
-  check('the second is told which thread came back', /already acted on these, and each is open again: thread:T1\./.test(promptAt(calls, 'bot:judge:2')))
+  check('the first judge is told of no earlier fix', !/already pushed a fix/.test(promptAt(calls, 'bot:judge:1')))
+  check('the second is told which thread came back', /already pushed a fix for these, and each came back: thread:T1\./.test(promptAt(calls, 'bot:judge:2')))
 }
 
 console.log('\n79b. A new case raised in a thread already fixed is fixed too, and the same complaint still stops')
 {
   const item = (key, summary, newCase) => ({ key, verdict: 'fix', summary, rationale: 'r', file: 'src/a.rs', ...(newCase === undefined ? {} : { newCase }) })
-  const pushed = fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true })
-  const thrice = (second, last, others = [], again = {}, decisions = {}, fixer = pushed) => {
+  const thrice = (second, last, decisions = {}) => {
     let n = 0
     return run({
       args: { ...BOT_ARGS, decisions },
       answer: botAnswer(
         [
           { state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] },
-          { state: 'approved', head: 'a2', draft: false, items: [{ ...THREAD_BOT, lastId: 'C2', ...again }, THREAD_ALSO, ...others] },
+          { state: 'approved', head: 'a2', draft: false, items: [THREAD_BOT, THREAD_ALSO] },
           last,
         ],
         {
           'bot:judge:': () => ({ items: n++ ? second : [item('thread:T1', 'tab then pop-out')] }),
-          'fix:review:': fixer,
+          'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
           'gate:': GREEN,
         }
       ),
@@ -2097,139 +2074,16 @@ console.log('\n79b. A new case raised in a thread already fixed is fixed too, an
   const fresh = await thrice([item('thread:T1', 'pop-out then tab', true), item('thread:T2', 'wrong comment')], done)
   check('finished ready', fresh.result.stop === 'ready', 'stop=' + fresh.result.stop)
   check('the second fixer got the new case', /pop-out then tab/.test(promptAt(fresh.calls, 'fix:review:2')))
-  const settled = await thrice([item('thread:T1', 'pop-out then tab', true)], done, [], {}, { 'manki-review thread T1': 'Leave it' })
-  const settledFix = promptAt(settled.calls, 'fix:review:2')
-  check('an answer about the first case reaches its fixer', /manki-review thread T1 => Leave it/.test(promptAt(settled.calls, 'fix:review:1')))
-  check('and never the fixer of the new case', settledFix.includes('manki-review thread case 2 T1') && !/Leave it/.test(settledFix), settledFix)
-  const skips = (prompt) => (/case 2/.test(prompt) ? fixed({ skipped: [{ title: 'manki-review thread case 2 T1', reason: 'not here' }] }) : pushed)
-  const skipped = await thrice([item('thread:T1', 'pop-out then tab', true)], { state: 'approved', head: 'a2', draft: false, items: [{ ...THREAD_BOT, lastId: 'C2' }] }, [], {}, {}, skips)
-  check('a new case the fixer skipped is not new again', skipped.result.stop === 'not-converging' && skipped.labels.includes('fix:review:2') && !skipped.labels.includes('fix:review:3'), skipped.result.stop + ' ' + skipped.labels.join())
-  const strangers = [
-    [{ lastSource: 'other', lastAuthor: 'passerby' }, 'passerby'],
-    [{ lastSource: 'maintainer', lastAuthor: 'zoco' }, 'zoco, a maintainer,'],
-    [{ lastSource: undefined, lastAuthor: undefined }, 'Someone'],
-  ]
-  for (const [[again, who], newCase] of strangers.flatMap((s) => [[s, true], [s, false]])) {
-    const { result, labels } = await thrice([item('thread:T1', 'pop-out then tab', newCase)], done, [], again)
-    const q = result.needsInput[0] || {}
-    check((newCase ? 'a new case' : 'the same complaint') + ' is asked about when the last word is from ' + who, result.stop === 'needs-input' && !labels.includes('fix:review:2'), result.stop + ' ' + labels.join())
-    check('as a case of its own, naming who else spoke', q.finding === 'manki-review thread case 2 T1' && q.question.startsWith("manki-review's thread asks: pop-out then tab. " + who + ' also commented there.'), JSON.stringify(q))
-  }
-  const same = await thrice(
-    [
-      { key: 'review:99', verdict: 'ask', summary: 'simplify the design', rationale: 'r' },
-      { key: 'thread:T3', verdict: 'reject', summary: 'add a lock', rationale: 'r', reply: 'Already locked.' },
-      item('thread:T2', 'wrong comment'),
-      item('thread:T1', 'still broken', false),
-    ],
-    done,
-    [REVIEW_MAINT, THREAD_THIRD]
-  )
+  const same = await thrice([item('thread:T2', 'wrong comment'), item('thread:T1', 'still broken', false)], done)
   check('the same complaint stops not-converging', same.result.stop === 'not-converging', 'stop=' + same.result.stop)
   check(
     'and every open item is outstanding, the repeat first',
-    [/still broken/, /wrong comment/, /^zoco review 99 — simplify the design/, /^manki-review thread T3 — .*not posted: Already locked/].every((want, i) => want.test(same.result.pending[i])) &&
-      same.result.pending.length === 4,
+    same.result.pending.length === 2 && /still broken/.test(same.result.pending[0]) && /wrong comment/.test(same.result.pending[1]),
     JSON.stringify(same.result.pending)
   )
-  check('with no question to resume with', same.result.needsInput.length === 0, JSON.stringify(same.result.needsInput))
-
-  let n = 0
-  const answered = await run({
-    args: { ...BOT_ARGS, decisions: { 'manki-review thread case 2 T1': 'Use the lock' } },
-    answer: botAnswer(
-      [
-        { state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] },
-        { state: 'approved', head: 'a2', draft: false, items: [THREAD_BOT] },
-        done,
-      ],
-      {
-        'bot:judge:': () => ({ items: [n++ ? { ...item('thread:T1', 'wants the lock', false), verdict: 'ask' } : item('thread:T1', 'tab then pop-out')] }),
-        'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
-        'gate:': GREEN,
-      }
-    ),
-  })
-  check('the same complaint with an answer is fixed, not a repeat', answered.result.stop === 'ready', 'stop=' + answered.result.stop)
-  check('and the second fixer gets the answer', /manki-review thread case 2 T1 => Use the lock/.test(promptAt(answered.calls, 'fix:review:2')))
-  check('which the first fixer never sees', !/Use the lock/.test(promptAt(answered.calls, 'fix:review:1')))
-
-  for (const decisions of [{}, { 'manki-review thread T1': 'Leave it' }]) {
-    const decided = Object.keys(decisions).length > 0
-    const verdicts = [
-      [{ ...item('thread:T1', 'tab then pop-out'), verdict: decided ? 'ask' : 'fix' }],
-      [{ ...item('thread:T1', 'pop-out then tab', true), verdict: 'reject', reply: 'Covered.' }, item('thread:T2', 'wrong comment')],
-      [item('thread:T1', 'tab then pop-out', false)],
-    ]
-    const { result, labels, calls } = await run({
-      args: { ...BOT_ARGS, decisions },
-      answer: botAnswer(
-        [
-          { state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] },
-          { state: 'changes', head: 'a2', draft: false, items: [{ ...THREAD_BOT, lastId: 'C2' }, THREAD_ALSO] },
-          { state: 'approved', head: 'a3', draft: false, items: [{ ...THREAD_BOT, lastId: 'C3' }] },
-        ],
-        { 'bot:judge:': () => ({ items: verdicts.shift() }), 'fix:review:': pushed, 'gate:': GREEN }
-      ),
-    })
-    const said = 'after a rejected new case, the first complaint in a ' + (decided ? 'decided' : 'fixed') + ' thread '
-    check(said + 'reaches no fixer', labels.includes('fix:review:2') && !labels.includes('fix:review:3'), labels.join())
-    check(said + (decided ? 'stays owed a reply' : 'stops not-converging'), result.stop === (decided ? 'ready' : 'not-converging') && (!decided || (result.pending || []).some((p) => p.startsWith('answer manki-review thread T1 '))), result.stop + ' ' + JSON.stringify(result.pending))
-    check(said + 'is known to the judge', /already acted on these, and each is open again: thread:T1\./.test(promptAt(calls, 'bot:judge:3')))
-  }
-}
-
-console.log('\n79c. In a thread the user decided, only a new case is work, and it never reuses the earlier answer')
-{
-  const FIRST = 'manki-review thread T1'
-  const SECOND = 'manki-review thread case 2 T1'
-  const decidedThread = (second, decisions = {}, thread = THREAD_BOT, first = FIRST, lastId = 'C2') => {
-    let n = 0
-    return run({
-      args: { ...BOT_ARGS, decisions: { [first]: 'Keep the order', ...decisions } },
-      answer: botAnswer(
-        [
-          { state: 'changes', head: 'a1', draft: false, items: [thread] },
-          { state: 'approved', head: 'a2', draft: false, items: [{ ...thread, lastId }] },
-          { state: 'approved', head: 'a3', draft: false, items: [] },
-        ],
-        {
-          'bot:judge:': () => ({ items: [{ key: 'thread:T1', rationale: 'r', ...(n++ ? second : { verdict: 'ask', summary: 'tab then pop-out' }) }] }),
-          'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
-          'gate:': GREEN,
-        }
-      ),
-    })
-  }
-  const owed = (r) => (r.result.pending || []).some((p) => p.startsWith('answer '))
-
-  const fresh = await decidedThread({ verdict: 'fix', summary: 'pop-out then tab', newCase: true })
-  const secondFix = promptAt(fresh.calls, 'fix:review:2')
-  check('a new case reaches the second fixer', secondFix.includes(SECOND) && /pop-out then tab/.test(secondFix), secondFix)
-  check('without the answer to the earlier case', !/Keep the order/.test(secondFix))
-  check('and is not also owed a reply', fresh.result.stop === 'ready' && !owed(fresh), 'stop=' + fresh.result.stop)
-
-  const same = await decidedThread({ verdict: 'fix', summary: 'still wrong', newCase: false })
-  check('the same complaint does not stop the run', same.result.stop === 'ready', 'stop=' + same.result.stop)
-  check('reaches no second fixer', !same.labels.includes('fix:review:2'), same.labels.join())
-  check('and stays owed a reply', owed(same), JSON.stringify(same.result.pending))
-  check('the judge is told what the user decided', /already decided these[^\n]*\n- thread:T1: tab then pop-out/.test(promptAt(same.calls, 'bot:judge:2')))
-
-  const unchanged = await decidedThread({ verdict: 'fix', summary: 'pop-out then tab', newCase: true }, {}, THREAD_BOT, FIRST, 'C1')
-  check('nor does the comment the fixer already had, called new', owed(unchanged) && !unchanged.labels.includes('fix:review:2'), unchanged.result.stop + ' ' + unchanged.labels.join())
-
-  const asks = { verdict: 'ask', summary: 'pop-out then tab', newCase: true }
-  const asked = await decidedThread(asks)
-  check('a new case judged ask is a question of its own', asked.result.stop === 'needs-input' && asked.result.needsInput[0].finding === SECOND, asked.result.stop + ' ' + JSON.stringify(asked.result.needsInput))
-  const answered = await decidedThread(asks, { [SECOND]: 'Swap them' })
-  check('and its answer reaches the fixer on a resume', answered.result.stop === 'ready' && promptAt(answered.calls, 'fix:review:2').includes(SECOND + ' => Swap them'), 'stop=' + answered.result.stop)
-
-  const THREAD_MAINT = { ...THREAD_BOT, source: 'maintainer', author: 'zoco', lastSource: 'maintainer', lastAuthor: 'zoco' }
-  const maintainer = (newCase) => decidedThread({ verdict: 'fix', summary: 'pop-out then tab', newCase }, {}, THREAD_MAINT, 'zoco thread T1')
-  const raised = await maintainer(true)
-  check('a new case in a decided maintainer thread is a question', raised.result.stop === 'needs-input' && raised.result.needsInput[0].finding === 'zoco thread case 2 T1', raised.result.stop + ' ' + JSON.stringify(raised.result.needsInput))
-  const repeated = await maintainer(false)
-  check('the same complaint in one stays owed, with no second fixer', repeated.result.stop === 'ready' && owed(repeated) && !repeated.labels.includes('fix:review:2'), repeated.result.stop + ' ' + repeated.labels.join())
+  const asks = [{ ...item('thread:T1', 'wants the lock', false), verdict: 'ask' }]
+  const answered = await thrice(asks, done, { 'manki-review thread T1': 'Use the lock' })
+  check('the same complaint with an answer is fixed, not a repeat', answered.result.stop === 'ready' && /=> Use the lock/.test(promptAt(answered.calls, 'fix:review:2')), 'stop=' + answered.result.stop)
 }
 
 console.log('\n80. A fix that was not pushed stops, since the bot cannot review it')
@@ -2284,7 +2138,7 @@ console.log('\n82. A reviewBot missing a field refuses to start')
 }
 
 // An earlier head's review, open when the run starts. A rebase or a new head answers none of it.
-const REVIEW_BOT_EARLIER = { key: 'review:41', source: 'bot', author: 'manki-review', lastSource: 'bot', lastAuthor: 'manki-review', lastId: '41', kind: 'review' }
+const REVIEW_BOT_EARLIER = { key: 'review:41', source: 'bot', author: 'manki-review', kind: 'review' }
 
 console.log('\n83. Items open before the bot reviewed the head are fixed first, and the push asks for the review')
 {

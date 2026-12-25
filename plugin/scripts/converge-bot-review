@@ -3,7 +3,7 @@
 
     converge-bot-review --repo <owner/name> --pr <n> --bot <login> --check <check name>
                            [--also <login>]... [--root <worktree>] [--wait <seconds>] [--requested]
-                           [--open-items] [--seen <key> <lastId>]...
+                           [--open-items]
 
 Prints one JSON object:
 
@@ -12,8 +12,8 @@ Prints one JSON object:
     draft    whether the pull request is a draft
     check    {"status", "conclusion"} of the bot's check run on the head, or null
     viewer   the login `gh` is authenticated as
-    items    the open review items, each {key, source, author, lastSource, lastAuthor, lastId,
-             kind, id, url, path, line, body, replies}
+    items    the open review items, each {key, source, author, commenter, kind, id, url, path,
+             line, body, replies}
 
 The bot's state comes from its check run on the head and nothing else, so no review text is ever
 matched. `waiting` is a check run still going. `missing` is no check run on the head yet. `absent`
@@ -22,29 +22,22 @@ worktree's HEAD is not the head on GitHub.
 
 Items are read whatever the state. `source` is `bot` for the waited-on bot, `also` for a bot read
 when it has spoken but never waited for, and `maintainer` for a person with write access to the
-repository who is neither the pull request's author nor the viewer. `lastSource` and `lastAuthor`
-name the latest commenter who is not a review bot since the viewer or the author last answered the
-thread, with `other` for one who is no maintainer either. When only review bots commented, they name
-the last one. So a review bot never hides what somebody else said before it. `lastId` is the id of
-the last comment, whoever wrote it, or of the review. A thread counts while it is unresolved, not
-outdated, and its last comment is not the viewer's or the author's, so a thread already answered
-drops out. A review body counts when it carries text: the bot's on the head (unless it approved), an
-`also` bot's latest on the head, and each maintainer's latest unless the viewer commented on the
-pull request after it. Until the bot's check on the head has concluded with a review, the bot's
-latest review body from an earlier head counts too when it has none on the head, since a new head
-does not answer it.
+repository who is neither the pull request's author nor the viewer. `commenter` is the latest person
+who is not a review bot to comment in a thread since the viewer or the author last answered it, or
+"" when only review bots did. A thread counts while it is
+unresolved, not outdated, and its last comment is not the viewer's or the author's, so a thread
+already answered drops out. A review body counts when it carries text: the bot's on the head
+(unless it approved), an `also` bot's latest on the head, and each maintainer's latest unless the
+viewer commented on the pull request after it. Until the bot's check on the head has concluded with
+a review, the bot's latest review body from an earlier head counts too when it has none on the head,
+since a new head does not answer it.
 
 With `--wait`, polls until the state is no longer `waiting`, or `missing` on a ready pull request,
 or `unpushed`, for at most that many seconds, then prints the last reading. A draft that has no
 check run is not waited on: a bot that skips drafts would never start one. `--requested` says
 the bot was just asked to review, so a missing check run or one that ended unreviewed is waited
 through as well, on a draft too, until the bot's new run replaces it. `--open-items` stops the wait
-as soon as any item is open, whatever the state, unless it is `unpushed`. A `--wait` reading leaves
-`body` and `replies` out of its items, since whoever waits only needs to know what is open.
-
-`--seen` names a thread and the last comment an earlier reading saw in it. The thread's `replies`
-then stop at that comment, or are empty when the thread does not hold it. `lastSource`, `lastAuthor`
-and `lastId` still come from the whole thread, so a later comment shows without its text.
+as soon as any item is open, whatever the state, unless it is `unpushed`.
 
 Exit 0 with the JSON, 1 when GitHub could not be read, 2 on bad arguments.
 """
@@ -76,7 +69,7 @@ query($owner: String!, $name: String!, $number: Int!) {
         nodes {
           id isResolved isOutdated path line originalLine
           comments(first: 50) {
-            nodes { id author { login __typename } authorAssociation body url createdAt }
+            nodes { author { login __typename } authorAssociation body url createdAt }
           }
         }
       }
@@ -144,7 +137,7 @@ def state_of(check):
     return "changes"
 
 
-def items_of(pull, viewer, bot, also, state, seen):
+def items_of(pull, viewer, bot, also, state):
     author = login(pull.get("author"))
     head = pull["headRefOid"]
     answered_by = {viewer, author}
@@ -168,31 +161,23 @@ def items_of(pull, viewer, bot, also, state, seen):
         comments = thread["comments"]["nodes"]
         if thread["isResolved"] or thread["isOutdated"] or not comments:
             continue
-        first, last = comments[0], comments[-1]
+        first = comments[0]
         src = source(first.get("author"), first.get("authorAssociation"))
-        if not src or login(last.get("author")) in answered_by:
+        if not src or login(comments[-1].get("author")) in answered_by:
             continue
-        spoke = last
+        commenter = ""
         for comment in reversed(comments):
             if login(comment.get("author")) in answered_by:
                 break
             if source(comment.get("author"), comment.get("authorAssociation")) not in REVIEW_BOTS:
-                spoke = comment
+                commenter = login(comment.get("author")) or "somebody"
                 break
-        key = "thread:" + thread["id"]
-        shown = comments
-        if key in seen:
-            ids = [c.get("id") for c in comments]
-            shown = comments[: ids.index(seen[key]) + 1] if seen[key] in ids else []
         out.append(
             {
-                "key": key,
+                "key": "thread:" + thread["id"],
                 "source": src,
                 "author": login(first.get("author")),
-                "lastSource": source(spoke.get("author"), spoke.get("authorAssociation"))
-                or "other",
-                "lastAuthor": login(spoke.get("author")),
-                "lastId": last["id"],
+                "commenter": commenter,
                 "kind": "thread",
                 "id": thread["id"],
                 "url": first.get("url"),
@@ -201,7 +186,7 @@ def items_of(pull, viewer, bot, also, state, seen):
                 "body": clip(first.get("body"), BODY_MAX),
                 "replies": [
                     {"author": login(c.get("author")), "body": clip(c.get("body"), REPLY_MAX)}
-                    for c in shown[1:]
+                    for c in comments[1:]
                 ],
             }
         )
@@ -244,9 +229,7 @@ def items_of(pull, viewer, bot, also, state, seen):
                 "key": "review:" + str(review["databaseId"]),
                 "source": src,
                 "author": login(review.get("author")),
-                "lastSource": src,
-                "lastAuthor": login(review.get("author")),
-                "lastId": str(review["databaseId"]),
+                "commenter": "",
                 "kind": "review",
                 "id": review["databaseId"],
                 "url": review.get("url"),
@@ -293,7 +276,7 @@ def read(args):
         "draft": bool(pull["isDraft"]),
         "check": check,
         "viewer": viewer,
-        "items": items_of(pull, viewer, args.bot, set(args.also), state, dict(args.seen)),
+        "items": items_of(pull, viewer, args.bot, set(args.also), state),
     }
 
 
@@ -318,9 +301,6 @@ def main():
     parser.add_argument("--wait", type=float, default=0)
     parser.add_argument("--requested", action="store_true")
     parser.add_argument("--open-items", action="store_true")
-    parser.add_argument(
-        "--seen", nargs=2, action="append", default=[], metavar=("<key>", "<lastId>")
-    )
     args = parser.parse_args()
     if "/" not in args.repo:
         parser.error("--repo must be owner/name")
@@ -333,9 +313,6 @@ def main():
             print(f"converge-bot-review: {err}", file=sys.stderr)
             return 1
         if settled(reading, args.requested, args.open_items) or time.monotonic() + POLL > deadline:
-            if args.wait:
-                for item in reading["items"]:
-                    del item["body"], item["replies"]
             print(json.dumps(reading))
             return 0
         time.sleep(POLL)

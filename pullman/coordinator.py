@@ -184,14 +184,8 @@ def left_alone(
 
 
 def _reviewed(run: dict) -> bool:
-    """Whether a converge found the current commit READY and left no question or answer open.
-
-    Any commit since is unreviewed. A record written by an older `pullman stamp` can hold a
-    READY beside a `decision-unapplied` or `needs-input` stop.
-    """
-    if run.get("moved") or run.get("stop") in ("decision-unapplied", "needs-input"):
-        return False
-    return str(run.get("verdict") or "").upper() == "READY"
+    """Whether a converge found the current commit READY. Any commit since is unreviewed."""
+    return not run.get("moved") and str(run.get("verdict") or "").upper() == "READY"
 
 
 def held_back(pulls: list[dict], lines: dict[str, str]) -> list[dict]:

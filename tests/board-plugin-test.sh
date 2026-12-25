@@ -328,17 +328,12 @@ bot = comment("manki", kind="Bot")
 rabbit, passerby, me = comment("rabbit", kind="Bot"), comment("passerby"), comment("me")
 replies = {
     "bot": [bot],
-    "also": [rabbit],
     "maintainer": [comment("ann", "MEMBER")],
-    "other": [passerby],
     "deleted": [{**bot, "author": None}],
     "answered": [me],
     "hidden": [passerby, rabbit],
     "settled": [passerby, me, bot],
 }
-for name, said in replies.items():
-    said[:] = [{**c, "id": f"C-{name}-{n}"} for n, c in enumerate(said)]
-    said[-1]["id"] = "C-" + name
 threads = [
     {"id": name, "isResolved": False, "isOutdated": False, "comments": {"nodes": [bot, *said]}}
     for name, said in replies.items()
@@ -351,27 +346,11 @@ pull = {
 with open(sys.argv[1], "w") as out:
     json.dump({"data": {"viewer": {"login": "me"}, "repository": {"pullRequest": pull}}}, out)
 PY
-bot_review() {
-    PATH="$H/bot:$PATH" python3 "$SCRIPTS/converge-bot-review" --repo o/r --pr 7 --bot manki --check Manki --also rabbit "$@"
-}
-OUT=$(bot_review | python3 -c 'import json, sys
-print(*(":".join((i["key"], i["source"], i["lastSource"], i["lastAuthor"], i["lastId"])) for i in json.load(sys.stdin)["items"]))')
-[ "$OUT" = "thread:bot:bot:bot:manki:C-bot thread:also:bot:also:rabbit:C-also thread:maintainer:bot:maintainer:ann:C-maintainer thread:other:bot:other:passerby:C-other thread:deleted:bot:other::C-deleted thread:hidden:bot:other:passerby:C-hidden thread:settled:bot:bot:manki:C-settled review:9:bot:bot:manki:9" ] &&
-    pass "each open review item says who spoke in it last, and a review bot never hides anyone else" || fail "review items: $OUT"
-OUT=$(bot_review --seen thread:hidden C-hidden-0 --seen thread:also C-also --seen thread:settled gone | python3 -c 'import json, sys
-items = {i["key"]: i for i in json.load(sys.stdin)["items"]}
-for name in ("hidden", "also", "settled", "maintainer"):
-    i = items["thread:" + name]
-    print(name, i["lastSource"], i["lastId"], *(r["author"] for r in i["replies"]), sep=":")')
-[ "$OUT" = "hidden:other:C-hidden:passerby
-also:also:C-also:rabbit
-settled:bot:C-settled
-maintainer:maintainer:C-maintainer:ann" ] &&
-    pass "a thread read with --seen stops at that comment and still names the real last one" || fail "seen items: $OUT"
-OUT=$(bot_review --wait 1 | python3 -c 'import json, sys
-items = json.load(sys.stdin)["items"]
-print(len(items), any("body" in i or "replies" in i for i in items))')
-[ "$OUT" = "8 False" ] && pass "and a --wait read prints no text" || fail "waited items: $OUT"
+OUT=$(PATH="$H/bot:$PATH" python3 "$SCRIPTS/converge-bot-review" --repo o/r --pr 7 --bot manki --check Manki --also rabbit |
+    python3 -c 'import json, sys
+print(*(i["key"] + "=" + i["commenter"] for i in json.load(sys.stdin)["items"]))')
+[ "$OUT" = "thread:bot= thread:maintainer=ann thread:deleted=somebody thread:hidden=passerby thread:settled= review:9=" ] &&
+    pass "each open review item names who else commented since it was last answered" || fail "review items: $OUT"
 
 section "a converge result is stamped and published only for its own run"
 
@@ -428,8 +407,8 @@ chmod +x "$H/failing/pullman"
 PYTHON=$(python3 -c 'import sys; print(sys.executable)')
 for bin in failing empty; do
     OUT=$(PATH="$H/$bin" "$PYTHON" "$SCRIPTS/converge-result" stamp "${RUN[@]}" --root "$H/wt" 2>&1) && RC=0 || RC=$?
-    [ "$RC" = 3 ] && printf '%s\n' "$OUT" | contains -F "the board was not stamped" &&
-        pass "a stamp that could not be written is not a refusal: $bin pullman" || fail "$bin pullman: exit $RC, $OUT"
+    [ "$RC" = 0 ] && printf '%s\n' "$OUT" | contains -F "the board was not stamped" &&
+        pass "a stamp that could not be written is only a warning: $bin pullman" || fail "$bin pullman: exit $RC, $OUT"
 done
 
 pull_of() {

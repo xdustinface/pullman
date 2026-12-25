@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import sessions, state, work_stage
 from .providers import prruns, write_json
-from .providers.worktrees import clean_tree_hash, tree_hash
+from .providers.worktrees import tree_hash
 
 STAGES = {
     "planning": "plan",
@@ -327,18 +327,8 @@ def _apply_result(record: dict, result: dict) -> None:
     record.pop("result_error", None)
     verdict = result.get("verdict") if isinstance(result.get("verdict"), dict) else {}
     record["verdict"] = verdict.get("verdict")
-    # The verdict covers its own commit only, so it never stands for a later one. `ready` and
-    # `gate-blocked` both rest on it, so their record names the commit it covered.
-    covered = verdict.get("head")
-    if covered and covered != record["head_sha"]:
-        if record["stop"] in ("ready", "gate-blocked"):
-            record["head_sha"] = covered
-            record["tree_hash"] = clean_tree_hash(covered)
-        elif record["verdict"] == "READY":
-            record["verdict"] = None
     # An open question, or an answer the branch does not carry yet, holds back a READY.
-    unanswered = record["stop"] in ("needs-input", "decision-unapplied")
-    if record["verdict"] == "READY" and (unanswered or result.get("decisionsUnapplied")):
+    if record["verdict"] == "READY" and record["stop"] in ("needs-input", "decision-unapplied"):
         record["verdict"] = None
     record["summary"] = verdict.get("summary")
     record["what_this_does"] = verdict.get("whatThisDoes")

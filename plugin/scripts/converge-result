@@ -13,8 +13,8 @@ pull request is open, not from a fork and on the worktree's branch, and when bot
 worktree's HEAD are the commit the run's verdict covered. That commit comes from the result, or from
 `--head` without one. With `--output` it also needs a `ready` result and prints it as JSON.
 
-Exit 0 when it passed, 1 when it refused, with the reason, and 2 on bad arguments. `stamp` exits 3
-when the result is the run's own but `pullman stamp` is missing or failed.
+Exit 0 when it passed, 1 when it refused, with the reason, and 2 on bad arguments. A `pullman stamp`
+that is missing or fails only prints a warning, since stamping never fails a run.
 """
 
 import argparse
@@ -73,7 +73,6 @@ def stamp(root, pid, result):
             subprocess.run(argv, check=True)  # noqa: S603 - an argv list, never a shell
         except (OSError, subprocess.CalledProcessError) as error:
             print(f"converge-result: the board was not stamped: {error}", file=sys.stderr)
-            sys.exit(3)
 
 
 def main():
