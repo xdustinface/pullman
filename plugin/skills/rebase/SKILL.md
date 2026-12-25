@@ -137,6 +137,8 @@ Spawn one fresh general-purpose agent, never one that took part in the resolutio
 >
 > Start your answer with exactly `VERIFIED CLEAN` or `PROBLEMS FOUND` on the first line, then a short list of concrete findings: file, commit, and what was lost or wrongly resolved. Do not fix anything. Only report.
 
+When there are extra rules, also give the agent what `pullman context --rules rebase` printed, word for word. Put it before the brief's last paragraph, so the agent still only reports and starts with that first line.
+
 Act on the verdict:
 
 - **`VERIFIED CLEAN`**: go to Phase 6.
