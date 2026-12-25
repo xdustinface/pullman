@@ -657,13 +657,17 @@ def _split_at_repaint(row: str, drawn: list[str]) -> str | None:
     return None
 
 
+def without_escapes(text: str) -> str:
+    """Returns terminal output without its escape sequences."""
+    return _ESC_REST.sub("", _ANSI.sub("", _OSC.sub("", text)))
+
+
 def screen_from_replay(data: bytes) -> str:
     """Returns the text fragments of a raw replay, for seam matching only.
 
     A superset of what stays visible, so it errs toward trimming.
     """
-    text = data.decode("utf-8", "replace")
-    text = _ESC_REST.sub("", _ANSI.sub("", _OSC.sub("", text)))
+    text = without_escapes(data.decode("utf-8", "replace"))
     return "".join(ch if ch == "\n" or ch >= " " else "\n" for ch in text)
 
 
