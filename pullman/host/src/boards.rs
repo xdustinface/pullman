@@ -42,6 +42,8 @@ pub(crate) struct Board {
     pub(crate) started_at: Option<f64>,
     /// Left off the repo bar. Its page still opens at its own address.
     pub(crate) hidden: bool,
+    /// Whether it is stopped and its checkout is not there anymore, so its repo can be added again.
+    pub(crate) gone: bool,
 }
 
 /// Where a running board answers, and the token it takes.
@@ -169,6 +171,11 @@ pub(crate) fn read(dir: &Path) -> Option<Board> {
     } else {
         None
     };
+    let gone = !running
+        && holder
+            .root
+            .as_deref()
+            .is_some_and(|root| !Path::new(root).is_dir());
     Some(Board {
         name,
         root: holder.root,
@@ -179,6 +186,7 @@ pub(crate) fn read(dir: &Path) -> Option<Board> {
         live,
         started_at: holder.started_at,
         hidden: false,
+        gone,
     })
 }
 
@@ -331,6 +339,8 @@ mod tests {
         assert_eq!(boards[0].home.as_deref(), Some("/src/older"));
         assert_eq!(boards[1].repo.as_deref(), Some("acme/rocket"));
         assert_eq!(boards[0].repo, None);
+        assert!(boards[0].gone, "its checkout is not there");
+        assert!(!boards[1].gone, "a running board is never gone");
         // Unlocked, not only closed: a process another test is spawning shares the open file
         // until it execs, and would keep the lock held past a close.
         unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_UN) };
@@ -338,6 +348,12 @@ mod tests {
         assert!(
             !scan(&root)[1].running,
             "the lock is free once its holder lets go"
+        );
+        write("manki", &format!(r#"{{"root":"{}"}}"#, root.display()));
+        write("rocket", "{}");
+        assert!(
+            scan(&root).iter().all(|b| !b.gone),
+            "a stopped board with a checkout, or one that never named it, is not gone"
         );
         let _ = fs::remove_dir_all(&root);
     }
@@ -438,6 +454,7 @@ mod tests {
             running: false,
             started_at: None,
             hidden: false,
+            gone: false,
         };
         let log = temp("start").join("rocket.log");
         assert!(

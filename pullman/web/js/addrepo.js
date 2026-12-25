@@ -43,9 +43,11 @@ function repoAdds() {
 
 const addingWord = one => (one.step === "failed" ? "not added" : one.step === "asking" ? "waits for you" : one.step === "starting" ? "starting…" : one.new ? "checking out…" : "setting up…");
 const beingAdded = name => repoAdds().some(one => one.name === name && one.step === "starting");
-const boardOfRepo = repo => HOST_BOARDS.find(b => sameName(repoSlug(b), repo));
+// A stopped board whose checkout is gone does not count, since its repo can be added again.
+const boardsHere = () => HOST_BOARDS.filter(b => !b.gone);
+const boardOfRepo = repo => boardsHere().find(b => sameName(repoSlug(b), repo));
 // By the board's name too, since the config of a fork can name the repo it was forked from.
-const hasBoard = one => Boolean(boardOfRepo(one.repo)) || HOST_BOARDS.some(b => b.name === one.name);
+const hasBoard = one => Boolean(boardOfRepo(one.repo)) || boardsHere().some(b => b.name === one.name);
 
 /* A tab for each repo on its way in, until its board has one of its own. One that waits for an
    answer opens its question. One that failed stays until it is dismissed or tried again. */

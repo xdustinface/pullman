@@ -6803,6 +6803,24 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
   const picks = [enter("web"), enter("acme/web")];
   HOST_BOARDS.push({ name: "web", running: true, repo: "acme/web" });
   console.log("enter", ...picks, enter("acme/web"));
+
+  // Stopped boards whose checkout is gone, one of a repo the list has and one of a repo it lacks.
+  const lost = ["handbook", "attic"].map(name => ({ name, running: false, repo: `acme/${name}`, gone: true }));
+  HOST_BOARDS.push(...lost);
+  offer = { ...offer, repos: { state: "ready", list: [row("acme/handbook")] } };
+  openAddRepo();
+  await tick();
+  const offers = text => {
+    find.value = text;
+    drawAddRepo();
+    return el("addrepo-list").innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  };
+  STATE = { adding: [{ repo: "acme/attic", path: "~/GIT/attic", step: "starting", name: "attic", at: 4 }] };
+  const tabbed = busy();
+  STATE = { adding: [] };
+  console.log("gone", [offers(""), offers("acme/attic"), tabbed].join(" | "));
+  for (const board of lost) board.gone = false;
+  console.log("still here", [offers(""), offers("acme/attic")].join(" | "));
 })();
 JS
 )
@@ -6833,6 +6851,8 @@ expect_bar "renewed acme/handbook, acme/fresh false" "and the new one takes its 
 expect_bar "fork tab true false" "a fork whose board is named after another repo has one tab while it starts"
 expect_bar "fork false sam/fork is in Pullman already." "and is not offered again"
 expect_bar "enter acme/web-old acme/web none" "Enter picks the first match of a word, and of a full name only that repo"
+expect_bar "gone On GitHub acme/ handbook | By its name acme/ attic | true" "a repo whose board stopped and whose checkout is gone can be added again, from the list and by name"
+expect_bar "still here Every repo GitHub lists is in Pullman already. | acme/attic is in Pullman already." "but not while its checkout is there"
 
 section "the New task dialog writes to any running repo, in that repo's colours"
 COMPOSE_JS='
