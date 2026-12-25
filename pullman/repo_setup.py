@@ -333,7 +333,7 @@ class RepoSetup:
         """Starts the repo's board in a process of its own, if none runs, and returns its lock."""
         held = await_board(Path(one.path), 0.0)
         if held is None:
-            subprocess.Popen(  # noqa: S603 - this Pullman, on an argv list
+            proc = subprocess.Popen(  # noqa: S603 - this Pullman, on an argv list
                 [*launcher(), "--no-open"],
                 cwd=one.path,
                 stdin=subprocess.DEVNULL,
@@ -341,6 +341,8 @@ class RepoSetup:
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
+            # Reaps the board whenever it exits, since this process can outlive it.
+            background(proc.wait)
             held = await_board(Path(one.path), START_SECONDS)
         if held is None:
             raise ActionError(f"the board of {one.repo} did not start. Run `pullman` there", 409)
