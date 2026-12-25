@@ -113,7 +113,7 @@ def load(
             stale_reason = f"the tree has moved since this run {settled}"
             # A run that died between two fixes committed the first one itself.
             moved = not same_head and not (dead and dirty)
-        elif recorded and worktree_tree_hash is None:
+        elif recorded and worktree_tree_hash is None and (dirty or not same_head):
             stale = True
             stale_reason = "the worktree's tree has not been read, so it cannot be compared"
             # Whether a dead run left edits behind is unknown here.

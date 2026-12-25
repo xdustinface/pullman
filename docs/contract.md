@@ -96,11 +96,11 @@ A record is judged only once the run is finished or dead. A running run commits 
 A finished or dead record is **stale** when the worktree no longer has the tree the record names:
 
 - The worktree's tree hash differs from `tree_hash`. The board says the tree has moved since the run finished, or died.
-- The board has not read the worktree, so it has no hash to compare. The board says so.
+- The board has not read the worktree, so it has no hash to compare. The board says so. When HEAD is still the record's `head_sha` and no uncommitted edits are known, the record counts as current instead.
 
 The board hashes a dirty worktree only when it holds a run record, during its background status scan. A stale record still shows, marked stale, and its verdict no longer counts.
 
-A stale record has also **moved** when the worktree's HEAD is no longer the record's `head_sha`: the branch was committed past the run. A record without `head_sha` counts any hash change as moved. In a worktree the board has not read, only a different `head_sha` counts, and a dead run never does. A dead run over uncommitted edits or new files has not moved, since it may have committed one fix and died in the next. A stop short of ready keeps its question or warning until the run has moved, because uncommitted edits settle nothing. Once a run with a verdict has moved, the coordinator asks for a new converge. After `needs-input`, `needs-approval` and `not-converging` it repeats what the run waited on instead, and says the board no longer asks.
+A stale record has also **moved** when the worktree's HEAD is no longer the record's `head_sha`: the branch was committed past the run. A record without `head_sha` counts any hash change as moved. In a worktree the board has not read, only a different `head_sha` counts, and a dead run never does. A dead run over uncommitted edits or new files has not moved, since it may have committed one fix and died in the next. A stop short of ready keeps its question or warning until the run has moved, because uncommitted edits settle nothing. Once a run with a verdict or a `cycle` has moved, the coordinator asks for a new converge. After `needs-input`, `needs-approval` and `not-converging` it repeats what the run waited on instead, and says the board no longer asks.
 
 A fresh `READY` or `ADDRESS_FIRST` verdict in a finished record is the pull request's review verdict.
 

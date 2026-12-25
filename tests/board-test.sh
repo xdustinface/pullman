@@ -6978,6 +6978,9 @@ if not run["moved"]:
 (repo / ".pr-runs" / "feat__x.json").write_text(json.dumps(record))
 if not unread(tree["head"]) or unread(record["head_sha"]) or unread(None):
     raise SystemExit("over a tree nobody has read, a finished run is moved by a newer commit alone")
+stale = lambda head, dirty=None: prruns.load(str(repo), "feat/x", None, head, dirty)["stale"]
+if stale(record["head_sha"]) or not stale(record["head_sha"], True) or not stale(tree["head"]) or not stale(None):
+    raise SystemExit("and it is current on its own commit alone, unless edits are known")
 print("ok")
 PROBE
 )
