@@ -62,6 +62,9 @@ for (const [name, more, flow, fields, word, merges] of [
   ["a bot's approval of an older commit than the worktree's", { stop: "bot-silent", verdict: null }, {},
     { bot_approved: true, review: "APPROVED", local_head: { sha: "a".repeat(40) }, remote_head: { sha: "b".repeat(40) } }, SHORT, false],
   ["a silent review bot over uncommitted edits", { stop: "bot-silent", verdict: null, stale: true, moved: false }, {}, { review: "APPROVED" }, SHORT, false],
+  ["a question over uncommitted edits", { stop: "needs-input", verdict: null, stale: true }, { converge_session: "idle" }, { review: "APPROVED" }, "Converge asks you", false],
+  ["a spent budget over uncommitted edits", { stop: "needs-approval", verdict: null, stale: true }, { converge_session: "idle" }, { review: "APPROVED" }, "Converge used up its cycles", false],
+  ["a contested run over uncommitted edits", { stop: "not-converging", verdict: null, stale: true }, { converge_session: "idle" }, { review: "APPROVED" }, "Converge contested", false],
   ["a run that died in a dirty tree", { stop: null, dead: true, stale: true }, { converge_session: "idle" }, {}, "Converge died mid-run", false],
 ]) {
   STATE.features.gate_verdicts = !("verdict" in fields);

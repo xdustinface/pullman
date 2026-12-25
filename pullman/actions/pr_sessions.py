@@ -793,7 +793,7 @@ def ask_converge_again(
     """
     pr = pr_number(payload.get("pr"))
     run = (find_pull(pulls or [], pr) or {}).get("pr_run") or {}
-    if run.get("stop") != "needs-input" or run.get("running") or run.get("stale"):
+    if run.get("stop") != "needs-input" or run.get("running") or run.get("moved"):
         raise ActionError(f"#{pr}'s converge run no longer waits on a question", 409)
     engine = engine if engine is not None else backends.current()
     name = sessions.session_name(pr, "converge")

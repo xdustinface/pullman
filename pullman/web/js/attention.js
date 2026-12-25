@@ -116,7 +116,7 @@ function choiceNeed(asked) {
    pull request is never ready to merge, since merging it lands in its parent's branch. */
 function prNeed(pr) {
   const wf = WFLOW[String(pr.number)] || {};
-  const cv = wf.converge && !wf.converge.stale ? wf.converge : {};
+  const cv = wf.converge && !wf.converge.moved ? wf.converge : {};
   // The converge artifact's stamp dates only its own stop.
   const since = wf.attention || cv.at || null;
   // A session that is not asking is told to ask again when the row is clicked. One working
@@ -235,7 +235,7 @@ function prStanding(pr) {
   if (shown && shown.rank === 3 && shown.tone === "idle")
     return says("idle", shown.restarts ? "Converge restart pending" : `Waits for ${trunkRedName()}`, esc(capitalised(shown.label)));
   // A converge session working after its question closed is acting on the answer, as `prNeed` says.
-  const answered = cv.stop === "needs-input" && !cv.stale && wf.converge_session === "running";
+  const answered = cv.stop === "needs-input" && !cv.moved && wf.converge_session === "running";
   if ((shown && shown.rank === 3) || review.tone === "run" || answered) return prWorking(pr);
   if (merge.tone === "bad") {
     const stopped = cv.stop === "base-conflict" && !cv.moved;

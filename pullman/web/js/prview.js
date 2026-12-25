@@ -450,7 +450,7 @@ function wfDisplay(number) {
   // `ended` means its Claude exited. A live process is the one thing that can
   // contradict an artifact claiming the run died.
   const workAlive = ws === "running" || ws === "idle";
-  const parked = cv && !cv.stale ? cv.stop : null;
+  const parked = cv && !cv.moved ? cv.stop : null;
   // The trunk-red lead fixes the trunk and the board restarts this converge, so it
   // is never drawn as waiting on the reader.
   if (cv && cv.stop === "base-broken" && !cv.running) {

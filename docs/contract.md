@@ -100,7 +100,7 @@ A finished or dead record is **stale** when the worktree no longer has the tree 
 
 The board hashes a dirty worktree only when it holds a run record, during its background status scan. A stale record still shows, marked stale, and its verdict no longer counts.
 
-A stale record has also **moved** when the worktree's HEAD is no longer the record's `head_sha`: the branch was committed past the run. A record without `head_sha` counts any hash change as moved. A run that stopped on a failure keeps its warning until it has moved, since an agent that died mid-edit leaves a dirty tree behind.
+A stale record has also **moved** when the worktree's HEAD is no longer the record's `head_sha`: the branch was committed past the run. A record without `head_sha` counts any hash change as moved. A dead run over a dirty tree has not moved, since it may have committed one fix and died in the next. A stop short of ready keeps its question or warning until the run has moved, because uncommitted edits settle nothing. The coordinator asks for a new converge once a run with a verdict has moved.
 
 A fresh `READY` or `ADDRESS_FIRST` verdict in a finished record is the pull request's review verdict.
 

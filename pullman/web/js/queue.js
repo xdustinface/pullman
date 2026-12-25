@@ -264,7 +264,7 @@ function reviewStep(pr) {
   const step = (tone, word) => ({ key: "review", label: "Review", tone, word,
     detail: wf ? wf.label : REVIEW_WORD[pr.review] || "Nothing has reviewed it yet" });
   // `wfDisplay` ranks a stop and a settled verdict above a live session, so this step does too.
-  if (cv.stop === "needs-input" && !cv.stale) return step("warn", "asks you");
+  if (cv.stop === "needs-input" && !cv.moved) return step("warn", "asks you");
   // A failed gate is the Gate step's and the strip's to show, not a stopped review.
   if (wf && wf.rank === 2 && !wf.fromGate)
     return step(wf.tone, wf.word || (wf.tone === "bad" ? "stopped" : "needs you"));

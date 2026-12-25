@@ -99,7 +99,7 @@ print("erred", coordinator.classify(pull(1, pr_run={"running": True}), "dev", no
 print("erred-digest", coordinator.digest([pull(1), pull(2)], "dev", now, errors={"2": stopped}))
 print("asks", line(pr_run={"stop": "needs-input", "questions": ["Widen it?"]}))
 for stop in ("needs-input", "needs-approval", "not-converging"):
-    current, stale = (line(pr_run={"stop": stop, "stale": flag}) for flag in (False, True))
+    current, stale = (line(pr_run={"stop": stop, "moved": flag}) for flag in (False, True))
     print("unasked", stop, coordinator.UNASKED in current, stale == current + coordinator.UNASKED)
 print("red", line(pr_run={"stop": "base-broken"}))
 print("blocked", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, verdict="blocked"))
@@ -120,6 +120,8 @@ for stop in ("bot-held", "bot-silent"):
 print("unsettled", [stop for stop in coordinator.UNSETTLED_STOPS if stopped_short(stop, bot_approved=True).endswith(coordinator.MERGE_READY)],
       stopped_short("decision-unapplied"))
 print("ready", line(pr_run={"verdict": "READY"}, bucket="green"))
+later = {"stop": "ready", "verdict": "READY", "stale": True, "moved": True}
+print("moved", line(pr_run=later, bucket="green"), coordinator.held_back([pull(1, pr_run=later, hold="it is behind")], {"1": ""}))
 def held(why, **kw):
     return line(pr_run={"verdict": "READY"}, bucket="green", hold=why, **kw)
 held_line = held("too far behind the trunk")
@@ -144,7 +146,7 @@ every = [held_line, waiting, line(mergeable="CONFLICTING"), line(pr_run={"dead":
          line(pr_run={"stop": "gate-blocked", "verdict": "READY"}),
          line(pr_run={"stop": "gate-blocked", "verdict": "READY", "gate_kind": "ci"}),
          line(pr_run={"verdict": "READY"}), line(pr_run={"verdict": "READY"}, bucket="green"),
-         line(pr_run={"verdict": "READY"}, bucket="green", local_head={"sha": "fff"}), line(),
+         line(pr_run={"verdict": "READY"}, bucket="green", local_head={"sha": "fff"}), line(pr_run=later), line(),
          coordinator.classify(pull(1), "dev", now, error=stopped),
          *coordinator.changes({"9": "#9 gone"}, {})]
 brief = (pathlib.Path(coordinator.__file__).parent / "prompts" / "coordinator.md").read_text()
@@ -170,7 +172,7 @@ expect "erred-digest {'1': '#1 @abcdef123 not converged yet', '2': \"#2 @abcdef1
 	"and only the pull request whose session it stopped gets that line"
 expect "asks #1 @abcdef123 converge asks: Widen it?" "a converge's question is carried in its line"
 for stop in needs-input needs-approval not-converging; do
-	expect "unasked $stop False True" "a stale $stop stop says the board no longer asks about it"
+	expect "unasked $stop False True" "a $stop stop the branch moved past says the board no longer asks about it"
 done
 expect "red #1 @abcdef123 converge waits on a red dev: the board restarts it once fixed" "a converge waiting on dev is left to the board"
 expect "blocked #1 @abcdef123 converge READY but its gate is blocked (blocked): re-gate it" "a blocked gate asks for a re-gate"
@@ -184,8 +186,9 @@ expect "bot-held #1 @abcdef123 converge stopped bot-held | #1 @abcdef123 merge-r
 expect "bot-silent #1 @abcdef123 converge stopped bot-silent | #1 @abcdef123 merge-ready" "and so does one that stayed silent"
 expect "unsettled [] #1 @abcdef123 converge stopped decision-unapplied" "an older READY never clears a run that still waits on something"
 expect "held-line #1 @abcdef123 converge READY but held False False True" "a missing approval cannot trigger a merge heartbeat"
+expect "moved #1 @abcdef123 changed since its converge: start it again []" "commits after a READY are not reviewed, so it is neither ready nor held"
 expect "ready #1 @abcdef123 merge-ready" "READY on a green, pushed head is merge-ready"
-expect "unpushed #1 @abcdef123 converge READY with unpushed commits: have its session push them" "but never with commits only on the disk"
+expect "unpushed #1 @abcdef123 converge READY but differs from GitHub: have its session push or pull" "but never with other commits on the disk"
 expect "fresh #1 @abcdef123 not converged yet" "a pull request with no run asks for one"
 expect "behind True" "falling further behind dev changes nothing, so a merge to dev wakes nobody"
 expect "pushed True" "a push is a change"

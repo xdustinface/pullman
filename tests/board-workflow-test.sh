@@ -1063,7 +1063,7 @@ def ask(engine, drivers, pull=stopped, **extra):
         return 'refused ' + str(exc.status) + ' ' + str(exc)
 
 for label, run in (('answered', {'stop': 'ready', 'at': 150.0}), ('running', {'stop': 'needs-input', 'running': True}),
-                   ('stale', {'stop': 'needs-input', 'stale': True})):
+                   ('moved', {'stop': 'needs-input', 'moved': True})):
     print(label, ask(Engine(), Drivers('idle'), {'number': 80, 'pr_run': run}))
 print('asking', ask(Engine(), Drivers('waiting_input')), '|', ask(Engine(MENU), Drivers()))
 print('busy', ask(Engine(), Drivers('working'), force=True), '|', ask(Engine('⏺ Reading'), Drivers(), force=True))
@@ -1091,8 +1091,8 @@ print('typed', term.typed)
 echo "$out" | contains -x "answered refused 409 #80's converge run no longer waits on a question" \
 	&& pass "a run that no longer waits on a question is not asked again" || fail "answered: $out"
 echo "$out" | contains -x "running refused 409 #80's converge run no longer waits on a question" \
-	&& echo "$out" | contains -x "stale refused 409 #80's converge run no longer waits on a question" \
-	&& pass "nor is one running again or one whose tree moved on" || fail "running or stale: $out"
+	&& echo "$out" | contains -x "moved refused 409 #80's converge run no longer waits on a question" \
+	&& pass "nor is one running again or one the branch moved past" || fail "running or moved: $out"
 echo "$out" | contains -x "asking #80's converge already asks | #80's converge already asks" \
 	&& pass "a session already asking, in the agent view or at a terminal's menu, is sent nothing" \
 	|| fail "asking: $out"
@@ -3530,8 +3530,8 @@ class Engine:
         guarded.append(account_moves.is_moving(name) and threading.current_thread() is not threading.main_thread())
         typed.append(name); return failures.pop(0)() if failures else True
 def run(pr, **over):
-    return {'pr_run': {'stop': 'needs-input', 'running': False, 'stale': False, 'at': 100.0, **over}}
-by_pr = {'1': run('1'), '2': run('2'), '3': run('3', running=True), '4': run('4', stale=True),
+    return {'pr_run': {'stop': 'needs-input', 'running': False, 'moved': False, 'at': 100.0, **over}}
+by_pr = {'1': run('1'), '2': run('2'), '3': run('3', running=True), '4': run('4', moved=True),
          '5': run('5', stop='needs-approval'), '6': run('6'), '7': run('7'), '8': run('8'), '9': run('9'),
          '10': run('10')}
 # Earlier sections record re-asks for some of these pull requests at the same stamp.

@@ -6925,7 +6925,7 @@ tree = {"path": str(repo), "head": git("rev-parse", "HEAD").stdout.decode().stri
 
 def view():
     w = provider.judge(tree, provider.cleanliness([str(repo)])[str(repo)])
-    return w, prruns.load(str(repo), "feat/x", w.tree_hash, w.head)
+    return w, prruns.load(str(repo), "feat/x", w.tree_hash, w.head, w.dirty)
 
 w, _ = view()
 if w.tree_hash is not None:
@@ -6951,10 +6951,25 @@ tree["head"] = git("rev-parse", "HEAD").stdout.decode().strip()
 _, run = view()
 if not run["moved"]:
     raise SystemExit(f"a commit past the run must read moved: {run}")
+(repo / "a.txt").write_text("two\n")
+_, run = view()
+if not run["moved"]:
+    raise SystemExit(f"an edit on top of that commit changes nothing for a finished run: {run}")
+ended = subprocess.Popen(["true"])
+ended.wait()
+(repo / ".pr-runs" / "feat__x.json").write_text(json.dumps({**record, "stop": None, "owner_pid": ended.pid}))
+_, run = view()
+if not run["dead"] or run["moved"]:
+    raise SystemExit(f"a run that died after its own commit, over edits, must not read moved: {run}")
+git("commit", "-qam", "three")
+tree["head"] = git("rev-parse", "HEAD").stdout.decode().strip()
+_, run = view()
+if not run["moved"]:
+    raise SystemExit(f"it reads moved once those edits are committed: {run}")
 print("ok")
 PROBE
 )
-[ "$OUT" = "ok" ] && pass "a finished run on its own dirty tree is current, stale once the tree changes, and moved once committed past" ||
+[ "$OUT" = "ok" ] && pass "a finished run on its own dirty tree is current, stale once the tree changes, and moved once committed past, and a dead one only without edits left" ||
     fail "dirty-tree staleness: $OUT"
 
 section "a clean worktree is read again once git, a run or a gate writes to it, and never locked"

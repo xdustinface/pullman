@@ -514,7 +514,7 @@ def open_stop(sess, by_pr: dict) -> float | None:
         sess.kind != "converge"
         or run.get("stop") != "needs-input"
         or run.get("running")
-        or run.get("stale")
+        or run.get("moved")
     ):
         return None
     return run.get("at")
