@@ -280,8 +280,16 @@ class RepoSetup:
         """Writes the personal config of the checkout at `path`, unless it has one.
 
         Returns the board's name. Raises `RuntimeError` when a config there is for another repo,
-        or when its board has another checkout, since the two would share their sessions.
+        or when its board has another checkout, since the two would share their sessions. Also
+        raises it when the personal config would be the machine's own file.
         """
+        own = path / config.DEFAULT_FILENAME
+        # Before `config_read`, which would take the machine's file for this repo's config.
+        if path.name.casefold() == config.MACHINE_NAME and not own.is_file():
+            raise RuntimeError(
+                f"{shown(path)} cannot be set up, since its config would be the machine's own file,"
+                f" {config.USER_CONFIG_DIR / config.MACHINE_FILE}. Use a folder with another name"
+            )
         held = commands.config_read(path)
         if held is not None:
             cfg = config.load(None, path)
@@ -708,7 +716,8 @@ def _free_name(repo: str, path: Path, taken: set[str]) -> str:
     for wanted in (name, f"{owner}-{name}", *(f"{name}-{n}" for n in range(2, 100))):
         found = commands.board_name(wanted)
         root = state.last_root(found)
-        if found not in taken and found != WELCOME and root in (None, str(path)):
+        reserved = found in (WELCOME, config.MACHINE_NAME)
+        if found not in taken and not reserved and root in (None, str(path)):
             return found
     raise RuntimeError(f"no board name is free for {repo}")
 

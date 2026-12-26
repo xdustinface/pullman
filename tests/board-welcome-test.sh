@@ -742,6 +742,15 @@ make_checkout "$GH_STATE/remotes/rival/mobile" "unused"
 setup '{"repos":[{"repo":"rival/mobile","path":"~/rival/mobile2"}]}' >/dev/null
 until_is '[(s["step"], s["name"]) for s in d["setups"]]' "[('ready', 'rival-mobile')]" &&
     pass "a name is taken once a config has it, even if that board never ran"
+make_checkout "$HOME/named/gadget" "https://github.com/acme/machine.git"
+setup '{"repos":[{"repo":"acme/machine","path":"~/named/gadget"}]}' >/dev/null
+until_is '[(s["step"], s["name"]) for s in d["setups"]]' "[('ready', 'acme-machine')]" &&
+    pass "a repo called machine gets a board name that is not reserved"
+make_checkout "$HOME/named/machine" "https://github.com/acme/machine.git"
+setup '{"repos":[{"repo":"acme/machine","path":"~/named/machine"}]}' >/dev/null
+until_is '[(s["step"], "Use a folder with another name" in s["error"]) for s in d["setups"]]' "[('failed', True)]" &&
+    [ ! -e "$HOME/.config/pullman/machine.toml" ] && pass "and in a folder called machine it is refused, with no machine.toml written" ||
+    fail "$(field 'd["setups"]')"
 kill "$BOARD_PID"
 wait "$BOARD_PID" 2>/dev/null
 [ $? = 143 ] && pass "and a TERM ends it" || fail "TERM left the setup running"
