@@ -36,7 +36,7 @@ const URL_END = String.raw`(?![\x00-\x7f’])[\p{Terminal_Punctuation}\p{Quotati
 // Claude writes a pasted picture as `[Image #1]`, which is none. Nor is one cut short with `…`,
 // whose number may be incomplete.
 const REF_TEXT = new RegExp(
-  `(^|[\\s(\\["',])(?:${REF_URL}(?![^\\s<>"'\`)\\]]*…)(/|[/?#][^\\s<>"'\`)\\]]*[\\w/-])?|(?:${REF_NAME}|(?<!\\[Image ))#${REF_NUMBER})(?![\\w…])`, "gi");
+  `(^|[\\s(\\["',])(?:${REF_URL}(?![^\\s<>"'\`)\\]]*…)(/|[/?#](?:(?!${URL_END})[^\\s<>"'\`)\\]])*[\\w/-])?|(?:${REF_NAME}|(?<!\\[Image ))#${REF_NUMBER})(?![\\w…])`, "giu");
 // A row its author numbered: `3.`, `3)`, `### 3.`, `**3.**` or `| 3 |`.
 const REF_ROW = /^[ \t]*(?:(?:#{1,6}|[-*]) )?(?:\|[ \t]*\*{0,2}(\d{1,3})\*{0,2}[ \t]*\||\*{0,2}(\d{1,3})\*{0,2}[.)]\*{0,2}[ \t])/gm;
 // Words that make the number after them a reference, and what joins it to the next one.
