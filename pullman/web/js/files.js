@@ -100,7 +100,9 @@ async function refreshPRFiles(pr, fresh = false) {
   // An empty list would claim that the new diff changes no files.
   const keep = have && PR_FILES.files && (same || PR_FILES.files.length > 0);
   const request = PR_FILES = { number, base, baseSha, askedBase: baseSha, asked, loading: true,
-    files: keep ? PR_FILES.files : null, head: keep ? PR_FILES.head : null, old: !!keep && (!same || !!PR_FILES.old) };
+    files: keep ? PR_FILES.files : null, head: keep ? PR_FILES.head : null,
+    // The base the files shown were read for. `baseSha` already names the new one.
+    diffBase: keep ? PR_FILES.diffBase : null, old: !!keep && (!same || !!PR_FILES.old) };
   if (have && !same && String(PRVIEW) === number) {
     // Reopened on the new diff, the popover would submit a review written for the old one.
     REVIEW_POP.open = false;
@@ -121,7 +123,7 @@ async function refreshPRFiles(pr, fresh = false) {
     // Settled even once the view closed, so reopening it does not wait on a read that ended.
     if (PR_FILES !== request) return;
     PR_FILES = { number, base, baseSha, askedBase: baseSha, asked, error: String(err.message || err),
-      files: request.files, head: request.head, old: request.old, at: now() };
+      files: request.files, head: request.head, diffBase: request.diffBase, old: request.old, at: now() };
     if (String(PRVIEW) !== number) return;
     renderPRFiles(true);
     renderPRTabs(viewPull(PRVIEW));
@@ -140,9 +142,11 @@ async function refreshPRFiles(pr, fresh = false) {
     if (f.viewed && !(was && was.viewed)) FILES_UI.fold.add(f.path);
     else if (was && was.viewed && !f.viewed) FILES_UI.fold.delete(f.path);
   }
-  PR_FILES = { number, base, askedBase: baseSha, baseSha: body.base || baseSha, head: body.head || asked, asked, at: now(), files,
-    // GitHub can still answer the old head just after a push.
-    old: request.old && !!asked && !!body.head && body.head === request.head && body.head !== asked };
+  PR_FILES = { number, base, askedBase: baseSha, baseSha: body.base || baseSha, diffBase: body.base || baseSha,
+    head: body.head || asked, asked, at: now(), files,
+    // GitHub can still answer the old head or base just after a move.
+    old: request.old && !!asked && !!body.head && body.head === request.head
+      && (body.head !== asked || (!!baseSha && !!body.base && body.base === request.diffBase && body.base !== baseSha)) };
   holdFiles(PR_FILES);
   if (String(PRVIEW) !== number) return;
   if (request.head && PR_FILES.head !== request.head) REVIEW_POP.open = false;

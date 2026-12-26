@@ -646,13 +646,14 @@ const posts = [];
 const urls = [];
 let imgViewed = false;
 let filesDown = false;
+let filesBase;
 let held = null;
 const patch = "@@ -1,2 +1,2 @@\n-a\n+b\n c";
 const bigPatch = `@@ -0,0 +1,401 @@\n${"+x\n".repeat(401)}`;
 fetch = async (url, opts) => {
   urls.push(url);
   if (url.startsWith("/api/pr-files") && filesDown) return { ok: false, status: 502, json: async () => ({ error: "gh is down" }) };
-  if (url.startsWith("/api/pr-files")) return { ok: true, status: 200, json: async () => ({ ok: true, head: "h1", files: [
+  if (url.startsWith("/api/pr-files")) return { ok: true, status: 200, json: async () => ({ ok: true, head: "h1", base: filesBase, files: [
     { path: "src/x.rs", status: "added", additions: 401, deletions: 0, viewed: false, patch: bigPatch },
     { path: "docs/a.md", status: "modified", additions: 1, deletions: 1, viewed: true, patch },
     { path: "img.png", status: "added", additions: 0, deletions: 0, viewed: imgViewed, patch: null },
@@ -753,6 +754,17 @@ fetch = async (url, opts) => {
   await retarget;
   await refreshPRFiles(pr, true);
   console.log("again", shows("src/x.rs"), outdated());
+  // The base moves and GitHub still answers the diff for the one before.
+  filesBase = "b1";
+  await refreshPRFiles({ ...pr, base_sha: "b1" }, true);
+  const baseRead = outdated();
+  await refreshPRFiles({ ...pr, base_sha: "b2" });
+  const baseBehind = outdated();
+  FETCHED_AT -= 61;
+  filesBase = "b2";
+  await refreshPRFiles({ ...pr, base_sha: "b2" });
+  console.log("base behind", baseRead, baseBehind, outdated());
+  filesBase = undefined;
   // The files are asked for before the details are, then the details name the head.
   PR_FILES = null;
   urls.length = 0;
@@ -1006,6 +1018,7 @@ expect "back again true,false,false,3 true false" "going back to one shows its f
 expect "back after a push true,false,true,3" "and marks them out of date after a push"
 expect "holds 5 false true" "only the files of the last few are held"
 expect "again true false" "the controls are back once the new files are read"
+	expect "base behind false true false" "a moved base keeps the diff marked until GitHub answers the new one"
 expect "back false false" "the next good read drops the error and keeps a viewed file the reader unfolded open"
 	expect "twice 1,2,false 1,2,false 1,2,true" "two quick ticks of a file are posted one by one, and a refusal goes back to what GitHub last accepted"
 	expect "kept true" "the files are not read again while the head stays"
