@@ -845,10 +845,12 @@ async function setPeek(peek) {
 }
 
 /* The repo that closing `name`'s tab for now goes back to: the one it was opened from while that
-   is on the bar, else the first on the bar. */
+   is on the bar, else the first running one there, else the first. A repo whose checkout is gone
+   cannot be opened, so it never counts. */
 function peekBack(name) {
-  const others = barOrder().filter(b => b.name !== name && !b.hidden);
-  return others.find(b => HOST_PEEK && HOST_PEEK.name === name && b.name === HOST_PEEK.from) || others[0];
+  const others = barOrder().filter(b => b.name !== name && !b.hidden && !b.gone);
+  return others.find(b => HOST_PEEK && HOST_PEEK.name === name && b.name === HOST_PEEK.from)
+    || others.find(b => b.running) || others[0];
 }
 
 async function closePeek(name) {

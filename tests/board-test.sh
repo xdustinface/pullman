@@ -5650,6 +5650,17 @@ el("sysbar").hidden = true;
     await setPeek({ name: "<i>", from: "sandbox" });
     await closePeek("rocket");
     console.log("spared", peek && peek.name);
+    const known = HOST_BOARDS, backs = [], closes = [];
+    openRepo = name => backs.push(name);
+    const idle = { name: "idle", running: false }, lost = { name: "lost", running: false, gone: true };
+    for (const others of [[idle, { name: "up", running: true }], [lost, idle], [lost]]) {
+      HOST_BOARDS = [known.find(b => b.name === "rocket"), ...others];
+      drawSysbar();
+      closes.push(el("repo-segs").innerHTML.includes("data-unpeek=\"rocket\""));
+      if (closes.at(-1)) await closePeek("rocket");
+    }
+    console.log("fell back", backs.join(" "), closes.join(" "));
+    HOST_BOARDS = known;
     openRepo = reopen;
     location = { href: "" };
     const unwanted = openRepo("<i>");
@@ -5699,6 +5710,8 @@ expect_bar "read true acme-web:key sandbox:key zz:key old:- rocket:-" "it is rea
 expect_bar 'closed /host/api/peek {"peek":null} false true' "closing it from another repo only takes the tab away"
 expect_bar "back /b/sandbox/" "and closing the one on screen goes back to the repo it was opened from, even one with a window of its own"
 expect_bar "spared <i>" "but never takes away the tab another repo has for now"
+expect_bar "fell back up idle true true false" \
+    "without that repo it goes to a running one first, never to one whose checkout is gone, and has no way to close with only those left"
 expect_bar "gave up true - false" "closing the tab of a repo that still starts keeps it from opening"
 expect_bar "escaped true true" "a repo's name is escaped in the menu"
 expect_bar 'unhid /host/api/hidden {"name":"old","hidden":false} true true old is back on the bar' \
