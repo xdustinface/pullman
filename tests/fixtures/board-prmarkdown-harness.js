@@ -126,6 +126,8 @@ for (const [name, body, want] of [
   ["but not in code", "run `curl https://x.test/a` now", "<p>run <code>curl https://x.test/a</code> now</p>"],
   ["nor a second time in a link", "[https://x.test/a](https://x.test/b)",
     `<p><a href="https://x.test/b" target="_blank" rel="noopener">https://x.test/a</a></p>`],
+  ["a link whose target has its own brackets keeps them", "([w](https://x.test/Foo_(bar)))",
+    `<p>(<a href="https://x.test/Foo_(bar)" target="_blank" rel="noopener">w</a>)</p>`],
   ["nor one cut short, inside a word or without a host", "https://x.test/lo… https://www.… xhttps://x.test https://",
     "<p>https://x.test/lo… https://www.… xhttps://x.test https://</p>"],
   ["nor one cut short at a bracket or an apostrophe",
