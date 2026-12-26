@@ -305,6 +305,7 @@ class RepoSetup:
             if held.resolve() == own.resolve():
                 _refuse_taken_personal(path)
             cfg = config.load(None, path)
+            self._refuse_config(cfg, path)
             root = state.last_root(cfg.name, cfg.state_dir)
             repos = {repo.lower()}
             remotes = [name.lower() for name in checkouts.repos_of(path)]
@@ -354,6 +355,9 @@ class RepoSetup:
         with target.open("x") as out:
             out.write(text)
         return name
+
+    def _refuse_config(self, cfg: config.BoardConfig, path: Path) -> None:
+        """Lets a subclass refuse `cfg` with a `RuntimeError`, before its state folder is read."""
 
     def _checkout_named(self, path: Path) -> Path | None:
         """Returns another checkout whose own config names its board like the folder `path`."""
@@ -556,7 +560,17 @@ class RepoAdder(RepoSetup):
     def _name(self, one: Setup, path: Path) -> None:
         _refuse_linked_config(path)
         super()._name(one, path)
-        _refuse_own_state(path)
+
+    def _refuse_config(self, cfg: config.BoardConfig, path: Path) -> None:
+        """Refuses a config that keeps its state in a folder of its own.
+
+        The host lists only the boards under the state root, so this one would get no tab.
+        """
+        if cfg.state_dir.resolve() != state.default_dir(cfg.name).resolve():
+            raise RuntimeError(
+                f"its config keeps the board's state in {shown(cfg.state_dir)}, where the tab bar"
+                f" does not find it. Run `pullman` in {shown(path)} instead"
+            )
 
     def _start_read(self, one: Setup, path: Path) -> None:
         """Starts the board of `one`, whose config can have changed while it waited."""
@@ -660,19 +674,6 @@ def _refuse_taken_personal(path: Path) -> None:
             f"the personal config of another checkout already uses {shown(personal)}, the file name"
             f" of the board {name}. Set another `name` in {shown(own)}, or remove the personal"
             " config if it is an old one of this checkout"
-        )
-
-
-def _refuse_own_state(path: Path) -> None:
-    """Raises `RuntimeError` when the config at `path` keeps its state in a folder of its own.
-
-    The host lists only the boards under the state root, so this one would get no tab.
-    """
-    cfg = config.load(None, path)
-    if cfg.state_dir.resolve() != state.default_dir(cfg.name).resolve():
-        raise RuntimeError(
-            f"its config keeps the board's state in {shown(cfg.state_dir)}, where the tab bar does"
-            f" not find it. Run `pullman` in {shown(path)} instead"
         )
 
 

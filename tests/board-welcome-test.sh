@@ -778,11 +778,46 @@ for board, folder in (("idle", "four"), ("blank", "blank")):
     else:
         raise SystemExit("taken")'; then pass "or was declined, once a scan found its checkout, and its name is not given away in another folder"; else fail "a declined repo's board shares its name or personal settings with another repo"; fi
 make_checkout "$HOME/spare/vault" "https://github.com/acme/vault.git"
-printf 'name = "vault"\n[github]\nrepo = "acme/vault"\n[state]\ndir = "~/vault-state"\n' >"$HOME/spare/vault/.pullman.toml"
+printf 'name = "vault"\n[github]\nrepo = "acme/vault"\n[state]\ndir = "~/spare/vault/state"\n' >"$HOME/spare/vault/.pullman.toml"
+# The repo brings a lock that never ends.
+mkdir "$HOME/spare/vault/state" && ln -s /dev/zero "$HOME/spare/vault/state/board.lock"
 repos '{"op":"add","repo":"acme/vault","path":"~/spare/vault"}' >/dev/null
-[ "$(added acme/vault)" = "failed vault False its config keeps the board's state in ~/vault-state, where the tab bar does not find it. Run \`pullman\` in ~/spare/vault instead" ] &&
-    [ ! -e "$HOME/vault-state" ] && pass "a repo that keeps its state in a folder of its own is refused before its board starts" ||
+[ "$(added acme/vault)" = "failed  False its config keeps the board's state in ~/spare/vault/state, where the tab bar does not find it. Run \`pullman\` in ~/spare/vault instead" ] &&
+    [ "$(ls "$HOME/spare/vault/state")" = board.lock ] && pass "a repo that keeps its state in a folder of its own is refused before its board starts" ||
     fail "$(added acme/vault)"
+if python3 - "$HOME/spare/vault/state" <<'PY'; then
+import os, sys
+from pathlib import Path
+from pullman import state
+
+folder = Path(sys.argv[1])
+lock = folder / state.LOCK_FILE
+
+
+def refused(error):
+    try:
+        state.last_record(folder)
+    except error:
+        return
+    raise AssertionError(f"read, though it should raise {error.__name__}")
+
+
+refused(OSError)
+lock.unlink()
+os.mkfifo(lock)
+refused(OSError)
+lock.unlink()
+lock.write_text("[" * state.LOCK_MAX_BYTES)
+refused(ValueError)
+lock.write_text('{"root": "/x"}')
+assert state.last_record(folder) == {"root": "/x"}
+lock.unlink()
+assert state.last_record(folder) == {}
+PY
+    pass "and a lock that is no regular file or nests too deeply is refused by whoever reads it"
+else
+    fail "a lock that never ends or nests too deeply is read"
+fi
 make_checkout "$HOME/spare/linked" "https://github.com/acme/linked.git"
 printf 'name = "linked"\n[github]\nrepo = "acme/linked"\n' >"$HOME/spare/linked/.pullman.toml"
 repos '{"op":"add","repo":"acme/linked","path":"~/spare/linked"}' >/dev/null
