@@ -879,10 +879,11 @@ function pressDeck(tab) {
   const from = deckShown();
   // The chat session and the coordinator are named in the hash before they show.
   const front = shownHash() || location.hash.slice(1);
-  // Board tools have tabs of their own.
-  const views = [...viewsUnder(), front].filter(h => !DECK_HASHES.includes(h) && !boardTool(h));
+  const views = [...viewsUnder(), front].filter(h => !DECK_HASHES.includes(h));
   const kept = { ...viewsKept(), [from]: views };
   const back = tab === from && !boardTool(front) ? [] : kept[tab] || [];
+  // A board tool has a tab of its own, so it comes back only under another view.
+  while (back.length && (boardTool(back.at(-1)) || sessionEnded(back.at(-1)))) back.pop();
   delete kept[tab];
   showBoard();
   showDeck(tab);

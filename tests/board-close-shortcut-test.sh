@@ -212,7 +212,13 @@ JS
   press("pulls"); STATE.todos[0].running = false;
   check("nor is a session that ended meanwhile", [press("work"), press("pulls")].join(), ["work:  #worktab", "pulls:  #pulls"].join());
   STATE.todos[0].running = true; asking = null;
-  press("queue"); press("queue"); press("work");
+  press("queue"); press("queue");
+  openRunner(); openPRView(1); press("work");
+  check("a board tool under a view stays part of its way back", [press("queue"), close(), close()].join(),
+    [`queue: ${at("pr=1")}`, at("runner=ios"), " "].join());
+  openRunner(); openPRView(5); press("work"); dismissPR(5);
+  check("but does not come back alone", press("queue"), "queue:  ");
+  press("work");
 
   openPRView(1); openPRView(2); dismissPR(2);
   check("removing the open pull request goes back", now(), at("pr=1"));
