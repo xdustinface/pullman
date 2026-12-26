@@ -24,6 +24,9 @@ const ambiguous = "Web #7 failed. Merge only #7? PR **#7** and issue #7.";
 const chatRow = agentAnswerRow({ text: ambiguous }, { name: "Agent" }, true);
 check("a reply keeps both mentions as written, without a local status or link",
   [chatRow.includes("Web #7 failed. Merge only #7? PR <strong>#7</strong> and issue #7."), chatRow.includes("data-ref")], [true, false]);
+check("a web address in a reply is a link",
+  agentAnswerRow({ text: "Open https://play.example.test/console and choose it." }, { name: "Agent" }, true)
+    .includes('Open <a href="https://play.example.test/console" target="_blank" rel="noopener">https://play.example.test/console</a> and'), true);
 check("the same number can name two repos and still be ambiguous on its own",
   seen(agentInline(`acme/web#7, #7, ${link("#7", GH + "/acme/rocket/pull/7")} and #7`)),
   "[pending|web#7|acme/web#7], #7, [open|rocket#7|acme/rocket#7|opens here] and #7");
@@ -41,6 +44,14 @@ for (const [name, body, want] of [
   ["another owner is named", "(Up-Stream/a.b_c#12)", "([pending|Up-Stream/a.b_c#12|up-stream/a.b_c#12])"],
   ["a list of bare numbers is plain text", "#1,#2", "#1,#2"],
   ["a bare URL is shortened, its full stop left out", `at ${GH}/acme/rocket/pull/7.`, "at [open|rocket#7|acme/rocket#7|opens here]."],
+  ["a full stop or comma after a URL is no part of it", `${GH}/acme/rocket/pull/7, ${GH}/acme/rocket/pull/7/files.`,
+    "[open|rocket#7|acme/rocket#7|opens here], [open|rocket#7 (files)|acme/rocket#7]."],
+  ["words right after a dash or a full stop of another script stay visible",
+    `${GH}/acme/rocket/pull/7/files—then merge ${GH}/acme/rocket/pull/7/files。请运行test ${GH}/acme/rocket/pull/7#issuecomment-12—then`,
+    "[open|rocket#7 (files)|acme/rocket#7]—then merge [open|rocket#7 (files)|acme/rocket#7]。请运行test "
+    + "[open|rocket#7 (comment)|acme/rocket#7]—then"],
+  ...[`${GH}/acme/rocket/pull/1…`, `${GH}/acme/rocket/pull/12/fil…`, `${GH}/acme/rocket/pull/12#discussion_r3…`, "acme/rocket#12…"]
+    .map(cut => [`${cut} is cut short, so it stays text`, cut, cut]),
   ["a comment's URL says so, and opens GitHub", `${GH}/acme/rocket/pull/7#issuecomment-12`, "[open|rocket#7 (comment)|acme/rocket#7]"],
   ["a review thread's opens here", `${GH}/acme/rocket/pull/7#discussion_r12`, "[open|rocket#7 (comment)|acme/rocket#7|opens here]"],
   ["with its own words too", link("view thread", `${GH}/acme/rocket/pull/7#discussion_r12`), "[open|view thread|acme/rocket#7|opens here]"],
@@ -85,14 +96,15 @@ for (const [name, body, want, chat = []] of [
 }
 check("the numbering ends with its message", [prMarkdown(table), prMarkdown("#3")].map(numbers), [[], [3]]);
 for (const [name, body] of [["newlines", "\n".repeat(1e5) + "#1"], ["spaces", " ".repeat(1e5) + "#1"],
-  ["mentions", "1. a\n" + "#1 ".repeat(2e4)]]) {
+  ["mentions", "1. a\n" + "#1 ".repeat(2e4)],
+  ["dots after an address", "https://x" + ".".repeat(1e5)], ["open brackets after one", "https://x/a" + "(".repeat(1e5)]]) {
   const from = process.hrtime.bigint();
   mdInline(body);
   check(`many ${name} are read quickly`, Number(process.hrtime.bigint() - from) / 1e6 < 1000, true);
 }
 check("a fenced block is left alone", prMarkdown("```\n#7\n```"), "<pre>#7</pre>");
 check("a link to anything else is left alone", mdInline(link("#7", "https://example.test/7")).includes("ghref"), false);
-check("text for a button holds no mention", mdInline("#7", false), "#7");
+check("text for a button holds no link", mdInline("#7 https://example.test", false), "#7 https://example.test");
 
 const hostile = mdInline(`${GH}/a/b/pull/7?x="onmouseover=alert(1) <img src=x> #7`);
 check("a quote in a URL ends it, and markup stays text", /"onmouseover|<img/.test(hostile), false);

@@ -63,6 +63,7 @@ for (const [name, body, href] of [
 // The status and label of a mention are board-mentions-harness.js's to check.
 const mention = (n) => `<a class="ghref short" href="https://github.com/acme/rocket/issues/${n}" target="_blank" rel="noopener"`
   + ` data-ref="acme/rocket#${n}" data-mention="${n}">${refIcon(refState(`acme/rocket#${n}`))}rocket#${n}</a>`;
+const web = (url) => `<a href="${url}" target="_blank" rel="noopener">${url}</a>`;
 run("a mention is text while the repo is unknown", "fixed in #170", lacks("<a"));
 STATE = { project: { repo: "acme/rocket" } };
 for (const [name, body, want] of [
@@ -99,7 +100,68 @@ for (const [name, body, want] of [
     `<p><a href="https://example.test/x" target="_blank" rel="noopener"><code>abc</code> (#170)</a></p>`],
   ["not after a link inside code", "`[a](https://x.test) #170`",
     `<p><code><a href="https://x.test" target="_blank" rel="noopener">a</a> #170</code></p>`],
-  ["not glued to a word or a URL", "a#1 https://x.test/p#2", "<p>a#1 https://x.test/p#2</p>"],
+  ["not glued to a word or a URL", "a#1 https://x.test/p#2", `<p>a#1 ${web("https://x.test/p#2")}</p>`],
+  ["a bare address is a link, without the brackets and full stop around it", "see (https://x.test/a?b=1&c=2).",
+    `<p>see (${web("https://x.test/a?b=1&amp;c=2")}).</p>`],
+  ["in bold, in quotes and in angle brackets", `**https://x.test/a**, "https://x.test/b", 'https://x.test/c' <http://localhost:4173/>`,
+    `<p><strong>${web("https://x.test/a")}</strong>, &quot;${web("https://x.test/b")}&quot;, &#39;${web("https://x.test/c")}&#39; `
+    + `&lt;${web("http://localhost:4173/")}&gt;</p>`],
+  ["with its own brackets and apostrophe", "https://x.test/Foo_(bar) https://x.test/?ids[]=3 https://x.test/Rubik's_Cube",
+    `<p>${web("https://x.test/Foo_(bar)")} ${web("https://x.test/?ids[]=3")} ${web("https://x.test/Rubik&#39;s_Cube")}</p>`],
+  ["with an apostrophe or a pair inside its brackets, or one that never closes",
+    "https://x.test/Help_(Beatles'_song) https://x.test/Foo_(bar_(baz)) https://x.test/a(b",
+    `<p>${web("https://x.test/Help_(Beatles&#39;_song)")} ${web("https://x.test/Foo_(bar_(baz))")} ${web("https://x.test/a(b")}</p>`],
+  ["with quoted values inside its brackets",
+    "https://x.test/getbytitle('Documents')/items https://x.test/Products(ID='x')/y https://x.test/P(ID='x',K='y')",
+    `<p>${web("https://x.test/getbytitle(&#39;Documents&#39;)/items")} ${web("https://x.test/Products(ID=&#39;x&#39;)/y")} `
+    + `${web("https://x.test/P(ID=&#39;x&#39;,K=&#39;y&#39;)")}</p>`],
+  ["without the quotes and curly brackets of a value around it, but with its own",
+    "{'url': 'https://x.test/a'} {https://x.test/a} ['https://x.test/a','https://x.test/b'] https://x.test/{id}/a",
+    `<p>{&#39;url&#39;: &#39;${web("https://x.test/a")}&#39;} {${web("https://x.test/a")}} `
+    + `[&#39;${web("https://x.test/a")}&#39;,&#39;${web("https://x.test/b")}&#39;] ${web("https://x.test/{id}/a")}</p>`],
+  ["only up to the end of a host that a possessive, a comma or a bracket follows",
+    "https://example.com's https://example.com’s https://a.test,https://b.test https://x.test(docs) http://x.test:4173?a=1&b=2",
+    `<p>${web("https://example.com")}&#39;s ${web("https://example.com")}’s ${web("https://a.test")},${web("https://b.test")} `
+    + `${web("https://x.test")}(docs) ${web("http://x.test:4173?a=1&amp;b=2")}</p>`],
+  ["with the full stop of its host only when a path follows", "https://example.com./docs https://x.test. Then",
+    `<p>${web("https://example.com./docs")} ${web("https://x.test")}. Then</p>`],
+  ["only up to Chinese or Korean words right after a host, but with a host in such a script",
+    "请打开https://example.com然后登录 http://localhost:3000에서 https://日本語.jp/a",
+    `<p>请打开${web("https://example.com")}然后登录 ${web("http://localhost:3000")}에서 ${web("https://日本語.jp/a")}</p>`],
+  ["up to a dash or punctuation of another script, but with an en dash inside it",
+    "https://x.test/a。次の文 （https://x.test/a） «https://x.test/a» https://x.test—then https://x.test/A–B_c https://x.test/a– "
+    + "https://x.test/a؟ https://x.test/a। https://x.test/a‘ "
+    + "https://x.test/a។ https://x.test/a‥ https://x.test/a〜 ［https://x.test/a］ 〔https://x.test/a〕 https://x.test/a・b",
+    `<p>${web("https://x.test/a")}。次の文 （${web("https://x.test/a")}） «${web("https://x.test/a")}» ${web("https://x.test")}—then `
+    + `${web("https://x.test/A–B_c")} ${web("https://x.test/a")}– `
+    + `${web("https://x.test/a")}؟ ${web("https://x.test/a")}। ${web("https://x.test/a")}‘ `
+    + `${web("https://x.test/a")}។ ${web("https://x.test/a")}‥ ${web("https://x.test/a")}〜 `
+    + `［${web("https://x.test/a")}］ 〔${web("https://x.test/a")}〕 ${web("https://x.test/a・b")}</p>`],
+  ["up to a bracket whose text has such a dash or punctuation", "https://x.test/a(旧版，已停用) https://x.test/a(b—c)",
+    `<p>${web("https://x.test/a")}(旧版，已停用) ${web("https://x.test/a")}(b—c)</p>`],
+  ["up to the backtick of code that wraps onto another line",
+    "run `curl https://x.test/a\nhttps://x.test/health` to check\nhttps://x.test/a(b`)",
+    `<p>run \`curl ${web("https://x.test/a")}</p>\n<p>${web("https://x.test/health")}\` to check</p>\n<p>${web("https://x.test/a(b")}\`)</p>`],
+  ["beside a mention", "https://github.com/acme/rocket/issues/7, https://x.test/a", `<p>${mention(7)}, ${web("https://x.test/a")}</p>`],
+  ["as a mention in angle brackets too", "<https://github.com/acme/rocket/issues/7>", `<p>&lt;${mention(7)}&gt;</p>`],
+  ["but not in code", "run `curl https://x.test/a` now", "<p>run <code>curl https://x.test/a</code> now</p>"],
+  ["nor a second time in a link", "[https://x.test/a](https://x.test/b)",
+    `<p><a href="https://x.test/b" target="_blank" rel="noopener">https://x.test/a</a></p>`],
+  ["a link whose target has its own brackets keeps them", "([w](https://x.test/Foo_(bar)))",
+    `<p>(<a href="https://x.test/Foo_(bar)" target="_blank" rel="noopener">w</a>)</p>`],
+  ["nor one cut short, inside a word or without a host", "https://x.test/lo… https://www.… https://exa-… https://me@… xhttps://x.test https://",
+    "<p>https://x.test/lo… https://www.… https://exa-… https://me@… xhttps://x.test https://</p>"],
+  ["nor one with a placeholder in its host or port",
+    "http://localhost:<port>/ http://localhost:$PORT/health http://localhost:{port}/a https://api.{region}.x.test/a",
+    "<p>http://localhost:&lt;port&gt;/ http://localhost:$PORT/health http://localhost:{port}/a https://api.{region}.x.test/a</p>"],
+  ["but one right after Chinese text is a link", "详见https://x.test/a。", `<p>详见${web("https://x.test/a")}。</p>`],
+  ["nor one cut short at a bracket or an apostrophe",
+    "https://x.test/Foo_(ba… https://x.test/Foo_(… (https://x.test/Foo_(ba…) https://x.test/Rubik'…",
+    "<p>https://x.test/Foo_(ba… https://x.test/Foo_(… (https://x.test/Foo_(ba…) https://x.test/Rubik&#39;…</p>"],
+  ["a quote ends an address, so it cannot write markup", 'https://x.test/a"onclick=x <img>',
+    `<p>${web("https://x.test/a")}&quot;onclick=x &lt;img&gt;</p>`],
+  ["code that closes inside a link's target cannot write attributes", "`[t](http://y.test/`https://a.test/style=position:fixed;inset:0/x)",
+    `<p><code>[t](http://y.test/</code>${web("https://a.test/style=position:fixed;inset:0/x")})</p>`],
   ["not with letters after it", "#12abc", "<p>#12abc</p>"],
   ["not an escaped quote's entity", "it's", "<p>it&#39;s</p>"],
 ]) run(name, body, (g) => g === want ? "" : "expected " + JSON.stringify(want));
