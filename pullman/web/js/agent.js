@@ -2549,6 +2549,10 @@ function agentSubmit(text) {
   const v = AGENT_VIEW;
   text = String(text || "").trim();
   if (!v || !text) return Promise.resolve(false);
+  if (v.rest && v.rest.starting) {
+    toast(`${v.spec.name} is still starting. Send this once it runs.`, null, true);
+    return Promise.resolve(false);
+  }
   if (v.rest) return restStart(v, text);
   let taken;
   // A message sent before the first one's turn starts joins that turn.

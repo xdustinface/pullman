@@ -426,6 +426,20 @@ check("its worktree opens in the editor by the card", JSON.stringify(posted) ===
     await new Promise(done => setTimeout(done, 0));
     check(`and one ${agent} takes stays marked`, sent.length === 1 && list().includes("Sent to the session"), [sent, list()]);
     ASIDE_SENT.clear();
+    sent.length = 0;
+    const launch = prAction, quiet = toast, launches = [], told = [];
+    prAction = action => { launches.push(action); return new Promise(() => {}); };
+    toast = text => told.push(text);
+    mountMain(agent, ["aside", { aside: "s1", thread: "t", question: "Why?" }], ["aside", { aside: "s1", thread: "t", answer: "So." }]);
+    const { rest } = Object.assign(AGENT_VIEW, { rest: { pr: "409", agent, modes: {}, action: "open", picks: {}, age: 60, starting: false } });
+    agentSubmit("Go on");
+    asideAct("send", { id: "s1" });
+    await new Promise(done => setTimeout(done, 0));
+    check(`an answer passed on while ${agent} starts leaves its launch alone and can be sent again`, launches.join() === "open" && !sent.length
+      && rest.starting && AGENT_VIEW.queued.join() === "Go on" && told.length === 1 && told[0].includes("still starting")
+      && list().includes("Send to session") && !list().includes("Sent to the session"), [launches, sent, rest, AGENT_VIEW.queued, told, list()]);
+    prAction = launch;
+    toast = quiet;
     asideToggle(false);
     closeAgentView();
   }
