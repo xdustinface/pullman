@@ -3195,7 +3195,7 @@ a.rbtn.go, .pvacts > .rbtn.go { font-weight: 600; }
 .pvsplit { display: inline-flex; height: 32px; box-sizing: border-box; border: 1px solid var(--line2); border-radius: 8px; background: var(--surf2); color: var(--ink2); overflow: hidden; }
 .pvsplit button { display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border: 0; background: none; color: inherit;
   font: 500 13px var(--ui); white-space: nowrap; cursor: pointer; }
-.pvsplit .pvnote { max-width: 20ch; margin-left: -3px; overflow: hidden; text-overflow: ellipsis; font-weight: 400; opacity: .75; }
+.pvsplit .pvnote { max-width: 20ch; margin-left: -3px; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
 .pvsplit button + button { padding: 0 6px; border-left: 1px solid var(--line2); }
 .pvsplit button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .pvsplit button:disabled { opacity: .5; cursor: default; }
