@@ -1541,7 +1541,7 @@ function agentFixtureReply(view, cmd) {
   };
   if (cmd.command === "approve") {
     const r = m.reqs[cmd.request];
-    ev("approval.resolved", { request: r.request, decision: cmd.decision });
+    ev("approval.resolved", { request: r.request, decision: cmd.decision, answers: cmd.answers });
     if (r.kind === "command") {
       const yes = cmd.decision === "accept" || cmd.decision === "accept_session";
       ev("tool.end", Object.assign({ turn: r.turn, item: r.item, kind: r.kind, title: r.title, status: yes ? "completed" : "declined" },

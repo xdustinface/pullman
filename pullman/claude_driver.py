@@ -567,7 +567,9 @@ class ClaudeSession(Emitter):
             else:
                 self._settle()
             raise
-        self._emit("approval.resolved", request=request, decision=decision)
+        accepted = asked.get("tool_name") == QUESTION_TOOL and answer["behavior"] == "allow"
+        given = {"answers": answers} if accepted else {}
+        self._emit("approval.resolved", request=request, decision=decision, **given)
 
     def set_model(self, model: str | None) -> None:
         check_model(model)

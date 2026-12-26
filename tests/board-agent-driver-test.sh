@@ -529,6 +529,28 @@ if asked != ["turn/interrupt", "thread/unsubscribe", "thread/loaded/list"]:
     raise SystemExit("a refused interrupt cut the hand-over short: " + repr(asked))
 print("ok")'
 
+probe "the log holds what a question was answered with, without a secret answer or a declined one" '
+from unittest.mock import Mock
+from pullman.claude_driver import ClaudeSession
+given = {"pick": ["A", "B"], "token": "s3cret"}
+asked = {"questions": [{"id": "pick"}, {"id": "token", "isSecret": True}]}
+for agent, want in (("codex", {"pick": ["A", "B"]}), ("claude", given)):
+    name = "rocket-given-" + agent
+    if agent == "codex":
+        driver, held = CodexDriver(name, **argvs("turn")), (7, "item/tool/requestUserInput", asked)
+    else:
+        driver, held = ClaudeSession(name, **fake("turn")), {"tool_name": "AskUserQuestion", "input": {}}
+    driver._send = Mock()
+    for decision, answers in (("accept", given), ("decline", None)):
+        driver._pending["r"] = held
+        driver.approve("r", decision, answers)
+    logged = [(e["decision"], e.get("answers")) for e in driver.log.read() if e["type"] == "approval.resolved"]
+    if logged != [("accept", want), ("decline", None)]:
+        raise SystemExit(agent + " logged " + repr(logged))
+    if agent == "codex" and "s3cret" in repr(driver.log.read()):
+        raise SystemExit("a secret answer reached the log")
+print("ok")'
+
 probe "an answer Codex or Claude did not take in time can be given again, and one to a lost agent is resolved" '
 from unittest.mock import patch
 from pullman.claude_driver import ClaudeSession
@@ -946,6 +968,8 @@ elsewhere = asks()[3]
 resolved = [(e["request"], e["decision"]) for e in of(driver, "approval.resolved", seen)]
 if resolved != [(change["request"], "accept_session"), (question["request"], "accept"), (grant["request"], "accept"), (elsewhere["request"], None)]:
     raise SystemExit("resolved " + repr(resolved))
+if [e.get("answers") for e in of(driver, "approval.resolved", seen)] != [None, {"alias": "Keep it"}, None, None]:
+    raise SystemExit("logged " + repr(of(driver, "approval.resolved", seen)))
 try:
     driver.approve(elsewhere["request"], "decline")
 except AgentError:
@@ -1850,6 +1874,8 @@ wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
 given = answered(ask["request"])
 if given["behavior"] != "allow" or given["updatedInput"]["answers"] != {"Which colour do you want?": "Blue"} or len(given["updatedInput"]["questions"]) != 1:
     raise SystemExit("answered " + repr(given))
+if [e.get("answers") for e in of(driver, "approval.resolved")] != [{"Which colour do you want?": "Blue"}]:
+    raise SystemExit("logged " + repr(of(driver, "approval.resolved")))
 if of(driver, "message")[-1]["text"] != "Your answer is blue.":
     raise SystemExit("replied " + repr(of(driver, "message")))
 notices = " ".join(e["text"] for e in of(driver, "notice"))

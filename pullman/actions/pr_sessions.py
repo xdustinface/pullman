@@ -22,7 +22,7 @@ from .. import (
     todos,
     workflow,
 )
-from ..agent_driver import BUSY_STATES, AgentError, deliver, load_meta
+from ..agent_driver import BUSY_STATES, AgentError, answered_since, deliver, load_meta
 from ..config import ActionsConfig, expand, template_fields
 from ..drivers import CHECK_MODES, Starting
 from ..model import find_pull
@@ -748,6 +748,7 @@ def ask_converge_again(
     repo_root: Path,
     payload: dict,
     text: str,
+    answered_text: str,
     cwd: Path | None = None,
     engine: object | None = None,
     pulls: list[dict] | None = None,
@@ -757,9 +758,10 @@ def ask_converge_again(
 ) -> ActionResult:
     """Has a pull request's converge session ask again the question its run stopped on.
 
-    Sends `text` to the session, bringing its conversation back first when it ended. Sends
-    nothing to a session already asking, and refuses one that is busy, so a second click
-    or another window never types `text` twice. `force` in `payload` ends busy sessions in
+    Sends `text` to the session, or `answered_text` when its event log shows the question
+    answered since the stop. Brings its conversation back first when it ended. Sends nothing
+    to a session already asking, and refuses one that is busy, so a second click or another
+    window never types the prompt twice. `force` in `payload` ends busy sessions in
     the way of the converge, never the converge itself.
     """
     pr = pr_number(payload.get("pr"))
@@ -778,6 +780,8 @@ def ask_converge_again(
                 message=f"#{pr}'s converge already asks",
                 command=[name, "(attach only)"],
             )
+        at = run.get("at")
+        answered = at is not None and answered_since(name, at)
         result = session_action(
             repo_root,
             {"pr": pr, "action": "reopen-converge", "force": bool(payload.get("force"))},
@@ -786,13 +790,14 @@ def ask_converge_again(
             pulls=pulls,
             actions=actions,
             drivers=drivers,
-            prompt=text,
+            prompt=answered_text if answered else text,
             restore=restore,
         )
         # The poll then leaves this stop alone, as it does one a restart asked again.
         with contextlib.suppress(UnreadableState):
-            workflow.set_reasked(pr, run.get("at"))
-        return replace(result, message=f"#{pr}'s converge asks its question again")
+            workflow.set_reasked(pr, at)
+        does = "carries on with your answer" if answered else "asks its question again"
+        return replace(result, message=f"#{pr}'s converge {does}")
     finally:
         _ASKING_AGAIN.release()
 

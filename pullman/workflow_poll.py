@@ -31,6 +31,7 @@ from . import (
     workflow,
 )
 from .account_mover import (
+    ANSWERED_PROMPT,
     REASK_PROMPT,
     advance_account_move,
     agent_started,
@@ -43,7 +44,7 @@ from .actions.claude import session_agent
 from .actions.common import ActionError, reap_detached
 from .actions.pr_sessions import end_session
 from .actions.questions import end_shared_chat, park_idle_chats
-from .agent_driver import log_path, said_last_turn
+from .agent_driver import answered_since, log_path, said_last_turn
 from .providers import UnreadableState, prruns
 
 MAINTENANCE_INTERVAL = 300.0
@@ -147,6 +148,8 @@ def reask_lost_questions(
     user. Only a session whose agent started after the stop can have lost it that way. The
     account mover records each converge it restarts, so this covers restarts by other means.
     Those cannot tell a closed question from a dismissed one, so both are asked again, once.
+    When a driver session's event log shows the question answered, the session is told to
+    carry on with the answer instead.
     A prompt that did not land does not count, so a later poll sends it again.
     """
     rows = None
@@ -175,17 +178,18 @@ def reask_lost_questions(
             started, _ = agent_started(server, engine, sess.name, driver, agent, rows)
             if started is None or started <= at:
                 continue
+            answered = driver is not None and answered_since(sess.name, at)
             if not _claim_reask(sess, at):
                 continue
         except UnreadableState:
             continue
-        label = "the prompt to ask its question again"
+        label = "the prompt about its question"
         error_retry.send_claimed(
             server,
             engine,
             sess.name,
             sess in driven,
-            REASK_PROMPT,
+            ANSWERED_PROMPT if answered else REASK_PROMPT,
             label,
             on_failure=partial(_forget_reask, sess.pr),
         )
