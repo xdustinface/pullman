@@ -127,8 +127,40 @@ check("a later run takes the slot and counts the one before it", card(pin()).sta
 check("an earlier run's line opens it under History", past().split('class="flowmark').length === 2 && past().indexOf("flowmark") > past().indexOf("Did a.")
   && !open().includes("flowmark") && past().includes('<button class="flowmark" data-agact="flowpast" data-run="wf_1">') && text(past()).endsWith("1 cycle · 10m show below"), past());
 agentAct("flowpast", { run: "wf_1" });
-check("a later run ends the wait", card(pin()).includes("Earlier runs Turn 1 · ") && card(pin()).includes("Stopped for your decision · 1 needs you 1 cycle · 10m")
+check("a later run ends the wait", card(pin()).includes("Earlier runs Turn 1 · ") && card(pin()).includes("Stopped for your decision · 1 put to you 1 cycle · 10m")
   && pin().split('class="flowold"').length === 2 && !pin().includes("flowagain"), card(pin()));
+// The run ends at 1600, after every event the helpers stamp.
+const asks = (outcome, ...events) => mount([...turn("a", "/converge"),
+  run([review, step(1, "Fix", "done", "1 for you")], [find("1", "ask")], { ...ended, outcome }), ...events]);
+const says = (words, more = {}) => E("message", Object.assign({ turn: "b", item: "bu", role: "user", text: words, at: 1700 }, more));
+const asked = (decision, at = 1700, kind = "question") => [E("approval.request", { turn: "b", request: "r1", item: "q1", kind, title: "Which one?", questions: [], at }),
+  ...(decision ? [E("approval.resolved", { request: "r1", decision, at: at + 1 })] : [])];
+for (const [name, outcome, events] of [
+  ["a message", "needs-input", [says("The first one.")]],
+  ["an answered question", "needs-input", asked("accept")],
+  ["a message about more cycles", "needs-approval", [says("Two more.")]],
+  ["a message about a lost decision", "decision-unapplied", [says("Drop it.")]],
+]) {
+  v = asks(outcome, ...events);
+  check(`${name} ends the wait without a later run`, pin().includes("flowcard stopped") && card(pin()).startsWith("Converge Stopped, you replied")
+    && card(pin()).includes("1 put to you"), card(pin()));
+}
+pressPin();
+fold("wf_1:finds");
+check("nothing on a run the reader replied to still needs them", pin().includes('class="flowf put"') && !pin().includes("needs you"), pin());
+for (const [name, ...events] of [
+  ["an open question", says("Hm."), ...asked(null)],
+  ["a declined question", ...asked("decline")],
+  ["a question from before the run ended", ...asked("accept", 1500)],
+  ["an allowed command", ...asked("accept", 1700, "command")],
+  ["a task's notice", says("Command completed", { origin: "task" })],
+  ["another session's message", says('<cross-session-message from-name="x">Go on.</cross-session-message>')],
+  ["Pullman's report", says("Pullman's Converge workflow returned. The board stamped the result.\n{}")],
+]) {
+  v = asks("needs-input", ...events);
+  check(`${name} leaves the run waiting`, pin().includes("flowcard ask") && card(pin()).includes("Converge Waiting for your decision")
+    && card(pin()).includes("1 needs you"), card(pin()));
+}
 v = mount([...turn("a", "/converge"), run([review], [], { ...ended, outcome: "gate-failed" })]);
 check("a gate that did not finish is named", pin().includes("flowcard bad") && card(pin()).includes("The gate did not finish"), card(pin()));
 const blocked = cycle => step(cycle, "Gate", "done", "Could not run", { hold: true });

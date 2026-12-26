@@ -18,7 +18,7 @@ const FLOW_OUTCOMES = {
   "bot-held": ["The review bot holds its approval", "bad"],
   "bot-silent": ["The review bot did not answer", "bad"],
 };
-const FLOW_FINDING_WORD = { ask: "needs you", fixing: "being fixed", checking: "being checked", open: "to fix", fixed: "fixed", settled: "settled by you", later: "left for later", rejected: "rejected" };
+const FLOW_FINDING_WORD = { ask: "needs you", put: "put to you", fixing: "being fixed", checking: "being checked", open: "to fix", fixed: "fixed", settled: "settled by you", later: "left for later", rejected: "rejected" };
 // Findings in the order the reader needs them.
 const FLOW_FINDING_ORDER = Object.keys(FLOW_FINDING_WORD);
 const FLOW_WAIT_WORD = { Review: "up next", Verify: "if something is found", Fix: "if something is found", Verdict: "once a review is clean", Gate: "after the verdict" };
@@ -63,6 +63,17 @@ const flowFindings = (r, ...states) => (r.findings || []).filter(f => states.inc
 const flowName = r => agentCap(String(r.name || "workflow").replace(/[-_]+/g, " "));
 /* Whether a later run of the same workflow took over from `r`. */
 const flowReplaced = (r, m) => m.runs.slice(m.runs.indexOf(r) + 1).some(x => x.name === r.name);
+/* Whether the reader replied since run `r` ended, and no question asked since then is still open.
+   Another session's message, a task's or Pullman's own is no reply. */
+function flowReplied(r, m) {
+  if (r.status !== "completed") return false;
+  const asked = m.order.map(id => m.reqs[id]).filter(q => q.kind === "question" && q.at >= r.ended);
+  return asked.every(q => q.decision !== undefined)
+    && (asked.some(q => q.decision === "accept" || q.decision === "accept_session")
+      || m.turns.some(t => agentMine(t).some(i => i.at >= r.ended)));
+}
+/* The state finding `f` shows. What a run asked needs the reader only until they reply or a later run takes over. */
+const flowFindingState = (r, m, f) => (f.state === "ask" && (flowReplaced(r, m) || flowReplied(r, m)) ? "put" : f.state);
 /* The newest run still going, or undefined. */
 const flowLive = m => [...m.runs].reverse().find(r => r.status === "running");
 /* Whether the view pins run `r`. A converge run's first event names no phases yet, and it is pinned too. */
@@ -85,7 +96,8 @@ function flowHead(r, m) {
   if (r.status === "failed") return ["Failed", "bad"];
   if (r.status === "completed") {
     const [words, tone] = (flowIsConverge(r) && FLOW_OUTCOMES[r.outcome]) || ["Finished", "done"];
-    return tone === "ask" && flowReplaced(r, m) ? ["Stopped for your decision", "stopped"] : [words, tone];
+    if (tone === "ask" && flowReplaced(r, m)) return ["Stopped for your decision", "stopped"];
+    return tone === "ask" && flowReplied(r, m) ? ["Stopped, you replied", "stopped"] : [words, tone];
   }
   const s = flowStep(r);
   if (!s) return ["Starting", "run"];
@@ -137,7 +149,7 @@ function flowPhaseGlyph(p) {
 const flowHeadGlyph = tone => ({ run: checkGlyph("running"), done: checkGlyph("passed"), ask: flowMark("ask", "needs you"),
   bad: checkGlyph("failed"), stopped: checkGlyph("skipped") })[tone];
 const flowFindingGlyph = state => ({ fixed: checkGlyph("passed"), settled: checkGlyph("passed"), fixing: checkGlyph("running"),
-  checking: checkGlyph("running"), ask: flowMark("ask", "needs you"), open: flowRing("bad", "to fix"), later: flowRing("", "left for later"),
+  checking: checkGlyph("running"), ask: flowMark("ask", "needs you"), put: flowRing("", "put to you"), open: flowRing("bad", "to fix"), later: flowRing("", "left for later"),
   rejected: checkGlyph("skipped") })[state] || "";
 
 /* A row that folds what is under it. `agentAct` opens and closes it by `key`. */
@@ -147,29 +159,31 @@ function flowFoldRow(key, words, meta = "") {
     + `${words}${meta ? `<span class="m">${meta}</span>` : ""}<span class="chev">›</span></button>`;
 }
 
-function flowTally(r) {
-  const said = [["ask", "needs you", "need you"], ["fixing", "being fixed"], ["checking", "being checked"], ["open", r.status === "running" ? "to fix" : "still open"],
+function flowTally(r, m) {
+  const states = (r.findings || []).map(f => flowFindingState(r, m, f));
+  const said = [["ask", "needs you", "need you"], ["put", "put to you"], ["fixing", "being fixed"], ["checking", "being checked"], ["open", r.status === "running" ? "to fix" : "still open"],
     ["fixed", "fixed"], ["settled", "settled by you"], ["later", "left for later"], ["rejected", "rejected"]];
-  return said.map(([state, one, many]) => [flowFindings(r, state).length, one, many || one])
+  return said.map(([state, one, many]) => [states.filter(s => s === state).length, one, many || one])
     .filter(x => x[0]).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`).join(" · ");
 }
 
 /* One finding. Opened, it says why it matters, what became of it and who found it. */
-function flowFindingHTML(r, f) {
+function flowFindingHTML(r, m, f) {
+  const state = flowFindingState(r, m, f);
   const key = `${r.run}:f${f.id}`, open = agentOpen(key, false);
   const pr = viewPull(PRVIEW);
   const name = String(f.file || "").split("/").pop();
   const place = name ? `${name}${f.line ? `:${f.line}` : ""}` : "";
   const side = f.state === "fixed" && f.commit ? pvSha(f.commit, pr)
-    : esc(f.state === "open" && r.status !== "running" ? "still open" : FLOW_FINDING_WORD[f.state] || f.state);
+    : esc(f.state === "open" && r.status !== "running" ? "still open" : FLOW_FINDING_WORD[state] || state);
   const label = { rejected: "Why it was rejected", later: "Why it waits", ask: "The question", settled: "The question" }[f.state] || "The check";
   const ruled = f.ruled || (f.state === "later" ? "It does not hold the branch, so it is left as a follow-up." : "");
   const body = open ? `<div class="flowfb">${f.why ? `<p>${agentInline(f.why)}</p>` : ""}`
     + `${ruled ? `<p><b>${label}:</b> ${agentInline(ruled)}</p>` : ""}`
     + `<div class="flowfa">${pr && f.file ? `<button class="rbtn tiny" data-agact="flowfile" data-path="${esc(f.file)}">Show in Files changed</button>` : ""}`
     + `<span>Found by ${esc((f.by || []).join(" and "))} in cycle ${f.cycle}</span></div></div>` : "";
-  return `<div class="flowf ${esc(f.state)}${open ? " open" : ""}"><div class="flowfh">`
-    + `<button data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}" aria-expanded="${open}">${flowFindingGlyph(f.state)}`
+  return `<div class="flowf ${esc(state)}${open ? " open" : ""}"><div class="flowfh">`
+    + `<button data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}" aria-expanded="${open}">${flowFindingGlyph(state)}`
     + `<span class="t">${mdInline(f.title, false)}</span><span class="w">${esc(place)}</span></button><span class="s">${side}</span></div>${body}</div>`;
 }
 
@@ -238,10 +252,10 @@ function flowBodyHTML(r, v) {
   const rows = [];
   if (converge && r.findings.length) {
     const key = `${r.run}:finds`;
-    rows.push(flowFoldRow(key, `<b>${agentCount(r.findings.length, "1 finding", "# findings")}</b><span class="r">${flowTally(r)}</span>`));
+    rows.push(flowFoldRow(key, `<b>${agentCount(r.findings.length, "1 finding", "# findings")}</b><span class="r">${flowTally(r, v.m)}</span>`));
     if (agentOpen(key, false)) {
       const sorted = [...r.findings].sort((a, b) => FLOW_FINDING_ORDER.indexOf(a.state) - FLOW_FINDING_ORDER.indexOf(b.state));
-      rows.push(`<div class="flowfs">${sorted.map(f => flowFindingHTML(r, f)).join("")}</div>`);
+      rows.push(`<div class="flowfs">${sorted.map(f => flowFindingHTML(r, v.m, f)).join("")}</div>`);
     }
   }
   // The strip shows the cycle in hand, so the list holds it only once the strip is gone.
@@ -272,7 +286,7 @@ function flowCardHTML(r, v) {
 /* An earlier converge run as one row. Opened, it shows what the run's card held, and the
    buttons of a run that still goes or can carry on. */
 function flowPastHTML(r, v) {
-  const key = `${r.run}:run`, [head, tone] = flowHead(r, v.m), tally = flowTally(r), acts = flowButtons(r, v);
+  const key = `${r.run}:run`, [head, tone] = flowHead(r, v.m), tally = flowTally(r, v.m), acts = flowButtons(r, v);
   const t = v.m.turns.find(x => x.id === r.after);
   const when = `${t ? `Turn ${t.n} · ` : ""}${fmtClock(r.started)}`;
   return flowFoldRow(key, `${flowHeadGlyph(tone)}<b>${esc(when)}</b><span class="r">${esc(head)}${tally ? ` · ${tally}` : ""}</span>`,
@@ -286,7 +300,7 @@ function flowPastHTML(r, v) {
 function flowPinHTML(v) {
   const r = flowPinned(v.m);
   if (!r) return "";
-  const key = `${r.run}:pin`, open = agentOpen(key, false), tally = flowTally(r);
+  const key = `${r.run}:pin`, open = agentOpen(key, false), tally = flowTally(r, v.m);
   const past = v.m.runs.filter(x => x !== r && flowPins(x)).reverse();
   const listed = past.length > 0 && agentOpen(FLOW_HISTORY, false);
   const fold = (k, on, more, words) => `<button ${more} data-agact="fold" data-key="${esc(k)}" data-open="${on ? 1 : 0}" aria-expanded="${on}">${words}</button>`;
