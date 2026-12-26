@@ -25,8 +25,7 @@ REPO="$T/repo"
 git init -q --bare "$ORIGIN"
 mkdir -p "$SEED"
 git -C "$SEED" init -q
-cp "$BOARD/__main__.py" "$SEED/" && cp -R "$PKG" "$SEED/pullman"
-find "$SEED" -name __pycache__ -prune -exec rm -rf {} +
+copy_board "$SEED" || fail "could not copy the board to $SEED"
 git -C "$SEED" add -A && git -C "$SEED" commit -q -m seed
 git -C "$SEED" push -q "$ORIGIN" HEAD:refs/heads/main HEAD:refs/pull/7/head
 PR_SHA="$(git -C "$SEED" rev-parse HEAD)"

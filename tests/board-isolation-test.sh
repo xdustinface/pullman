@@ -54,6 +54,17 @@ if [ "$(uname)" = Darwin ]; then
     esac
 fi
 
+(
+    BOARD="$TMPDIR/source"
+    PKG="$BOARD/pullman"
+    mkdir -p "$PKG/host/target/debug" "$PKG/__pycache__"
+    touch "$BOARD/__main__.py" "$PKG/cli.py" "$PKG/host/Cargo.toml"
+    copy_board "$TMPDIR/copy" &&
+        [ -f "$TMPDIR/copy/__main__.py" ] && [ -f "$TMPDIR/copy/pullman/cli.py" ] &&
+        [ -f "$TMPDIR/copy/pullman/host/Cargo.toml" ] &&
+        [ ! -e "$TMPDIR/copy/pullman/host/target" ] && [ ! -e "$TMPDIR/copy/pullman/__pycache__" ]
+) && pass "a board copy has the sources without build output" || fail "board copy"
+
 section "the board's own view"
 out=$(PYTHONPATH="$BOARD" python3 -c "
 import os, pathlib, shutil

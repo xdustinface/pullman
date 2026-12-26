@@ -18,6 +18,21 @@ FIXTURES="$TESTS/fixtures"
 TEST_NAME="$(basename "$0" .sh)"
 export ROOT BOARD PKG SCRIPTS TESTS FIXTURES
 
+# A runnable copy for restart tests. Cargo may be changing target/ in another
+# worker, and each copy should import its own source after the test edits it.
+copy_board() {
+    python3 - "$1" <<'PY'
+import os, shutil, sys
+from pathlib import Path
+
+dest = Path(sys.argv[1])
+dest.mkdir(parents=True, exist_ok=True)
+shutil.copy2(Path(os.environ["BOARD"]) / "__main__.py", dest)
+shutil.copytree(os.environ["PKG"], dest / "pullman", symlinks=True,
+                ignore=shutil.ignore_patterns("__pycache__", "target"))
+PY
+}
+
 # -- results -----------------------------------------------------------------
 
 FAILURES=0

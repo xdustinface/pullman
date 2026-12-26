@@ -3196,7 +3196,7 @@ if driver.outdated() or driver.host_commands() is not None:
     raise SystemExit("a stopped driver reads outdated or names commands")
 copy = home / "older"
 shutil.rmtree(copy, ignore_errors=True)
-shutil.copytree(pathlib.Path(agent_driver.__file__).parent, copy / "pullman", ignore=shutil.ignore_patterns("__pycache__"))
+shutil.copytree(pathlib.Path(agent_driver.__file__).parent, copy / "pullman", ignore=shutil.ignore_patterns("__pycache__", "target"))
 # The host imports an unchanged copy, as one started before the board restarted on another folder.
 boot = f"import sys, runpy; sys.path.insert(0, {str(copy)!r}); runpy.run_module(\"pullman.agenthost\", run_name=\"__main__\", alter_sys=True)"
 older = ClaudeDriver("rocket-cl-8", host_argv=[sys.executable, "-c", boot], **fake("turn"))
@@ -4986,7 +4986,7 @@ code_restart.print = lambda *args, **kwargs: None
 name = "rocket-pr-7"
 current = [sys.executable, "-m", "pullman.agenthost"]
 copy = home / "older-code"
-shutil.copytree(pathlib.Path(agent_driver.__file__).parent, copy / "pullman", ignore=shutil.ignore_patterns("__pycache__"))
+shutil.copytree(pathlib.Path(agent_driver.__file__).parent, copy / "pullman", ignore=shutil.ignore_patterns("__pycache__", "target"))
 boot = f"import sys, runpy; sys.path.insert(0, {str(copy)!r}); runpy.run_module(\"pullman.agenthost\", run_name=\"__main__\", alter_sys=True)"
 board = Drivers({"claude": {"timeout": 5, "host_argv": [sys.executable, "-c", boot]}})
 press("open", board=board)

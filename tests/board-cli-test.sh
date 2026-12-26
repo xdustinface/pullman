@@ -834,7 +834,7 @@ git -C "$LOCAL" worktree add -q --detach "$T/run-broken"
 git -C "$LOCAL" worktree add -q --detach "$T/run-empty"
 git -C "$LOCAL" worktree add -q --detach "$T/run-old"
 for tree in "$T/run-good" "$T/run-broken" "$T/run-old" "$T/outside"; do
-    mkdir -p "$tree" && cp "$BOARD/__main__.py" "$tree/" && cp -R "$PKG" "$tree/pullman"
+    copy_board "$tree" || fail "could not copy the board to $tree"
 done
 printf 'raise SystemExit("broken on purpose")\n' >>"$T/run-broken/pullman/cli.py"
 rm "$T/run-old/pullman/restart.py"
@@ -871,7 +871,7 @@ wait "$first"
     pass "two restarts at once both land, one after the other" ||
     fail "concurrent restarts: $(cat "$T/first.out") / $out / $(cat "$T/serve.log")"
 # The main checkout holds Pullman too, as in Pullman's own repo.
-cp "$BOARD/__main__.py" "$LOCAL/" && cp -R "$PKG" "$LOCAL/pullman"
+copy_board "$LOCAL" || fail "could not copy the board to $LOCAL"
 main="$(cd "$LOCAL" && pwd -P)"
 out="$(cd "$LOCAL" && pullman restart --from "$LOCAL" 2>&1)"
 [ $? = 0 ] && [ "$(lock_field home)" = "$main" ] && [ "$(lock_field launch_home)" = "$main" ] &&
