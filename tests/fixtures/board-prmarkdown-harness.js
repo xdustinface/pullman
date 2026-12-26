@@ -116,6 +116,7 @@ for (const [name, body, want] of [
     `<p>{&#39;url&#39;: &#39;${web("https://x.test/a")}&#39;} {${web("https://x.test/a")}} `
     + `[&#39;${web("https://x.test/a")}&#39;,&#39;${web("https://x.test/b")}&#39;] ${web("https://x.test/{id}/a")}</p>`],
   ["beside a mention", "https://github.com/acme/rocket/issues/7, https://x.test/a", `<p>${mention(7)}, ${web("https://x.test/a")}</p>`],
+  ["as a mention in angle brackets too", "<https://github.com/acme/rocket/issues/7>", `<p>&lt;${mention(7)}&gt;</p>`],
   ["but not in code", "run `curl https://x.test/a` now", "<p>run <code>curl https://x.test/a</code> now</p>"],
   ["nor a second time in a link", "[https://x.test/a](https://x.test/b)",
     `<p><a href="https://x.test/b" target="_blank" rel="noopener">https://x.test/a</a></p>`],

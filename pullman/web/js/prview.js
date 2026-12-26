@@ -1090,9 +1090,9 @@ const URL_MIDDLE = String.raw`${URL_APOSTROPHE}|(?!${URL_PAIR})[([{]`;
 const BARE_URL = new RegExp(String.raw`<a\b[\s\S]*?</a>|<code>[\s\S]*?</code>|<[^>]*>`
   + String.raw`|(?<![\p{L}\p{N}])(https?://[\p{L}\p{N}](?:(?:${urlPiece()}|${URL_MIDDLE})*(?:${urlPiece(URL_TRAILING)}))?)((?:[${URL_TRAILING}([{]|&#39;)*…)?`, "gu");
 
-/* Links every web address in `html` that is no link yet. `html` must be built from `esc`-ed text. */
+/* Links every web address in `html` that is no link yet, one of a pull request or issue as a mention. `html` must be built from `esc`-ed text. */
 const linkUrls = html => html.replace(BARE_URL, (part, url, cut) => !url || cut ? part
-  : `<a href="${url}" target="_blank" rel="noopener">${url}</a>`);
+  : markLink(`<a href="${url}" target="_blank" rel="noopener">${url}</a>`));
 
 // A markdown subset for what agents write: headings, paragraphs, bullets, inline
 // code, fences, tables, bold, links, bare web addresses and `#123` mentions. GitHub renders its own text. Text is escaped first and
