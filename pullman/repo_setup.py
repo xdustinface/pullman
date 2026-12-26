@@ -656,14 +656,19 @@ def _other_board(repo: str, path: Path | str, boards: list[tuple[Path, str]]) ->
     """Returns the repo whose board keeps `repo` out of the checkout at `path`, or None.
 
     Such a checkout names `repo` in a remote other than `origin`, as that of a fork does. Its
-    board can still serve `repo`, since the config of a fork can name it.
+    board can still serve `repo`, since the config of a fork can name it. Where no board ran yet,
+    the config one would read says which repo it is for.
     """
-    held = [state_dir for state_dir, root in boards if _same_folder(root, path)]
-    if not held or repo.lower() in map(str.lower, checkouts.repos_of(Path(path))[:1]):
+    remotes = [name.lower() for name in checkouts.repos_of(Path(path))]
+    if repo.lower() in remotes[:1] or repo.lower() not in remotes:
         return None
+    held = [state_dir for state_dir, root in boards if _same_folder(root, path)]
     try:
         served = [state.last_record(state_dir).get("repo") for state_dir in held]
-    except (OSError, ValueError):
+        if not held:
+            github = config.load(None, Path(path)).github
+            served = [github.repo if github else None]
+    except (OSError, ValueError, config.ConfigError):
         return None
     if any(not one or one.lower() == repo.lower() for one in served):
         return None
@@ -674,7 +679,7 @@ def _refuse_other_board(repo: str, path: Path | str) -> None:
     """Raises `ActionError` when another repo's board keeps `repo` out of `path`."""
     other = _other_board(repo, path, _board_roots())
     if other is not None:
-        why = f"{shown(path)} has the board of {other}. Pick a folder with another name for {repo}"
+        why = f"{shown(path)} is set up for {other}. Pick a folder with another name for {repo}"
         raise ActionError(why, 409)
 
 

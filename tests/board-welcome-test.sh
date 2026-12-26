@@ -674,17 +674,28 @@ make_checkout "$HOME/spare/fork" "https://github.com/sam/fork.git"
 make_checkout "$HOME/GIT/sprout" "https://github.com/sam/sprout.git"
 git -C "$HOME/GIT/sprout" remote add upstream https://github.com/acme/sprout.git
 [ "$(FIELD='at' fork_added acme/sprout)" = "['~/GIT/sprout']" ] || fail "the upstream is not offered in a fork without a board: $(FIELD='at' fork_added acme/sprout)"
+# upstream_refused <when>: checks that the fork's folder is not taken for the upstream
+upstream_refused() {
+    local way said
+    for way in '"place","path":"~/GIT"' '"place","path":"~/GIT/sprout"' '"add","path":"~/GIT/sprout"'; do
+        said="$(repos "{\"repo\":\"acme/sprout\",\"op\":$way}")"
+        contains "~/GIT/sprout is set up for sam/sprout. Pick a folder with another name for acme/sprout" <<<"$said" &&
+            pass "and refused there $1 ($way)" || fail "$1, $way: $said"
+    done
+}
+printf 'name = "sprout"\n[github]\nrepo = "sam/sprout"\n' >"$HOME/.config/pullman/sprout.toml"
+[ "$(FIELD='at' fork_added sam/sprout acme/sprout)" = "['~/GIT/sprout'] []" ] &&
+    pass "the upstream is not offered in a fork that is set up, though its board never ran" ||
+    fail "where the fork and its upstream are: $(FIELD='at' fork_added sam/sprout acme/sprout)"
+upstream_refused "before the fork's board ran"
+rm "$HOME/.config/pullman/sprout.toml"
 repos '{"op":"add","repo":"sam/sprout","path":"~/GIT/sprout"}' >/dev/null
 [ "$(added sam/sprout)" = "ready sprout False" ] || fail "$(added sam/sprout)"
 [ "$(fork_added sam/sprout acme/sprout)" = "True False" ] && pass "the board of a fork does not add the repo it was forked from" ||
     fail "the fork and its upstream are added: $(fork_added sam/sprout acme/sprout)"
 [ "$(FIELD='at' fork_added sam/sprout acme/sprout)" = "['~/GIT/sprout'] []" ] && pass "which is not offered in the fork's folder" ||
     fail "where the fork and its upstream are: $(FIELD='at' fork_added sam/sprout acme/sprout)"
-for way in '"place","path":"~/GIT"' '"place","path":"~/GIT/sprout"' '"add","path":"~/GIT/sprout"'; do
-    said="$(repos "{\"repo\":\"acme/sprout\",\"op\":$way}")"
-    contains "~/GIT/sprout has the board of sam/sprout. Pick a folder with another name for acme/sprout" <<<"$said" &&
-        pass "and refused there ($way)" || fail "$way: $said"
-done
+upstream_refused "once the fork's board ran"
 (cd "$HOME/GIT/sprout" && python3 "$BOARD" stop >/dev/null) || fail "no board of the second fork ran"
 # Checkouts whose own configs all name the same board.
 for repo in one two three; do
