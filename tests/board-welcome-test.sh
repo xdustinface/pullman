@@ -718,6 +718,12 @@ repos '{"op":"add","repo":"acme/twin","path":"~/spare/twin"}' >/dev/null
 added acme/twin | contains "^failed .*the personal settings of the board twin in ~/twins/one. Use a folder with another name" &&
     [ ! -e "$HOME/.config/pullman/twin.toml" ] && pass "a folder named like another repo's board is refused, with no config written" ||
     fail "$(added acme/twin)"
+make_checkout "$HOME/spare/vault" "https://github.com/acme/vault.git"
+printf 'name = "vault"\n[github]\nrepo = "acme/vault"\n[state]\ndir = "~/vault-state"\n' >"$HOME/spare/vault/.pullman.toml"
+repos '{"op":"add","repo":"acme/vault","path":"~/spare/vault"}' >/dev/null
+[ "$(added acme/vault)" = "failed vault False its config keeps the board's state in ~/vault-state, where the tab bar does not find it. Run \`pullman\` in ~/spare/vault instead" ] &&
+    [ ! -e "$HOME/vault-state" ] && pass "a repo that keeps its state in a folder of its own is refused before its board starts" ||
+    fail "$(added acme/vault)"
 mkdir -p "$HOME/moved" && mv "$HOME/GIT/handbook" "$HOME/moved/handbook"
 repos '{"op":"add","repo":"acme/handbook","path":"~/moved/handbook"}' >/dev/null
 [ "$(added acme/handbook)" = "ready handbook False" ] && pass "but one that was moved keeps its board" || fail "$(added acme/handbook)"

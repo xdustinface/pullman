@@ -517,6 +517,7 @@ class RepoAdder(RepoSetup):
     def _add_one(self, one: Setup, path: Path) -> None:
         try:
             self._prepare(one, path)
+            _refuse_own_state(path)
             unread = self._unread(one, path)
         except Exception as exc:  # noqa: BLE001 - see `_fail`
             _fail(one, exc)
@@ -581,6 +582,19 @@ def _refuse_shared_config() -> None:
     if os.environ.get(config.CONFIG_ENV):
         why = f"${config.CONFIG_ENV} names one config for every repo. Start Pullman without it"
         raise ActionError(why, 409)
+
+
+def _refuse_own_state(path: Path) -> None:
+    """Raises `RuntimeError` when the config at `path` keeps its state in a folder of its own.
+
+    The host lists only the boards under the state root, so this one would get no tab.
+    """
+    cfg = config.load(None, path)
+    if cfg.state_dir.resolve() != state.default_dir(cfg.name).resolve():
+        raise RuntimeError(
+            f"its config keeps the board's state in {shown(cfg.state_dir)}, where the tab bar does"
+            f" not find it. Run `pullman` in {shown(path)} instead"
+        )
 
 
 def _same_folder(one: Path | str, other: Path | str) -> bool:
