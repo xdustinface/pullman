@@ -87,10 +87,15 @@ jobs:
       - run: |
           git config --global user.name "Pullman CI"
           git config --global user.email "ci@example.org"
-      # Each board script has its own temporary home and state. Run two scripts
-      # at once, keeping one required job per Python version.
       - run: python -m pip install pytest pytest-xdist
-      - run: python -u -m pytest -n 2 -v --durations=10 -o junit_logging=all --junitxml=test-results.xml tests
+      # The sandbox disables bytecode writes. Compile this checkout once for
+      # the hundreds of fresh interpreters the scripts launch in this job.
+      - run: python -m compileall -q -f pullman __main__.py
+      # Use up to four CPUs in each job. With no group marks, loadgroup assigns
+      # one script per worker before queuing a second on any worker.
+      - run: >-
+          python -u -m pytest -n logical --maxprocesses=4 --dist=loadgroup
+          -v --durations=10 -o junit_logging=all --junitxml=test-results.xml tests
         env:
           PULLMAN_TEST_STRICT: "1"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
