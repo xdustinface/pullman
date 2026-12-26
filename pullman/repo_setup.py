@@ -281,7 +281,8 @@ class RepoSetup:
 
         Returns the board's name. Raises `RuntimeError` when a config there is for another repo,
         or when its board has another checkout, since the two would share their sessions. Also
-        raises it when the personal config would be the machine's own file.
+        raises it when the personal config would be the machine's own file, or would be read as
+        the personal settings of another board.
         """
         own = path / config.DEFAULT_FILENAME
         # Before `config_read`, which would take the machine's file for this repo's config.
@@ -317,6 +318,14 @@ class RepoSetup:
             if root and os.path.isdir(root) and not _same_folder(root, path):
                 raise RuntimeError(f"the board {cfg.name} already serves {shown(root)}")
             return cfg.name
+        # That board's own config gets `<board name>.toml` merged over it, which may not set `name`.
+        root = state.last_root(path.name)
+        if root and (Path(root) / config.DEFAULT_FILENAME).is_file():
+            raise RuntimeError(
+                f"{shown(path)} cannot be set up, since its config file would be read as the"
+                f" personal settings of the board {path.name} in {shown(root)}."
+                " Use a folder with another name"
+            )
         target = Path(os.path.expanduser(config.USER_CONFIG_DIR)) / f"{path.name}.toml"
         taken = {one.name for one in self._setups.values() if one.name}
         taken |= _configured_names(target.parent)

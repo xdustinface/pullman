@@ -713,6 +713,11 @@ agree acme/two "$(settings_of acme/two)" >/dev/null
 agree acme/three "$(settings_of acme/three)" >/dev/null
 [ "$(added acme/three)" = "failed twin False the board twin already serves ~/twins/one" ] &&
     pass "nor its state once that board has stopped" || fail "$(added acme/three)"
+make_checkout "$HOME/spare/twin" "https://github.com/acme/twin.git"
+repos '{"op":"add","repo":"acme/twin","path":"~/spare/twin"}' >/dev/null
+added acme/twin | contains "^failed .*the personal settings of the board twin in ~/twins/one. Use a folder with another name" &&
+    [ ! -e "$HOME/.config/pullman/twin.toml" ] && pass "a folder named like another repo's board is refused, with no config written" ||
+    fail "$(added acme/twin)"
 mkdir -p "$HOME/moved" && mv "$HOME/GIT/handbook" "$HOME/moved/handbook"
 repos '{"op":"add","repo":"acme/handbook","path":"~/moved/handbook"}' >/dev/null
 [ "$(added acme/handbook)" = "ready handbook False" ] && pass "but one that was moved keeps its board" || fail "$(added acme/handbook)"
