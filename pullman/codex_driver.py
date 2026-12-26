@@ -87,6 +87,7 @@ SIDE_CONFIG = {
     "features.multi_agent": False,
     "features.apps": False,
     "features.plugins": False,
+    "features.view_image": False,
     "web_search": "disabled",
 }
 # A copy made in the middle of a turn reads that turn as interrupted.
