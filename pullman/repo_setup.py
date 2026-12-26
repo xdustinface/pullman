@@ -15,7 +15,7 @@ import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -331,6 +331,7 @@ class RepoSetup:
         target = Path(os.path.expanduser(config.USER_CONFIG_DIR)) / f"{path.name}.toml"
         taken = {one.name for one in self._setups.values() if one.name}
         taken |= _configured_names(target.parent)
+        taken |= {named for _, named in self._own_names()}
         name = _free_name(repo, path, taken)
         text = commands.config_text(
             name,
@@ -347,19 +348,25 @@ class RepoSetup:
         return name
 
     def _checkout_named(self, path: Path) -> Path | None:
-        """Returns another checkout whose own config names its board like the folder `path`.
+        """Returns another checkout whose own config names its board like the folder `path`."""
+        for other, name in self._own_names():
+            # Some file systems ignore case, so `Tools.toml` can be read for the board `tools`.
+            if name.casefold() == path.name.casefold() and not _same_folder(other, path):
+                return other
+        return None
+
+    def _own_names(self) -> Iterator[tuple[Path, str]]:
+        """Yields each known checkout that has a config of its own, with its board's name.
 
         Finds boards that never ran, which `state.last_root` does not know.
         """
         with self._lock:
             known = [Path(one.path) for one in self._setups.values()]
             known += [checkout.path for checkout in self._checkouts or []]
-        for other in known:
-            name = _name_in(other / config.DEFAULT_FILENAME, other.name)
-            # Some file systems ignore case, so `Tools.toml` can be read for the board `tools`.
-            if name and name.casefold() == path.name.casefold() and not _same_folder(other, path):
-                return other
-        return None
+        for checkout in known:
+            name = _name_in(checkout / config.DEFAULT_FILENAME, checkout.name)
+            if name:
+                yield checkout, name
 
     def _trunk(self, repo: str, path: Path) -> str:
         with self._lock:

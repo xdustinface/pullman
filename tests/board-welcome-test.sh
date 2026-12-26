@@ -753,17 +753,20 @@ make_checkout "$HOME/twins/endless" "https://github.com/acme/endless.git"
 ln -s /dev/zero "$HOME/twins/endless/.pullman.toml"
 make_checkout "$HOME/twins/nested" "https://github.com/acme/nested.git"
 python3 -c 'print("x = " + "[" * 100000 + "]" * 100000)' >"$HOME/twins/nested/.pullman.toml"
+make_checkout "$HOME/spare/still" "https://github.com/acme/idle.git"
 if python3 -c '
 from pathlib import Path
 from pullman import repo_setup
 adder = repo_setup.RepoAdder(Path.home(), "rocket")
 adder.look({"path": "~/twins"})
+name = adder._configure("acme/idle", Path.home() / "spare/still")
+assert name == "acme-idle", name
 try:
     adder._configure("acme/idle", Path.home() / "spare/idle")
 except RuntimeError as exc:
     assert "the board idle in ~/twins/four" in str(exc), exc
 else:
-    raise SystemExit("taken")'; then pass "or was declined, once a scan found its checkout"; else fail "a declined repo's board gets the personal settings of another repo"; fi
+    raise SystemExit("taken")'; then pass "or was declined, once a scan found its checkout, and its name is not given away in another folder"; else fail "a declined repo's board shares its name or personal settings with another repo"; fi
 make_checkout "$HOME/spare/vault" "https://github.com/acme/vault.git"
 printf 'name = "vault"\n[github]\nrepo = "acme/vault"\n[state]\ndir = "~/vault-state"\n' >"$HOME/spare/vault/.pullman.toml"
 repos '{"op":"add","repo":"acme/vault","path":"~/spare/vault"}' >/dev/null
