@@ -955,13 +955,14 @@ if out=$(page_js - --search 'b/rocket/?x=1' 2>&1 <<'JS'
   check(pauseButton("rocket",true).includes("Pause all"),"missing board cannot trap resume");
   check(pauseButton("rocket").includes("Pause rocket"),"repo controls available");
   needCount = () => ({n:0, stopped:false, working:1});
-  const dotted = () => segment({board:{name:"web", running:true}}, new Set()).includes("sdot run");
+  const web = {name:"web", running:true};
+  const dotted = () => [segment({board:web}, new Set()), repoMarks(web)].map(html => html.includes("sdot run")).join();
   PAUSES.delete("web");
   await readPauses();
-  check(PAUSES.get("web").missing && dotted(),"a board that never answered keeps its dot");
+  check(PAUSES.get("web").missing && dotted() === "true,true","a board that never answered keeps its dot on its tab and in the lists");
   records.web = {repo:true,all:false,phase:"paused"};
   await readPauses();
-  check(!dotted(),"a paused board has no dot");
+  check(dotted() === "false,false","a paused board has no dot on its tab or in the lists");
 })().catch(e => { throw e; });
 JS
 ); then

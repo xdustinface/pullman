@@ -623,7 +623,12 @@ function tabKey({ key }) {
   return cap ? `<span class="kcap" aria-hidden="true">${esc(cap)}</span>` : "";
 }
 
-const workingDot = n => `<span class="sdot run" title="${n} session${n === 1 ? "" : "s"} at work"><i></i></span>`;
+/* The dot of a repo with `n` sessions at work. A paused repo has none. */
+function workingDot(name, n) {
+  const held = PAUSES.get(name);
+  return n && (!held?.phase || held.phase === "running")
+    ? `<span class="sdot run" title="${n} session${n === 1 ? "" : "s"} at work"><i></i></span>` : "";
+}
 
 /* One repo's tab on one line: a dot while a session works in it, its `org/repo`, how much waits
    for you in it, its state in a word where it has one, and the key that shows it. The open tab goes back to the
@@ -636,10 +641,8 @@ function segment(tab, popped) {
   const starting = STARTING.has(board.name) || beingAdded(board.name);
   const { n, stopped: asks, working } = needCount(board.name);
   const pause = board.running ? pauseButton(board.name) : "";
-  const held = PAUSES.get(board.name);
-  const dot = working && (!held?.phase || held.phase === "running") ? workingDot(working) : "";
   const count = n ? `<span class="c ${asks ? "warn" : "ok"}">${n}</span>` : "";
-  const label = dot + tabName(tab), kbd = tabKey(tab);
+  const label = workingDot(board.name, working) + tabName(tab), kbd = tabKey(tab);
   const drag = forNow ? ` title="Open for now. It is not kept on the bar."` : here && PINNED ? "" : ` draggable="true" data-tab="${name}"`;
   const keep = forNow ? pinAndClose(board) : "";
   if (here) {
@@ -782,7 +785,7 @@ function watchTabCard() {
 /* What goes on in a repo, in the marks its tab uses. */
 function repoMarks(board) {
   const { n, stopped, working } = needCount(board.name);
-  return (working ? workingDot(working) : "")
+  return workingDot(board.name, working)
     + (n ? `<span class="xcnt ${stopped ? "warn" : "ok"}">${n}</span>` : "")
     + (STARTING.has(board.name) || beingAdded(board.name) ? `<span class="xst">starting…</span>` : board.running ? "" : `<span class="xst">stopped</span>`);
 }
