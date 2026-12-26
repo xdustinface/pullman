@@ -84,7 +84,7 @@ JS
   const query = document.querySelectorAll;
   document.querySelectorAll = s => s === "[data-board-tab]" ? tabs : query(s);
   const selected = () => tabs.filter(b => b.getAttribute("aria-selected") === "true").map(b => b.dataset.boardTab).join();
-  const mounted = [], posted = [];
+  const mounted = [], posted = [], live = [];
   let asking = null, refused = false, answer;
   STATE = { project: { repo: "acme/rocket", sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" } },
     features: { github: true, to_review: true }, pulls: [{ number: 1 }, { number: 2 }, { number: 3 }],
@@ -102,7 +102,7 @@ JS
     posted.push(url);
     if (url === "/api/ask" && asking) await asking;
     if (url === "/api/ask" && refused) return { ok: false, status: 409, json: async () => ({ error: "refused" }) };
-    return { ok: true, status: 200, json: async () => (url === "/api/ask" ? { ok: true, questions: [{session:"rocket-ask-0123456789ab"}] } : { ok: true, sessions: [] }) };
+    return { ok: true, status: 200, json: async () => (url === "/api/ask" ? { ok: true, questions: [{session:"rocket-ask-0123456789ab"}] } : { ok: true, sessions: live.filter(s => url.endsWith(`?pr=${s.pr}`)) }) };
   };
   const settle = () => new Promise(r => setTimeout(r, 0));
   const now = () => `${shownHash()} ${location.hash}`;
@@ -232,6 +232,25 @@ JS
   check("a tab pressed after a reload, before the views are restored, has its view", press("queue"), `queue: ${at("pr=2")}`);
   viewsRestored = true;
   press("queue"); press("work");
+
+  // The session a pull request was left on comes back with it, ahead of the one a new open picks.
+  const mount = mountTerminal, converging = { number: 6, pr_run: { running: true } };
+  const attached = async act => { mounted.length = 0; act(); await settle(); return mounted.at(-1); };
+  mountTerminal = name => { mount(name); TERM_SESSION = name; };
+  STATE.pulls.push(converging);
+  live.push({ name: "rocket-pr-6-review", pr: 6, kind: "review", touched: 2 }, { name: "rocket-pr-6-converge", pr: 6, kind: "converge", touched: 1 });
+  check("a pull request opens on its running converge", await attached(() => openPRView(6)), "rocket-pr-6-converge");
+  mountTerminal("rocket-pr-6-review"); press("queue");
+  check("its tab brings back the session switched to", await attached(() => press("work")), "rocket-pr-6-review");
+  press("queue"); press("work"); press("queue");
+  check("also when left again before that attached", await attached(() => press("work")), "rocket-pr-6-review");
+  await attached(() => openPRView(2));
+  check("and so does closing a view opened from it", await attached(close), "rocket-pr-6-review");
+  close(); converging.pr_run = null; WFLOW = { 6: { converge: { stop: "needs-input" } } };
+  check("a new open by its hash attaches the session that asks", await attached(() => openViewForHash("pr=6", false)), "rocket-pr-6-converge");
+  press("queue"); dismissPR(6);
+  check("removing the pull request forgets its session", [press("work"), "pr=6" in history.state.kinds].join(), "work:  #worktab,false");
+  STATE.pulls.pop(); WFLOW = {}; mountTerminal = mount;
 
   openPRView(1); openPRView(2); dismissPR(2);
   check("removing the open pull request goes back", now(), at("pr=1"));

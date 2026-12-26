@@ -801,6 +801,20 @@ function keepViews(kept) {
   history.replaceState({ ...history.state, kept }, "", location.href);
 }
 
+/* The kind of session each pull request view was left on, by `viewId`. It is in the page's state too. */
+function kindsKept() {
+  return (history.state || {}).kinds || {};
+}
+
+/* Called before the open view changes. A pull request left before its session attached keeps
+   the kind it had. */
+function keepSessionKind() {
+  const kind = openSessionKind(PRVIEW);
+  if (!kind) return;
+  const kinds = { ...kindsKept(), [viewId(prViewHash())]: kind };
+  history.replaceState({ ...history.state, kinds }, "", location.href);
+}
+
 /* The part of a view-hash that names the view, without a PR's tab, the runner's device
    or the section of Settings. */
 function viewId(hash) {
@@ -832,6 +846,7 @@ function enterView(hash) {
   const replaces = boardTool(from) && boardTool(hash);
   // A reload opens the view its hash already names, with nothing shown yet.
   const reloads = !from && viewId(location.hash.slice(1)) === id;
+  keepSessionKind();
   navigate(hash, replaces || reloads ? viewsUnder() : from ? [...viewsUnder(), from] : []);
   closeViewMenu();
   if (id === "settings") return;
@@ -857,7 +872,7 @@ function goBack(under) {
   const shown = h => viewId(h) === viewId(shownHash());
   let back = under.pop();
   while (back && !shown(back) && sessionEnded(back)) back = under.pop();
-  if (back && !shown(back)) openViewForHash(back);
+  if (back && !shown(back)) openViewForHash(back, true, kindsKept()[viewId(back)]);
   // The chat session and the coordinator show only once the board has answered.
   setViewHash(shownHash() || back || "", under);
 }
@@ -886,6 +901,7 @@ function pressDeck(tab) {
   // A board tool has a tab of its own, so it comes back only under another view.
   while (back.length && (boardTool(back.at(-1)) || sessionEnded(back.at(-1)))) back.pop();
   delete kept[tab];
+  keepSessionKind();
   showBoard();
   showDeck(tab);
   keepViews(kept);
@@ -922,13 +938,14 @@ function prViewHash() {
 const DECK_HASHES = ["", "issues", "review", "pulls", "worktab"];
 
 /* Opens the view a view-hash names, for a reload and for going back to it. `back` is false
-   for a view opened anew, whose answer then counts wherever the page is by then. */
-function openViewForHash(h, back = true) {
+   for a view opened anew, whose answer then counts wherever the page is by then. `kind` names
+   the session a pull request attaches first. */
+function openViewForHash(h, back = true, kind = "") {
   const pr = h.match(PR_HASH);
   const work = h.match(/^work=([A-Za-z0-9_.-]+)$/);
   const runner = h.match(RUNNER_HASH);
   const settings = h.match(/^settings(?:=([a-z]+(?:\/[A-Za-z0-9_.-]+)?))?$/);
-  if (pr) { openPRView(pr[1]); if (pr[2]) showPRTab(pr[2]); }
+  if (pr) { openPRView(pr[1], kind); if (pr[2]) showPRTab(pr[2]); }
   else if (work && isAskSession(work[1])) openAsk(false, back ? h : "", work[1]);
   else if (work && work[1] === sessionNames().coordinator) openCoordinator(false, back ? h : "");
   else if (work) openWorkSession(work[1]);
@@ -1077,6 +1094,9 @@ function closePRView() {
 function closeView(hash) {
   keepViews(Object.fromEntries(Object.entries(viewsKept())
     .map(([tab, views]) => [tab, views.filter(h => viewId(h) !== viewId(hash))])));
+  const kinds = { ...kindsKept() };
+  delete kinds[viewId(hash)];
+  history.replaceState({ ...history.state, kinds }, "", location.href);
   if (PRVIEW && viewId(prViewHash()) === viewId(hash)) hidePRView();
   leaveView(hash);
 }
