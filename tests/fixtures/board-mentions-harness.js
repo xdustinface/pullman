@@ -44,6 +44,10 @@ for (const [name, body, want] of [
   ["another owner is named", "(Up-Stream/a.b_c#12)", "([pending|Up-Stream/a.b_c#12|up-stream/a.b_c#12])"],
   ["a list of bare numbers is plain text", "#1,#2", "#1,#2"],
   ["a bare URL is shortened, its full stop left out", `at ${GH}/acme/rocket/pull/7.`, "at [open|rocket#7|acme/rocket#7|opens here]."],
+  ["a full stop or comma after a URL is no part of it", `${GH}/acme/rocket/pull/7, ${GH}/acme/rocket/pull/7/files.`,
+    "[open|rocket#7|acme/rocket#7|opens here], [open|rocket#7 (files)|acme/rocket#7]."],
+  ...[`${GH}/acme/rocket/pull/1…`, `${GH}/acme/rocket/pull/12/fil…`, `${GH}/acme/rocket/pull/12#discussion_r3…`, "acme/rocket#12…"]
+    .map(cut => [`${cut} is cut short, so it stays text`, cut, cut]),
   ["a comment's URL says so, and opens GitHub", `${GH}/acme/rocket/pull/7#issuecomment-12`, "[open|rocket#7 (comment)|acme/rocket#7]"],
   ["a review thread's opens here", `${GH}/acme/rocket/pull/7#discussion_r12`, "[open|rocket#7 (comment)|acme/rocket#7|opens here]"],
   ["with its own words too", link("view thread", `${GH}/acme/rocket/pull/7#discussion_r12`), "[open|view thread|acme/rocket#7|opens here]"],
