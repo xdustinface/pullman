@@ -751,6 +751,12 @@ setup '{"repos":[{"repo":"acme/machine","path":"~/named/machine"}]}' >/dev/null
 until_is '[(s["step"], "Use a folder with another name" in s["error"]) for s in d["setups"]]' "[('failed', True)]" &&
     [ ! -e "$HOME/.config/pullman/machine.toml" ] && pass "and in a folder called machine it is refused, with no machine.toml written" ||
     fail "$(field 'd["setups"]')"
+make_checkout "$HOME/named/acme/rover" "https://github.com/acme/rover.git"
+make_checkout "$HOME/named/sam/rover" "https://github.com/sam/rover.git"
+git -C "$HOME/named/sam/rover" remote add upstream https://github.com/acme/rover.git
+setup '{"repos":[{"repo":"acme/rover","path":"~/named/acme/rover"},{"repo":"sam/rover","path":"~/named/sam/rover"}]}' >/dev/null
+until_is '[(s["step"], "another repo named like this one" in s["error"]) for s in d["setups"]]' "[('ready', False), ('failed', True)]" &&
+    pass "a fork does not take the config just written for the repo it was forked from" || fail "$(field 'd["setups"]')"
 kill "$BOARD_PID"
 wait "$BOARD_PID" 2>/dev/null
 [ $? = 143 ] && pass "and a TERM ends it" || fail "TERM left the setup running"

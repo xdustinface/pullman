@@ -299,8 +299,15 @@ class RepoSetup:
             # board of the fork does not serve the repo it was forked from.
             if repo.lower() not in remotes[1:]:
                 repos.update(remotes)
-            if cfg.repo_root.resolve() != path.resolve() or (
-                cfg.github is not None and cfg.github.repo.lower() not in repos
+            # A personal config is found by the folder's name alone, so it can be the one just
+            # written for the repo this one was forked from.
+            with self._lock:
+                others = [one.name for one in self._setups.values() if one.path != str(path)]
+            shared = held.resolve() != own.resolve() and cfg.name in others
+            if (
+                shared
+                or cfg.repo_root.resolve() != path.resolve()
+                or (cfg.github is not None and cfg.github.repo.lower() not in repos)
             ):
                 raise RuntimeError(
                     f"{shown(held)} already sets up another repo named like this one"
