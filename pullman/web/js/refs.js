@@ -30,9 +30,10 @@ const REF_NUMBER = "([1-9]\\d{0,8})";
 const REF_URL = `https?://github\\.com/${REF_NAME}/(?:pull|issues)/${REF_NUMBER}`;
 const REF_HREF = new RegExp(`^${REF_URL}(?:([/?#].*))?$`, "i");
 // A mention in plain text: a GitHub URL, `owner/repo#123` or `#123`, each a word of its own.
-// Claude writes a pasted picture as `[Image #1]`, which is none.
+// Claude writes a pasted picture as `[Image #1]`, which is none. Nor is one cut short with `…`,
+// whose number may be incomplete.
 const REF_TEXT = new RegExp(
-  `(^|[\\s(\\["',])(?:${REF_URL}(/|[/?#][^\\s<>"'\`)\\]]*[\\w/-])?|(?:${REF_NAME}|(?<!\\[Image ))#${REF_NUMBER})(?!\\w)`, "gi");
+  `(^|[\\s(\\["',])(?:${REF_URL}(?![^\\s<>"'\`)\\]]*…)(/|[/?#][^\\s<>"'\`)\\]]*[\\w/-])?|(?:${REF_NAME}|(?<!\\[Image ))#${REF_NUMBER})(?![\\w…])`, "gi");
 // A row its author numbered: `3.`, `3)`, `### 3.`, `**3.**` or `| 3 |`.
 const REF_ROW = /^[ \t]*(?:(?:#{1,6}|[-*]) )?(?:\|[ \t]*\*{0,2}(\d{1,3})\*{0,2}[ \t]*\||\*{0,2}(\d{1,3})\*{0,2}[.)]\*{0,2}[ \t])/gm;
 // Words that make the number after them a reference, and what joins it to the next one.
