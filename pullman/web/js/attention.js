@@ -274,6 +274,8 @@ function prStanding(pr) {
   if (wf.gate === "running") return prWorking(pr);
   if (BOT_STOPS.includes(cv.stop) && !gateProven(wf, pr))
     return says("warn", "Reviewed, but no CI passed", "No check besides the review bot's passed on this commit. Run its CI, or the gate.", cv.at);
+  // The server's own reason, such as a review GitHub still requires.
+  if (pr.hold) return says("warn", "Reviewed, but held", esc(capitalised(pr.hold)), cv.at);
   return says("ok", "Ready to merge", `Reviewed${gate ? ", and the gate passed" : checks.tone === "ok" ? ", and the checks passed" : ""}`, cv.at);
 }
 

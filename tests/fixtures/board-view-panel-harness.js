@@ -48,6 +48,13 @@ for (const [name, flow] of [["never converged", {}], ["changed since", cv({ stop
 }
 show(409, {}, { base: "release/2" });
 check("a base that is no open pull request's branch keeps Converge", filled() === "Converge", filled());
+for (const [name, fields, base] of [["a fork's branch of that name", { fork: true }, "feat/x"], ["the trunk itself", {}, "main"]]) {
+  const kept = pull(412).branch;
+  Object.assign(pull(412), { branch: base, ...fields });
+  show(409, {}, { base });
+  check(`${name} as another's branch keeps Converge`, filled() === "Converge", filled());
+  Object.assign(pull(412), { branch: kept, fork: false });
+}
 show(409, {}, { base: "main" });
 show(405);
 check("a question of converge stands in the card, escaped",
@@ -57,7 +64,7 @@ check("a conflict fills Rebase alone, though converge stopped on it", filled() =
 show(412);
 check("a pull request that is ready fills Merge alone, though it was never converged", filled() === "Merge" && card().includes("Not converged yet"), filled());
 // The header, the card and the queue follow one rule on a converge that stopped short of ready.
-const reviewed = WFLOW["412"], ready412 = { local_head: null, remote_head: null, bot_approved: false, ci_passed: true, ...pull(412) }, SHORT = "Converge stopped", DONE = "Converge finished",
+const reviewed = WFLOW["412"], ready412 = { local_head: null, remote_head: null, bot_approved: false, ci_passed: true, hold: null, ...pull(412) }, SHORT = "Converge stopped", DONE = "Converge finished",
   OUTDATED = ["Changed since Converge", "Converge may be out of date"];
 for (const [name, more, flow, fields, word, merges] of [
   ["an answer that was not applied", { stop: "decision-unapplied" }, {}, {}, SHORT, false],
@@ -84,6 +91,8 @@ for (const [name, more, flow, fields, word, merges] of [
   ["a question over uncommitted edits", { stop: "needs-input", verdict: null, stale: true }, { converge_session: "idle" }, { review: "APPROVED" }, "Converge asks you", false],
   ["a spent budget over uncommitted edits", { stop: "needs-approval", verdict: null, stale: true }, { converge_session: "idle" }, { review: "APPROVED" }, "Converge used up its cycles", false],
   ["a contested run over uncommitted edits", { stop: "not-converging", verdict: null, stale: true }, { converge_session: "idle" }, { review: "APPROVED" }, "Converge contested", false],
+  ["a finished run whose pull request the server holds back", { stop: "ready" }, {}, { hold: "changes were requested" }, DONE, false],
+  ["a run that died after it committed a fix", { stop: null, verdict: null, dead: true, stale: true, moved: true }, { review: null, converge_session: "ended" }, { review: "APPROVED" }, "Changed since Converge", false],
   ["a run that died in a dirty tree", { stop: null, dead: true, stale: true }, { converge_session: "idle" }, {}, "Converge died mid-run", false],
 ]) {
   STATE.features.gate_verdicts = !("verdict" in fields);

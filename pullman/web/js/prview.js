@@ -397,8 +397,10 @@ function handGateFailed(wf) {
   return !feature("gate_verdicts") && wf.gate === "failed" && !wf.gate_stale;
 }
 
-// Whether a converge judged other files than the branch has. Only a converge counts cycles.
+/* Whether the branch has other files than its converge left behind. Only a converge counts cycles.
+   One that died short of a stop can have committed a fix nothing reviewed. */
 function convergeOutdated(cv) {
+  if (cv.dead) return !!cv.moved && cv.stage === "converge";
   return !!(cv.stale && cv.stop && (cv.verdict || cv.cycle != null));
 }
 
@@ -564,7 +566,8 @@ function wfDisplay(number) {
   // A finished work run may never have converged, and then the review and gate state below is
   // what counts.
   if (cv && convergeOutdated(cv))
-    return { tone: "warn", label: `${cv.stage || "a run"} judged an older tree — ${cv.stale_reason || "re-run it"}`, ticks, rank: 4 };
+    return cv.dead ? { tone: "warn", label: "converge died, and the branch has changed since: run it again", ticks, rank: 4 }
+      : { tone: "warn", label: `${cv.stage || "a run"} judged an older tree — ${cv.stale_reason || "re-run it"}`, ticks, rank: 4 };
   if (cs === "ended" && !cv)
     return { tone: "idle", label: "converge session ended — nothing recorded", ticks, rank: 4 };
   if (wf.gate === "running")
