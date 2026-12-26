@@ -1092,6 +1092,9 @@ def refused(why):
 
 path.write_text("x = " + "[" * 20000 + "]" * 20000)
 refused("too deeply")
+for number in ("1" * 5000, "0x" + "f" * 5000):
+    path.write_text(f"x = {number}")
+    refused(f"{path}: Exceeds the limit")
 many = "".join(f"k{n} = 1\n" for n in range(4000))
 # The last two are not safe to parse: a file of that size, and a small one with a long dotted key.
 for text in (

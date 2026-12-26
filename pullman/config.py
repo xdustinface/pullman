@@ -1085,7 +1085,7 @@ def _desktop_only(table: dict) -> bool:
 def _decode(raw: bytes, source: Path | None) -> dict:
     try:
         return tomllib.loads(raw.decode("utf-8"))
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+    except ValueError as exc:  # also a number with too many digits
         raise ConfigError(f"{source or '<config>'}: {exc}") from exc
 
 
@@ -2153,6 +2153,8 @@ def settings_in(path: Path) -> list[dict[str, str]]:
             found.append(row)
     except RecursionError as exc:
         raise ConfigError(f"{path} nests its settings too deeply to show") from exc
+    except ValueError as exc:  # a hex number with too many digits to write as a decimal
+        raise ConfigError(f"{path}: {exc}") from exc
     return found
 
 
