@@ -5652,6 +5652,14 @@ el("sysbar").hidden = true;
     console.log("spared", peek && peek.name);
     openRepo = reopen;
     location = { href: "" };
+    const unwanted = openRepo("<i>");
+    await new Promise(r => setTimeout(r, 0));
+    const tab = () => el("repo-segs").innerHTML.includes("data-repo=\"&lt;i&gt;\"");
+    const during = tab();
+    await closePeek("<i>");
+    listed[0].running = true;
+    await unwanted;
+    console.log("gave up", during, location.href || "-", tab());
     await openRepo("zz");
     console.log("refused", location.href || "-", el("repo-segs").innerHTML.includes("starting…"), el("toast-text").textContent);
     openRepo("acme-web");
@@ -5691,6 +5699,7 @@ expect_bar "read true acme-web:key sandbox:key zz:key old:- rocket:-" "it is rea
 expect_bar 'closed /host/api/peek {"peek":null} false true' "closing it from another repo only takes the tab away"
 expect_bar "back /b/sandbox/" "and closing the one on screen goes back to the repo it was opened from, even one with a window of its own"
 expect_bar "spared <i>" "but never takes away the tab another repo has for now"
+expect_bar "gave up true - false" "closing the tab of a repo that still starts keeps it from opening"
 expect_bar "escaped true true" "a repo's name is escaped in the menu"
 expect_bar 'unhid /host/api/hidden {"name":"old","hidden":false} true true old is back on the bar' \
     "ticking a repo asks the host to show it, which puts it back on the bar, reads it, and says so"
