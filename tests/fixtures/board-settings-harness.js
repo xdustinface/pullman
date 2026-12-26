@@ -96,6 +96,10 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("a key the board cannot keep is refused", conflict("ask", "meta+home") === "fixed", conflict("ask", "meta+home"));
   check("another command's key in the same place is taken",
     conflict("settings", "meta+n") === "taken" && keyConflict("settings", "meta+n").other.id === "new", null);
+  check("the side question shares its view with the queue key and the board tabs",
+    conflict("aside", "mod+enter") === "taken" && conflict("aside", "alt+1") === "taken"
+      && conflict("queue", "mod+;") === "taken" && conflict("board1", "mod+;") === "taken",
+    [conflict("aside", "mod+enter"), conflict("aside", "alt+1"), conflict("queue", "mod+;"), conflict("board1", "mod+;")]);
   check("Chat and Run a PR share ⌘K, since the runner covers the board", conflict("ask", "mod+k") === null, null);
   check("the same keys in places that never meet are free", conflict("queue", "mod+n") === "taken"
     && conflict("start", "meta+j") === null && conflict("queue", "meta+enter") === null, conflict("queue", "meta+enter"));

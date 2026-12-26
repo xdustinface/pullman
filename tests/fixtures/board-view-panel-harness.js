@@ -308,6 +308,8 @@ for (const [agent, name] of [["claude", "Claude"], ["codex", "Codex"]]) {
   mountMain(agent, ["state", { state: "idle" }]);
   asideToggle();
   check(`${name} on older Pullman code asks for a restart`, el("aside-in").disabled && el("aside-note").textContent.includes("older Pullman code"), el("aside-note").textContent);
+  setAgentSessions({ [mainSession]: { view: "agent", agent, commands: ["send", "aside"] } });
+  check("and takes questions once a poll finds it restarted", !el("aside-in").disabled && !el("aside-note").textContent.includes("older Pullman code"), el("aside-note").textContent);
   asideToggle();
   closeAgentView();
   check("no view, no button", el("aside-toggle").hidden && el("pv-aside").hidden, el("aside-toggle").hidden);

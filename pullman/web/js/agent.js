@@ -2231,7 +2231,10 @@ function setAgentSessions(found, askedAt) {
   }
   AGENT_SESSIONS = next;
   // The view outlives its markup while another pull request view mounts.
-  if (AGENT_VIEW && el("agv-old")) agentRenderHost(AGENT_VIEW);
+  if (AGENT_VIEW && el("agv-old")) {
+    agentRenderHost(AGENT_VIEW);
+    asideDraw();
+  }
   // Something else started the session, such as another window.
   const rest = AGENT_VIEW && AGENT_VIEW.rest;
   if (rest && !rest.starting && next[AGENT_VIEW.session]) mountAgentSession(AGENT_VIEW.session);
