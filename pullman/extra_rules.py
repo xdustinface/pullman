@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import stat
 from pathlib import Path
 
 from . import config, todos
@@ -38,23 +39,56 @@ def folders(root: Path, board: str) -> tuple[Path, ...]:
     return user, todos.main_checkout(root) / REPO_DIR, user / board
 
 
+def _refuse_broken_link(path: Path) -> None:
+    """Raises `OSError` when `path` or a folder above it is a broken symlink."""
+    for part in (path, *path.parents):
+        if part.is_symlink() and not part.exists():
+            raise OSError(f"{part} is a symlink that leads nowhere")
+
+
+def read(path: Path) -> str:
+    """Returns the text of the rules file at `path`, or an empty string when there is none.
+
+    Raises `OSError` or `UnicodeDecodeError` for one that cannot be read. A device or a pipe is
+    refused unread, because reading it may never end.
+    """
+    try:
+        mode = path.stat().st_mode
+    except FileNotFoundError:
+        _refuse_broken_link(path)
+        return ""
+    if not stat.S_ISREG(mode):
+        raise OSError(f"{path} is not a regular file")
+    return path.read_text("utf-8")
+
+
 def text(name: str, root: Path, board: str) -> str:
     """Returns the rules for `name` under one heading, or an empty string when there are none.
 
-    Raises `OSError` or `UnicodeDecodeError` for a file that exists and cannot be read.
+    Raises `OSError` or `UnicodeDecodeError` for rules that exist and cannot be read.
     """
     sections = []
     for folder in folders(root, board):
         path = folder / f"{name}.md"
-        # A broken symlink is no file, but reading it raises the error the caller reports.
-        if (path.is_symlink() or path.is_file()) and (rules := path.read_text("utf-8").strip()):
+        if rules := read(path).strip():
             sections.append(f"## From {path}\n\n{rules}")
     return "\n\n".join([INTRO.format(name=name), *sections]) if sections else ""
 
 
+def _files(folder: Path) -> list[Path]:
+    try:
+        return sorted(path for path in folder.iterdir() if path.suffix == ".md")
+    except FileNotFoundError:
+        _refuse_broken_link(folder)
+        return []
+
+
 def found(root: Path, board: str) -> tuple[list[Path], list[Path]]:
-    """Returns the rules files in use, and those named after no skill or brief."""
-    files = [path for folder in folders(root, board) for path in sorted(folder.glob("*.md"))]
+    """Returns the rules files in use, and those named after no skill or brief.
+
+    Raises `OSError` for a folder that exists and cannot be listed.
+    """
+    files = [path for folder in folders(root, board) for path in _files(folder)]
     return (
         [path for path in files if path.stem in NAMES],
         [path for path in files if path.stem not in NAMES],

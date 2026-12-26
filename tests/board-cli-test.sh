@@ -704,11 +704,25 @@ printf '\377' >"$CTX/.pullman/rules/fix.md"
 out="$(cd "$CTX" && pullman doctor 2>&1 | grep extra_rules)"
 printf '%s' "$out" | contains -E "^broken +extra_rules .*fix.md could not be read" && pass "and one it cannot read" || fail "doctor unreadable: $out"
 rm "$CTX/.pullman/rules/fix.md"
+refused_rules() {
+    out="$(cd "$CTX" && pullman context --rules fix 2>&1)"
+    [ $? = 2 ] && printf '%s' "$out" | contains "could not be read" &&
+        pass "$1 is an error, never no rules" || fail "context --rules, $1: $out"
+    out="$(cd "$CTX" && pullman doctor 2>&1 | grep extra_rules)"
+    printf '%s' "$out" | contains -E "^broken +extra_rules .*could not be read" &&
+        pass "and doctor reports it" || fail "doctor, $1: $out"
+}
 ln -s "$T/no-such-rules.md" "$CTX/.pullman/rules/fix.md"
-out="$(cd "$CTX" && pullman context --rules fix 2>&1)"
-[ $? = 2 ] && printf '%s' "$out" | contains "could not be read" &&
-    pass "and a broken symlink is an error, never no rules" || fail "context --rules broken symlink: $out"
+refused_rules "a broken symlink"
+# Unlike `/dev/zero`, it cannot hang a reader that opens it.
+ln -sf /dev/null "$CTX/.pullman/rules/fix.md"
+refused_rules "a link to a device"
 rm "$CTX/.pullman/rules/fix.md"
+mv "$CTX/.pullman/rules" "$CTX/.pullman/kept"
+ln -s "$T/no-such-rules" "$CTX/.pullman/rules"
+refused_rules "a rules folder that is a broken symlink"
+rm "$CTX/.pullman/rules"
+mv "$CTX/.pullman/kept" "$CTX/.pullman/rules"
 echo x >"$CTX/.pullman/rules/chekc.md"
 out="$(cd "$CTX" && pullman doctor 2>&1 | grep extra_rules)"
 printf '%s' "$out" | contains -E "^broken +extra_rules .*chekc.md names no skill" && pass "and one that nothing reads" || fail "doctor typo: $out"
