@@ -1139,7 +1139,12 @@ class CodexDriver(Emitter):
             if self._channel is None:
                 self._drop_pending()
             raise
-        self._emit("approval.resolved", request=request, decision=decision)
+        given = {}
+        if result.get("answers"):
+            # A secret answer never reaches the log.
+            known = {q.get("id") for q in params.get("questions") or () if not q.get("isSecret")}
+            given["answers"] = {key: value for key, value in answers.items() if key in known}
+        self._emit("approval.resolved", request=request, decision=decision, **given)
 
     def _answer_aside(self, text: str, before: list[tuple[str, str]]) -> str:
         """Asks a temporary copy of the conversation, which can change nothing."""

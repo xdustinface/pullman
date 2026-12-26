@@ -4,7 +4,8 @@
 function askExchanges(m) {
   const rows = [];
   for (const t of m.turns) {
-    const mine = agentMine(t);
+    // An answer to the agent's own question belongs to the exchange it came up in.
+    const mine = agentMine(t).filter(msg => msg.answered == null);
     if (!mine.length) continue;
     const items = agentTurnItems(t, m);
     mine.forEach((msg, i) => {
