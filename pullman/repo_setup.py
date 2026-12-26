@@ -815,11 +815,11 @@ def _configured_names(folder: Path) -> set[str]:
 def _name_in(path: Path, default: str) -> str | None:
     """Returns the board name the config at `path` sets, or `default` when it sets none.
 
-    None when the file is empty or cannot be read. A repo can bring one that never ends, such as a
-    link to `/dev/zero`.
+    An empty file sets none. None when the file is missing or cannot be parsed. A repo can bring one
+    that never ends, such as a link to `/dev/zero`.
     """
     data = config.untrusted_bytes(path)
-    if not data:
+    if data is None or not os.path.isfile(path):
         return None
     try:
         return str(tomllib.loads(data.decode("utf-8")).get("name") or default)
