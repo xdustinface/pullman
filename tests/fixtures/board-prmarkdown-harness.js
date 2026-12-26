@@ -115,6 +115,10 @@ for (const [name, body, want] of [
     "{'url': 'https://x.test/a'} {https://x.test/a} ['https://x.test/a','https://x.test/b'] https://x.test/{id}/a",
     `<p>{&#39;url&#39;: &#39;${web("https://x.test/a")}&#39;} {${web("https://x.test/a")}} `
     + `[&#39;${web("https://x.test/a")}&#39;,&#39;${web("https://x.test/b")}&#39;] ${web("https://x.test/{id}/a")}</p>`],
+  ["only up to the end of a host that a possessive, a comma or a bracket follows",
+    "https://example.com's https://example.com’s https://a.test,https://b.test https://x.test(docs) http://x.test:4173?a=1&b=2",
+    `<p>${web("https://example.com")}&#39;s ${web("https://example.com")}’s ${web("https://a.test")},${web("https://b.test")} `
+    + `${web("https://x.test")}(docs) ${web("http://x.test:4173?a=1&amp;b=2")}</p>`],
   ["up to a dash or punctuation of another script, but with an en dash inside it",
     "https://x.test/a。次の文 （https://x.test/a） «https://x.test/a» https://x.test—then https://x.test/A–B_c https://x.test/a– "
     + "https://x.test/a؟ https://x.test/a। https://x.test/a‘ "
@@ -134,8 +138,8 @@ for (const [name, body, want] of [
     `<p><a href="https://x.test/b" target="_blank" rel="noopener">https://x.test/a</a></p>`],
   ["a link whose target has its own brackets keeps them", "([w](https://x.test/Foo_(bar)))",
     `<p>(<a href="https://x.test/Foo_(bar)" target="_blank" rel="noopener">w</a>)</p>`],
-  ["nor one cut short, inside a word or without a host", "https://x.test/lo… https://www.… xhttps://x.test https://",
-    "<p>https://x.test/lo… https://www.… xhttps://x.test https://</p>"],
+  ["nor one cut short, inside a word or without a host", "https://x.test/lo… https://www.… https://exa-… https://me@… xhttps://x.test https://",
+    "<p>https://x.test/lo… https://www.… https://exa-… https://me@… xhttps://x.test https://</p>"],
   ["but one right after Chinese text is a link", "详见https://x.test/a。", `<p>详见${web("https://x.test/a")}。</p>`],
   ["nor one cut short at a bracket or an apostrophe",
     "https://x.test/Foo_(ba… https://x.test/Foo_(… (https://x.test/Foo_(ba…) https://x.test/Rubik'…",

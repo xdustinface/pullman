@@ -1085,11 +1085,14 @@ const URL_PAIR = [["\\(", "\\)"], ["\\[", "\\]"], ["\\{", "\\}"]].map(([open, cl
 const urlPiece = (except = "") => String.raw`&amp;|${URL_PAIR}|(?!${URL_END})[^\s<>&()[\]{}\x60${except}]`;
 // What an address can hold but not end with. An opening bracket is here only when it starts no pair.
 const URL_MIDDLE = String.raw`${URL_APOSTROPHE}|(?!${URL_PAIR})[([{]`;
+// The host of a web address, with its user name and port. It holds no apostrophe, comma or bracket,
+// so "https://example.test's" is linked without the `'s`.
+const URL_HOST = String.raw`[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}._~%:@-]*[\p{L}\p{M}\p{N}])?`;
 // A link, code or any other tag, which stays as it is, or a bare web address and the `…` that
 // says it was cut short. Chinese and Japanese put no space before an address, so only a Latin
 // letter or a digit before it makes it part of a word.
 const BARE_URL = new RegExp(String.raw`<a\b[\s\S]*?</a>|<code>[\s\S]*?</code>|<[^>]*>`
-  + String.raw`|(?<![\p{Script=Latin}\p{N}])(https?://[\p{L}\p{N}](?:(?:${urlPiece()}|${URL_MIDDLE})*(?:${urlPiece(URL_TRAILING)}))?)((?:[${URL_TRAILING}([{]|&#39;)*…)?`, "gu");
+  + String.raw`|(?<![\p{Script=Latin}\p{N}])(https?://${URL_HOST}(?:(?=[/?#])(?:${urlPiece()}|${URL_MIDDLE})*(?:${urlPiece(URL_TRAILING)}))?)((?:[${URL_TRAILING}([{%@-]|&#39;)*…)?`, "gu");
 
 /* Links every web address in `html` that is no link yet, one of a pull request or issue as a mention. `html` must be built from `esc`-ed text. */
 const linkUrls = html => html.replace(BARE_URL, (part, url, cut) => !url || cut ? part
