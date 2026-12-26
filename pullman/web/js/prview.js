@@ -1073,13 +1073,20 @@ const MD_LOCAL_LINK = /\[([^\]]+)\]\((?:&lt;((?:\/(?!\/)|~\/|file:).*?)&gt;|((?:
 
 // Punctuation that belongs to the sentence when it ends a web address.
 const URL_TRAILING = "?!.,:;*_~’";
-// One piece of a web address in `esc`-ed text, with no character of `except`. Brackets count only
-// in pairs, so the last one in "(see https://example.test)" is not part of the address.
-const urlPiece = (except = "") => String.raw`&amp;|\((?:[^\s<>&()]|&amp;)*\)|\[(?:[^\s<>&[\]]|&amp;)*\]|[^\s<>&()[\]…“”${except}]`;
+// A pair of brackets inside a web address in `esc`-ed text. It can hold one more level of pairs.
+const URL_PAIR = [["\\(", "\\)"], ["\\[", "\\]"]].map(([open, close]) => {
+  const inner = String.raw`[^\s<>&${open}${close}…]|&amp;|&#39;`;
+  return `${open}(?:${inner}|${open}(?:${inner})*${close})*${close}`;
+}).join("|");
+// One piece of a web address in `esc`-ed text, with no character of `except`. A closing bracket counts
+// only in a pair, so the last one in "(see https://example.test)" is not part of the address.
+const urlPiece = (except = "") => String.raw`&amp;|${URL_PAIR}|[^\s<>&()[\]…“”${except}]`;
+// What an address can hold but not end with. An opening bracket is here only when it starts no pair.
+const URL_MIDDLE = String.raw`&#39;|(?!${URL_PAIR})[([]`;
 // A link, code or any other tag, which stays as it is, or a bare web address and the `…` that
 // says it was cut short.
 const BARE_URL = new RegExp(String.raw`<a\b[\s\S]*?</a>|<code>[\s\S]*?</code>|<[^>]*>`
-  + String.raw`|(?<![\p{L}\p{N}])(https?://[\p{L}\p{N}](?:(?:${urlPiece()}|&#39;)*(?:${urlPiece(URL_TRAILING)}))?)([${URL_TRAILING}]*…)?`, "gu");
+  + String.raw`|(?<![\p{L}\p{N}])(https?://[\p{L}\p{N}](?:(?:${urlPiece()}|${URL_MIDDLE})*(?:${urlPiece(URL_TRAILING)}))?)((?:[${URL_TRAILING}([]|&#39;)*…)?`, "gu");
 
 /* Links every web address in `html` that is no link yet. `html` must be built from `esc`-ed text. */
 const linkUrls = html => html.replace(BARE_URL, (part, url, cut) => !url || cut ? part
