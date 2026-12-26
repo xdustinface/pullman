@@ -375,6 +375,9 @@ function refreshIssues() {
 // The main panel's tab, kept for a reload of this browser tab. The hash cannot hold it
 // while a view such as a pull request is open over the panel.
 const DECK_KEY = "board.deck";
+const deckKept = () => {
+  try { return sessionStorage.getItem(DECK_KEY); } catch { return null; } // storage may be blocked
+};
 
 // The main panel's tab, also while a view lies over it.
 const deckShown = () => workShown() ? "work"

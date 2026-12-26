@@ -876,7 +876,8 @@ function showBoard() {
 /* Answers a press of one of the main panel's tabs. A tab comes back with the views it was left
    with. The selected tab closes its views and shows its list. */
 function pressDeck(tab) {
-  const from = deckShown();
+  // Until a reload has restored the panel's tab, only storage names it.
+  const from = viewsRestored ? deckShown() : deckKept() || "queue";
   // The chat session and the coordinator are named in the hash before they show.
   const front = shownHash() || location.hash.slice(1);
   const views = [...viewsUnder(), front].filter(h => !DECK_HASHES.includes(h));
@@ -946,12 +947,9 @@ function openViewForHash(h, back = true) {
 function restoreView() {
   const kept = takeKeptView();
   const h = location.hash.replace(/^#/, "") || kept;
-  let deck = null;
-  try {
-    // Without a hash the panel opens on the merge queue, so an older tab must not come back later.
-    if (!h) sessionStorage.removeItem(DECK_KEY);
-    deck = sessionStorage.getItem(DECK_KEY);
-  } catch { /* storage may be blocked */ }
+  // Without a hash the panel opens on the merge queue, so an older tab must not come back later.
+  if (!h) try { sessionStorage.removeItem(DECK_KEY); } catch { /* storage may be blocked */ }
+  const deck = deckKept();
   if (!DECK_HASHES.includes(h)) {
     if (deck || /^issue=/.test(h)) showDeck(deck || "issues");
     setViewHash(h);

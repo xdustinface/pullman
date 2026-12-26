@@ -88,7 +88,7 @@ JS
   let asking = null, refused = false, answer;
   STATE = { project: { repo: "acme/rocket", sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" } },
     features: { github: true, to_review: true }, pulls: [{ number: 1 }, { number: 2 }, { number: 3 }],
-    todos: [{ id: "w", session: "rocket-work-w", running: true }] };
+    todos: [{ id: "w", title: "Fix the door", session: "rocket-work-w", running: true }] };
   // The real one draws a newly opened view on its first tab.
   renderPRView = () => { if (PRVIEW_BUILT !== PRVIEW) { PRVIEW_BUILT = PRVIEW; PR_TAB = "session"; } };
   renderConversation = () => {}; renderPRFiles = () => {}; refreshPRFiles = () => {};
@@ -114,11 +114,12 @@ JS
     onClick({ target: { closest: s => s === "[data-deck]" ? { dataset: { deck: tab } } : null } });
     return `${selected()}: ${now()}`;
   };
-  const reload = () => {
+  const unload = () => {
     FRONT_VIEWS.forEach(([, id]) => { el(id).hidden = true; });
     PRVIEW = null; ISSUE_OPEN = null;
-    restoreView();
   };
+  const reload = () => { unload(); restoreView(); };
+  viewsRestored = true;
 
   showDeck("work");
   check("board selection follows Tasks", selected(), "work");
@@ -218,7 +219,19 @@ JS
     [`queue: ${at("pr=1")}`, at("runner=ios"), " "].join());
   openRunner(); openPRView(5); press("work"); dismissPR(5);
   check("but does not come back alone", press("queue"), "queue:  ");
-  press("work");
+  askConfirm = async () => true;
+  const removeTask = () => onClick({ target: { closest: s => s === "[data-task-remove]" ? { dataset: { taskRemove: "w" } } : null } });
+  for (const [how, end] of [["removed", removeTask], ["deleted", () => todoAction("delete", "w")]]) {
+    openWorkSession("rocket-work-w"); press("pulls"); openWorkSession("rocket-work-w");
+    end(); await settle();
+    check(`a task ${how} on one tab is not shown again on another while the board still lists it`,
+      [now(), press("queue")].join(), [" #pulls", "queue:  "].join());
+  }
+  ENDING_WORK.clear();
+  openPRView(2); press("work"); unload(); WORK_ON = viewsRestored = false;
+  check("a tab pressed after a reload, before the views are restored, has its view", press("queue"), `queue: ${at("pr=2")}`);
+  viewsRestored = true;
+  press("queue"); press("work");
 
   openPRView(1); openPRView(2); dismissPR(2);
   check("removing the open pull request goes back", now(), at("pr=1"));

@@ -1286,6 +1286,7 @@ async function confirmDeleteWork(id) {
     + "You can put it back from Recently deleted, and opening it then resumes the conversation.",
   { ok: "Delete", danger: true })) return;
   ENDING_WORK.set(id, null);
+  closeCards([id]);
   render(true);
   if (await endWorkSession(id)) toast("task deleted", () => todoAction("restore", id));
 }

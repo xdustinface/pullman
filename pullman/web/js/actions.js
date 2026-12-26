@@ -263,7 +263,7 @@ document.addEventListener("click", ev => {
   const taskRemove = ev.target.closest("[data-task-remove]");
   if (taskRemove) {
     // Left only once the removal is confirmed: a cancel keeps the reader in the task.
-    todoAction("remove", taskRemove.dataset.taskRemove, closePRView);
+    todoAction("remove", taskRemove.dataset.taskRemove, () => closeView(prViewHash()));
     return;
   }
   const deck = ev.target.closest("[data-deck]");
