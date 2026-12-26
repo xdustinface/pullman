@@ -332,6 +332,8 @@ for fork in asked("thread/fork"):
         raise SystemExit("copied with " + repr(fork))
     if not codex_driver.SIDE_CONFIG.items() <= fork["config"].items():
         raise SystemExit("the copy keeps tools: " + repr(fork["config"]))
+    if fork["config"].get("mcp_servers") != {"docs.search": {"enabled": False}}:
+        raise SystemExit("the copy keeps its MCP servers: " + repr(fork["config"]))
 words = [p["input"][0]["text"] for p in asked("turn/start") if p["threadId"] != TH]
 if not words[0].endswith("\n\nSide question: What are you doing?") or "Earlier" in words[0] + words[2]:
     raise SystemExit("asked " + repr(words))
@@ -348,23 +350,29 @@ probe "Codex takes one side question at a time, and each one gets an end" '
 lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
 turn = (SCRIPTS / "turn.ndjson").read_text().splitlines()
 limits = next(i for i, line in enumerate(turn) if json.loads(line)["msg"].get("method") == "account/rateLimits/read")
-ask = json.dumps({"dir": "out", "msg": {"id": 90, "method": "thread/fork", "params": {}}})
+read = {"dir": "out", "msg": {"id": 89, "method": "config/read", "params": {}}}
+config = {"dir": "in", "msg": {"id": 89, "result": {"config": {}, "origins": {}}}}
+ask = {"dir": "out", "msg": {"id": 90, "method": "thread/fork", "params": {}}}
 def opened(session, *then):
     script = home / (session + ".ndjson")
-    script.write_text("\n".join([*turn[: limits + 2], ask, *map(json.dumps, then)]) + "\n")
+    script.write_text("\n".join([*turn[: limits + 2], *map(json.dumps, then)]) + "\n")
     driver = CodexDriver(session, **argvs(script))
     driver.open(WORK)
     return driver
-driver = opened("rocket-as-2")
+driver = opened("rocket-as-2", read, config, ask)
 driver.aside("One", "t1")
 if "still being answered" not in (why := refused_aside(driver, "Two")) or "not a thread" not in (bad := refused_aside(driver, "Two", "a b")):
     raise SystemExit("refused with " + why)
 driver.stop()
 if "error" not in wait_for(driver, "the end of the question", lambda e: e["type"] == "aside" and "question" not in e):
     raise SystemExit("a question survived its session: " + repr(of(driver, "aside")))
-driver = opened("rocket-as-3", {"dir": "in", "msg": {"id": 90, "error": {"code": -32600, "message": "no rollout found for thread id " + TH}}})
+driver = opened("rocket-as-3", read, config, ask, {"dir": "in", "msg": {"id": 90, "error": {"code": -32600, "message": "no rollout found for thread id " + TH}}})
 if aside(driver, "Early") != {"error": "Codex can be asked here once it has had a message"}:
     raise SystemExit("a conversation without a message reads " + repr(of(driver, "aside")))
+driver.stop()
+driver = opened("rocket-as-5", read, {"dir": "in", "msg": {"id": 89, "error": {"code": -32600, "message": "bad config"}}})
+if "bad config" not in aside(driver, "Which servers?")["error"] or asked("thread/fork"):
+    raise SystemExit("copied with its MCP servers unknown: " + repr(of(driver, "aside")))
 driver.stop()
 left_by_a_board("rocket-as-4")
 log = agent_driver.EventLog(agent_driver.log_path("rocket-as-4"))

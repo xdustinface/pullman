@@ -236,7 +236,7 @@ Only one Codex process can hold a conversation at a time, and the daemon keeps o
 | `thread/start`, `thread/resume` | `open` |
 | `thread/turns/list` | the backfill on resume, newest first, after resuming with `excludeTurns` |
 | `turn/start`, `turn/steer`, `turn/interrupt` | `send`, `steer`, `interrupt` |
-| `thread/fork`, then `turn/start` and `thread/unsubscribe` on the copy | `aside`. The copy is `ephemeral`, so Codex saves nothing of it |
+| `config/read` for the MCP servers to switch off, `thread/fork`, then `turn/start` and `thread/unsubscribe` on the copy | `aside`. The copy is `ephemeral`, so Codex saves nothing of it |
 | `model/list` | the models a picker offers, hidden ones left out |
 | `thread/unsubscribe` | `stop` |
 | `thread/status/changed` | `state`: `idle` and `notLoaded` are `idle`, `active` is `working` unless flagged `waitingOnApproval` or `waitingOnUserInput`, `systemError` is `error` |
@@ -260,7 +260,7 @@ Only one Codex process can hold a conversation at a time, and the daemon keeps o
 
 Any other request Codex sends (`item/tool/call`, `mcpServer/elicitation/request` and the account requests) is refused with JSON-RPC error `-32601` and a `notice`, so Codex never waits on an answer that cannot come.
 
-The copy that answers a side question gets a read-only sandbox, the approval policy `never`, and no shell, web search, subagents, apps or MCP servers. Codex still offers it a few tools of its own, such as `apply_patch`, which the sandbox keeps from writing. Whatever the copy asks for is refused. A copy made during a turn reads that turn as interrupted, so the question tells it that the session is still working. The copy's messages reach the driver on the same connection, and none of them is logged except the answer.
+The copy that answers a side question gets a read-only sandbox, the approval policy `never`, and no shell, web search, subagents, apps, plugins or MCP servers. The driver switches off each MCP server that `config/read` names, and a failed read ends the question. Codex still offers it a few tools of its own, such as `apply_patch`, which the sandbox keeps from writing. Whatever the copy asks for is refused. A copy made during a turn reads that turn as interrupted, so the question tells it that the session is still working. The copy's messages reach the driver on the same connection, and none of them is logged except the answer.
 
 A Codex subagent runs in a thread of its own. Codex 0.174 names it in one of two ways, depending on the tool the model used: a `subAgentActivity` item, or a `spawnAgent` collab tool call with the thread in `receiverThreadIds`. The driver follows the threads both name, and a subagent waiting on a person makes the session wait too.
 

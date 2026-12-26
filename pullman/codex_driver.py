@@ -86,8 +86,8 @@ SIDE_CONFIG = {
     "features.unified_exec": False,
     "features.multi_agent": False,
     "features.apps": False,
+    "features.plugins": False,
     "web_search": "disabled",
-    "mcp_servers": {},
 }
 # A copy made in the middle of a turn reads that turn as interrupted.
 SIDE_NOTE = (
@@ -1144,6 +1144,10 @@ class CodexDriver(Emitter):
         """Asks a temporary copy of the conversation, which can change nothing."""
         params = self._settings(thread=True)
         params["config"].update(SIDE_CONFIG)
+        config = self._request("config/read", {"cwd": str(self.cwd)}).get("config") or {}
+        # Codex merges the table into its own, so each server is switched off by name.
+        if servers := config.get("mcp_servers"):
+            params["config"]["mcp_servers"] = {name: {"enabled": False} for name in servers}
         params.update(threadId=self._thread(), cwd=str(self.cwd), ephemeral=True, excludeTurns=True)
         params.update(sandbox="read-only", approvalPolicy="never")
 
