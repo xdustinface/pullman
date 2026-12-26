@@ -953,18 +953,22 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   ASK_TAB.show(ask, [question]);
   const newer = { ...question, session: sessionNames().ask + "-cdcdcdcdcdcd" };
   const chatOpens = async questions => {
-    const shown = [], mounted = ASK_LAST;
+    const shown = [], last = askLast();
     openWorkSession = name => shown.push(name);
     answer = { ok: true, status: 200, body: { ok: true, questions } };
     await openAsk(false);
     openWorkSession = openReal;
-    ASK_LAST = mounted;
+    keepAskLast(last);
     return shown.join();
   };
-  check("Chat opens the question read last again", await chatOpens([newer, question]) === ask, ASK_LAST);
-  check("or the newest once that one is gone", await chatOpens([newer]) === newer.session, ASK_LAST);
+  check("Chat opens the question read last again", await chatOpens([newer, question]) === ask, askLast());
+  check("or the newest once that one is gone", await chatOpens([newer]) === newer.session, askLast());
+  keepViews({ queue: ["pr=7"] });
+  setViewHash("pr=7");
+  check("the page's state keeps the last one for a reload", history.state.ask === ask
+    && await chatOpens([newer, question]) === ask, history.state);
   ASK_TAB.show(askNew(), [question]);
-  check("and a question not sent yet", await chatOpens([newer, question]) === askNew(), ASK_LAST);
+  check("and a question not sent yet", await chatOpens([newer, question]) === askNew(), askLast());
   ASK_TAB.show(ask, [question]);
   const before = posts.length;
   await ASK_TAB.act("work", { question: "My question", answer: "My answer" });
