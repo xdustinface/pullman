@@ -2625,7 +2625,11 @@ askCategories = async action => {
   return { categories: [{ id: "c3d4e5", name: "mine", note: "" }, { id: "d4e5f6", name: "Docs", note: "" }] };
 };
 askConfirm = async () => true;
-suggestCategories().then(() => console.log("suggested", names()));
+suggestCategories().then(async () => {
+  console.log("suggested", names());
+  await Promise.all([...BOARD_SETTING_HELD.values()].map(held => held.saved));
+  clearTimeout(toastTimer);
+});
 JS
 )
 	expect "hidden true true" "it is drawn only while its tab is picked"

@@ -359,6 +359,7 @@ const go = async (id, kind, failing = {}) => {
   console.log("asked", asked.length, sent.join(" ") || "-");
   await todoAction("unremove", "new");
   console.log("unasked", asked.length, sent.join(" "));
+  clearTimeout(toastTimer);
 })();
 '
 OUT=$(printf '%s' "$PAGE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)

@@ -5247,6 +5247,7 @@ window.open = (url, target) => { opened.push(`${url} ${target}`); return null; }
   returnToBoard();
   popOut("slow");
   console.log("circle", main.location.href, opened.join(", "));
+  clearTimeout(toastTimer);
 })().catch(err => console.log(err.message));
 JS
 )
@@ -5661,6 +5662,7 @@ el("sysbar").hidden = true;
   } else if (PINNED) {
     console.log("pinned", window.name, localStorage.getItem("pullman-popped"));
   }
+  clearTimeout(toastTimer);
 })();
 '
 OUT=$(printf '%s' "localStorage.setItem('pullman-popped', '[\"acme-web\"]');$SYSBAR_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
@@ -5952,6 +5954,7 @@ HOST_MACHINE = {
   HOST_MACHINE = null;
   STATE.settings = { lanes: 6, lanes_max: 6, lanes_min: 2, lanes_agents: 4, lanes_host: true };
   console.log("kept", lanesRows().join("").includes("The host keeps these lanes for every repo"));
+  clearTimeout(toastTimer);
 })();
 '
 OUT=$(printf '%s' "$HOST_LANES_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
@@ -6655,6 +6658,7 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
   STATE.todos = [{ id: "a", plain: false, prompt: "do it" }];
   await todoAction("edit", "a");
   console.log("edit", tabs(), look());
+  clearTimeout(toastTimer);
 })();
 '
 OUT=$(printf '%s' "$COMPOSE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
@@ -6757,6 +6761,7 @@ requestAnimationFrame = fn => fn();
   refused = true;
   await moveTab("rocket", "sandbox", false);
   console.log("refused", bar(), el("toast-text").textContent);
+  clearTimeout(toastTimer);
 })();
 '
 OUT=$(printf '%s' "$ORDER_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
