@@ -554,6 +554,7 @@ class RepoAdder(RepoSetup):
         self._start_one(one)
 
     def _name(self, one: Setup, path: Path) -> None:
+        _refuse_linked_config(path)
         super()._name(one, path)
         _refuse_own_state(path)
 
@@ -626,6 +627,19 @@ def _refuse_large_config(path: Path) -> None:
     own = path / config.DEFAULT_FILENAME
     if own.is_file() and config.untrusted_bytes(own) is None:
         raise config.too_large(own)
+
+
+def _refuse_linked_config(path: Path) -> None:
+    """Raises `RuntimeError` when the config of the checkout at `path` is a symlink.
+
+    A link through `/proc/self` leads each process to another file, so the new board could read
+    a config the user never saw.
+    """
+    if (path / config.DEFAULT_FILENAME).is_symlink():
+        raise RuntimeError(
+            f"its {config.DEFAULT_FILENAME} is a link, which can lead its board to another file"
+            f" than the one shown here. Run `pullman` in {shown(path)} instead"
+        )
 
 
 def _personal_config(name: str) -> Path:

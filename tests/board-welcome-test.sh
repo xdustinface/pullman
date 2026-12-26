@@ -783,6 +783,20 @@ repos '{"op":"add","repo":"acme/vault","path":"~/spare/vault"}' >/dev/null
 [ "$(added acme/vault)" = "failed vault False its config keeps the board's state in ~/vault-state, where the tab bar does not find it. Run \`pullman\` in ~/spare/vault instead" ] &&
     [ ! -e "$HOME/vault-state" ] && pass "a repo that keeps its state in a folder of its own is refused before its board starts" ||
     fail "$(added acme/vault)"
+make_checkout "$HOME/spare/linked" "https://github.com/acme/linked.git"
+printf 'name = "linked"\n[github]\nrepo = "acme/linked"\n' >"$HOME/spare/linked/.pullman.toml"
+repos '{"op":"add","repo":"acme/linked","path":"~/spare/linked"}' >/dev/null
+[ "$(added acme/linked)" = "asking linked False" ] || fail "$(added acme/linked)"
+mv "$HOME/spare/linked/.pullman.toml" "$HOME/spare/linked/shown.toml"
+ln -s shown.toml "$HOME/spare/linked/.pullman.toml"
+agree acme/linked "$(settings_of acme/linked)" >/dev/null
+added acme/linked | contains "^failed linked False its .pullman.toml is a link, .* Run .pullman. in ~/spare/linked instead" &&
+    pass "a config that became a link while it waited is refused" || fail "$(added acme/linked)"
+rm "$HOME/spare/linked/shown.toml"
+repos '{"op":"add","repo":"acme/linked","path":"~/spare/linked"}' >/dev/null
+added acme/linked | contains "^failed  False its .pullman.toml is a link, .* Run .pullman. in ~/spare/linked instead" &&
+    [ ! -e "$HOME/.config/pullman/linked.toml" ] && [ ! -e "$PULLMAN_STATE_ROOT/linked" ] &&
+    pass "and so is a link to nothing, with no config written and no board started" || fail "$(added acme/linked)"
 make_checkout "$HOME/spare/crowded" "https://github.com/acme/crowded.git"
 # crowded <bytes over the limit>: writes a config whose settings take that much more than may be shown
 crowded() {
