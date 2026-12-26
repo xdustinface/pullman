@@ -215,7 +215,11 @@ class Host:
         self.saved = {}
 
     def attach(self, conversation, fresh=False, seen=None):
-        """Binds the host to `conversation`. `seen` is the last event logged before a reattach."""
+        """Binds the host to `conversation`. `seen` is the last event logged before a reattach.
+
+        Only a reattach resumes a run the last board cut off. A user who opens the conversation
+        without one decides with Carry on.
+        """
         if not fresh:
             try:
                 self.saved = hosted(self.parent.session, conversation)
@@ -256,6 +260,8 @@ class Host:
                 self.thread.start()
             elif turn := self.saved.get("resume"):
                 self.save(resume=None)
+                if seen is None:
+                    return
                 self.unasked = True
                 self.thread = threading.Thread(
                     target=self._start, args=(MARK + "{}", turn), daemon=True

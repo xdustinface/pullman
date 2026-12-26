@@ -1308,9 +1308,21 @@ def shut_down(provider, step):
     board.stop_workflows()
     assert last_run(parent)["status"] == "stopped" and not last_run(parent)["outcome"]
     first = last_run(parent)["run"]
+    record = host.path.read_text()
+
+    def reattach(parent, host):
+        seen = rejoined(parent) if provider == agents.ANTIGRAVITY else parent.log.seq
+        host.attach("c2", seen=seen)
+
+    # A user who only opens the conversation later starts nothing.
+    parent, host, workers = hosted([])
+    host.attach("c2")
+    assert host.thread is None and not workers
+    assert not converge.hosted(parent.session, "c2")["resume"]
+    host.path.write_text(record)
 
     parent, host, workers = hosted(list(after))
-    host.attach("c2", seen=rejoined(parent) if provider == agents.ANTIGRAVITY else None)
+    reattach(parent, host)
     if step != "review":
         if step == "judge":
             host.thread.join(20)
@@ -1332,7 +1344,7 @@ def shut_down(provider, step):
     assert len(parent.sent) == 1 and parent.sent[0].startswith(converge.REPORTED)
     # A later restart has nothing left to resume.
     parent, host, workers = hosted([])
-    host.attach("c2")
+    reattach(parent, host)
     assert host.thread is None and not workers
 
 
