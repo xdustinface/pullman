@@ -22,6 +22,8 @@ let ADD_TIMER = 0;
 let PLACE_TIMER = 0;
 // The last try and step the page saw of each repo, by its name in lower case, so it says each once.
 const ADD_STEPS = new Map();
+// The repos whose answer is on its way to a board, by name in lower case.
+const ADD_ANSWERING = new Set();
 
 /* ---- the repos on their way in ---- */
 
@@ -87,6 +89,12 @@ async function askAdding(repo) {
 
 const failedAdd = repo => repoAdds().find(one => one.step === "failed" && sameName(one.repo, repo));
 
+/* Takes a dropped try out of the last snapshot of its board, which lists it until the next one. */
+function forgetTry({ repo, by, at }) {
+  const state = repoState(by);
+  if (state && state.adding) state.adding = state.adding.filter(add => add.repo !== repo || add.at !== at);
+}
+
 /* Drops the failed tries of `repo` from every board, except the one `by` lists under that name.
    The page shows only the latest try, so an older one would come back once that is gone. */
 async function dropOtherTries({ repo, by }) {
@@ -95,20 +103,29 @@ async function dropOtherTries({ repo, by }) {
     try {
       await askRepos({ op: "drop", repo: old.repo }, old.by);
     } catch { continue; } // Its tab can still be dismissed.
-    // The last snapshot still lists it, and would bring its tab back until the next one.
-    const state = repoState(old.by);
-    if (state && state.adding) state.adding = state.adding.filter(add => add.repo !== old.repo || add.at !== old.at);
+    forgetTry(old);
   }
 }
 
-/* Sends `op`, `start` or `drop`, for the repo `one` to the board that adds it. */
+/* Sends `op`, `start` or `drop`, for the repo `one` to the board that adds it. Does nothing
+   without `one`, or while another answer for that repo is on its way. */
 async function answerAdd(one, op) {
+  if (!one) return;
   if (FIXTURE) { toast("Fixture, so nothing ran."); return; }
-  if (op === "drop") await dropOtherTries(one);
+  const key = one.repo.toLowerCase();
+  if (ADD_ANSWERING.has(key)) return;
+  ADD_ANSWERING.add(key);
   try {
+    if (op === "drop") await dropOtherTries(one);
     toast((await askRepos({ op, repo: one.repo, ...(op === "start" && { settings: one.settings }) }, one.by)).message);
+    if (op === "drop") {
+      forgetTry(one);
+      drawSysbar();
+    }
   } catch (err) {
     toast(err.message, null, true);
+  } finally {
+    ADD_ANSWERING.delete(key);
   }
   if (one.by) readBoards(); else poll();
 }

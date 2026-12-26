@@ -6798,9 +6798,17 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
   press("add-again");
   console.log("again", el("addrepo").hidden, field.value, el("addrepo-bar").checked);
   closeAddRepo();
+  const errors = [];
+  toast = (text, _act, bad) => { if (bad) errors.push(text); };
+  asks = [];
+  press("add-dismiss");
   press("add-dismiss");
   await tick();
   console.log("dismissed", sent);
+  const dismissed = [asks.length, el("repo-segs").innerHTML.includes("acme/gone")];
+  press("add-dismiss");
+  await tick();
+  console.log("dismissed once", ...dismissed, asks.length, errors.join(", ") || "no error");
 
   // The same repo failed on two boards.
   const failedAt = at => ({ repo: "acme/gone", path: "~/code/gone", step: "failed", new: true, error: "offline", name: "", at });
@@ -6916,6 +6924,7 @@ expect_bar 'answers none | /b/shop/api/repos {"op":"start","repo":"acme/armed","
 expect_bar "not added true true" "the tab of a failed repo has the reason and a way to dismiss it"
 expect_bar "again false ~/code/gone false" "a click on it opens the dialog with the same choices"
 expect_bar 'dismissed /b/shop/api/repos {"op":"drop","repo":"acme/gone"}' "and dismissing it tells the board that lists it"
+expect_bar "dismissed once 1 false 1 no error" "once, however often it is pressed, and its tab goes with the answer"
 expect_bar "dismissed both rocket drop acme/gone, shop drop acme/gone 0" "also the older failure of another board, which would come back otherwise"
 expect_bar "tried again rocket add acme/gone, shop drop acme/gone no tab" "and a new try takes the failure of another board away"
 expect_bar "problem GitHub's repos could not be listed: offline false" "a failed list says why"
