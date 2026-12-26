@@ -298,26 +298,22 @@ class RepoSetup:
         held = commands.config_read(path)
         if held is not None:
             cfg = config.load(None, path)
+            root = state.last_root(cfg.name)
             repos = {repo.lower()}
             remotes = [name.lower() for name in checkouts.repos_of(path)]
+            # A personal config is found by the folder's name alone, so until its board ran here
+            # it can be the one of the repo this one was forked from.
+            ours = held.resolve() == own.resolve() or (root and _same_folder(root, path))
             # A fork's config can name the repo it was forked from. The other way round, the
             # board of the fork does not serve the repo it was forked from.
-            if repo.lower() not in remotes[1:]:
+            if ours and repo.lower() not in remotes[1:]:
                 repos.update(remotes)
-            # A personal config is found by the folder's name alone, so it can be the one just
-            # written for the repo this one was forked from.
-            with self._lock:
-                others = [one.name for one in self._setups.values() if one.path != str(path)]
-            shared = held.resolve() != own.resolve() and cfg.name in others
-            if (
-                shared
-                or cfg.repo_root.resolve() != path.resolve()
-                or (cfg.github is not None and cfg.github.repo.lower() not in repos)
+            if cfg.repo_root.resolve() != path.resolve() or (
+                cfg.github is not None and cfg.github.repo.lower() not in repos
             ):
                 raise RuntimeError(
                     f"{shown(held)} already sets up another repo named like this one"
                 )
-            root = state.last_root(cfg.name)
             # A checkout that was moved keeps its board.
             if root and os.path.isdir(root) and not _same_folder(root, path):
                 raise RuntimeError(f"the board {cfg.name} already serves {shown(root)}")
