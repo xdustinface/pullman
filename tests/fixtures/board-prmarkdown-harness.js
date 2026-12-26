@@ -121,6 +121,8 @@ for (const [name, body, want] of [
     "https://example.com's https://example.com’s https://a.test,https://b.test https://x.test(docs) http://x.test:4173?a=1&b=2",
     `<p>${web("https://example.com")}&#39;s ${web("https://example.com")}’s ${web("https://a.test")},${web("https://b.test")} `
     + `${web("https://x.test")}(docs) ${web("http://x.test:4173?a=1&amp;b=2")}</p>`],
+  ["with the full stop of its host only when a path follows", "https://example.com./docs https://x.test. Then",
+    `<p>${web("https://example.com./docs")} ${web("https://x.test")}. Then</p>`],
   ["only up to Chinese or Korean words right after a host, but with a host in such a script",
     "请打开https://example.com然后登录 http://localhost:3000에서 https://日本語.jp/a",
     `<p>请打开${web("https://example.com")}然后登录 ${web("http://localhost:3000")}에서 ${web("https://日本語.jp/a")}</p>`],
@@ -147,6 +149,9 @@ for (const [name, body, want] of [
     `<p>(<a href="https://x.test/Foo_(bar)" target="_blank" rel="noopener">w</a>)</p>`],
   ["nor one cut short, inside a word or without a host", "https://x.test/lo… https://www.… https://exa-… https://me@… xhttps://x.test https://",
     "<p>https://x.test/lo… https://www.… https://exa-… https://me@… xhttps://x.test https://</p>"],
+  ["nor one with a placeholder in its host or port",
+    "http://localhost:<port>/ http://localhost:$PORT/health http://localhost:{port}/a https://api.{region}.x.test/a",
+    "<p>http://localhost:&lt;port&gt;/ http://localhost:$PORT/health http://localhost:{port}/a https://api.{region}.x.test/a</p>"],
   ["but one right after Chinese text is a link", "详见https://x.test/a。", `<p>详见${web("https://x.test/a")}。</p>`],
   ["nor one cut short at a bracket or an apostrophe",
     "https://x.test/Foo_(ba… https://x.test/Foo_(… (https://x.test/Foo_(ba…) https://x.test/Rubik'…",
