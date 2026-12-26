@@ -49,10 +49,13 @@ HERE = Path(__file__).resolve().parent
 PLUGIN = HERE / "plugin" if (HERE / "plugin").is_dir() else HERE.parent / "plugin"
 SKILL = PLUGIN / "skills/converge/SKILL.md"
 RUNNER = HERE / "converge.mjs"
-RESTARTED = "Board restarted during Converge. Check the worktree and start a fresh run."
+RESTARTED = "Board stopped during Converge. Check the worktree and start a fresh run."
+HALF_DONE = "The board restarted while a step made changes. Check the worktree, then carry on."
 MISSED = "The board restarted before the run began. Check the worktree and start Converge again."
 MOVED = "The worktree changed before the result was reported. Start a fresh Converge."
 MARK = "PULLMAN_CONVERGE "
+# The steps that commit or post to GitHub, which must not be repeated without asking.
+CHANGING_STEPS = ("fix:", "bot:request:", "bot:reply:")
 # How long the check for conflicts with the base may take, which fetches the base.
 CONFLICT_WAIT = 60
 REPORTED = "Pullman's Converge workflow returned."
@@ -225,7 +228,7 @@ class Host:
             self.saved = {"conversation": conversation, "run": uuid.uuid4().hex, "roles": roles}
             save_record(self.path, self.saved)
         if self.saved.get("stop") == "running":
-            # A board restart loses the JS process. Never rerun a fixer on reconnect.
+            # A board that died loses the JS process. Never rerun a fixer on reconnect.
             roles = self.stop_roles(self.saved.get("roles") or [])
             # If the board stops before the disk has space, the next attach stops the roles and
             # posts the notice again. The run stays closed.
@@ -248,6 +251,12 @@ class Host:
             self.catch_up(seen)
             if self.saved.get("report"):
                 self.thread = threading.Thread(target=self._report_saved, daemon=True)
+                self.thread.start()
+            elif turn := self.saved.get("resume"):
+                self.save(resume=None)
+                self.thread = threading.Thread(
+                    target=self._start, args=(MARK + "{}", turn), daemon=True
+                )
                 self.thread.start()
 
     def stop_roles(self, roles):
@@ -550,8 +559,8 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
     def stop(self, outcome):
         """Ends the run with `outcome`, unless it is ending already.
 
-        `INTERRUPTED` is a board shutdown, after which the run cannot resume. None is a provider
-        that exited by itself.
+        `INTERRUPTED` is a board shutdown, after which the next board resumes the run. None is a
+        provider that exited by itself.
         """
         if not self.cancel.is_set():
             self.ending = outcome
@@ -645,14 +654,18 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             if self.cancel.is_set():
                 status = "stopped"
             self.flow.finish(status, time.time())
-            interrupted = status == "stopped" and self.ending == INTERRUPTED
+            resume = status == "stopped" and self.ending == INTERRUPTED
             if result:
                 self.flow.outcome = result["stop"]
-            elif status == "stopped":
+            elif status == "stopped" and not resume:
                 self.flow.outcome = self.ending
             self.draw()
-            if interrupted:
-                self.notice(RESTARTED)
+            if resume and any(
+                "answer" not in entry and entry["label"].startswith(CHANGING_STEPS)
+                for entry in self.current
+            ):
+                resume = False
+                self.notice(HALF_DONE)
         if self.saved:
             # A blocked gate is retried on resume, never replayed as another failure.
             if result and result["stop"] == "gate-blocked":
@@ -665,7 +678,8 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 args=args,
                 cache=self.current,
                 tree=tree_hash(self.root),
-                stop=result["stop"] if result else "interrupted" if interrupted else status,
+                stop=result["stop"] if result else status,
+                resume=turn if resume else None,
                 questions=(result or {}).get("needsInput", []),
                 # Kept until the agent has it, so a board restart does not lose the result.
                 report=result if status == "completed" else None,

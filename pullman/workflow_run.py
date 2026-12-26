@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .agents import claude_label
 
-# The outcomes of a run stopped from the page and of one a board restart cut off. Every other
+# The outcomes of a run stopped from the page and of one whose board died. Every other
 # one is the script's own word.
 STOPPED_BY_USER = "user"
 INTERRUPTED = "interrupted"

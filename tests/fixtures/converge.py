@@ -5,6 +5,7 @@ import shlex
 import time
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 
 from pullman import (
     agent_driver,
@@ -1211,8 +1212,8 @@ def merge_host():
 merge_host()
 
 
-def shut_down():
-    """A run cut off by a clean board restart cannot repeat its half-done fixer."""
+def shut_down(provider, step):
+    """The next board resumes a run cut off in `step`, unless that step makes changes."""
     import threading
 
     from pullman import drivers
@@ -1224,12 +1225,38 @@ def shut_down():
             assert text
             entered.set()
 
-    parent = Parent(agents.CODEX)
+    small = {"trivial": True, "subtle": False, "paired": False, "why": "tiny"}
+    flaw = {"title": "broken", "severity": "critical", "triage": "clear-bug", "file": "a.py"}
+    flaw.update(category="correctness", rationale="bad")
+    fix = {"addressed": ["broken"], "skipped": [], "commits": [], "needsInput": []}
+    fix["touchedFiles"] = ["a.py"]
+    clean = {"findings": []}
+    ready = {"verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"}
+    before, after = {
+        "review": ([small], [clean, ready]),
+        "fix": ([small, {"findings": [flaw]}], [fix, clean, ready]),
+    }[step]
+
+    def hosted(answers):
+        parent = Parent(provider)
+        workers = []
+
+        def make(listener):
+            told = answers.pop(0) if answers else None
+            workers.append(Worker(listener, told) if told else Hanging(listener, None))
+            return workers[-1]
+
+        host = converge.Host(parent, root, "41", make, None)
+        host.model = "codex:gpt-5" if provider == agents.CODEX else agents.NEON
+        host.stamp = lambda *_args, **_kwargs: None
+        return parent, host, workers
+
+    def last_run(parent):
+        return [e for e in parent.log.read() if e["type"] == "workflow"][-1]
+
+    parent, host, _ = hosted(before)
     board = drivers.Drivers()
     board.add(parent.session, parent)
-    host = converge.Host(parent, root, "41", lambda listener: Hanging(listener, None), None)
-    host.model = "codex:gpt-5"
-    host.stamp = lambda *_args, **_kwargs: None
     host.attach("c2", fresh=True)
     assert board.describe(parent.session)["hosted"]
     args = {"cwd": str(root), "base": "origin/main", "gate": "none", "cycleCap": 5}
@@ -1237,15 +1264,49 @@ def shut_down():
     host.thread.start()
     assert entered.wait(10)
     board.stop_workflows()
-    events = parent.log.read()
-    last = [e for e in events if e["type"] == "workflow"][-1]
-    assert last["status"] == "stopped" and last["outcome"] == "interrupted", last
-    assert events[-1]["text"].endswith(converge.RESTARTED), events[-1]
-    assert converge.hosted(parent.session, "c2")["stop"] == "interrupted"
-    refused(host, {}, "Start a fresh Converge")
+    assert last_run(parent)["status"] == "stopped" and not last_run(parent)["outcome"]
+    first = last_run(parent)["run"]
 
-    # A provider that exits by itself was stopped by nobody, and its run can carry on.
-    entered.clear()
+    parent, host, workers = hosted(list(after))
+    host.attach("c2", seen=rejoined(parent) if provider == agents.ANTIGRAVITY else None)
+    if step == "fix":
+        notices = [e["text"] for e in parent.log.read() if e["type"] == "notice"]
+        assert notices[-1].endswith(converge.HALF_DONE), notices
+        assert host.thread is None and not workers, "repeated a half-done fix unasked"
+        # What Carry on asks the agent for.
+        parent._emit("turn.start", turn="t2")
+        parent._emit("message", turn="t2", role="assistant", text="PULLMAN_CONVERGE {}")
+        parent._emit("turn.end", turn="t2", status="completed")
+    host.thread.join(20)
+    done = last_run(parent)
+    assert (done["run"], done["outcome"]) == (first, "ready"), done
+    # The steps that had finished are not asked again.
+    assert len(workers) == len(after), len(workers)
+    assert len(parent.sent) == 1 and parent.sent[0].startswith(converge.REPORTED)
+    # A later restart has nothing left to resume.
+    parent, host, workers = hosted([])
+    host.attach("c2")
+    assert host.thread is None and not workers
+
+
+for provider in (agents.CODEX, agents.ANTIGRAVITY):
+    for step in ("review", "fix"):
+        with patch("pullman.converge.tree_hash", return_value="same"):
+            shut_down(provider, step)
+
+
+def lost_provider():
+    """A provider that exits by itself was stopped by nobody, and its run can carry on."""
+    import threading
+
+    entered = threading.Event()
+
+    class Hanging(Worker):
+        def send(self, text):
+            assert text
+            entered.set()
+
+    args = {"cwd": str(root), "base": "origin/main", "gate": "none", "cycleCap": 5}
     parent = Parent(agents.CODEX)
     host = converge.Host(parent, root, "41", lambda listener: Hanging(listener, None), None)
     host.model = "codex:gpt-5"
@@ -1262,7 +1323,7 @@ def shut_down():
     assert converge.hosted(parent.session, "c4")["stop"] == "stopped"
 
 
-shut_down()
+lost_provider()
 
 
 def paused():
