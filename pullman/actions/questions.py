@@ -191,7 +191,7 @@ def _board_context(board) -> dict:
             for row in snap.get("pulls") or []
         ],
         "lanes": [
-            fields(row, "n", "occupied", "held", "branch", "reserved")
+            fields(row, "n", "occupied", "alive", "held", "branch", "reserved")
             for row in lanes.get("slots") or []
         ],
         "builds_waiting": len(lanes.get("waiters") or []),
