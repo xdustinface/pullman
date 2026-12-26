@@ -320,7 +320,9 @@ class RepoSetup:
             return cfg.name
         # That board's own config gets `<board name>.toml` merged over it, which may not set `name`.
         root = state.last_root(path.name)
-        if root and (Path(root) / config.DEFAULT_FILENAME).is_file():
+        if not root or not (Path(root) / config.DEFAULT_FILENAME).is_file():
+            root = self._checkout_named(path)
+        if root:
             raise RuntimeError(
                 f"{shown(path)} cannot be set up, since its config file would be read as the"
                 f" personal settings of the board {path.name} in {shown(root)}."
@@ -343,6 +345,21 @@ class RepoSetup:
         with target.open("x") as out:
             out.write(text)
         return name
+
+    def _checkout_named(self, path: Path) -> Path | None:
+        """Returns another checkout whose own config names its board like the folder `path`.
+
+        Finds boards that never ran, which `state.last_root` does not know.
+        """
+        with self._lock:
+            known = [Path(one.path) for one in self._setups.values()]
+            known += [checkout.path for checkout in self._checkouts or []]
+        for other in known:
+            name = _name_in(other / config.DEFAULT_FILENAME, other.name)
+            # Some file systems ignore case, so `Tools.toml` can be read for the board `tools`.
+            if name and name.casefold() == path.name.casefold() and not _same_folder(other, path):
+                return other
+        return None
 
     def _trunk(self, repo: str, path: Path) -> str:
         with self._lock:
@@ -736,13 +753,19 @@ def _forget_boards(path: Path) -> None:
 
 def _configured_names(folder: Path) -> set[str]:
     """Returns the board names the personal configs in `folder` use, started or not."""
-    names = set()
-    for path in folder.glob("*.toml"):
-        try:
-            names.add(str(tomllib.loads(path.read_text("utf-8")).get("name") or path.stem))
-        except (OSError, ValueError):
-            continue
-    return names
+    names = (_name_in(path, path.stem) for path in folder.glob("*.toml"))
+    return {name for name in names if name}
+
+
+def _name_in(path: Path, default: str) -> str | None:
+    """Returns the board name the config at `path` sets, or `default` when it sets none.
+
+    None when the file cannot be read.
+    """
+    try:
+        return str(tomllib.loads(path.read_text("utf-8")).get("name") or default)
+    except (OSError, ValueError):
+        return None
 
 
 def _free_name(repo: str, path: Path, taken: set[str]) -> str:

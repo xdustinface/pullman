@@ -718,6 +718,27 @@ repos '{"op":"add","repo":"acme/twin","path":"~/spare/twin"}' >/dev/null
 added acme/twin | contains "^failed .*the personal settings of the board twin in ~/twins/one. Use a folder with another name" &&
     [ ! -e "$HOME/.config/pullman/twin.toml" ] && pass "a folder named like another repo's board is refused, with no config written" ||
     fail "$(added acme/twin)"
+make_checkout "$HOME/twins/four" "https://github.com/acme/four.git"
+printf 'name = "idle"\n[github]\nrepo = "acme/four"\n' >"$HOME/twins/four/.pullman.toml"
+repos '{"op":"add","repo":"acme/four","path":"~/twins/four"}' >/dev/null
+[ "$(added acme/four)" = "asking idle False" ] || fail "$(added acme/four)"
+make_checkout "$HOME/spare/idle" "https://github.com/acme/idle.git"
+repos '{"op":"add","repo":"acme/idle","path":"~/spare/idle"}' >/dev/null
+added acme/idle | contains "^failed .*the personal settings of the board idle in ~/twins/four. Use a folder with another name" &&
+    [ ! -e "$HOME/.config/pullman/idle.toml" ] && pass "also when that board waits for an answer and never ran" ||
+    fail "$(added acme/idle)"
+repos '{"op":"drop","repo":"acme/four"}' >/dev/null
+if python3 -c '
+from pathlib import Path
+from pullman import repo_setup
+adder = repo_setup.RepoAdder(Path.home(), "rocket")
+adder.look({"path": "~/twins"})
+try:
+    adder._configure("acme/idle", Path.home() / "spare/idle")
+except RuntimeError as exc:
+    assert "the board idle in ~/twins/four" in str(exc), exc
+else:
+    raise SystemExit("taken")'; then pass "or was declined, once a scan found its checkout"; else fail "a declined repo's board gets the personal settings of another repo"; fi
 make_checkout "$HOME/spare/vault" "https://github.com/acme/vault.git"
 printf 'name = "vault"\n[github]\nrepo = "acme/vault"\n[state]\ndir = "~/vault-state"\n' >"$HOME/spare/vault/.pullman.toml"
 repos '{"op":"add","repo":"acme/vault","path":"~/spare/vault"}' >/dev/null
