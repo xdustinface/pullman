@@ -115,9 +115,9 @@ def running(driver) -> bool:
     The driver's own state does not show it. A resume that waits out a pause does not count.
     """
     host = of(driver)
-    if not host or host.held:
-        return False
-    return bool(host.proc or (host.thread and host.thread.is_alive()))
+    if not host or host.proc:
+        return bool(host)
+    return bool(host.thread and host.thread.is_alive() and not host.held)
 
 
 def closing_line(text: str) -> str:
