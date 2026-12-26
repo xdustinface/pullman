@@ -173,7 +173,7 @@ for (const agent of ["claude", "codex", "antigravity"]) {
   }
   const receipt = agent === "claude" ? { message: "bu" } : { turn: "b" };
   for (const [name, created_at, want] of [
-    ["before the run ended leaves the run waiting", 1500, "Converge Waiting for your decision"],
+    ["before the run ended leaves the run waiting", 1500, "? Converge Waiting for your decision"],
     ["after the run ended ends the wait", 1650, "Converge Stopped, you replied"],
   ]) {
     BACKLOG_DATA = null;
