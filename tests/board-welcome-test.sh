@@ -773,6 +773,39 @@ repos '{"op":"add","repo":"acme/vault","path":"~/spare/vault"}' >/dev/null
 [ "$(added acme/vault)" = "failed vault False its config keeps the board's state in ~/vault-state, where the tab bar does not find it. Run \`pullman\` in ~/spare/vault instead" ] &&
     [ ! -e "$HOME/vault-state" ] && pass "a repo that keeps its state in a folder of its own is refused before its board starts" ||
     fail "$(added acme/vault)"
+make_checkout "$HOME/spare/crowded" "https://github.com/acme/crowded.git"
+# crowded <bytes over the limit>: writes a config whose settings take that much more than may be shown
+crowded() {
+    python3 - "$1" <<'PY'
+import json, sys
+from pathlib import Path
+from pullman import config
+
+path = Path.home() / "spare/crowded/.pullman.toml"
+text = 'name = "crowded"\n[github]\nrepo = "acme/crowded"\n[notes]\n' + "".join(f"k{n} = 1\n" for n in range(500))
+path.write_text(text + 'pad = ""\n')
+taken = sum(len(json.dumps(row)) + 2 for row in config.settings_in(path))
+path.write_text(text + f'pad = "{"x" * (config.SETTINGS_MAX - taken + int(sys.argv[1]))}"\n')
+PY
+}
+python3 -c 'from pullman import agents; print("x" * agents.CONFIG_MAX)' >"$HOME/spare/crowded/.pullman.toml"
+repos '{"op":"add","repo":"acme/crowded","path":"~/spare/crowded"}' >/dev/null
+added acme/crowded | contains "^failed .*too large to show. Run .pullman. in .*/spare/crowded instead" &&
+    pass "a config of any size is refused before it is parsed" || fail "$(added acme/crowded)"
+crowded 1
+repos '{"op":"add","repo":"acme/crowded","path":"~/spare/crowded"}' >/dev/null
+added acme/crowded | contains "^failed crowded False .*too large to show" && pass "and so is one with more settings than the page can send back" ||
+    fail "$(added acme/crowded)"
+crowded 0
+repos '{"op":"add","repo":"acme/crowded","path":"~/spare/crowded"}' >/dev/null
+[ "$(added acme/crowded)" = "asking crowded False" ] || fail "$(added acme/crowded)"
+seen="$(settings_of acme/crowded)"
+crowded 1
+agree acme/crowded "$seen" | contains "too large to show" || fail "a config that grew while it waited is not refused"
+crowded 0
+agree acme/crowded "$seen" >/dev/null
+[ "$(added acme/crowded)" = "ready crowded False" ] && pass "but the longest list that is shown can be accepted" || fail "$(added acme/crowded)"
+(cd "$HOME/spare/crowded" && python3 "$BOARD" stop >/dev/null) || fail "no board of the crowded repo ran"
 mkdir -p "$HOME/moved" && mv "$HOME/GIT/handbook" "$HOME/moved/handbook"
 repos '{"op":"add","repo":"acme/handbook","path":"~/moved/handbook"}' >/dev/null
 [ "$(added acme/handbook)" = "ready handbook False" ] && pass "but one that was moved keeps its board" || fail "$(added acme/handbook)"
@@ -940,6 +973,10 @@ def refused(why):
 
 path.write_text("x = " + "[" * 100000 + "]" * 100000)
 refused("too deeply")
+many = "".join(f"k{n} = 1\n" for n in range(5000))
+for table in ("t" * 200000, "t" * 20000, "t"):
+    path.write_text(f"[{table}]\n{many}")
+    refused("too large to show")
 path.unlink()
 path.symlink_to("/dev/zero")
 refused("too large to show")

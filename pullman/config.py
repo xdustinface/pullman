@@ -87,6 +87,9 @@ LIST_KEYS = {
 # Keys of a button that exclude each other, so setting one replaces the project's other.
 EXCLUSIVE_KEYS = {"command": "run", "run": "command"}
 CONFIG_ENV = "PULLMAN_CONFIG"
+# The most bytes the settings of one file may take as JSON. The page sends them all back in one
+# request, which `server.MAX_BODY_BYTES` limits.
+SETTINGS_MAX = 48 * 1024
 
 
 class ConfigError(Exception):
@@ -2090,6 +2093,11 @@ def _interactive_apps(entries: object) -> tuple[InteractiveApp, ...]:
     return tuple(apps)
 
 
+def too_large(path: Path) -> ConfigError:
+    """Returns the error for a config at `path` that is too large to show."""
+    return ConfigError(f"{path} is too large to show. Run `pullman` in {path.parent} instead")
+
+
 def settings_in(path: Path) -> list[dict[str, str]]:
     """Returns every setting in the file at `path`, each with its `name` and value as `note`.
 
@@ -2107,17 +2115,26 @@ def settings_in(path: Path) -> list[dict[str, str]]:
         elif isinstance(value, list) and any(isinstance(entry, dict) for entry in value):
             entries = list(enumerate(value, 1))
         for name, inner in entries:
+            # Before the longer name is built, since every setting below repeats it.
+            if len(where) + len(str(name)) > SETTINGS_MAX:
+                raise too_large(path)
             yield from rows(inner, f"{where}.{name}" if where else str(name))
         if not entries:
             yield {"name": where, "note": json.dumps(value, default=str)}
 
     raw = agents.config_bytes(path)
     if raw is None:
-        raise ConfigError(f"{path} is no regular file, or too large to show")
+        raise too_large(path)
+    found, size = [], 0
     try:
-        return list(rows(_decode(raw, path), ""))
+        for row in rows(_decode(raw, path), ""):
+            size += len(json.dumps(row)) + len(", ")
+            if size > SETTINGS_MAX:
+                raise too_large(path)
+            found.append(row)
     except RecursionError as exc:
         raise ConfigError(f"{path} nests its settings too deeply to show") from exc
+    return found
 
 
 def _command(table: dict, where: str) -> tuple[str, ...]:

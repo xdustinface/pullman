@@ -297,6 +297,7 @@ class RepoSetup:
             )
         held = commands.config_read(path)
         if held is not None:
+            _refuse_large_config(path)
             cfg = config.load(None, path)
             root = state.last_root(cfg.name)
             repos = {repo.lower()}
@@ -512,7 +513,10 @@ class RepoAdder(RepoSetup):
         """Starts the board of a repo if its config still holds the `settings` the user read."""
         with self._lock:
             one = self._asking(payload)
-            now = config.settings_in(Path(one.path) / config.DEFAULT_FILENAME)
+            try:
+                now = config.settings_in(Path(one.path) / config.DEFAULT_FILENAME)
+            except config.ConfigError as exc:
+                raise ActionError(str(exc), 409) from exc
             if payload.get("settings") != now:
                 one.settings = now
                 raise ActionError(f"the settings of {one.repo} changed. Look at them again", 409)
@@ -620,6 +624,13 @@ def _refuse_shared_config() -> None:
         raise ActionError(why, 409)
 
 
+def _refuse_large_config(path: Path) -> None:
+    """Raises `ConfigError` when the checkout at `path` has a config too large to parse safely."""
+    own = path / config.DEFAULT_FILENAME
+    if own.is_file() and agents.config_bytes(own) is None:
+        raise config.too_large(own)
+
+
 def _refuse_own_state(path: Path) -> None:
     """Raises `RuntimeError` when the config at `path` keeps its state in a folder of its own.
 
@@ -725,6 +736,7 @@ def _other_board(repo: str, path: Path | str, boards: list[tuple[Path, str]]) ->
     try:
         served = [state.last_record(state_dir).get("repo") for state_dir in held]
         if not held:
+            _refuse_large_config(Path(path))
             github = config.load(None, Path(path)).github
             served = [github.repo if github else None]
     except Exception:  # noqa: BLE001 - one broken config must not hide the list of every repo
