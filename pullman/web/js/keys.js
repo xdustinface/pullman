@@ -9,6 +9,7 @@
 // lists the same ids. A `field` command answers only inside its own text box.
 const KEYMAP = [
   { id: "ask", label: "Quick chat", where: "Anywhere", keys: "mod+k" },
+  { id: "aside", label: "Ask the session on the side", where: "Agent view", keys: "mod+;", agent: true },
   { id: "runpr", label: "Run a PR", where: "App runner", keys: "mod+k", shares: "ask" },
   { id: "new", label: "New task", where: "Anywhere", keys: "mod+n" },
   { id: "close", label: "Close the open view", where: "Anywhere", keys: "meta+w",
@@ -174,9 +175,10 @@ function shortcutLabel(id) {
   return keyLabel(bindingOf(id));
 }
 
+// The places whose commands answer beside those of another place.
+const KEY_BESIDE = { "Board tabs": ["Board", "App runner", "Agent view"], "Agent view": ["PR view"] };
 const KEY_OVERLAP = (a, b) => a === b || a === "Anywhere" || b === "Anywhere"
-  || (a === "Board tabs" && (b === "Board" || b === "App runner"))
-  || (b === "Board tabs" && (a === "Board" || a === "App runner"));
+  || (KEY_BESIDE[a] || []).includes(b) || (KEY_BESIDE[b] || []).includes(a);
 
 /* Why `binding` cannot go to `id`, as `{kind, text, other}`, or null when it is free.
    `kind` is `taken` by another command, `fixed` or `terminal`. Every other command is

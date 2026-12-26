@@ -49,6 +49,7 @@ Every event is one JSON object with the same envelope:
 | `workflow.now` | `turn`, `item`, `run`, `text` | The latest tool call of one of the workflow's agents, in a few words. |
 | `tasks` | `tasks`, `reset`? | What still runs in the background, each `{task_id?, item, kind, title, started}`: Claude's own id for the task, the tool call that started it (null until the agent says which), `agent`, `command` or `task`, its description, and when it started. The latest replaces any before it, and an empty list says nothing runs. `reset` marks the empty list a new Codex conversation starts with. A workflow has its own `workflow` events and is not listed. The page counts and names them on one line above the message box, opens it to a list with each one's step and Stop, and says on the line of the turn that started them how many still work. An `exited` state ends them all. |
 | `queued` | `messages` | The messages sent while a turn runs that the agent has not taken yet, oldest first, each `{item, text}`. The latest replaces any before it, and an empty list says none waits. The page lists them above the composer, each with Remove. An `exited` state drops them all. The board logs one after `starting` for the prompt a launch sends once the agent runs, with an `item` of null, so it has no Remove. It becomes the prompt of the next turn until that turn's user `message` takes its place, and an `exited` before any turn keeps it on show until the next `starting`. |
+| `aside` | `aside`, `thread`, `question` or `answer` or `error` | A question asked on the side (see [Side questions](#side-questions)). The first event of an `aside` id holds the `question`, and one more ends it with the `answer` or the `error`. |
 
 The states are:
 
@@ -104,6 +105,15 @@ A workflow named `converge`, the plugin's own or a copy that labels its agents t
 | `ask` | The fixer needs a person's decision. `ruled` holds the question. |
 | `settled` | It was an `ask`, and the run went on with the answer. |
 
+### Side questions
+
+**Ask on the side** in the header of an open session (**⌘;**, or Ctrl+; elsewhere) asks the agent something without joining its conversation. A running turn goes on, and neither the question nor the answer enters the session's context. The agent answers from what the conversation holds and can read or run nothing.
+
+- One question is open at a time per session. An agent that takes longer than 120 seconds gets an `error`.
+- A follow-up carries the latest 20 answered questions of its `thread`.
+- The events are in the session's log, so the questions survive a reload and a board restart. An `exited` ends a question still open. So does a board restart for Codex, with an `error`.
+- **Send to session** sends the question and its answer as an ordinary message, since the session knows of neither.
+
 ## Commands from the page
 
 Each command is one JSON object with `command` naming it. `dispatch` in `agent_driver.py` runs it on the session's driver, and a refused command raises `AgentError` with a message meant for the page.
@@ -119,6 +129,7 @@ Each command is one JSON object with `command` naming it. `dispatch` in `agent_d
 | `stop_workflow` | `item` | Stops the background workflow the tool call `item` started. What its agents had in hand is lost. Does nothing once the run has ended. Codex and Antigravity take it only for a board-hosted Converge run. |
 | `stop_task` | `item` | Stops the background command, subagent or workflow the tool call `item` started. `item` can also be `task:<task_id>`, for a Claude task whose tool call is not known yet. Codex can stop background terminal commands. Its Stop all sends the selected tool call IDs in `items` in place of `item`, sharing one lookup and deadline. Codex remembers the most recent 1,024 task IDs for repeat stops. Unknown IDs are refused. Does nothing once the task has ended. |
 | `approve` | `request`, `decision`, `answers`? | Answers an `approval.request` with `accept`, `accept_session`, `decline` or `cancel`. A question takes `answers` as `{question id: answer or list of answers}`. |
+| `aside` | `text`, `thread` | Asks `text` on the side. Answers at once, and an `aside` event brings the answer. `thread` is a name of up to 64 letters, digits, `-` or `_` that the page picks, and questions with the same one are follow-ups. Refused while another side question is open or no agent runs. Antigravity refuses it. |
 | `set_model` | `model` | Picks the model for the next turn, as the board names models (`codex`, `codex:<model>`, or a Claude model). |
 | `set_effort` | `effort`? | Picks the effort level for the next turn, one of those the agent lists for the model. Without one, the agent's own level comes back. |
 | `set_mode` | `mode` | Changes how the agent asks for permission, from the next turn on (see below). |
@@ -148,6 +159,7 @@ Internally a successful driver `send` returns the new `turn` ID for Codex and An
 - **Background tasks.** Claude reports commands and subagents. The board polls Codex’s `thread/backgroundTerminals/list` for commands and emits `tasks` when the list changes. Stop looks up the selected tool call in that thread and uses `thread/backgroundTerminals/terminate` with its current process ID. Both requests require experimental API support. The server checks independently of browser requests, once on open and after each turn, then every three seconds while busy or tracking commands. On a transient failure it marks the last list `stale` and retries after 30 seconds. An unsupported list method clears restored tasks. A listing over 256 commands is rejected as a whole. Titles are limited to 512 characters. Codex subagent steps appear in the transcript only. Antigravity supplies no task list. A pause of the board stops the background work of Claude and Codex, and a Converge the board hosts as Stop does. For Codex it also asks for the commands the subagents left running, and ends all of a thread's commands with `thread/backgroundTerminals/clean`. A Codex version without these requests keeps them running during the pause.
 - **Questions.** Claude and Codex can both display a question card. Codex must request user input through its tool. Questions it writes as ordinary text stay in the conversation. Antigravity supports one-time tool approvals.
 - **What a running turn is on.** While a turn runs, the page ends the history with one word and its time: Running, Writing, Thinking or Trying again. The drivers log nothing between two steps, so Thinking also covers writing the next call, waiting for the API and compacting. Trying again comes from the retry notices of Claude and Codex, and `retry.over` ends it. Antigravity logs neither, so its retries read as Thinking. It also closes a message only at the next step or the end of the turn, so a silence after its words reads as Writing. Codex's list of background commands also names those it still waits on, so a listed command reads as Running until the agent's next step or message.
+- **Side questions.** Claude and Codex take `aside`. Claude answers within its own process, usually in a few seconds. Codex answers from a temporary copy of the conversation, which takes a little longer and works only once the conversation has had a message. Both count toward the account's usage. Antigravity has no way to ask beside a conversation, so it refuses `aside` and the page shows no button. A session in Terminal view has no button either. Claude's own `/btw` does the same there.
 - **Recovery.** Claude and Codex can rejoin a running conversation after a board restart. Antigravity reopens the saved conversation without replaying an interrupted prompt or pending approvals.
 - **Move to repo.** A task card moved to another repo's board starts a new session there. For Claude and Codex, its prompt names the file with the earlier conversation. Antigravity keeps no conversation file Pullman can point to, so the new session is told only the branch and the saved files.
 
@@ -224,6 +236,7 @@ Only one Codex process can hold a conversation at a time, and the daemon keeps o
 | `thread/start`, `thread/resume` | `open` |
 | `thread/turns/list` | the backfill on resume, newest first, after resuming with `excludeTurns` |
 | `turn/start`, `turn/steer`, `turn/interrupt` | `send`, `steer`, `interrupt` |
+| `config/read` for the MCP servers to switch off, `thread/fork`, then `turn/start` and `thread/unsubscribe` on the copy | `aside`. The copy is `ephemeral`, so Codex saves nothing of it |
 | `model/list` | the models a picker offers, hidden ones left out |
 | `thread/unsubscribe` | `stop` |
 | `thread/status/changed` | `state`: `idle` and `notLoaded` are `idle`, `active` is `working` unless flagged `waitingOnApproval` or `waitingOnUserInput`, `systemError` is `error` |
@@ -247,6 +260,8 @@ Only one Codex process can hold a conversation at a time, and the daemon keeps o
 
 Any other request Codex sends (`item/tool/call`, `mcpServer/elicitation/request` and the account requests) is refused with JSON-RPC error `-32601` and a `notice`, so Codex never waits on an answer that cannot come.
 
+The copy that answers a side question gets a read-only sandbox, the approval policy `never`, and no shell, web search, image viewer, subagents, apps, plugins or MCP servers. The driver switches off each MCP server that `config/read` names, and a failed read ends the question. Codex still offers it a few tools of its own, such as `apply_patch`, which the sandbox keeps from writing. Whatever the copy asks for is refused. A copy made during a turn reads that turn as interrupted, so the question tells it that the session is still working. The copy's messages reach the driver on the same connection, and none of them is logged except the answer.
+
 A Codex subagent runs in a thread of its own. Codex 0.174 names it in one of two ways, depending on the tool the model used: a `subAgentActivity` item, or a `spawnAgent` collab tool call with the thread in `receiverThreadIds`. The driver follows the threads both name, and a subagent waiting on a person makes the session wait too.
 
 The daemon reports a subagent's thread only to the connection that spawned it. So a reattach reads each subagent its backfill finds, and each one `agents/<session>.json` records under `subagents`. The driver records a subagent there when it starts or is messaged again, and drops it once it is known to have ended, so a subagent still running from a turn the log saw end is followed too. A finished one ends its open `agent` call with its last message as `output`, read with `thread/turns/list` on its thread, and the steps it finished unheard are logged inside that call. A running one is resumed with `thread/resume` on its thread, which sends its events to the new connection. Its `agent` call, if still open, and the step it is on each get a `tool.start` again when the log holds an `exited` since their last one, and the steps it finished unheard are logged inside its call. One that finished, was messaged again and still runs is resumed too. Its open `agent` call ends without `output`, and the message stands for the call that ends with the new answer. The same goes for one that another subagent started and messaged again, whose new call has that subagent's call as its `parent`. A step the log holds open from before is looked for in the subagent's earlier turns too, and ends `failed` when no turn shows it finished or still running. A recorded subagent whose thread Codex no longer has is dropped, and its open `agent` call and steps end `failed`. So do the open steps of one that finished but cannot be read.
@@ -264,6 +279,7 @@ When a subagent ends, it moves from `subagents` to `finished_subagents`. It is d
 - `reattach-subagent.ndjson`: built from the messages of `resume.ndjson` and `subagent.ndjson`. A reattach during a turn with one subagent that finished unheard and one still running, then a subagent spawned through the collab tool and a wait that reads its answer.
 - `reattach-ended-turn.ndjson`: built from the same two. A reattach after the turn that spawned a subagent ended with the subagent still running, so only the record in `agents/<session>.json` names it.
 - `skills.ndjson`: recorded from Codex 0.174, the skills of a new thread's directory, then a repo skill added and the list read again after `skills/changed`. A disabled skill and a name listed twice are made up.
+- `aside.ndjson`: built from `turn.ndjson`. Three side questions during a turn: one whose copy asks to run a command, a follow-up, and one that fails on the usage limit.
 
 The other fixtures were made before the driver asked for skills, so the stand-in app-server refuses a `skills/list` its script does not expect, as a Codex without it would.
 
@@ -282,6 +298,7 @@ The board restarts an outdated host by itself (`code_restart.py`), one session a
 | `control_request` `initialize` | sent on starting, answered with the models, the version and the slash commands, which become the first `skills`. Each is described by its `menuDescription`, else by its `description` without the `descriptionEnding` that names where it comes from. |
 | a `user` line | `send`, and `steer` while a turn runs, which gives the line a `uuid` |
 | `control_request` `interrupt`, `cancel_async_message`, `background_tasks`, `stop_task`, `set_model`, `apply_flag_settings` with an `effortLevel`, `set_permission_mode` | `interrupt`, `unqueue`, `background`, `stop_workflow` and `stop_task`, `set_model`, `set_effort`, `set_mode` |
+| `control_request` `side_question` with the `question` and the `history` of its thread | `aside`. Claude answers with a `response`, and `synthetic` marks words of its own in place of an answer, which become an `error`. The request is not part of Claude's documented interface, so a version without it refuses and the page shows why. |
 | `command_lifecycle` | `queued`, when a message sent with a `uuid` joins Claude's queue or leaves it. Those `started` between two turns are the `prompt` of the next `turn.start`. |
 | closing stdin | `stop` |
 | `system/init` | `turn.start`, since Claude sends it as each turn begins. Its `uuid` is the turn's id. The first is checked for `capabilities`. Its `skills` and `slash_commands` give each entry of `skills` its `kind`. |

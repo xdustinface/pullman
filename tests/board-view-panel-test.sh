@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Guards the header and side panel of an opened view: one filled button per state, the converge
-# card, Stop for every agent, the folded strip, the sessions and a task's rows.
+# card, Stop for every agent, asking on the side, the folded strip, the sessions and a task's rows.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"

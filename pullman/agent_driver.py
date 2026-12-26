@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 import weakref
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
@@ -58,6 +59,7 @@ EVENTS = (
     "workflow.now",
     "tasks",
     "queued",
+    "aside",
 )
 # The events that stream a message or an output piece by piece.
 PIECES = ("message.delta", "tool.output")
@@ -70,6 +72,7 @@ COMMANDS = (
     "stop_workflow",
     "stop_task",
     "approve",
+    "aside",
     "set_model",
     "set_effort",
     "set_mode",
@@ -89,6 +92,7 @@ PAGE_COMMANDS = (
     "stop_workflow",
     "stop_task",
     "approve",
+    "aside",
     "set_model",
     "set_effort",
     "set_mode",
@@ -171,6 +175,12 @@ class AgentDriver(Protocol):
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         """Answers an `approval.request` with one of `DECISIONS`."""
 
+    def aside(self, text: str, thread: str) -> None:
+        """Asks `text` on the side, answered from what the conversation holds and kept out of it.
+
+        Returns at once, and an `aside` event brings the answer. `thread` ties follow-ups together.
+        """
+
     def set_model(self, model: str | None) -> None: ...
 
     def set_effort(self, effort: str | None) -> None:
@@ -251,6 +261,8 @@ def dispatch(driver: AgentDriver, command: dict) -> object:
         if decision not in DECISIONS:
             raise AgentError(f"unknown decision {decision!r}")
         return driver.approve(arg("request"), decision, command.get("answers"))
+    if name == "aside":
+        return driver.aside(arg("text"), arg("thread"))
     if name == "set_model":
         return driver.set_model(command.get("model") or None)
     if name == "set_effort":
@@ -1003,6 +1015,28 @@ def question_option(option: dict) -> dict:
 Listener = Callable[[dict], None]
 
 
+# The page names each thread of side questions.
+ASIDE_THREAD_RE = re.compile(r"[\w-]{1,64}")
+# How long an agent may take over a side question.
+ASIDE_TIMEOUT = 120.0
+# How many earlier side questions of a thread go along with a follow-up.
+ASIDE_EARLIER = 20
+
+
+def answered_asides(events: Iterable[dict], thread: str) -> list[tuple[str, str]]:
+    """Returns the latest side questions of `thread` with their answers, oldest first."""
+    asked: dict[str, str] = {}
+    answered = []
+    for event in events:
+        if event.get("type") != "aside" or event.get("thread") != thread:
+            continue
+        if "question" in event:
+            asked[event["aside"]] = event["question"]
+        elif "answer" in event and event["aside"] in asked:
+            answered.append((asked[event["aside"]], event["answer"]))
+    return answered[-ASIDE_EARLIER:]
+
+
 class Emitter:
     """Logs a session's events, hands each to `listener` and tracks the state they report."""
 
@@ -1037,6 +1071,36 @@ class Emitter:
             # A listener's failure is its own and must not stop the log.
             with contextlib.suppress(Exception):
                 self.listener(event)
+
+    def aside(self, text: str, thread: str) -> None:
+        if not ASIDE_THREAD_RE.fullmatch(thread):
+            raise AgentError(f"not a thread of side questions: {thread!r}")
+        if self.state() == "exited":
+            raise AgentError("that session has no agent running")
+        if not self._aside_lock.acquire(blocking=False):
+            raise AgentError("The side question before is still being answered")
+        asked = {"aside": str(uuid.uuid4()), "thread": thread}
+        self._emit("aside", **asked, question=text)
+        threading.Thread(target=self._run_aside, args=(text, asked), daemon=True).start()
+
+    def _run_aside(self, text: str, asked: dict) -> None:
+        try:
+            before = answered_asides(self.log.read(), asked["thread"])
+            result = {"answer": self._answer_aside(text, before)}
+        except AgentError as exc:
+            result = {"error": str(exc)}
+        except Exception as exc:  # noqa: BLE001 - the page would wait for the answer forever
+            result = {"error": f"Pullman could not ask: {exc}"}
+        # Let go first, so the page can ask again as soon as it sees the answer.
+        self._aside_lock.release()
+        self._emit("aside", **asked, **result)
+
+    def _answer_aside(self, text: str, before: list[tuple[str, str]]) -> str:
+        """Returns the agent's answer to `text`, or raises `AgentError`.
+
+        `before` holds the earlier questions and answers of its thread.
+        """
+        raise NotImplementedError
 
     def _set_state(self, state: str) -> None:
         if state != self._state:

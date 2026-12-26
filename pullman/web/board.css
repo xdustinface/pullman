@@ -3790,6 +3790,33 @@ a.pvsha:hover { color: var(--accent); }
 .rel-warn { --tone: var(--warn); --wash: var(--warn-wash); }
 .rel-run { --tone: var(--run); --wash: var(--run-wash); }
 .rel-merged { --tone: var(--merged); --wash: var(--merged-wash); }
+/* Side questions, in place of the side panel while they are open. */
+.pvworkspace:has(> #pv-aside:not([hidden])) > #pv-related { display: none; }
+#aside-toggle[aria-expanded="true"] { background: var(--accent-wash); color: var(--accent); }
+#pv-aside { flex: 0 0 clamp(320px, 27vw, 420px); box-sizing: border-box; display: flex; flex-direction: column; min-height: 0;
+  border-left: 1px solid var(--line2); background: var(--surf); }
+#pv-aside[hidden] { display: none; }
+#pv-aside > header { display: flex; align-items: center; gap: 6px; padding: 10px 10px 8px 16px; font-size: 14px; }
+#pv-aside > header b { flex: 1; font-weight: 600; }
+#aside-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; }
+.asiderow + .asiderow { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.asideq { font: 600 calc(13.5px * var(--reading-size-scale, 1))/1.5 var(--ui); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.asidea { margin-top: 4px; font-size: calc(13.5px * var(--reading-size-scale, 1)); line-height: 1.55; color: var(--ink2); overflow-wrap: anywhere; }
+.asidea p { margin: 0 0 8px; }
+.asidea pre { overflow: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surf2);
+  font-size: calc(11.5px * var(--code-size-scale, 1)); }
+.asidea .asidebad { color: var(--bad); }
+.asidewait { display: flex; align-items: center; gap: 9px; color: var(--mut); }
+.asidewait i { flex: none; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: var(--accent); animation: agbeat 1.6s ease-in-out infinite; }
+.asideacts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.asideempty { display: grid; justify-items: start; gap: 8px; padding-top: 6px; font-size: 13.5px; }
+.asideempty p { margin: 0 0 6px; color: var(--mut); line-height: 20px; }
+.asideempty .rbtn:disabled { opacity: .45; cursor: default; }
+#aside-note { margin: 0; padding: 0 16px 8px; font-size: 12px; line-height: 18px; color: var(--mut); }
+.asidefield { display: flex; align-items: flex-end; gap: 8px; margin: 0 12px 14px; padding: 5px 5px 5px 12px; border: 1px solid var(--line2);
+  border-radius: var(--r); background: var(--surf); }
+.asidefield:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
+.asidefield textarea { flex: 1; min-width: 0; padding: 3px 0; border: 0; outline: 0; resize: none; background: none; color: var(--ink); font: 13.5px/20px var(--ui); }
 #pv-related.folded { flex-basis: 96px; padding: 10px 8px; }
 #pv-related.folded:not(:has(> :not(:empty))) { display: none; }
 .folded #pv-facts:not(:empty) + #pv-links { margin-top: 0; padding-top: 0; border-top: 0; }
@@ -3833,6 +3860,7 @@ a.pvsha:hover { color: var(--accent); }
 }
 @media (max-width: 900px) {
   #pv-related:not(.folded) { position: absolute; z-index: 6; inset: 0 0 0 auto; width: min(350px, 90vw); box-shadow: var(--shadow-lg); }
+  #pv-aside { position: absolute; z-index: 6; inset: 0 0 0 auto; width: min(380px, 94vw); box-shadow: var(--shadow-lg); }
   #prview .pvtabs { overflow-x: auto; }
 }
 

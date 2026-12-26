@@ -4129,7 +4129,7 @@ const check = (name, got, want) => {
   startCardUsed = cardUsed;
   check("and it is attached once the card is cleared", answer(null, { 7: ["converge"] }), `${converge} converge`);
   answer(main, {});
-  AGENT_VIEW = { session: main };
+  AGENT_VIEW = { session: main, spec: {} };
   agentRenderHost = () => {};
   agentDrafts = () => ({ [main]: "half a message" });
   check("nor over an unsent draft", answer(null, { 7: ["converge"] }), "null converge");

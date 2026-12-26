@@ -561,6 +561,7 @@ def _patch_layer(scope: str, changes: dict) -> None:
 # their labels and default keys. Only keys moved off their default are stored.
 SHORTCUTS = (
     "ask",
+    "aside",
     "runpr",
     "new",
     "close",

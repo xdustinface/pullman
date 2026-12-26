@@ -451,8 +451,8 @@ function focusSession() {
   focusTerminal();
 }
 
-/* Closes the view in front, never the board. Escape also shuts the accounts list, and
-   with nothing else to close it stops a busy agent's turn. */
+/* Closes the view in front, never the board. Escape also shuts the accounts list and the
+   side questions, and with nothing else to close it stops a busy agent's turn. */
 function closeInnermostView(escape) {
   const front = frontView();
   // The list opens from the status bar, in front of the full-window views but under the rest.
@@ -466,6 +466,7 @@ function closeInnermostView(escape) {
     runner: closeRunner, issue: closeIssue, prview: escape ? null : closePRView, machine: () => showMachine(false),
   }[front];
   if (close) close();
+  else if (escape && front === "prview" && asideClose()) return;
   else if (escape && agentViewLive()) agentAct("interrupt");
 }
 
@@ -532,6 +533,10 @@ document.addEventListener("keydown", ev => {
   if (shortcutIs("ask", ev)) {
     ev.preventDefault();
     openQuickAsk();
+    return;
+  }
+  if (shortcutIs("aside", ev) && frontView() === "prview" && asideToggle()) {
+    ev.preventDefault();
     return;
   }
   // Compose works from any view: a thought is often caught while looking at

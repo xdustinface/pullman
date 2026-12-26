@@ -212,6 +212,115 @@ closeTerminal();
 drawFacts();
 check("a run in a terminal has no Stop", !facts().includes("flowstop") && !words(facts()).includes("Stop"), words(facts()));
 
+// --- asking on the side --------------------------------------------------------
+const list = () => words(el("aside-list").innerHTML);
+const mainSession = prSessionName(409, "main");
+const mountMain = (agent, ...events) => mountAgentView(el("pv-term"), { session: mainSession, agent, model: "m1", models: [["m1", "One"]],
+  events: events.map(([type, fields]) => ({ seq: ++SEQ, at: 1000 + SEQ, session: mainSession, type, ...fields })) });
+const hear = (type, fields) => agentEvents([{ seq: ++SEQ, at: 1000 + SEQ, session: mainSession, type, ...fields }]);
+const typed = (key, more = {}) => {
+  const ev = { type: "keydown", key, target: el("aside-in"), kept: true, preventDefault() {}, stopPropagation() { this.kept = false; }, ...more };
+  el("aside-in").id = "aside-in";
+  el("pv-aside").dispatchEvent(ev);
+  return ev.kept;
+};
+for (const [agent, name] of [["claude", "Claude"], ["codex", "Codex"]]) {
+  sent.length = 0;
+  AGENT_SESSIONS = { [mainSession]: { view: "agent", agent } };
+  show(409, {}, plain);
+  mountMain(agent, ["state", { state: "working" }], ["turn.start", { turn: "t1" }]);
+  check(`${name} can be asked on the side, and the pane starts closed`, !el("aside-toggle").hidden && el("pv-aside").hidden, [el("aside-toggle").hidden, el("pv-aside").hidden]);
+  asideToggle();
+  check(`its pane says what ${name} answers from`, !el("pv-aside").hidden && list().includes(`${name} answers from what this session already knows`)
+    && el("aside-note").textContent.endsWith("It keeps working."), list());
+  closeInnermostView(true);
+  const shut = el("pv-aside").hidden && !sent.length;
+  closeInnermostView(true);
+  check(`Escape outside the pane closes it, and only the next one stops ${name}`, shut && JSON.stringify(sent) === '[{"command":"interrupt"}]', [shut, sent]);
+  sent.length = 0;
+  asideToggle();
+  el("aside-in").value = "Why <b>macOS</b>?";
+  typed("Enter", { shiftKey: true });
+  const early = sent.length;
+  typed("Enter");
+  const [command] = sent;
+  check(`Enter asks ${name} and Shift+Enter does not`, !early && sent.length === 1 && command.command === "aside" && command.text === "Why <b>macOS</b>?"
+    && /^[\w-]{1,64}$/.test(command.thread) && el("aside-in").value === "", sent);
+  ASIDE_ASKING = "";
+  hear("aside", { aside: "a1", thread: command.thread, question: "Why <b>macOS</b>?" });
+  check("an open question waits, escaped, and holds the next one back", el("aside-list").innerHTML.includes("Why &lt;b&gt;macOS&lt;/b&gt;?")
+    && list().includes("Answering from what the session knows") && el("aside-go").disabled, el("aside-list").innerHTML);
+  hear("aside", { aside: "a1", thread: command.thread, answer: "The runner is **slow**." });
+  check("its answer replaces the wait, and the conversation has neither", list().includes("The runner is slow . Send to session Copy")
+    && !el("aside-go").disabled && !(el("agv-pastcol").innerHTML + el("agv-col").innerHTML).includes("macOS"), list());
+  sent.length = 0;
+  asideAct("send", { id: "a1" });
+  asideAct("send", { id: "a1" });
+  check("Send to session passes both on, once", sent.length === 1 && sent[0].text === asideMessage({ question: "Why <b>macOS</b>?", answer: "The runner is **slow**." })
+    && list().includes("Sent to the session"), sent);
+  ASIDE_SENT.clear();
+  sent.length = 0;
+  asideAsk("And Linux?");
+  check("a follow-up stays in its thread", sent.length === 1 && sent[0].thread === command.thread, sent);
+  ASIDE_ASKING = "";
+  hear("aside", { aside: "a3", thread: command.thread, question: "And Linux?" });
+  asideAct("new");
+  const starters = () => [el("aside-list").innerHTML.split(/data-aside="starter" disabled/).length - 1, el("aside-list").innerHTML.split(/data-aside="starter">/).length - 1].join();
+  const held = [starters(), el("aside-note").textContent];
+  hear("aside", { aside: "a3", thread: command.thread, answer: "Faster." });
+  const freed = [starters(), el("aside-note").textContent];
+  check("New names the open question it hides and holds the starters until its answer", held.join() === "2,0,The question before is still being answered."
+    && freed.join() === "0,2,Not in the session's context. It keeps working.", [held, freed]);
+  asideAsk("Something else");
+  check("New starts another thread with an empty pane", sent[1].thread !== command.thread && list().startsWith("Ask without interrupting"), [sent, list()]);
+  ASIDE_ASKING = "";
+  hear("aside", { aside: "a2", thread: sent[1].thread, question: "Something else" });
+  hear("state", { state: "exited" });
+  check("a session that ends marks the open question and refuses another", list().includes("The session ended before it answered.")
+    && el("aside-in").disabled && el("aside-note").textContent.includes(`${name} is not running`), [list(), el("aside-note").textContent]);
+  check("Escape closes the pane and goes no further", !typed("Escape") && el("pv-aside").hidden && !el("aside-toggle").hidden, el("pv-aside").hidden);
+  asideToggle();
+  const folded = RELATED_FOLDED;
+  foldRelated();
+  check("the side panel's button closes the pane and leaves the panel as it was", el("pv-aside").hidden && RELATED_FOLDED === folded, RELATED_FOLDED);
+  asideToggle();
+  mountMain(agent);
+  const before = list();
+  hear("aside", { aside: "b1", thread: "earlier", question: "Before?" });
+  hear("aside", { aside: "b1", thread: "earlier", answer: "Long ago." });
+  sent.length = 0;
+  asideAsk("And since?");
+  ASIDE_ASKING = "";
+  check("a history that arrives in an open pane shows its questions, and a follow-up joins them", before.startsWith("Ask without interrupting")
+    && list().includes("Long ago.") && sent[0].thread === "earlier", [before, list(), sent]);
+  asideAct("new");
+  asideAsk("Afresh");
+  ASIDE_ASKING = "";
+  const { thread: fresh } = sent[1];
+  hear("aside", { aside: "b2", thread: fresh, question: "Afresh" });
+  hear("aside", { aside: "b2", thread: fresh, answer: "Yes." });
+  const own = list();
+  hear("aside", { aside: "b3", thread: "elsewhere", question: "From another page" });
+  check("a thread begun in another page takes over once New's has a question", own.includes("Afresh")
+    && list().includes("From another page") && !list().includes("Afresh"), [own, list()]);
+  asideToggle();
+  AGENT_SESSIONS[mainSession].commands = ["send"];
+  mountMain(agent, ["state", { state: "idle" }]);
+  asideToggle();
+  check(`${name} on older Pullman code asks for a restart`, el("aside-in").disabled && el("aside-note").textContent.includes("older Pullman code"), el("aside-note").textContent);
+  setAgentSessions({ [mainSession]: { view: "agent", agent, commands: ["send", "aside"] } });
+  check("and takes questions once a poll finds it restarted", !el("aside-in").disabled && !el("aside-note").textContent.includes("older Pullman code"), el("aside-note").textContent);
+  asideToggle();
+  closeAgentView();
+  check("no view, no button", el("aside-toggle").hidden && el("pv-aside").hidden, el("aside-toggle").hidden);
+  ASIDE_THREADS.clear();
+}
+AGENT_SESSIONS = { [mainSession]: { view: "agent", agent: "antigravity" } };
+mountMain("antigravity", ["state", { state: "idle" }]);
+check("Antigravity cannot be asked on the side", el("aside-toggle").hidden && !asideToggle() && el("pv-aside").hidden, el("aside-toggle").hidden);
+closeAgentView();
+AGENT_SESSIONS = {};
+
 // --- the folded strip ----------------------------------------------------------
 PRVIEW_LIVE = ["main"];
 show(409, {}, plain);
@@ -299,5 +408,40 @@ check("its worktree opens in the editor by the card", JSON.stringify(posted) ===
   await todoAction("remove", task.id, closePRView);
   check("a confirmed one closes it", closed.join() === "closed", closed);
   closeView = real;
+  const take = agentCommand;
+  for (const agent of ["claude", "codex"]) {
+    AGENT_SESSIONS = { [mainSession]: { view: "agent", agent } };
+    show(409, {}, plain);
+    mountMain(agent, ["state", { state: "idle" }], ["aside", { aside: "s1", thread: "t", question: "Why?" }], ["aside", { aside: "s1", thread: "t", answer: "So." }]);
+    asideToggle(true);
+    agentCommand = async () => false;
+    asideAct("send", { id: "s1" });
+    const during = list();
+    await new Promise(done => setTimeout(done, 0));
+    check(`an answer ${agent} refuses can be sent again`, during.includes("Sent to the session") && list().includes("Send to session")
+      && !list().includes("Sent to the session") && el("agv-in").value.includes("Your answer: So."), [during, list(), el("agv-in").value]);
+    agentCommand = take;
+    sent.length = 0;
+    asideAct("send", { id: "s1" });
+    await new Promise(done => setTimeout(done, 0));
+    check(`and one ${agent} takes stays marked`, sent.length === 1 && list().includes("Sent to the session"), [sent, list()]);
+    ASIDE_SENT.clear();
+    sent.length = 0;
+    const launch = prAction, quiet = toast, launches = [], told = [];
+    prAction = action => { launches.push(action); return new Promise(() => {}); };
+    toast = text => told.push(text);
+    mountMain(agent, ["aside", { aside: "s1", thread: "t", question: "Why?" }], ["aside", { aside: "s1", thread: "t", answer: "So." }]);
+    const { rest } = Object.assign(AGENT_VIEW, { rest: { pr: "409", agent, modes: {}, action: "open", picks: {}, age: 60, starting: false } });
+    agentSubmit("Go on");
+    asideAct("send", { id: "s1" });
+    await new Promise(done => setTimeout(done, 0));
+    check(`an answer passed on while ${agent} starts leaves its launch alone and can be sent again`, launches.join() === "open" && !sent.length
+      && rest.starting && AGENT_VIEW.queued.join() === "Go on" && told.length === 1 && told[0].includes("still starting")
+      && list().includes("Send to session") && !list().includes("Sent to the session"), [launches, sent, rest, AGENT_VIEW.queued, told, list()]);
+    prAction = launch;
+    toast = quiet;
+    asideToggle(false);
+    closeAgentView();
+  }
   console.log("ok the checks ran to their end");
 })();
