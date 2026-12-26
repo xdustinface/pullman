@@ -1154,8 +1154,10 @@ class CodexDriver(Emitter):
 
         # Known before the reader takes the copy's first notification.
         def adopt(reply: dict) -> None:
-            copy = ((reply.get("result") or {}).get("thread") or {}).get("id")
-            self._side = _Side(copy) if copy else None
+            result = reply.get("result")
+            copy = ((result if isinstance(result, dict) else {}).get("thread") or {}).get("id")
+            named = isinstance(copy, str) and agents.CODEX_ID_RE.fullmatch(copy)
+            self._side = _Side(copy) if named else None
 
         try:
             self._request("thread/fork", params, on_result=adopt)

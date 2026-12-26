@@ -374,6 +374,11 @@ driver = opened("rocket-as-5", read, {"dir": "in", "msg": {"id": 89, "error": {"
 if "bad config" not in aside(driver, "Which servers?")["error"] or asked("thread/fork"):
     raise SystemExit("copied with its MCP servers unknown: " + repr(of(driver, "aside")))
 driver.stop()
+for n, result in enumerate(([], {"thread": {"id": "copy"}})):
+    driver = opened(f"rocket-as-6{n}", read, config, ask, {"dir": "in", "msg": {"id": 90, "result": result}})
+    if "did not name the copy" not in (unnamed := aside(driver, "Which copy?"))["error"]:
+        raise SystemExit("a malformed copy reads " + repr(unnamed))
+    driver.stop()
 left_by_a_board("rocket-as-4")
 log = agent_driver.EventLog(agent_driver.log_path("rocket-as-4"))
 log.append("rocket-as-4", "aside", {"aside": "a1", "thread": "t1", "question": "Done?"})
