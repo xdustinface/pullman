@@ -50,7 +50,11 @@ PLUGIN = HERE / "plugin" if (HERE / "plugin").is_dir() else HERE.parent / "plugi
 SKILL = PLUGIN / "skills/converge/SKILL.md"
 RUNNER = HERE / "converge.mjs"
 RESTARTED = "Board stopped during Converge. Check the worktree and start a fresh run."
-HALF_DONE = "The board restarted while a step made changes. Check the worktree, then carry on."
+HALF_DONE = (
+    "The board restarted, and carrying on can repeat a step that makes changes. "
+    "Check the worktree. Carry on if you leave it as it is, or start a fresh Converge if you "
+    "change it."
+)
 MISSED = "The board restarted before the run began. Check the worktree and start Converge again."
 MOVED = "The worktree changed before the result was reported. Start a fresh Converge."
 MARK = "PULLMAN_CONVERGE "
