@@ -970,6 +970,21 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   ASK_TAB.show(askNew(), [question]);
   check("and a question not sent yet", await chatOpens([newer, question]) === askNew(), askLast());
   ASK_TAB.show(ask, [question]);
+  openQuickAsk();
+  check("a fresh Quick chat leaves the question read last", QUICK_ASK && await chatOpens([newer, question]) === ask, askLast());
+  // Sends a new question from `pane` and does `meanwhile` before the board answers.
+  const sendWhile = async (pane, meanwhile) => {
+    pane.field.value = "A new question";
+    const reply = holdAnswer(), sent = pane.send();
+    meanwhile();
+    reply({ ok: true, status: 200, body: { ok: true, questions: [newer, question], session: newer.session } });
+    await sent;
+  };
+  await sendWhile(QUICK_ASK, closeQuickAsk);
+  check("Chat opens the question asked from a Quick chat closed since", await chatOpens([question, newer]) === newer.session, askLast());
+  ASK_TAB.show(askNew(), [question]);
+  await sendWhile(ASK_TAB, () => ASK_TAB.show(ask, [question]));
+  check("a question sent from Chat does not replace the one moved to meanwhile", await chatOpens([newer, question]) === ask, askLast());
   const before = posts.length;
   await ASK_TAB.act("work", { question: "My question", answer: "My answer" });
   check("the handoff only opens an editable new task prompt", !el("compose").hidden
