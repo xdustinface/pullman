@@ -117,10 +117,13 @@ for (const [name, body, want] of [
     + `[&#39;${web("https://x.test/a")}&#39;,&#39;${web("https://x.test/b")}&#39;] ${web("https://x.test/{id}/a")}</p>`],
   ["up to a dash or punctuation of another script, but with an en dash inside it",
     "https://x.test/a。次の文 （https://x.test/a） «https://x.test/a» https://x.test—then https://x.test/A–B_c https://x.test/a– "
-    + "https://x.test/a؟ https://x.test/a। https://x.test/a‘",
+    + "https://x.test/a؟ https://x.test/a। https://x.test/a‘ "
+    + "https://x.test/a។ https://x.test/a‥ https://x.test/a〜 ［https://x.test/a］ 〔https://x.test/a〕 https://x.test/a・b",
     `<p>${web("https://x.test/a")}。次の文 （${web("https://x.test/a")}） «${web("https://x.test/a")}» ${web("https://x.test")}—then `
     + `${web("https://x.test/A–B_c")} ${web("https://x.test/a")}– `
-    + `${web("https://x.test/a")}؟ ${web("https://x.test/a")}। ${web("https://x.test/a")}‘</p>`],
+    + `${web("https://x.test/a")}؟ ${web("https://x.test/a")}। ${web("https://x.test/a")}‘ `
+    + `${web("https://x.test/a")}។ ${web("https://x.test/a")}‥ ${web("https://x.test/a")}〜 `
+    + `［${web("https://x.test/a")}］ 〔${web("https://x.test/a")}〕 ${web("https://x.test/a・b")}</p>`],
   ["up to the backtick of code that wraps onto another line",
     "run `curl https://x.test/a\nhttps://x.test/health` to check\nhttps://x.test/a(b`)",
     `<p>run \`curl ${web("https://x.test/a")}</p>\n<p>${web("https://x.test/health")}\` to check</p>\n<p>${web("https://x.test/a(b")}\`)</p>`],
