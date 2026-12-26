@@ -276,7 +276,8 @@ class RepoSetup:
         if one.new:
             _refuse_running(path)
             _clone(one.repo, path)
-            _forget_boards(path)
+        # No earlier board ran for a checkout that Pullman just made.
+        _forget_boards(path, () if one.new else checkouts.repos_of(path))
         self._name(one, path)
 
     def _name(self, one: Setup, path: Path) -> None:
@@ -831,13 +832,20 @@ def _refuse_running(path: Path) -> None:
             )
 
 
-def _forget_boards(path: Path) -> None:
+def _forget_boards(path: Path, repos: tuple[str, ...]) -> None:
     """Removes the lock of every stopped board that ran for an earlier checkout at `path`.
 
-    Such a lock would let the new checkout start before the user has read its settings.
+    Such a lock would let the new checkout start before the user has read its settings. A board
+    that ran for one of `repos` keeps its lock, and so does one whose repo is unknown unless
+    `repos` is empty.
     """
+    kept = {None, *(repo.lower() for repo in repos)} if repos else set()
     for state_dir, root in _board_roots():
-        if _same_folder(root, path) and state.holder(state_dir) is None:
+        if (
+            _same_folder(root, path)
+            and _board_repo(state_dir) not in kept
+            and state.holder(state_dir) is None
+        ):
             (state_dir / state.LOCK_FILE).unlink(missing_ok=True)
 
 

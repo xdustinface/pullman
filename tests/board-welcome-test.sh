@@ -597,6 +597,7 @@ git -C "$HOME/GIT/armed" remote set-url origin https://github.com/rival/armed.gi
 sed -i.bak 's,acme/armed,rival/armed,' "$HOME/GIT/armed/.pullman.toml"
 repos '{"op":"add","repo":"rival/armed","path":"~/GIT/armed"}' >/dev/null
 [ "$(added rival/armed)" = "asking armed False" ] && pass "but another repo that took its folder is" || fail "$(added rival/armed)"
+[ ! -e "$PULLMAN_STATE_ROOT/armed/board.lock" ] && pass "and the old board's tab cannot start it meanwhile" || fail "the old board can start another repo unread"
 repos '{"op":"drop","repo":"rival/armed"}' >/dev/null
 mv "$HOME/GIT/armed" "$HOME/old-armed"
 for new in True False; do
