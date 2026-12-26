@@ -395,9 +395,9 @@ def unreachable(n):
     raise RuntimeError("GitHub cannot be reached")
 # The PR was looked up while closed, and `lookup` keeps that answer.
 github = SimpleNamespace(view=view, lookup=lambda n: {"state": "CLOSED"}, commits=lambda n: [])
-toolbox = config.ActionsConfig(commands={"fix": "/fix", "rebase": "/rebase"})
+toolbox = config.ActionsConfig(commands={"rebase": "/rebase"})
 snapshot = {"pulls": [{"number": 42, "pr_run": {"stop": "needs-input", "at": 1.0}}]}
-board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree, actions=toolbox), snapshot=lambda: snapshot, github=github,
+board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree, actions=toolbox, github=None), snapshot=lambda: snapshot, github=github,
     pull=lambda n: pull, listed_merged=lambda n: False, forget_sessions=lambda: None, drivers=None, cache=SimpleNamespace(expire=lambda key: None))
 launched, sent = [], []
 drivers = server.drivers.Drivers()
@@ -413,7 +413,7 @@ responses = []
 handler._json = lambda status, body: responses.append(body)
 handler._reply = lambda *args: None
 def resumable():
-    handler._review({"pr": [number]})
+    handler._resumable({"pr": [number]})
     return "converge" in responses[-1]["resumable"]
 def send():
     handler._agent_command(payload)
@@ -572,7 +572,7 @@ for state in ("OPEN", "CLOSED"):
     # again and moving a session whose terminal ended. Opening the main session starts a new one.
     before = len(launched)
     resuming = [action for action, spec in pr_sessions.SESSION_ACTIONS.items() if not spec["fresh"]]
-    assert {"open", "fix", "rebase", "reopen-review", "reopen-converge"} <= set(resuming)
+    assert {"open", "rebase", "reopen-converge"} <= set(resuming)
     for action in resuming:
         kind = pr_sessions.SESSION_ACTIONS[action]["kind"]
         workflow.set_claude_id(number, kind, workflow.claude_id(number, "converge"))
@@ -588,7 +588,7 @@ for state in ("OPEN", "CLOSED"):
     with patch.object(github, "commits", lambda n: [merged]):
         assert started_in() is started_in(action="rebase") is None, "a worktree moved to a follow-up branch is still the one of the PR"
     git(old, "branch", "-m", "topic")
-    assert started_in() == started_in(action="fix") == started_in(action="rebase") == old
+    assert started_in() == started_in(action="rebase") == old
 pull["state"] = "MERGED"
 git(tree, "worktree", "remove", str(old))
 git(tree, "branch", "-D", "topic")
@@ -762,7 +762,7 @@ at = lambda: git(old, "rev-parse", "HEAD")
 (old / "notes").write_text("mine")
 assert started_in() == old and at() == merged
 (old / "notes").unlink()
-with patch.object(server.merged_worktrees, "worktree_holders", return_value=["review"]):
+with patch.object(server.merged_worktrees, "worktree_holders", return_value=["main"]):
     assert started_in() == old and at() == merged, "the checkout moved under another session"
 git(old, "switch", "-qc", "mine")
 assert started_in() == old and git(old, "branch", "--show-current") == "mine"
@@ -1448,9 +1448,9 @@ if w.waiting_since("s", 1061.0) != 1000.0 or w.waiting_since("t", 1061.0) is not
     raise SystemExit("the watch did not read each screen by its agent")
 from pullman import workflow_poll
 workflow.set_claude_id("12", "main", rollout(tree, "hi"))
-workflow.set_codex_launch("13", "review", time.time(), tree, "hi")
+workflow.set_codex_launch("13", "converge", time.time(), tree, "hi")
 workflow.set_claude_id("14", "main", str(uuid.uuid4()))
-got = [workflow_poll.drawn_by(live(pr, kind)) for pr, kind in (("12", "main"), ("13", "review"), ("14", "main"), ("15", "main"))]
+got = [workflow_poll.drawn_by(live(pr, kind)) for pr, kind in (("12", "main"), ("13", "converge"), ("14", "main"), ("15", "main"))]
 if got != ["codex", "codex", "claude", "claude"]:
     raise SystemExit("drawn by " + repr(got))
 print("ok")'

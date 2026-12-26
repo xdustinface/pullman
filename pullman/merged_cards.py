@@ -1,6 +1,6 @@
 """Ends a merged or closed pull request's sessions once every one of them is at rest.
 
-A converge or review session sits at its prompt for good after the merge, so without this
+A converge session sits at its prompt for good after the merge, so without this
 every converged pull request would hold its sessions open. A closed card is drawn from those
 sessions and goes with them, and so do the worktrees the board rebuilt for it. A merged card
 stays until Remove. The sessions end through the card's own Remove path, so their conversations

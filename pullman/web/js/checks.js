@@ -1,8 +1,7 @@
 "use strict";
 
 /* --- a pull request's checks ---------------------------------------------
-   One tick per check, with the list folded behind it. A card and the PR view
-   draw the same strip, and each opens on its own. */
+   A card opens their list from its Checks step, and the PR view has a tab for them. */
 
 // The order the list reads in: what needs someone first, passes last.
 const CHECK_ORDER = ["failed", "running", "pending", "queued", "passed", "skipped"];
@@ -12,12 +11,12 @@ const CHECK_WORD = {
 };
 // Workflow runs started again from here, by run id, until the board shows them going.
 const RERUN_PENDING = new Map();
-// The strips that are open, keyed by `checksKey`.
+// The lists that are open, keyed by `checksKey`.
 const CHECKS_OPEN = new Set();
-// The open strips whose passed and skipped checks are unfolded too.
+// The open lists whose passed and skipped checks are unfolded too.
 const CHECKS_ALL = new Set();
 
-// A card's strip and the PR view's strip open separately.
+// A card's list and the PR view's open separately.
 const checksKey = (number, view) => `${view ? "pv:" : ""}${number}`;
 const checkLabel = c => (c.workflow ? `${c.workflow} / ${c.name}` : c.name);
 const checkDone = c => c.state === "failed" || c.state === "passed" || c.state === "skipped";
@@ -64,18 +63,11 @@ function checkWhen(c) {
   return CHECK_WORD[c.state] || esc(c.state);
 }
 
-// The overview: a tick per check, problems first, and how many have finished.
-function checksStrip(list, key) {
-  if (!list.length) return "";
-  const counts = checkCounts(list);
-  const done = `${list.filter(checkDone).length}/${list.length}`;
-  const label = counts.failed ? `<span class="t-bad">${counts.failed} failing</span> · ${done}` : done;
-  return `<button class="ckstrip" data-checks="${esc(key)}" aria-expanded="${CHECKS_OPEN.has(key)}"
-      title="${esc(checkSummary(list))}">
-    <span class="ckticks">${sortedChecks(list).map(c =>
-      `<i class="${esc(c.state)}" title="${esc(checkLabel(c))}: ${esc(CHECK_WORD[c.state] || c.state)}"></i>`).join("")}</span>
-    <span class="lbl">${label}</span><span class="chev">›</span></button>`;
-}
+// Where the checks stand together, as the state whose glyph and colour says it.
+const checksState = list => (checkCounts(list).failed ? "failed" : list.every(checkDone) ? "passed" : "running");
+
+// How many of them passed or needed no run, as "9/10".
+const checksPassed = list => `${list.filter(c => c.state === "passed" || c.state === "skipped").length}/${list.length}`;
 
 // The runs GitHub would refuse to run again, because a job of theirs has not finished.
 const busyRuns = list => withPending(RERUN_PENDING,
@@ -124,7 +116,7 @@ async function rerunChecks(number, run, job) {
   poll();
 }
 
-// The list behind the strip. Passed and skipped checks fold into one row while
+// The checks as rows. Passed and skipped checks fold into one row while
 // anything else is listed. With `busy`, from `busyRuns`, failed jobs can be run again.
 function checksList(list, key, busy) {
   const row = c => `<div class="ckrow">${checkGlyph(c.state)}

@@ -16,7 +16,7 @@ grep -qF '.prcard .n > * { flex: none; }' "$PAGE_SRC" &&
 grep -qF 'id="pv-diff"' "$PAGE_SRC" ||
   fail "the pull-request view has no element for the line counts"
 
-grep -qF 'el("pv-diff").innerHTML = gone ? "" : diffStat(pr)' "$PAGE_SRC" ||
+grep -qF 'el("pv-diff").innerHTML = pr && !finishedPull(pr) ? diffStat(pr)' "$PAGE_SRC" ||
   fail "the pull-request view never fills in its line counts, or keeps them on a closed one"
 
 if have node "the line counts cannot be rendered"; then

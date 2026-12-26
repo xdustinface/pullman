@@ -2004,6 +2004,8 @@ function agentDraw(v) {
   upnextDraw(v);
   if (v.rest) restDraw(v);
   agentLoadOutputs(v);
+  // The side panel says what the agent does now and offers to stop its converge.
+  drawFacts();
 }
 
 const agentJumpArrow = d => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -2349,7 +2351,7 @@ function agentUnfollow() {
   AGENT_HOLD = false;
 }
 
-/* Labels the pull request view's top bar button that moves the shown session to the other view. The
+/* Labels the switch that moves the shown session to its other view. The
    coordinator and the trunk-red lead run only in a terminal, so they get no button. A session
    that is moving already shows as in the view it moves to. */
 function labelViewSwitch() {
@@ -2709,6 +2711,8 @@ function agentClick(ev) {
   // A drag across text outside a button, such as a path or an open turn's prompt, is a
   // selection to copy, not a click.
   if (b && b.tagName !== "BUTTON" && String(window.getSelection() || "")) return;
+  // A busy session refuses the first press on Restart, and a double click must not confirm that.
+  if (b && b.dataset.agact === "restart" && ev.detail > 1) return;
   if (b) agentAct(b.dataset.agact, b.dataset);
 }
 

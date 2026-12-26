@@ -814,7 +814,7 @@ try:
          patch.object(httpd.drivers,"describe",return_value={"view":"agent","agent":"claude"}):
         assert call("workflow")["agent_sessions"][name]["agent"] == "claude"
         assert [s["name"] for s in call("sessions?pr=2")["sessions"]] == [name]
-        assert "resumable" in call("review?pr=2")
+        assert "resumable" in call("resumable?pr=2")
         assert call("artifacts?pr=2") == {"files":[]}
         listed = root.resolve() / "artifacts" / name / "notes.md"
         listed.parent.mkdir(parents=True)

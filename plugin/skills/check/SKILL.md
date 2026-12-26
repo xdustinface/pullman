@@ -1,6 +1,6 @@
 ---
 name: check
-description: Review a pull request for merge readiness. Is it clean, does it reuse existing code, is it free of duplication, and does it follow the specs it relies on? Ends with a verdict line the Pullman board reads.
+description: Review a pull request for merge readiness. Is it clean, does it reuse existing code, is it free of duplication, and does it follow the specs it relies on? Ends with a clear verdict line.
 argument-hint: "<pr-number>"
 disable-model-invocation: true
 ---
@@ -79,7 +79,7 @@ PR #<number>: <title>
 **Verification:** <what was and was not verified, and by what>
 ```
 
-The Pullman board reads the verdict from the screen, so print the verdict line exactly as shown: `**Verdict:**`, then the words in upper case. Never print the verdict words in upper case anywhere else in the review, and always print the `**Verification:**` line.
+Print the verdict line exactly as shown, so it is easy to find: `**Verdict:**`, then the words in upper case. Never print the verdict words in upper case anywhere else in the review, and always print the `**Verification:**` line.
 
 If step 1 pushed anything, say so in one line under the `**Verification:**` line, for example `Pushed 2 commits the pull request had not seen. The review covers them.`
 

@@ -23,7 +23,7 @@ from .. import (
     workflow,
 )
 from ..agent_driver import BUSY_STATES, AgentError, deliver, load_meta
-from ..config import ActionsConfig, expand, template_fields
+from ..config import ActionsConfig, GitHubConfig, expand, template_fields
 from ..drivers import CHECK_MODES, Starting
 from ..model import find_pull
 from ..providers import UnreadableState
@@ -46,21 +46,16 @@ from .claude import (
 )
 from .common import ActionError, ActionResult, PermanentRefusal, pr_number
 
-# A `typed` action types the command `[actions]` names for it. `review` starts
-# a fresh conversation so it judges the current diff, not its last findings.
-# `fix` resumes the review session because it acts on those findings.
+# A `typed` action types the command `[actions]` names for it.
 SESSION_ACTIONS = {
     "open": {"kind": "main", "fresh": False},
-    "review": {"kind": "review", "typed": True, "fresh": True},
-    "fix": {"kind": "review", "typed": True, "fresh": False},
     # Needs the branch's worktree: in the main checkout it would act on
     # whichever branch is checked out there.
     "converge": {"kind": "converge", "typed": True, "fresh": True, "needs_worktree": True},
     "rebase": {"kind": "main", "typed": True, "fresh": False},
     # Opens in the main checkout, because the merge command may remove the worktree.
     "merge": {"kind": "merge", "typed": True, "fresh": True, "home": "repo"},
-    # Resume a reclaimed session of a kind whose own button always starts fresh.
-    "reopen-review": {"kind": "review", "fresh": False},
+    # Resumes a reclaimed Converge, whose own button always starts fresh.
     "reopen-converge": {"kind": "converge", "fresh": False, "needs_worktree": True},
 }
 
@@ -69,8 +64,13 @@ SESSION_ACTIONS = {
 BUILTIN_KINDS = frozenset(spec["kind"] for spec in SESSION_ACTIONS.values())
 
 
-# These refuse when there is nothing to reopen, rather than open an empty session.
-REOPEN_ACTIONS = ("reopen-review", "reopen-converge")
+# No action opens this kind, but a session of it from an older version can still run in a worktree.
+LEFTOVER_KIND = "review"
+WORKTREE_KINDS = BUILTIN_KINDS | {LEFTOVER_KIND}
+
+
+# Refuses when there is nothing to reopen, rather than open an empty session.
+REOPEN_ACTIONS = ("reopen-converge",)
 
 
 # The actions that type no command, so they can start a session on a first message.
@@ -78,12 +78,12 @@ STARTS = ("open", *REOPEN_ACTIONS)
 
 
 # Includes `main`, which needs no reopen action, so the page can still show its conversation exists.
-RESUMABLE_KINDS = ("main", "review", "converge")
+RESUMABLE_KINDS = ("main", "converge")
 
 
-# Live session kinds a merge is typed into, best first. The reviewing kinds
-# lead because their conversation already read the pull request.
-MERGE_HOSTS = ("converge", "review", "main")
+# Live session kinds a merge is typed into, best first. Converge leads because its
+# conversation already read the pull request.
+MERGE_HOSTS = ("converge", "main")
 
 
 # The board's own sessions that never leave a terminal. The coordinator and the trunk-red lead
@@ -93,13 +93,28 @@ MERGE_HOSTS = ("converge", "review", "main")
 TERMINAL_ONLY = frozenset(sessions.FIXED) - {sessions.ASK_KIND}
 
 
-def merge_host_kind(pr: str, wanted: str, engine: object, drivers=None) -> str | None:
+def merge_host_kind(
+    pr: str, wanted: str, engine: object, tree: Path | None, drivers=None
+) -> str | None:
     """Returns the live session kind to merge in, or None to open a merge session.
 
     `wanted`, the kind on screen, wins when it is live and can take a merge. Refuses while a
-    Converge that cannot take it is busy, since a merge may remove the worktree.
+    Converge that cannot take it or a leftover session is busy, since a merge may remove the
+    worktree. `tree` is where the pull request's branch is checked out, if anywhere.
     """
     live = live_kinds(pr, engine, drivers)
+    if LEFTOVER_KIND in live and _is_leftover(
+        LEFTOVER_KIND, _launched_in(pr, LEFTOVER_KIND, engine, drivers), tree
+    ):
+        name = sessions.session_name(pr, LEFTOVER_KIND)
+        driver = drivers.running(name) if drivers is not None else None
+        if (driver is not None or not engine.exited(name)) and busy_reason(
+            pr, LEFTOVER_KIND, engine, driver
+        ):
+            raise ActionError(
+                f"#{pr}'s {LEFTOVER_KIND} session is busy. Merge once it ends, or park it first.",
+                409,
+            )
     if drivers is not None:
         held = {kind: drivers.running(sessions.session_name(pr, kind)) for kind in live}
         driver = held.get("converge")
@@ -148,10 +163,10 @@ def live_sessions(engine: object, drivers=None) -> list[sessions.Session]:
 def live_kinds(pr: str, engine: object, drivers=None) -> set[str]:
     """Returns the session kinds live for this pull request, task sessions excluded.
 
-    Refuses while the board has yet to rejoin a built-in session of the pull request.
+    Refuses while the board has yet to rejoin one that can hold the worktree.
     """
     # Checked first, so a session rejoined between the two reads counts as live.
-    refuse_rejoining(lambda s: s.pr == pr and s.kind in BUILTIN_KINDS, drivers)
+    refuse_rejoining(lambda s: s.pr == pr and s.kind in WORKTREE_KINDS, drivers)
     return {
         s.kind
         for s in live_sessions(engine, drivers)
@@ -159,28 +174,49 @@ def live_kinds(pr: str, engine: object, drivers=None) -> set[str]:
     }
 
 
-def worktree_holders(pr: str, kind: str, engine: object, where: Path, drivers=None) -> list[str]:
+def _launched_in(pr: str, kind: str, engine: object, drivers=None) -> Path | None:
+    """Returns the directory a live session of the pull request started in, or None when unknown."""
+    name = sessions.session_name(pr, kind)
+    if drivers is not None and drivers.running(name) is not None:
+        return drivers.launched(name)
+    return engine.launched(name)[0]
+
+
+def _is_leftover(kind: str, where: Path | None, tree: Path | None) -> bool:
+    """Whether a `kind` session in `where` can be from an older version, at work in `tree`.
+
+    `tree` is where the pull request's branch is checked out, if anywhere. A configured button can
+    have that id too, but its session opens in the main checkout, which seldom holds the branch.
+    An unknown directory counts as `tree`.
+    """
+    if kind != LEFTOVER_KIND:
+        return False
+    return where is None or (tree is not None and where.resolve() == tree.resolve())
+
+
+def worktree_holders(
+    pr: str, kind: str, engine: object, where: Path, tree: Path | None, drivers=None
+) -> list[str]:
     """Returns the kinds of this pull request's other live sessions in `where`.
 
     Two sessions in one worktree are two writers. The same kind is the session
     itself, not a collision. A configured button's session neither holds a
     worktree nor is refused by one, because it opens in the main checkout, which
-    every pull request's button sessions share anyway. A session whose directory
+    every pull request's button sessions share anyway. `tree` is where the pull request's
+    branch is checked out, if anywhere. A session whose directory
     cannot be read counts as in `where`, since a second writer is the worse mistake.
-    Refuses while the board has yet to rejoin a built-in session of the pull request.
+    Refuses while the board has yet to rejoin one that can hold the worktree.
     """
-    if kind not in BUILTIN_KINDS:
+    if kind not in BUILTIN_KINDS and not _is_leftover(kind, where, tree):
         return []
     target = where.resolve()
     held = []
     for other in sorted(live_kinds(pr, engine, drivers)):
-        if other == kind or other not in BUILTIN_KINDS:
+        if other == kind or other not in WORKTREE_KINDS:
             continue
-        name = sessions.session_name(pr, other)
-        if drivers is not None and drivers.running(name) is not None:
-            launched = drivers.launched(name)
-        else:
-            launched, _ = engine.launched(name)
+        launched = _launched_in(pr, other, engine, drivers)
+        if other == LEFTOVER_KIND and not _is_leftover(other, launched, tree):
+            continue
         if launched is None or launched.resolve() == target:
             held.append(other)
     return held
@@ -343,17 +379,21 @@ def refuse_replace(
         drivers.clear_converge(sessions.session_name(pr, "converge"), where, force)
 
 
-def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
-    """Returns the open pull request whose branch is this one's base, or None."""
+def stacked_on(pr: str, pulls: list[dict], github: GitHubConfig | None = None) -> dict | None:
+    """Returns the open pull request whose branch is this one's base, or None.
+
+    A fork's branch only shares the name, and one that targets the trunk is never stacked.
+    """
     mine = find_pull(pulls, pr)
     base = (mine or {}).get("base")
-    if not base:
+    if not base or (github and github.is_trunk(base)):
         return None
     return next(
         (
             p
             for p in pulls
             if p.get("branch") == base
+            and not p.get("fork")
             and str(p.get("number")) != pr
             and str(p.get("state") or "OPEN") == "OPEN"
         ),
@@ -366,17 +406,17 @@ def action_spec(action: str, actions: ActionsConfig, new: bool = False) -> dict:
 
     A configured button gets a fresh session of its own kind in the main checkout,
     so it never sits beside a converge in the branch's worktree. It may run beside
-    the pull request's other sessions there. It leaves the recorded review verdict alone.
-    `new` starts a new conversation where the built-in action would resume one.
+    the pull request's other sessions there. `new` starts a new conversation where the
+    built-in action would resume one.
     """
     if action in SESSION_ACTIONS:
         spec = SESSION_ACTIONS[action]
-        return {**spec, "fresh": True, "keeps_review": True} if new else spec
+        return {**spec, "fresh": True} if new else spec
     button = actions.button(action)
     if button is not None and button.run:
         raise ActionError(f"{action} runs a command, so it opens no session", 400)
     if button is not None:
-        return {"kind": action, "typed": True, "fresh": True, "home": "repo", "keeps_review": True}
+        return {"kind": action, "typed": True, "fresh": True, "home": "repo"}
     known = [*SESSION_ACTIONS, *(b.id for b in actions.buttons)]
     raise ActionError(f"action must be one of {', '.join(known)}")
 
@@ -589,6 +629,7 @@ def session_action(
     drivers=None,
     prompt: str | None = None,
     restore: Callable[..., Path | None] | None = None,
+    github: GitHubConfig | None = None,
 ) -> ActionResult:
     """Opens a pull request's Claude session, or types a command into it.
 
@@ -612,7 +653,7 @@ def session_action(
     # A stacked pull request's base keeps moving, so it converges only once it
     # targets the trunk. Reopening a saved converge conversation stays allowed.
     if action == "converge" and pulls:
-        below = stacked_on(pr, pulls)
+        below = stacked_on(pr, pulls, github)
         if below is not None:
             raise ActionError(
                 f"#{pr} is stacked on #{below.get('number')} ({below.get('branch')}). "
@@ -625,7 +666,8 @@ def session_action(
     if action == "merge":
         # A live session of this pull request runs the merge instead of a new one.
         # `where` only matters when a session is created, so the reused one keeps its shell.
-        chosen = merge_host_kind(pr, str(payload.get("in_kind", "")).strip(), engine, drivers)
+        wanted = str(payload.get("in_kind", "")).strip()
+        chosen = merge_host_kind(pr, wanted, engine, cwd, drivers)
         if chosen:
             spec = {"kind": chosen, "fresh": False}
     # Checks the named superseded conversation when one is given, not the current id.
@@ -639,7 +681,7 @@ def session_action(
     # A second session in the same worktree would be a second writer. `merge`
     # is exempt because it redirects into the live session instead.
     holders = (
-        [] if action == "merge" else worktree_holders(pr, spec["kind"], engine, where, drivers)
+        [] if action == "merge" else worktree_holders(pr, spec["kind"], engine, where, cwd, drivers)
     )
     if holders and spec["kind"] == "converge":
         # A converge parks the sessions in its way, since it is the next step
@@ -703,9 +745,6 @@ def session_action(
                 refuse_replace(pr, spec, engine, bool(payload.get("force")), where, drivers)
             # Parked only once nothing can refuse.
             park_sessions(engine, lambda s: s.pr == pr and s.kind in holders, drivers)
-            # The recorded verdict belongs to the review being replaced.
-            if replacing and spec["fresh"] and not spec.get("keeps_review"):
-                workflow.clear_review(pr)
             if driven:
                 base = (find_pull(pulls or [], pr) or {}).get("base")
                 _open_in_driver(name, launch, wanted_cid, send, engine, drivers, base)
@@ -764,7 +803,7 @@ def ask_converge_again(
     """
     pr = pr_number(payload.get("pr"))
     run = (find_pull(pulls or [], pr) or {}).get("pr_run") or {}
-    if run.get("stop") != "needs-input" or run.get("running") or run.get("stale"):
+    if run.get("stop") != "needs-input" or run.get("running") or run.get("moved"):
         raise ActionError(f"#{pr}'s converge run no longer waits on a question", 409)
     engine = engine if engine is not None else backends.current()
     name = sessions.session_name(pr, "converge")
@@ -958,6 +997,7 @@ def switch_view(
     force: bool = False,
     restart: bool = False,
     restore: Callable[[], object] | None = None,
+    tree: Path | None = None,
 ) -> None:
     """Moves the session `name` to `view`, `terminal` or `agent`, on the same conversation.
 
@@ -969,7 +1009,8 @@ def switch_view(
 
     `restore` brings back the worktree of the conversation, and refuses one that no longer belongs
     to the pull request. It is called when no agent runs the session or its folder is gone, so a
-    running session that still has its folder moves without it.
+    running session that still has its folder moves without it. `tree` is where the pull
+    request's branch was checked out before that, if anywhere.
     Refused when something else started the session meanwhile.
     """
     if view not in settings.SESSION_VIEWS:
@@ -1006,7 +1047,11 @@ def switch_view(
                 pr, kind, engine, force, ending=ending, drivers=drivers, timers=True
             )
             launch = resume_launch(repo_root, pr, kind, engine, drivers)
-            holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)
+            home = todos.main_checkout(repo_root)
+            # A pull request without a worktree runs its sessions in the main checkout too, so
+            # only `tree` tells whether that one has the branch.
+            own = tree if launch.cwd.resolve() == home.resolve() else launch.cwd
+            holders = worktree_holders(pr, kind, engine, launch.cwd, own, drivers)
             if holders:
                 raise ActionError(
                     f"#{pr}'s {', '.join(holders)} session works in that worktree, "

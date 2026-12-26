@@ -29,7 +29,7 @@ DEMO = ROOT / "website/demo"
 PUBLIC = ROOT / "website/public"
 PACK = PUBLIC / "screens.pack"
 QUERY = (
-    "?fixture=1&hosted=1&features=github,worktrees,gate,coordinator,review,fix,merge,converge,"
+    "?fixture=1&hosted=1&features=github,worktrees,gate,coordinator,merge,converge,"
     "to_review,gate_verdicts,work_prefix,accounts"
 )
 # The app has no Branches tab yet. Its screens, `branches`, `file`, `line` and `blame`, come from

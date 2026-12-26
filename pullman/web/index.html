@@ -204,35 +204,27 @@
   <!-- A pull request or a session, including the Chat log. -->
   <div class="runner" id="prview" hidden>
     <section class="askpane" id="ask-log" aria-label="Chat" hidden></section>
-    <!-- One bar names the pull request or session and holds its links. What it
-         says about the view is filled in by `renderPRView`. -->
+    <!-- One row names the pull request or session and holds its next step, filled in by `renderPRView`. -->
     <div class="runnerbar pvbar">
-      <div class="pvid">
-        <div class="pvttl"><span class="mono" id="pv-num"></span><h3 id="pv-title"></h3></div>
-        <div class="pvmeta" id="pv-meta"></div>
-      </div>
-      <div class="pvextra" id="pv-extra"></div>
-      <button class="rbtn" id="pv-editor" data-pv-editor hidden></button>
-      <span class="pvviews" role="group" aria-label="Session view"><span id="pv-current"></span><button id="pv-switch" data-pv-switch hidden></button></span>
-      <a class="rbtn" id="pv-gh" href="#" target="_blank" rel="noreferrer">GitHub&nbsp;↗</a>
+      <div class="pvid"><span id="pv-pill"></span><h3 id="pv-title"></h3><span class="pvnum" id="pv-num"></span><span class="pvstate" id="pv-state"></span></div>
+      <span class="pvacts" id="pv-extra"></span>
       <span class="pvacts" id="pv-acts"></span>
-      <!-- The board's own runner button is hidden behind this view. -->
-      <button class="rbtn" id="pv-runner" hidden data-runner="open">App runner</button>
-      <button class="rbtn" id="pv-fold" aria-controls="pv-related" hidden>
-        <svg viewBox="0 0 16 16" class="pvicon" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M10 3v10"/></svg>
-        <span id="pv-fold-label"></span>
-      </button>
-      <button class="rbtn pvtrash" id="pv-remove" aria-label="Remove task" title="Remove task" hidden></button>
-      <button class="rbtn pvclose" data-pv="close" aria-label="Close" data-keytitle="close Close" title="Close (⌘W)"><span aria-hidden="true">×</span></button>
+      <a class="pvic" id="pv-gh" href="#" target="_blank" rel="noreferrer" title="Open on GitHub" aria-label="Open on GitHub"><svg class="pvicon fill" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg></a>
+      <button class="pvic" id="pv-fold" aria-controls="pv-related" aria-label="Side panel" hidden>
+        <svg viewBox="0 0 16 16" class="pvicon" aria-hidden="true"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.8"/><path d="M10 3v10"/></svg></button>
+      <button class="pvic" data-pv="close" aria-label="Close" data-keytitle="close Close" title="Close (⌘W)"><svg class="pvicon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
     </div>
     <!-- A pull request's tabs. Each one replaces the body under it. -->
     <nav class="pvtabs" id="pv-tabs" role="tablist" hidden></nav>
     <div class="pvworkspace">
       <div class="runnerbody one" id="prviewbody"></div>
-      <aside id="pv-related" aria-label="Related work and artifacts" hidden></aside>
+      <!-- What stands about the view, then the tasks, pull requests and files that belong to it. -->
+      <aside id="pv-related" aria-label="Details" hidden><div id="pv-facts"></div><div id="pv-links"></div></aside>
     </div>
   </div>
 
+  <!-- What the arrow beside a button in the header of a view opens. -->
+  <div class="ipop" id="view-menu" role="menu" hidden></div>
   <!-- The issue list's open menu. -->
   <div class="ipop" id="issue-menu" role="menu" hidden></div>
   <div class="ipop" id="work-menu" role="menu" hidden></div>
@@ -255,26 +247,22 @@
       <button class="rbtn go" id="update-restart">Restart</button></div>
   </div>
 
-  <!-- One issue, full-cover, over a pull request when it was opened from one. -->
+  <!-- One issue, over a pull request when it was opened from one. -->
   <div class="runner" id="issueview" hidden>
     <div class="runnerbar pvbar">
-      <div class="pvid">
-        <div class="pvttl"><span class="mono ref" id="iv-num"></span><h3 id="iv-title"></h3></div>
-        <div class="pvmeta" id="iv-meta"></div>
-      </div>
-      <span class="sp"></span>
+      <div class="pvid"><span id="iv-pill"></span><h3 id="iv-title"></h3><span class="pvnum" id="iv-num"></span></div>
       <span class="iseg" id="iv-step">
         <button data-issue-step="-1" title="Previous issue in the list (k)" aria-label="Previous issue">↑</button>
         <button data-issue-step="1" title="Next issue in the list (j)" aria-label="Next issue">↓</button>
       </span>
-      <a class="rbtn" id="iv-gh" href="#" target="_blank" rel="noreferrer">GitHub&nbsp;↗</a>
+      <a class="pvic" id="iv-gh" href="#" target="_blank" rel="noreferrer" title="Open on GitHub" aria-label="Open on GitHub"><svg class="pvicon fill" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg></a>
       <span class="pvacts" id="iv-acts"></span>
-      <button class="rbtn pvclose" data-issues="close" aria-label="Close" data-keytitle="close Close" title="Close (⌘W)"><span aria-hidden="true">×</span></button>
+      <button class="pvic" data-issues="close" aria-label="Close" data-keytitle="close Close" title="Close (⌘W)"><svg class="pvicon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
     </div>
     <div class="pvpane" id="iv-body">
       <div class="pvconv">
         <div class="pvconvmain"><div class="pvtl" id="iv-tl"></div><div id="iv-say"></div></div>
-        <aside class="pvside" id="iv-side"></aside>
+        <aside class="pvside"><div id="iv-stand"></div><div id="iv-side"></div></aside>
       </div>
     </div>
   </div>
@@ -498,6 +486,7 @@
 <script src="js/move.js"></script>
 <script src="js/refs.js"></script>
 <script src="js/prview.js"></script>
+<script src="js/viewpanel.js"></script>
 <script src="js/related.js"></script>
 <script src="js/coordinator.js"></script>
 <script src="js/files.js"></script>

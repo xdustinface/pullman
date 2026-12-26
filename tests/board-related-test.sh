@@ -19,7 +19,7 @@ sessions.adopt("rocket")
 path = root / 'test.jsonl'
 cid = '12345678-1234-1234-1234-123456789abc'
 conversations._TRANSCRIPTS[cid] = path
-workflow.set_claude_id('412', 'review', cid)
+workflow.set_claude_id('412', 'converge', cid)
 drop = '/board/drops/123-aaaaaaaa/photo.png'
 def record(role, text):
     return json.dumps(dict(type=role, message=dict(content=text))) + '\n'
@@ -73,9 +73,9 @@ nested.touch()
 (folder / 'Mac.app').mkdir()
 (folder / 'Mac.app' / 'Contents').touch()
 claude._brief('work', 'abcd')
-other = claude._brief('review', '412')
-assert 'rocket-pr-412-review' in other.read_text() and 'they mean #412.' in other.read_text()
-pr_dir = folder.parent / 'rocket-pr-412-review'
+other = claude._brief('converge', '412')
+assert 'rocket-pr-412-converge' in other.read_text() and 'they mean #412.' in other.read_text()
+pr_dir = folder.parent / 'rocket-pr-412-converge'
 (pr_dir / 'notes.md').touch()
 server.BoardHandler._artifacts(h, {'work':['abcd', 'missing']})
 saved = {f['path']: f for f in h.body['files'] if 'folder' in f}
@@ -233,11 +233,10 @@ const card = STATE.todos.find(t => t.id === "3c4d5e6f7081");
 PRVIEW = "work:" + card.session;
 el("prview").hidden = false;
 renderPRView();
-const side = () => el("pv-related").innerHTML;
+const side = () => el("pv-links").innerHTML;
 assert.match(side(), /data-mention="415"/);
 assert.match(side(), /data-mention="371"/);
 assert.match(side(), /Merged/);
-assert.doesNotMatch(el("pv-meta").innerHTML, /no pull request/);
 const togglePulls = () => el("pv-related").dispatchEvent({ type: "click", target: {
   closest: sel => sel === "[data-rel]" ? { dataset: { rel: "pulls" } } : null,
 } });
@@ -267,7 +266,6 @@ assert.match(side(), /Show all 27/);
 assert.doesNotMatch(side(), /#505/);
 togglePulls();
 PRVIEW = "415";
-el("pv-device").options = [];
 renderPRView();
 PRVIEW = "work:" + card.session;
 renderPRView();
@@ -275,15 +273,14 @@ assert.match(side(), /Show all 27/);
 WORK_CARDS[card.id].prs = [];
 WORK_FOLDED = {};
 renderPRView();
-assert(el("pv-related").hidden);
+assert(!el("pv-related").hidden);
+assert.equal(side(), "");
 card.prompt = "/board/drops/123-aaaaaaaa/report.txt";
 renderPRView();
-assert(!el("pv-related").hidden);
 assert.match(side(), /report.txt/);
 PRVIEW = "415";
 card.title = "<unsafe> session";
 WORK_FOLDED[card.id] = ["415"];
-el("pv-device").options = [];
 renderPRView();
 assert.match(side(), /data-todo="opensession"/);
 assert.match(side(), /&lt;unsafe&gt;/);
@@ -347,7 +344,7 @@ RELATED.files = [
   { work: card.id, folder, path: folder + "/<mac>.dmg", size: 8000 },
 ];
 drawRelated();
-const side = () => el("pv-related").innerHTML;
+const side = () => el("pv-links").innerHTML;
 const toggle = value => el("pv-related").dispatchEvent({ type: "click", target: {
   closest: sel => sel === "[data-folder]" ? { dataset: { folder: value } } : null,
 } });
@@ -431,7 +428,7 @@ STATE.capabilities = { desktop: { reveal: false } };
 for (const other of ["/tmp/build.zip", attached]) assert.equal((await pick(other))[0], "open");
 STATE.capabilities = {};
 const menu = el("artifact-menu"), more = () => click("pv-related", "[data-artifact-menu]", { artifactMenu: "/tmp/b.md" });
-assert.match(el("pv-related").innerHTML, /data-artifact-menu="\/tmp\/b.md"/);
+assert.match(el("pv-links").innerHTML, /data-artifact-menu="\/tmp\/b.md"/);
 for (const act of ["reveal", "copy"]) {
   more();
   assert(!menu.hidden && menu.innerHTML.includes(`data-artifact-act="${act}"`));

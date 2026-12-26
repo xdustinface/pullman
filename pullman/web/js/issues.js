@@ -483,6 +483,7 @@ function openIssue(number, step = false) {
   ISSUE_OPEN = String(number);
   ISSUE_AT = ISSUE_OPEN;
   closeIssueMenu();
+  closeViewMenu();
   el("issueview").hidden = false;
   el("iv-body").scrollTop = 0;
   drawIssue();
@@ -498,6 +499,7 @@ function closeIssue() {
 
 function hideIssue() {
   closeIssueMenu();
+  closeViewMenu();
   if (!ISSUE_OPEN) return;
   ISSUE_OPEN = null;
   // The draft can change while the view is closed, so the next open draws the box from it again.
@@ -606,17 +608,17 @@ function issueData() {
   return held ? { ...issueRow(held), pull: row ? row.pull : held.pull } : row;
 }
 
-/* The view's top bar, which follows the list as well as the issue's own reads. */
+/* The view's top bar and the card on who works on the issue. Both follow the list as well as the
+   issue's own reads. */
 function renderIssueBar() {
   const i = issueData();
   el("iv-num").textContent = `#${ISSUE_OPEN}`;
   el("iv-title").textContent = i ? i.title : "";
   el("iv-title").title = i ? i.title : "";
   el("iv-gh").href = `https://github.com/${refBoardRepo()}/issues/${ISSUE_OPEN}`;
-  issueWrite(el("iv-meta"), i ? refChip(i.state)
-    + `<span>opened ${issueAge(i.created)} ago by ${esc(i.author)}, ${i.comments} comment${i.comments === 1 ? "" : "s"}</span>`
-    : (ISSUE_READS.get(ISSUE_OPEN) || {}).error ? "" : waitLine("Reading the issue"));
+  issueWrite(el("iv-pill"), i ? refChip(i.state) : (ISSUE_READS.get(ISSUE_OPEN) || {}).error ? "" : waitLine("Reading the issue"));
   issueWrite(el("iv-acts"), i ? issueActsHTML(i) : "");
+  issueWrite(el("iv-stand"), issueStandHTML(i));
   // An issue opened from a mention may not be in the list.
   el("iv-step").hidden = !ISSUES_ON || !issuesShown().some(o => String(o.number) === ISSUE_OPEN);
 }

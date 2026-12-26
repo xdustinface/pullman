@@ -667,7 +667,6 @@ fetch = async (url, opts) => {
 };
 (async () => {
   PRVIEW = "412";
-  el("pv-device").options = [];
   const pr = prByNumber("412");
   pr.head_sha = "h1";
   // Opening the view reads the files, so the count shows before the tab does.
@@ -792,7 +791,7 @@ fetch = async (url, opts) => {
   const pane = el("pv-files");
   const parts = { ".pvdiffs": document.createElement("div"), ".pvftop": document.createElement("div") };
   pane.querySelector = sel => parts[sel] || null;
-  const notice = () => parts[".pvftop"].innerHTML.includes("is not pushed, so it is not in this diff");
+  const notice = () => parts[".pvftop"].innerHTML.includes("differs from GitHub, so this diff may not match it");
   pr.local_head = pr.remote_head = { sha: "h1" };
   renderPRView();
   const quiet = !notice();

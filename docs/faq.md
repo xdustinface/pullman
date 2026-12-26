@@ -50,7 +50,7 @@ Claude Code deletes conversations that were not used for 30 days. Pullman keeps 
 
 ## How do I start over?
 
-First end the sessions that still run: **Park** is in a task card's menu and at the top of a pull request, and deleting a recent question in **Chat** ends its session. Then stop the board and delete its state directory, `~/.local/state/pullman/<name>`. That drops saved prompts, verdicts and conversation ids. Terminals you left running stay in `zmx list`, named `<name>-...`.
+First end the sessions that still run: **Park** is in a task card's menu and in a pull request's side panel, and deleting a recent question in **Chat** ends its session. Then stop the board and delete its state directory, `~/.local/state/pullman/<name>`. That drops saved prompts, gate results and conversation ids. Terminals you left running stay in `zmx list`, named `<name>-...`.
 
 ## What do the buttons in the pull request view type?
 

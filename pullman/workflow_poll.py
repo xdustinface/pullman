@@ -43,7 +43,6 @@ from .actions.claude import session_agent
 from .actions.common import ActionError, reap_detached
 from .actions.pr_sessions import end_session
 from .actions.questions import end_shared_chat, park_idle_chats
-from .agent_driver import log_path, said_last_turn
 from .providers import UnreadableState, prruns
 
 MAINTENANCE_INTERVAL = 300.0
@@ -222,7 +221,7 @@ GATE_FIELDS = ("gate", "gate_sha", "gate_log", "gate_stale")
 def over_cached(cached: dict, local: dict) -> dict:
     """Returns the last poll's answer with the session fields of `local`, a `paused` reading.
 
-    `paused` reads the recorded gates and reviews but no live session states or fresh GitHub
+    `paused` reads the recorded gates but no live session states or fresh GitHub
     facts. The entries that need them stay as `cached` has them, and `local` only adds the ids
     `cached` lacks. Only a pull request's gate result comes from `local`, since the pause itself
     can stop a gate. What cards wait on stays as `cached` too, so a pause changes none of it.
@@ -279,7 +278,7 @@ def paused(server) -> dict:
     attention, choosing = pr_waits(
         live, folded, {str(p["number"]): p for p in pulls}, waiting, asks
     )
-    snapshot = workflow.snapshot(pulls, {}, attention_since=attention, choosing=choosing)
+    snapshot = workflow.snapshot(pulls, attention_since=attention, choosing=choosing)
     joined = [s for s in live if s not in joining]
     # `Board.work_facts` can be older than the last scan, since the pause blocks its refresh.
     try:
@@ -411,17 +410,12 @@ def lost_cards(server, live_sessions: list, driver_facts: dict) -> dict[str, str
 
 
 def poll(server) -> dict:
-    """Returns where each pull request stands: reviews running, verdicts, gates.
-
-    Pane text is captured only for review sessions with no verdict for the current head yet.
-    """
+    """Returns where each pull request stands: sessions at work, verdicts, gates."""
     maintain(server)
     snap = server.board.snapshot()
     pulls = snap.get("pulls") or []
     engine = backends.current()
-    live: dict[str, str] = {}
     converge: dict[str, str] = {}
-    idle: set[str] = set()
     # Pull requests with a session of any kind printing on this poll and the one before, so
     # their dismiss button waits. A single print is not work: attaching to a session repaints it.
     busy: set[str] = set()
@@ -517,24 +511,6 @@ def poll(server) -> dict:
                     cid = None
                 state_now = quiet_run_state(cid, now)
             converge[pr] = state_now
-            continue
-        if not sess.is_review:
-            continue
-        try:
-            record = workflow._load(pr)
-        except UnreadableState:
-            # `workflow.snapshot` leaves this pull request out, so its pane is not needed.
-            continue
-        review = record.get("review") or {}
-        head = str(by_pr[pr].get("head_sha") or "")
-        if review.get("verdict") and review.get("sha") == head:
-            continue
-        if ended[sess.name]:
-            continue
-        # A driver session's verdict is in what the agent said, a terminal's on its screen.
-        live[pr] = said_last_turn(log_path(sess.name)) if sess in driven else engine.text(sess.name)
-        if quiet is not None and quiet >= CONVERGE_QUIET_SECONDS:
-            idle.add(pr)
     server.printed_last = printing
     reask_lost_questions(
         server, engine, live_sessions, facts, by_pr, ended, waiting, set(asks), driven
@@ -550,7 +526,7 @@ def poll(server) -> dict:
     attention_by_pr, pr_choosing = pr_waits(live_sessions, folded, by_pr, waiting, asks)
     at_work = {pr for pr, found in states.items() if "running" in found}
     snapshot = workflow.snapshot(
-        pulls, live, converge, idle, work, attention_by_pr, pr_choosing, errors, at_work
+        pulls, converge, work, attention_by_pr, pr_choosing, errors, at_work
     )
     server.board.stopped_on_error = {
         pr: error["text"] for pr, error in errors.items() if error["needs_you"]

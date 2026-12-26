@@ -264,16 +264,18 @@ function reviewStep(pr) {
   const step = (tone, word) => ({ key: "review", label: "Review", tone, word,
     detail: wf ? wf.label : REVIEW_WORD[pr.review] || "Nothing has reviewed it yet" });
   // `wfDisplay` ranks a stop and a settled verdict above a live session, so this step does too.
-  if (cv.stop === "needs-input" && !cv.stale) return step("warn", "asks you");
+  if (cv.stop === "needs-input" && !cv.moved) return step("warn", "asks you");
   // A failed gate is the Gate step's and the strip's to show, not a stopped review.
   if (wf && wf.rank === 2 && !wf.fromGate)
     return step(wf.tone, wf.word || (wf.tone === "bad" ? "stopped" : "needs you"));
   const settled = cv.stop && !cv.running && cv.verdict && !cv.stale;
-  if (cv.running || (flow.converge_session === "running" && !settled) || flow.review === "running")
+  if (cv.running || (flow.converge_session === "running" && !settled))
     return step("run", cv.running && cv.cycle ? `cycle ${cv.cycle}/${cv.budget || "?"}` : "running");
-  const ready = (said === "READY" && !cv.stale) || (flow.review === "ready" && !flow.review_stale);
+  // The review bot's approval stands in for the verdict its run ended without.
+  const cleared = BOT_STOPS.includes(cv.stop) && convergeCleared(flow, pr);
+  const ready = ((said === "READY" || cleared) && !cv.stale) || flow.review === "ready";
   // A review of an older tree is owed again, so it outranks what GitHub says.
-  if (!ready && (flow.review_stale || (cv.stale && cv.stop && cv.verdict))) return step("warn", "stale");
+  if (!ready && convergeOutdated(cv)) return step("warn", "stale");
   if (pr.approvals_error && pr.review !== "CHANGES_REQUESTED") return { ...step("warn", "unknown"), detail: pr.approvals_error };
   if (pr.missing_approvers && pr.missing_approvers.length && pr.review !== "CHANGES_REQUESTED")
     return { ...step("warn", "waiting"), detail: `Waiting for approval on this commit from ${pr.missing_approvers.join(", ")}` };
@@ -488,27 +490,23 @@ function stackRow(pull, depth, current) {
   </div>`;
 }
 
-/* One head as a line of the commit chip's title: where it is, its sha and subject. */
+/* One head as a line of a hint: where it is, its sha and subject. */
 function headLine(label, head) {
   return `${label} ${head.sha.slice(0, 9)}${head.subject ? ": " + head.subject : ""}`;
 }
 
-/* A chip saying whether the branch is pushed, from the newest commit in the
-   worktree and on the remote. They differ nearly always because work was
-   committed and never pushed. */
-function renderHeads(pr) {
-  const host = el("pv-heads");
-  if (!host) return;
+/* The row of the branch's newest commit and when it was made, from the worktree and the remote.
+   Either side can be the newer one, such as after "Update branch" on GitHub. */
+function headsRow(pr) {
   const local = pr && pr.local_head && pr.local_head.sha ? pr.local_head : null;
   const remote = pr && pr.remote_head && pr.remote_head.sha ? pr.remote_head : null;
-  const chip = (word, head, tone, lines) =>
-    `<button class="chip mono pvhead${tone ? " " + tone : ""}" title="${esc([...lines, "Opens the history."].join("\n"))}">`
-    + `${word} <b>${esc(head.sha.slice(0, 7))}</b></button>`;
-  if (!local && !remote) host.innerHTML = "";
-  else if (!local) host.innerHTML = chip("remote", remote, "", [headLine("Remote", remote)]);
-  else if (!remote) host.innerHTML = chip("local", local, "", [headLine("Local", local)]);
-  else if (local.sha === remote.sha) host.innerHTML = chip("pushed", local, "ok", [headLine("Pushed", local)]);
-  else host.innerHTML = chip("not pushed", local, "warn", [headLine("Local", local), headLine("Remote", remote)]);
+  const row = (head, lines, word = "") => factRow("Last commit",
+    `<button class="pvhead" data-pv-history><span class="mono">${esc(head.sha.slice(0, 7))}</span> `
+    + `${word || (head.ts ? `<span class="t-mut">${ageSpan(head.ts, "", true)} ago</span>` : "")}</button>`, "", [...lines, "Opens the history."].join("\n"));
+  if (!local && !remote) return "";
+  if (!local) return row(remote, [headLine("Remote", remote)]);
+  if (local.sha === (remote && remote.sha)) return row(local, [headLine("Pushed", local)]);
+  return row(local, [headLine("Local", local), ...(remote ? [headLine("Remote", remote)] : [])], `<b class="t-warn">${remote ? "differs from GitHub" : "not pushed"}</b>`);
 }
 
 function renderStack(number) {
@@ -718,12 +716,11 @@ function renderQueueColumns() {
   // Ranks 0 and 1 are done and wait only on a merge or a gate. Anything higher is a
   // run still going, a session open or an unanswered stop, and is not ready.
   const settled = p => ((wfDisplay(p.number) || {}).rank ?? 9) <= 1;
-  // Being judged rather than built: a converge session open or a review running.
-  // Next after Ready, since that is what is nearly there.
+  // Being judged rather than built, with a converge session open. Next after Ready, since
+  // that is what is nearly there.
   const judging = p => {
-    const wf = WFLOW[String(p.number)] || {};
-    const cs = wf.converge_session;
-    return wf.review === "running" || cs === "running" || cs === "idle" || cs === "stalled";
+    const cs = (WFLOW[String(p.number)] || {}).converge_session;
+    return cs === "running" || cs === "idle" || cs === "stalled";
   };
   const flowReady = flow.filter(settled);
   const flowJudging = flow.filter(p => !settled(p) && judging(p));

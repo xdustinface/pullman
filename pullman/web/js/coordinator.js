@@ -45,7 +45,7 @@ function coordRepeats(need) {
   if (!pr) return false;
   const ask = prNeed(pr), wf = WFLOW[String(need.pr)] || {};
   return (!!ask && ask.kind !== "merge") || !!wf.working || !!(wf.converge && wf.converge.running)
-    || wf.converge_session === "running" || wf.review === "running";
+    || wf.converge_session === "running";
 }
 
 /* The answer a question got, here or on another page, or undefined. */
@@ -492,7 +492,9 @@ document.addEventListener("click", ev => {
   const act = b.dataset.coact;
   if (act === "send") sendCoordMessage();
   else if (act === "merging") toggleCoordMerging();
-  else if (act === "merge") mergeFromCoordinator(b.dataset.pr);
+  else if (act === "merge") {
+    if (!(ev.detail > 1)) mergeFromCoordinator(b.dataset.pr);
+  }
   else if (act === "answer") {
     const need = (((coordState() || {}).report || {}).needs_you || [])[+b.dataset.q];
     if (need) answerCoordinator(+b.dataset.q, need.options[+b.dataset.opt] || "");

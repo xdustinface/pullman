@@ -2565,7 +2565,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   const asked = [], answer = body => ({ ok: !!body && !body.error, json: async () => body || {} });
   fetch = async (url, opts) => {
     asked.push(String(url));
-    if (url.startsWith("/api/review")) return answer(review);
+    if (url.startsWith("/api/resumable")) return answer(review);
     if (url.startsWith("/api/saved")) return answer(saved);
     if (url === "/api/session") { started = JSON.parse(opts.body); return answer(reply); }
     return answer({ sessions: [] });
@@ -2736,17 +2736,17 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     attachCustomKeyEventHandler(fn) { pressed = fn; }
   };
   FONTS_READY = true;
-  review = { modes, resumable: { review: 90000 } };
+  review = { modes, resumable: { converge: 90000 } };
   saved = { agent: "codex", text: "the saved words" };
   reply = { error: "no" };
   await shut();
   check("a terminal shows the saved conversation at its own width, read-only and without starting it",
-    asked.some(u => u.includes("kind=review") && u.includes("cols=91")) && written.startsWith("the saved words") && TERM.options.disableStdin && !started, [asked, written]);
+    asked.some(u => u.includes("kind=converge") && u.includes("cols=91")) && written.startsWith("the saved words") && TERM.options.disableStdin && !started, [asked, written]);
   const strip = el("rest-bar").innerHTML;
   check("the line under it says how old it is and which agent goes on", text(strip).startsWith("not running Last written 1d") && strip.includes("Brings Codex back"), strip);
   pressed({ type: "keydown", key: "Enter" });
   await settled();
-  check("Enter carries it on", started.action === "reopen-review" && started.resume === true && !("text" in started), started);
+  check("Enter carries it on", started.action === "reopen-converge" && started.resume === true && !("text" in started), started);
   check("a refusal leaves it to be pressed again", !el("rest-go").disabled);
   review = { modes, resumable: { converge: 90000 } };
   saved = { agent: "antigravity", session: "rocket-pr-431-converge", model: "antigravity:neon", effort: null, mode: {}, events: told.map(([type, f]) => E(type, f)) };

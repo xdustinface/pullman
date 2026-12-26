@@ -365,7 +365,7 @@ def saved_antigravity(board, cwd, number, name):
         _conversation_homes=lambda _pr: (cwd, cwd),
         _json=lambda _status, body: replies.append(body),
     )
-    server.BoardHandler._review(handler, {"pr": [number]})
+    server.BoardHandler._resumable(handler, {"pr": [number]})
     assert list(replies[-1]["resumable"]) == ["converge"], replies
     logged = trimmed_history(EventLog(log_path(name)).read())
     server.BoardHandler._saved(handler, {"pr": [number], "kind": ["converge"]})
@@ -379,7 +379,7 @@ def saved_antigravity(board, cwd, number, name):
 
     missing = workflow.claude_id(number, "converge")
     save_meta(name, {**load_meta(name), "missing": missing})
-    server.BoardHandler._review(handler, {"pr": [number]})
+    server.BoardHandler._resumable(handler, {"pr": [number]})
     assert replies[-1]["resumable"] == {}, replies[-1]
 
 
@@ -1173,25 +1173,25 @@ def merge_host():
     def chosen(*held, wanted="converge"):
         board = drivers.Drivers()
         for kind, parent in held:
-            parent.session = f"rocket-pr-41-{kind}"
+            parent.session = sessions.session_name("41", kind)
             board.add(parent.session, parent)
-        return pr_sessions.merge_host_kind("41", wanted, engine, board)
+        return pr_sessions.merge_host_kind("41", wanted, engine, root, board)
 
     hosted = Parent(agents.CODEX)
     host = hosted.converge = converge.Host(hosted, root, "41", None, None)
     assert chosen(("converge", hosted)) is None
     assert chosen(("converge", hosted), wanted="") is None
-    assert chosen(("converge", hosted), ("review", Parent(agents.CLAUDE))) == "review"
-    assert chosen(("review", Parent(agents.ANTIGRAVITY)), wanted="review") is None
+    assert chosen(("converge", hosted), ("main", Parent(agents.CLAUDE))) == "main"
+    assert chosen(("main", Parent(agents.ANTIGRAVITY)), wanted="main") is None
     assert chosen(("converge", Parent(agents.CLAUDE))) == "converge"
     # An older conversation brought back has no workflow bound to it.
     assert chosen(("converge", Parent(agents.CODEX))) is None
-    assert chosen(("review", Parent(agents.CODEX)), wanted="review") == "review"
+    assert chosen(("main", Parent(agents.CODEX)), wanted="main") == "main"
 
     def refuses(parent=hosted):
-        for wanted in ("converge", "review"):
+        for wanted in ("converge", "main"):
             try:
-                chosen(("converge", parent), ("review", Parent(agents.CLAUDE)), wanted=wanted)
+                chosen(("converge", parent), ("main", Parent(agents.CLAUDE)), wanted=wanted)
             except ActionError as error:
                 assert "Converge is running" in str(error), error
             else:

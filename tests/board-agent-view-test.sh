@@ -14,9 +14,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 grep -qF '<script src="js/agent.js"></script>' "$PAGE_SRC" ||
   fail "index.html does not load the agent view's script"
 
-[ "$(grep -c 'id="pv-switch" data-pv-switch' "$PAGE_SRC")" -eq 1 ] &&
-  grep -B1 'id="pv-gh"' "$PAGE_SRC" | contains 'id="pv-switch" data-pv-switch' ||
-  fail "the top bar does not offer the other view once, beside the GitHub link"
+[ "$(grep -c 'id="pv-switch" data-pv-switch' "$PAGE_SRC")" -eq 1 ] ||
+  fail "a task's header and a pull request's tab row do not share one switch to the other view"
 grep -qF '.pvterm.moving > :not(.pvmove) { visibility: hidden; }' "$PAGE_SRC" ||
   fail "the old view still shows and takes the caret under the loader of a move"
 grep -qE '^\.agwait \{ display: none; \}' "$PAGE_SRC" && grep -qE '\.pvterm\.loading \.agwait \{[^}]*display: grid' "$PAGE_SRC" ||

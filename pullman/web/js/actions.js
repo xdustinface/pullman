@@ -243,13 +243,29 @@ async function pressPRButton(id) {
   return prAction(id);
 }
 
+// The buttons whose second press goes ahead with what the board refused.
+const FORCES_ON_SECOND = "[data-pv-act],[data-pv-merge],[data-pv-switch],[data-past],[data-bl=run],[data-reask]";
+
 document.addEventListener("click", ev => {
   if (openMention(ev) || otherRepoClick(ev) || boardLinkClick(ev)) {
     // What the link opened would lie under the file viewer.
     if (el("picview").open) closePicture();
     return;
   }
-  if (textClick(ev)) return;
+  if (textClick(ev)) { closeViewMenu(); return; }
+  const viewMenu = ev.target.closest("[data-view-menu]");
+  if (viewMenu) { closeIssueMenu(); closeWorkMenu(); openViewMenu(viewMenu); return; }
+  closeViewMenu();
+  // A refusal can arrive between the two clicks, and a double click must not confirm it.
+  if (ev.detail > 1 && ev.target.closest(FORCES_ON_SECOND)) return;
+  const runOn = ev.target.closest("[data-run-on]");
+  if (runOn) { pickRun(runOn.dataset.runLane, runOn.dataset.runOn); return; }
+  const taskRemove = ev.target.closest("[data-task-remove]");
+  if (taskRemove) {
+    // Left only once the removal is confirmed: a cancel keeps the reader in the task.
+    todoAction("remove", taskRemove.dataset.taskRemove, closePRView);
+    return;
+  }
   const deck = ev.target.closest("[data-deck]");
   if (deck) { showBoard(); showDeck(deck.dataset.deck); return; }
   if (filterClick(ev) || workClick(ev) || issueClick(ev) || pullsClick(ev)) return;
@@ -387,15 +403,17 @@ document.addEventListener("click", ev => {
   if (viewKind) {
     const kind = viewKind.dataset.viewKind;
     const name = prSessionName(PRVIEW, kind);
-    if (name) mountTerminal(name, true);
+    if (name) {
+      if (PR_TAB !== "session") showPRTab("session");
+      mountTerminal(name, true);
+    }
     renderPRView();
     return;
   }
   const past = ev.target.closest("[data-past]");
   if (past) {
     ev.stopPropagation();
-    prAction(past.dataset.past === "converge" ? "reopen-converge" : "reopen-review",
-      past.dataset.cid);
+    prAction(`reopen-${past.dataset.past}`, past.dataset.cid);
     return;
   }
   const bl = ev.target.closest("[data-bl]");
@@ -423,25 +441,13 @@ document.addEventListener("click", ev => {
     return;
   }
   if (ev.target.closest("[data-pv-editor]")) {
-    const pr = prByNumber(PRVIEW);
-    if (!pr) return;
-    if (!pr.worktree) toast(`checking #${pr.number} out into a new worktree…`);
-    postJson(`${API}pr/open-editor`, { pr: pr.number }, "the worktree could not be opened");
+    const pr = prByNumber(PRVIEW), task = RELATED && RELATED.pulls && RELATED.cards[0];
+    if (!pr && !task) return;
+    if (pr && !pr.worktree) toast(`checking #${pr.number} out into a new worktree…`);
+    postJson(`${API}pr/open-editor`, pr ? { pr: pr.number } : { work: task.id }, "the worktree could not be opened");
     return;
   }
-  const pvRun = ev.target.closest("[data-pv-devrun]");
-  if (pvRun) {
-    const running = prViewRun();
-    if (running) { stopRun(running.platform); return; }
-    const picked = (el("pv-device") || {}).value;
-    if (!picked) { toast("no device is available to run on", null, true); return; }
-    const lane = deviceLane(picked);
-    RUN_DEVICE[lane] = picked;
-    RUNNER_DEV = lane;
-    // `choosePR` starts the run, and the PR view stays open.
-    choosePR(PRVIEW);
-    return;
-  }
+  if (ev.target.closest("[data-pv-devrun]")) { pressRun(); return; }
   const checks = ev.target.closest("[data-checks]");
   if (checks) {
     toggleChecks(CHECKS_OPEN, checks.dataset.checks);

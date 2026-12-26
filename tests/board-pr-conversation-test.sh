@@ -790,7 +790,7 @@ if have node "the Conversation tab cannot be drawn"; then
     draw_conversation() {
         page_js - --search '?fixture=1' 2>&1 <<'JS'
 STATE = FIXTURE_STATE = makeFixture(false);
-PRVIEW = 412; el("pv-device").options = [];
+PRVIEW = 412;
 renderPRView();
 (async () => {
   await new Promise(r => setTimeout(r, 0));

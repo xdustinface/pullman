@@ -17,9 +17,10 @@ done
 grep -qF '{ id: "close", label: "Close the open view", where: "Anywhere", keys: "meta+w",' "$PKG/web/js/keys.js" ||
   fail "close is not ⌘W alone by default in the keymap, so Ctrl-W, delete-word in the terminal, could close a view"
 
-grep -A1 'id="pv-remove"' "$HTML" | contains 'class="rbtn pvclose" data-pv="close" aria-label="Close" data-keytitle="close Close"' &&
-  grep -A2 'id="pv-remove"' "$HTML" | contains -F '</div>' ||
-  fail "the pull request view's top bar does not end with its × close button"
+for view in 'data-pv' 'data-issues'; do
+  grep -A1 "class=\"pvic\" $view=\"close\" aria-label=\"Close\" data-keytitle=\"close Close\"" "$HTML" | contains -F '</div>' ||
+    fail "a header does not end with its × close button: $view"
+done
 grep -qF 'pvback' "$HTML" "$PKG/web/board.css" &&
   fail "the pull request view still has a Board button at its left"
 
@@ -140,6 +141,20 @@ JS
   check("a view already under the open one moves to the front", [now(), close(), close()].join(), [at("pr=1"), at("issue=50"), " #worktab"].join());
   openIssue(50); openIssue(51); openIssue(52, true);
   check("stepping through issues is no step back", [close(), close()].join(), [at("issue=50"), " #worktab"].join());
+
+  // The menu behind a split button lies outside the views, so each way out has to close it.
+  viewMenuHTML = () => "";
+  const menuLeft = act => {
+    openViewMenu({ dataset: { viewMenu: "merge" }, getBoundingClientRect: () => ({ bottom: 0, right: 0 }) });
+    const opened = !el("view-menu").hidden;
+    act();
+    return !opened || !el("view-menu").hidden;
+  };
+  openPRView(1);
+  check("the menu of a header closes with another pull request, a task, an issue, the next issue and each view closed",
+    [() => openPRView(2), () => openWorkSession("rocket-work-w"), () => openIssue(50), () => openIssue(51, true), close, close, close].map(menuLeft).join(),
+    Array(7).fill(false).join());
+  close();
 
   openPRView(1); openRunner(); RUNNER_DEV = "ios"; setViewHash("runner=ios"); openSettings("lanes");
   check("Settings closes to the runner on its device", close(), at("runner=ios"));

@@ -1,8 +1,8 @@
 "use strict";
 
-// Related work sits beside the whole view, outside the panes a tab or terminal replaces.
+// The side panel sits beside the whole view, outside the panes a tab or terminal replaces.
 // Keep the same width when following a link in either direction.
-let RELATED_FOLDED = innerWidth <= 900;
+let RELATED_FOLDED = innerWidth <= 1200;
 let RELATED = null;
 const RELATED_PULL_LIMIT = 5;
 
@@ -182,14 +182,15 @@ function drawRelated() {
     settlePeek();
     return;
   }
+  drawFacts();
   const { pulls, cards } = RELATED;
   const links = pulls ? pulls.map(relatedLink) : cards.map(relatedSession);
   const files = relatedArtifacts(RELATED);
-  box.hidden = toggle.hidden = !links.length && !files.length;
+  box.hidden = toggle.hidden = false;
   box.classList.toggle("folded", RELATED_FOLDED);
   toggle.setAttribute("aria-expanded", String(!RELATED_FOLDED));
-  el("pv-fold-label").textContent = RELATED_FOLDED ? "Expand" : "Fold";
-  patchHTML(box, relatedGroup("links", pulls ? "Pull requests" : "Tasks", links)
+  toggle.title = RELATED_FOLDED ? "Show the side panel" : "Fold the side panel";
+  patchHTML(el("pv-links"), relatedGroup("links", pulls ? "Pull requests" : "Tasks", links)
     + relatedGroup("files", "Artifacts", files));
   settlePeek();
 }
@@ -231,12 +232,14 @@ function renderRelated(work, card) {
   refreshArtifacts();
 }
 
-el("pv-fold").addEventListener("click", () => {
+function foldRelated() {
   if (!RELATED) return;
   RELATED_FOLDED = !RELATED_FOLDED;
   RELATED.peek = false;
   drawRelated();
-});
+}
+
+el("pv-fold").addEventListener("click", foldRelated);
 
 // The file whose menu is open.
 let ARTIFACT_MENU = null;
@@ -281,6 +284,16 @@ async function openArtifact(path) {
 
 el("pv-related").addEventListener("click", ev => {
   hidePeek();
+  if (ev.target.closest("[data-view-fold]")) { foldRelated(); return; }
+  if (ev.target.closest("[data-pv-history]")) { showPRTab("commits"); return; }
+  if (ev.target.closest("[data-pv-past]")) { togglePastSessions(); return; }
+  // The converge card has the buttons of the session's own run.
+  if (ev.target.closest("[data-agact]")) {
+    // The folded tile asks in the same place, so a double click must not confirm.
+    if (!(ev.detail > 1)) agentClick(ev);
+    drawFacts();
+    return;
+  }
   const more = ev.target.closest("[data-artifact-menu]");
   if (more) { openArtifactMenu(more); return; }
   const folder = ev.target.closest("[data-folder]")?.dataset.folder;

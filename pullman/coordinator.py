@@ -87,7 +87,7 @@ REPORT_FIELDS = (
     "pull request's note. The board does not ask about any other converge stop, so ask here "
     "when one needs the operator. The board does not show a question a "
     "session wrote in its reply before ending its turn, so pass that one on. "
-    "The board stops asking for a converge once `.pr_run.stale` is true, so ask that yourself. "
+    "The board stops asking for a converge once `.pr_run.moved` is true, so ask that yourself. "
     'A question you pass on for a session has `"from_session": true`. '
     '`"notes": {"<pr>": "..."}` says in one plain sentence per pull request in scope why a '
     "merge-ready one sits where it does in the order, or what another one waits on. "
@@ -117,8 +117,22 @@ HELD = " converge READY but held"
 WAITING = " converge READY but waiting"
 PASSIVE = (" converging", ": the board restarts it once fixed", WAITING)
 MERGE_READY = " merge-ready"
-# Ends the line of a stop the page no longer lists in Needs you, as `prNeed` skips a stale run.
-UNASKED = " (the run is out of date, so the board no longer asks)"
+# The stops of a converge that can end short of ready although an earlier verdict was `READY`.
+BOT_STOPS = ("bot-held", "bot-silent")
+UNSETTLED_STOPS = (
+    "base-conflict",
+    "base-broken",
+    "decision-unapplied",
+    "fix-failed",
+    "gate-failed",
+    "needs-approval",
+    "needs-input",
+    "not-converging",
+    "verdict-failed",
+)
+# Ends the line of a stop the page no longer lists in Needs you, as `prNeed` skips one
+# the branch has moved past.
+UNASKED = " (the branch has moved past the run, so the board no longer asks)"
 
 
 def passive(line: str) -> bool:
@@ -185,10 +199,55 @@ def held_back(pulls: list[dict], lines: dict[str, str]) -> list[dict]:
     """The in-scope pull requests a converge found READY that still cannot merge, each with why."""
     out = []
     for pull in pulls:
-        reviewed = str((pull.get("pr_run") or {}).get("verdict") or "").upper() == "READY"
+        reviewed = _reviewed(pull)
         if reviewed and pull.get("hold") and str(pull.get("number")) in lines:
             out.append({"pr": pull.get("number"), "why": pull["hold"]})
     return out
+
+
+def _reviewed(pull: dict) -> bool:
+    """Whether a converge cleared the branch as it is, with no commit since.
+
+    A `READY` verdict can be older than what the run stopped on. The review bot's approval stands
+    in for the verdict, which such a run records only once the bot approved.
+    """
+    run = pull.get("pr_run") or {}
+    stop = run.get("stop")
+    if run.get("moved") or stop in UNSETTLED_STOPS:
+        return False
+    if stop in BOT_STOPS:
+        return bool(pull.get("bot_approved"))
+    return str(run.get("verdict") or "").upper() == "READY"
+
+
+def _hand_gate(pull: dict) -> str | None:
+    """How a gate started on the board went on this head, where no gate artifact decides that."""
+    verdict = str(pull.get("verdict") or "")
+    if verdict != "none" and not verdict.startswith("checks_"):
+        return None
+    return workflow.gate_on(str(pull.get("number")), str(pull.get("head_sha") or ""))
+
+
+def _gated(pull: dict, stop: str | None, hand: str | None) -> bool:
+    """Whether a green pull request passed a gate, also when its run stopped before that."""
+    if hand in ("failed", "running"):
+        return False
+    verdict = str(pull.get("verdict") or "")
+    if stop not in ("gate-blocked", *BOT_STOPS) or hand == "passed":
+        return True
+    # Without a verdict source every open pull request is green, whatever its checks say.
+    if verdict == "none":
+        return bool(pull.get("ci_passed")) and pull.get("checks") == "passed"
+    return bool(pull.get("ci_passed")) or not verdict.startswith("checks_")
+
+
+def _kept_back(edited: bool, hand: str | None) -> str | None:
+    """What keeps a reviewed pull request back that the run itself did not stop on."""
+    if edited:
+        return " but its worktree has other files: look for uncommitted edits"
+    return {"failed": " but its gate failed: read its log", "running": ", gate running"}.get(
+        hand or ""
+    )
 
 
 def classify(
@@ -217,11 +276,14 @@ def classify(
         return f"{tag} converge died mid-run: restart it"
     if run.get("running"):
         return f"#{pull.get('number')} converging"
-    ready = str(run.get("verdict") or "").upper() == "READY"
+    ready, moved = _reviewed(pull), bool(run.get("moved"))
     pushed = (pull.get("local_head") or {}).get("sha") == (pull.get("remote_head") or {}).get("sha")
     # Ahead of the stops, so a gate re-run by hand that went green reads as
     # ready even while the card still carries the stop it was blocked on.
-    if ready and pull.get("bucket") == "green" and pushed:
+    edited = ready and bool(run.get("stale"))
+    hand = _hand_gate(pull) if ready else None
+    green = pull.get("bucket") == "green" and _gated(pull, stop, hand)
+    if ready and green and pushed and not edited:
         if pull.get("hold"):
             waiting = (
                 pull.get("approvals_error")
@@ -235,7 +297,7 @@ def classify(
         return f"{tag}{MERGE_READY}"
     if stop == "base-broken":
         return f"{tag} converge waits on a red {trunk}: the board restarts it once fixed"
-    unasked = UNASKED if run.get("stale") else ""
+    unasked = UNASKED if moved else ""
     if stop == "needs-input":
         question = (run.get("questions") or ["a decision"])[0]
         return f"{tag} converge asks: {question}{unasked}"
@@ -243,14 +305,21 @@ def classify(
         return f"{tag} converge spent its cycle budget short of ready{unasked}"
     if stop == "not-converging":
         return f"{tag} converge is contested: a blocker came back unchanged{unasked}"
+    # Only a converge counts cycles, so a stop of the `pr` skill asks for nothing here.
+    if moved and (run.get("verdict") or run.get("cycle") is not None or stop in BOT_STOPS):
+        return f"{tag} changed since its converge: start it again"
+    if ready and (kept := _kept_back(edited, hand)):
+        return f"{tag} converge READY{kept}"
     if stop == "gate-blocked" and run.get("gate_kind") == "ci":
         return f"{tag} converge READY but its CI could not run: re-run its CI"
     if stop == "gate-blocked":
         return f"{tag} converge READY but its gate is blocked ({pull.get('verdict')}): re-gate it"
     if ready:
         if not pushed:
-            return f"{tag} converge READY with unpushed commits: have its session push them"
-        return f"{tag} converge READY, gate {pull.get('verdict')}"
+            return f"{tag} converge READY but differs from GitHub: have its session push or pull"
+        # Green checks that still prove no gate are the review bot's own.
+        gate = "none" if pull.get("bucket") == "green" else pull.get("verdict")
+        return f"{tag} converge READY, gate {gate}"
     if stop:
         return f"{tag} converge stopped {stop}"
     return f"{tag} not converged yet"

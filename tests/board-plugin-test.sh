@@ -128,29 +128,6 @@ OUT=$(problems "$ROOT")
 [ -z "$OUT" ] && pass "the manifests, the skills and their paths are sound" ||
     fail "the plugin has problems: $OUT"
 
-section "the check skill's verdict lines are ones the board reads"
-
-# Every verdict line the skill tells a review to print, each under its own
-# verification line, must parse to the verdict its words name.
-VERDICTS=$(cd "$PULLMAN_TEST_HOME" && PYTHONPATH="$BOARD" python3 - "$ROOT/plugin/skills/check/SKILL.md" <<'PY'
-import sys
-from pathlib import Path
-
-from pullman import workflow
-
-for line in Path(sys.argv[1]).read_text().splitlines():
-    if line.startswith("**Verdict:**"):
-        screen = f"{line}\n**Verification:** not run by this review.\n"
-        print(f"{workflow.parse_verdict(screen)} {line}")
-PY
-)
-printf '%s\n' "$VERDICTS" | contains -x -F "ready **Verdict:** READY TO MERGE" &&
-    pass "the READY TO MERGE line reads as ready" || fail "READY TO MERGE line: $VERDICTS"
-printf '%s\n' "$VERDICTS" | contains -x -F "address **Verdict:** ADDRESS FIRST: <one-line reason>" &&
-    pass "the ADDRESS FIRST line reads as address" || fail "ADDRESS FIRST line: $VERDICTS"
-[ "$(printf '%s\n' "$VERDICTS" | grep -c .)" = 2 ] &&
-    pass "and the skill documents no other verdict line" || fail "verdict lines: $VERDICTS"
-
 section "the pullman preset and the init prefix name skills the plugin ships"
 
 # Prints each `/pullman:<name>` the preset or the work prefix types with no

@@ -464,8 +464,8 @@ fetch = async (url, opts) => {
   PRVIEW = 412;
   // Every click listener sees the press. `Element` only for their `instanceof` checks.
   globalThis.Element = class {};
-  const target = { closest: sel => (sel === "[data-pv-merge]" ? target : null) };
-  const click = () => (document.listeners.click || []).forEach(fn => fn({ target, stopPropagation() {} }));
+  const target = { closest: sel => (sel.split(",").includes("[data-pv-merge]") ? target : null) };
+  const click = (detail = 1) => (document.listeners.click || []).forEach(fn => fn({ target, detail, stopPropagation() {} }));
   posted = [];
   const merges = () => posted.filter(p => p.startsWith("/api/session ") && p.includes('"action":"merge"')).length;
   click();
@@ -480,6 +480,49 @@ fetch = async (url, opts) => {
   await tick();
   Date.now = now;
   check("a later click merges again", merges() === 2, posted.join());
+  PR_ACTION_ARMED.add("412:merge");
+  click(2);
+  await tick();
+  check("the second click of a double click does not confirm a refused merge", merges() === 2, posted.join());
+  click();
+  await tick();
+  check("while a click of its own does", merges() === 3, posted.join());
+  target.dataset = { pvAct: "rebase" };
+  target.closest = sel => (sel.split(",").includes("[data-pv-act]") ? target : null);
+  const rebases = () => posted.filter(p => p.includes('"action":"rebase"')).length;
+  PR_ACTION_ARMED.add("412:rebase");
+  click(2);
+  await tick();
+  check("nor does it confirm a refused Rebase", rebases() === 0, posted.join());
+  click();
+  await tick();
+  check("which a click of its own does too", rebases() === 1, posted.join());
+  const pressed = [];
+  switchView = () => pressed.push("switch");
+  backlogAction = () => pressed.push("backlog");
+  prAction = () => pressed.push("past");
+  askAgain = async () => { pressed.push("ask"); return false; };
+  askInRepo = () => pressed.push("elsewhere");
+  for (const [name, dataset, ...matches] of [
+    ["switch", { session: "s", view: "agent" }, "[data-pv-switch]"],
+    ["backlog", { bl: "run" }, "[data-bl]", "[data-bl=run]"],
+    ["past", { past: "main", cid: "c" }, "[data-past]"],
+    ["ask", { needPr: "412", reask: "412" }, "[data-need-pr]", "[data-reask]"],
+    ["elsewhere", { otherRepo: "x", reask: "412" }, "[data-other-repo][data-reask]", "[data-reask]"],
+  ]) {
+    target.dataset = dataset;
+    target.closest = sel => (sel.split(",").some(part => matches.includes(part)) ? target : null);
+    pressed.length = 0;
+    click(2);
+    const doubled = pressed.join();
+    click();
+    check(`a double click confirms no refusal of ${name}, a click of its own does`, doubled === "" && pressed.join() === name, [doubled, pressed.join()].join("|"));
+  }
+  pressed.length = 0;
+  target.dataset = { bl: "up", id: "q1" };
+  target.closest = sel => (sel === "[data-bl]" ? target : null);
+  click(2);
+  check("quick clicks still move a queued prompt", pressed.join() === "backlog", pressed.join());
 
   process.exit(fails ? 1 : 0);
 })();

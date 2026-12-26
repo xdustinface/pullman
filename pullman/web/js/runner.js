@@ -417,11 +417,6 @@ document.addEventListener("input", ev => {
     rememberDevice(lane, ev.target.value);
     return;
   }
-  if (ev.target && ev.target.id === "pv-device") {
-    ev.target.dataset.picked = "1";
-    paintPRViewRun();
-    return;
-  }
   if (ev.target && ev.target.id === "logfilter") {
     LOG_FILTER = ev.target.value;
     renderRunner(true);
@@ -474,13 +469,13 @@ function closeInnermostView(escape) {
   else if (escape && agentViewLive()) agentAct("interrupt");
 }
 
-// The row stays in reach over App runner, Coordinator and Chat. A sheet or a
-// full-window detail covers it. Option also types characters in a text field.
+// The row stays in sight over every view but Settings, and a sheet covers it. Option also
+// types characters in a text field.
 function boardTabKey(ev) {
   if (ev.defaultPrevented || ev.isComposing || ev.keyCode === 229 || isTyping(ev.target)
       || ev.target?.tagName === "SELECT" || !el("pairdim").hidden || el("deck").hidden) return false;
   const front = frontView();
-  if (front && front !== "runner" && !(front === "prview" && el("prview").classList.contains("boardtool"))) return false;
+  if (front && !["runner", "issue", "prview"].includes(front)) return false;
   if (ev.key === "Alt" && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) {
     showBoardKeys(true);
     return false;
@@ -499,7 +494,7 @@ document.addEventListener("keyup", ev => {
 window.addEventListener("blur", () => showBoardKeys(false));
 
 document.addEventListener("keydown", ev => {
-  if (ev.key === "Escape" && (closeArtifactMenu() || closeRelatedFiles() || leaveUpdate())) return;
+  if (ev.key === "Escape" && (closeViewMenu() || closeArtifactMenu() || closeRelatedFiles() || leaveUpdate())) return;
   if (ev.key === "Escape" && ev.target && (ev.target.id === "mqq" || ev.target.id === "rq") && ev.target.value) {
     ev.target.value = "";
     renderMergeQueue();

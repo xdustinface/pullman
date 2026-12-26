@@ -267,7 +267,7 @@ want = "PULLMAN_BOARD=rocket\nPULLMAN_STATE_DIR=" + str((home / "state").resolve
 # The Claude command prints what it was handed, so the shell proves the values arrive.
 actions.claude.adopt(ClaudeConfig(command="env | grep -e ^PULLMAN_BOARD= -e ^PULLMAN_STATE_DIR= | sort; :"),
                      (("SOME_LEAD_VAR", "1"),))
-kinds = ("main", "review", "converge", sessions.WORK_KIND, sessions.ASK_KIND,
+kinds = ("main", "converge", sessions.WORK_KIND, sessions.ASK_KIND,
          sessions.COORD_KIND, sessions.TRUNK_RED_KIND)
 lines = [actions.claude._claude_command("7777", kind, home, fresh)[0]
          for kind in kinds for fresh in (True, False)]

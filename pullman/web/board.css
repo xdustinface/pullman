@@ -2125,7 +2125,6 @@ div.agworkh:hover { background: none; }
 .restbar .rbtn .mono { font-size: 11px; font-weight: 400; opacity: .75; }
 .restbar .rbtn .plogo { color: inherit; }
 .startstage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; padding: 24px; overflow: auto; }
-.startstage > .savednote, .startstage > .savedreview { flex: none; width: min(680px, 100%); max-height: 40%; }
 .startcard { position: relative; flex: none; width: min(640px, 100%); }
 .startcard .composehead { display: block; }
 .startcard .composehead span { display: block; margin-top: 2px; font: 400 12.5px/1.5 var(--ui); color: var(--mut); }
@@ -2140,9 +2139,6 @@ div.agworkh:hover { background: none; }
 .restempty p { margin: 0; }
 .agview .cpnote .linkbtn { flex: none; font-size: 11.5px; }
 .savednote { padding: 8px 4px 4px; color: var(--mut); font-size: 12px; }
-.savedreview { margin: 0; padding: 6px 4px 10px; overflow: auto; max-height: calc(100% - 40px);
-  font-family: var(--mono);
-  font-size: 12px; line-height: 1.5; white-space: pre-wrap; color: var(--ink2); }
 /* GitHub's merged purple. The wash covers the whole cell so it never reads as one
    of the green workflow states. */
 .card.merged {
@@ -2226,7 +2222,7 @@ div.agworkh:hover { background: none; }
 .bladd prompt-field:focus { border-color: var(--accent); outline: none; }
 .blsent { margin-top: 10px; }
 [data-bl="run"].armed { background: var(--bad); border-color: var(--bad); color: var(--bad-ink); }
-[data-pv-act].armed { background: var(--bad); border-color: var(--bad); color: var(--bad-ink); }
+.rbtn.armed { background: var(--bad); border-color: var(--bad); color: var(--bad-ink); }
 .rmain { display: flex; flex-direction: column; min-height: 0; gap: 12px; overflow: hidden; }
 .rhero { background: var(--surf); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 18px; box-shadow: var(--shadow); }
 .rhero .rk { font-family: var(--mono); font-size: 12px; color: var(--accent); font-weight: 600; }
@@ -2236,23 +2232,13 @@ div.agworkh:hover { background: none; }
 .rbar { height: 5px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .rbar > i { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width .4s ease; }
 .rlogwrap { flex: 1; display: flex; flex-direction: column; min-height: 0; background: var(--surf); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow); overflow: hidden; }
-/* The status chip gives way first, so the controls are never squeezed or pushed out of view. */
 .rlogwrap > header {
   display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
   padding: 10px 14px; border-bottom: 1px solid var(--line); min-width: 0;
 }
-/* Controls never shrink or wrap their label. The row wraps only once the chip
-   has given up all it can. */
+/* Controls never shrink or wrap their label. */
 .rlogwrap > header .rbtn, .rlogwrap > header select { flex: none; white-space: nowrap; }
-/* `flex-basis: 0` makes the chip shrink before the row wraps, since a flex line
-   breaks on natural widths. Below the floor the row wraps. `max-width` stops it
-   growing past its text, so the spacer takes the free space. */
-.rlogwrap > header #pv-live {
-  flex: 1 1 0; min-width: 12ch; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
 .rlogwrap > header .sp { flex: 1; }
-#pv-live .pvkind { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
-#pv-live .pvkind.on { text-decoration: underline solid; }
 .rlogwrap > header span.t { flex: none; font-family: var(--disp); font-size: 16px; text-transform: uppercase; letter-spacing: .05em; }
 .rlog { flex: 1; margin: 0; padding: 13px 16px; overflow: auto; font-family: var(--mono); font-size: 11.5px; line-height: 1.7; color: var(--ink2); white-space: pre-wrap; word-break: break-word; background: var(--canvas); }
 .rlog .lg-run { color: var(--accent); font-weight: 600; }
@@ -2290,12 +2276,16 @@ div.agworkh:hover { background: none; }
 .main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr);
   gap: 10px; min-height: 0; min-width: 0; }
 
-/* Board tools share the last grid cell with the panel they cover. The other views
-   still reach the repo bar. The tool leaves the panel mounted for a return to it. */
-#deckmain, #runner, #prview.boardtool { grid-area: -2 / 1 / -1 / 2; }
-#runner, #prview.boardtool { position: relative; inset: auto; z-index: 1; min-height: 0; min-width: 0;
+/* Every view but Settings shares the last grid cell with the panel it covers, so the board's
+   tabs stay in sight. The panel stays mounted under it for a return to it. */
+#deckmain, #runner, #prview, #issueview { grid-area: -2 / 1 / -1 / 2; }
+#runner, #prview, #issueview { position: relative; inset: auto; z-index: 1; min-height: 0; min-width: 0; max-height: none;
   padding-top: 0; overflow: hidden; border: 1px solid var(--line2); border-top: 0; border-radius: 0 0 var(--r-lg) var(--r-lg); }
-.deck:has(> :is(#runner, .boardtool):not([hidden])) .mq { visibility: hidden; }
+.deck:has(> :is(#runner, #prview, #issueview):not([hidden])) .mq { visibility: hidden; }
+/* The tab a pull request, task or issue was opened from leads back to its list. Only the view's
+   own tabs carry the accent line. */
+.deck:has(> :is(#prview:not(.boardtool), #issueview):not([hidden])) .mtabs button[aria-selected="true"] { cursor: pointer; border-bottom-color: var(--line2); }
+.deck:has(> :is(#prview:not(.boardtool), #issueview):not([hidden])) .mtabs button[aria-selected="true"]:hover { border-bottom-color: var(--accent); }
 
 /* --- the machine drawer ------------------------------------------------
    The status bar's machine unit opens the full panel as a drawer, so nothing under it moves. */
@@ -2726,21 +2716,9 @@ div.agworkh:hover { background: none; }
 .bucket.stale .card .prbranch { font-size: 9.5px; color: var(--faint); }
 .handbtn { margin-left: auto; }
 .card .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }
-/* A pull request's checks: a tick per check, and the list folded behind it. */
-.ckstrip { display: flex; align-items: center; gap: 8px; width: 100%; margin: 5px 0 2px; padding: 3px 0;
-  background: none; border: 0; cursor: pointer; color: var(--mut); font: 600 10.5px var(--mono); }
-.ckstrip:hover .lbl { color: var(--ink); }
-.ckticks { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; height: 6px; min-width: 0; }
-.ckticks i { border-radius: 2px; background: var(--line2); }
-.ckticks i.passed { background: var(--ok); }
-.ckticks i.failed { background: var(--bad); }
-.ckticks i.running { background: var(--warn); animation: ckpulse 1.4s ease-in-out infinite; }
-.ckticks i.pending { background: color-mix(in srgb, var(--warn) 35%, var(--line2)); }
-.ckticks i.skipped { background: color-mix(in srgb, var(--idle) 30%, transparent); }
 @keyframes ckpulse { 50% { opacity: .35; } }
-.ckstrip .lbl, .ckstrip .chev { flex: none; }
-.ckstrip .chev, .ckrow .chev { transition: transform .15s; }
-.ckstrip[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.ckrow .chev { transition: transform .15s; }
+/* A pull request's checks as rows. */
 .cklist { margin: 4px 0 6px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surf); overflow: hidden; cursor: default; }
 .ckrow { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 8px; font-size: 11.5px;
   border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); text-align: left; }
@@ -3188,42 +3166,58 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .swatch .sw-bad { background: var(--bad); }
 .swatch .sw-name { font-size: 12px; font-weight: 600; padding: 0 2px; }
 
-/* --- PR view bar --------------------------------------------------------- */
-/* One row names the pull request or session and carries its links. The title
-   gives way first, so the links never leave the row. */
-.pvbar { flex-wrap: wrap; row-gap: 8px; padding: 14px 12px 14px 18px; }
-.pvbar > :not(.pvid) { flex-shrink: 0; white-space: nowrap; }
-.pvclose { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; background: transparent; border-color: transparent; color: var(--mut); }
-.pvclose:hover { background: var(--surf3); color: var(--ink); }
-.pvclose > span { font-size: 22px; line-height: 1; }
-.pvid { flex: 1 1 320px; min-width: 0; display: grid; gap: 5px; }
-.pvttl { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
-.pvttl #pv-num { flex: none; color: var(--accent); font-weight: 600; font-size: 15px; }
-/* A pull request's or issue's number follows its title at the title's size, as on GitHub. */
-.pvttl > .ref, .pvttl > #pv-num.ref { flex: none; order: 1; color: var(--faint); font: 400 21px/1.2 var(--disp); }
-.pvttl h3 { margin: 0; min-width: 0; font-family: var(--disp); font-size: 21px; line-height: 1.2; font-weight: 700;
+/* --- the header of an opened view ----------------------------------------
+   One row: what it is, then its next step. The title gives way first, so nothing else is cut. */
+.pvbar { gap: 6px; min-height: 56px; padding: 0 10px 0 16px; box-sizing: border-box; border-bottom-color: var(--line2); }
+.pvbar > :not(.pvid) { flex: none; white-space: nowrap; }
+.pvid { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 0; }
+.pvid > :empty { display: none; }
+.pvid h3 { margin: 0; min-width: 0; font: 650 17px/1.3 var(--disp); letter-spacing: -.012em; color: var(--ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pvmeta { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap;
-  font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
-.pvttl #pv-num:empty { display: none; }
-.pvmeta > .pvplain { font-family: var(--ui); font-size: 12.5px; color: var(--mut); }
-.pvmeta > :first-child:not(.stblock, .ghwait, .pvplain), #pv-branch { color: var(--accent); font-weight: 600; }
+.pvid > :not(h3, .pvstate) { flex: none; }
+.pvnum { margin-left: -3px; font: 400 17px/1.3 var(--disp); color: var(--faint); }
+.pvstate { min-width: 0; flex: 0 1000 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--mut); }
+/* Quiet buttons: no box until pointed at. */
+.pvq, .pvic { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; box-sizing: border-box; border: 0;
+  border-radius: 8px; background: none; color: var(--mut); font: 500 13px var(--ui); text-decoration: none; white-space: nowrap; cursor: pointer; }
+.pvq { padding: 0 9px; }
+.pvic { width: 32px; padding: 0; }
+.pvq:hover, .pvic:hover { background: var(--surf3); color: var(--ink); }
+:is(.pvq, .pvic, .pvsplit button, .pvtool, .pvtile, .pvhead, .pvkinds button):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+:is(.pvq, .pvic, .pvsplit, .pvblock, .pvstand, .pvtool, .pvtile) .pvicon { color: inherit; }
+.pvicon.fill { fill: currentColor; stroke: none; }
+.pvacts { display: inline-flex; align-items: center; gap: 6px; }
+.pvacts:empty { display: none; }
+.pvacts > .rbtn { height: 32px; padding: 0 12px; box-sizing: border-box; border-radius: 8px; font-size: 13px; font-weight: 500; }
+a.rbtn.go, .pvacts > .rbtn.go { font-weight: 600; }
+.pvacts > a.rbtn { display: inline-flex; align-items: center; }
+/* A button with its other choices behind an arrow. */
+.pvsplit { display: inline-flex; height: 32px; box-sizing: border-box; border: 1px solid var(--line2); border-radius: 8px; background: var(--surf2); color: var(--ink2); overflow: hidden; }
+.pvsplit button { display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border: 0; background: none; color: inherit;
+  font: 500 13px var(--ui); white-space: nowrap; cursor: pointer; }
+.pvsplit button + button { padding: 0 6px; border-left: 1px solid var(--line2); }
+.pvsplit button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.pvsplit button:disabled { opacity: .5; cursor: default; }
+.pvsplit.go { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
+.pvsplit.go button { font-weight: 600; }
+.pvsplit.go button + button { border-left-color: color-mix(in srgb, var(--accent-ink) 28%, transparent); }
+.pvsplit.stop { border-color: color-mix(in srgb, var(--bad) 45%, transparent); background: var(--bad-wash); color: var(--bad); }
+.pvblock { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px 0 2px; font: 600 13px var(--ui); white-space: nowrap; }
+/* What a task's session does, where a pull request has its state. */
+.pvwork { display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 10px 0 8px; border-radius: var(--r-sm);
+  background: var(--surf3); color: var(--mut); font: 600 12.5px var(--ui); }
+.pvwork i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pvwork.s-run { background: var(--ok-wash); color: var(--ok); }
+.pvwork.s-run i { animation: ckpulse 1.6s ease-in-out infinite; }
+.pvwork.s-warn { background: var(--warn-wash); color: var(--warn); }
 /* A status as GitHub's solid block. Each palette's `--bad-ink` is the ink for its status colours. */
 .stblock { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px;
   border-radius: var(--r-sm); background: var(--idle); color: var(--bad-ink); font: 600 12.5px var(--ui); }
 .stblock.ok { background: var(--ok); } .stblock.merged { background: var(--merged); } .stblock.bad { background: var(--bad); }
 .stblock .ghicon { width: 15px; height: 15px; margin: 0; color: inherit; }
-.pvmeta > :empty { display: none; }
-#pv-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.pvextra { display: flex; align-items: center; gap: 8px; }
-.pvextra .ckstrip { width: 190px; margin: 0; }
-.pvhead { cursor: pointer; font-family: var(--mono); }
-.pvhead b { font-weight: 600; }
-.pvacts { display: inline-flex; gap: 8px; }
-.pvacts:empty { display: none; }
-/* The title bar and the tab row are one surface, with a single line under both. A view
-   without tabs keeps the bar's own line. */
-.pvbar:has(+ .pvtabs:not([hidden])) { padding-bottom: 8px; border-bottom: 0; }
+.pvbar .stblock { height: 24px; box-sizing: border-box; padding-block: 0; }
+/* The header and the tab row are one surface, with a single line under both. */
+.pvbar:has(+ .pvtabs:not([hidden])) { border-bottom: 0; }
 .pvtabs { display: flex; align-items: flex-end; gap: 2px; padding: 0 18px 0 6px; background: var(--surf);
   border-bottom: 1px solid var(--line2); flex: none; }
 .pvtab { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; margin-bottom: -1px;
@@ -3238,14 +3232,18 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvcount { min-width: 20px; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 10%, transparent);
   color: var(--ink2); font: 600 11.5px/19px var(--ui); text-align: center; }
 .pvcount:empty { display: none; }
-.pvtabstat { margin-left: auto; align-self: center; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.pvcount.ck-passed { background: var(--ok-wash); color: var(--ok); }
+.pvcount.ck-running { background: var(--warn-wash); color: var(--warn); }
+.pvcount.ck-failed { background: var(--bad-wash); color: var(--bad); }
+.pvtab > span:first-child { display: inline-flex; }
+.pvtab .ckglyph { width: 15px; height: 15px; }
+.pvtabstat { margin-left: auto; align-self: center; display: inline-flex; align-items: center; gap: 12px; font-size: 13px; }
+#pv-diff { display: inline-flex; align-items: center; gap: 8px; }
+.pvsession { display: inline-flex; align-items: center; gap: 6px; }
 .pvblocks { display: inline-flex; gap: 1px; }
 .pvblocks i { width: 8px; height: 8px; border-radius: 2px; background: var(--line2); }
 .pvblocks i.a { background: var(--ok); }
 .pvblocks i.d { background: var(--bad); }
-/* The session's own drawers, at the end of its toolbar. */
-.pvquiet { display: inline-flex; gap: 6px; padding-left: 10px; border-left: 1px solid var(--line); }
-.pvquiet:not(:has(> :not([hidden], .inagent))) { display: none; }
 /* The agent view shows the backlog in its Up next stack instead. */
 #pv-backlog-toggle.inagent { display: none; }
 /* The panes other than the session, each in the session's place. */
@@ -3723,28 +3721,53 @@ a.pvsha:hover { color: var(--accent); }
 .hl-str, .hl-num { color: var(--accent); }
 .hl-com { color: var(--faint); font-style: italic; }
 .hl-ty { color: var(--warn); }
-/* Task sessions and pull requests share the same view switch and related panel. */
-#prview > .pvbar { column-gap: 9px; }
-#prview .pvttl h3 { white-space: normal; overflow-wrap: anywhere; display: -webkit-box;
-  -webkit-box-orient: vertical; -webkit-line-clamp: 2; letter-spacing: -.015em; }
+/* The switch between a session's two views. */
 .pvviews { display: inline-flex; background: var(--surf3); border-radius: 9px; padding: 3px; }
-.pvviews:has([hidden]), .pvextra:not(:has(> :not([hidden], .inagent, :empty))) { display: none; }
-.pvviews > * { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 0;
+.pvviews:has([hidden]) { display: none; }
+.pvviews > * { display: inline-flex; align-items: center; padding: 5px 11px; border: 0;
   background: transparent; border-radius: var(--r-sm); color: var(--mut); font: 500 12.5px var(--ui); }
 #pv-switch { cursor: pointer; }
 #pv-switch:hover { color: var(--accent); }
 #pv-switch[data-view="agent"] { order: -1; }
 #pv-current { color: var(--ink); background: var(--surf); box-shadow: 0 0 0 1px var(--line2); font-weight: 600; }
-#pv-fold, .pvtrash { display: inline-flex; gap: 6px; align-items: center; justify-content: center; min-height: 32px; }
-#pv-fold svg { color: inherit; }
-.pvtrash { width: 33px; padding: 0; color: var(--mut); }
-.pvtrash svg { width: 17px; height: 17px; }
-.pvtrash:hover, .pvtrash:focus-visible { background: var(--bad-wash); color: var(--bad); border-color: var(--bad); }
 
 .pvworkspace { position: relative; flex: 1; min-height: 0; display: flex; }
 #prviewbody { min-width: 0; }
-#pv-related { flex: 0 0 clamp(310px, 26vw, 420px); overflow: auto; overscroll-behavior: contain;
+#pv-related { flex: 0 0 clamp(300px, 23vw, 370px); box-sizing: border-box; overflow: auto; overscroll-behavior: contain;
   padding: 14px; border-left: 1px solid var(--line2); background: var(--surf); }
+#pv-facts:not(:empty) + #pv-links:not(:empty) { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+/* Where something stands: a tinted card that says it, why, and has the button for it. */
+.pvstand { padding: 12px 14px 13px; border-radius: 10px; background: var(--wash); }
+.pvstand b { display: flex; align-items: center; gap: 7px; font: 650 14px/1.35 var(--ui); color: var(--tone); }
+.pvstand b small { flex: none; margin-left: auto; font: 500 12px var(--ui); color: var(--mut); }
+.pvstand .pvicon { width: 15px; height: 15px; }
+.pvstand p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--ink2); overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.pvstand code { font: 12px var(--mono); }
+.pvstand .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 11px; }
+.pvstand .flowsure { flex-basis: 100%; }
+:is(.pvstand, .pvown) .rbtn { height: 30px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; }
+.s-bad { --tone: var(--bad); } .s-ok { --tone: var(--ok); } .s-run { --tone: var(--run); } .s-warn { --tone: var(--warn); }
+.s-idle, .s-ended { --tone: var(--ink2); --wash: var(--surf2); }
+:is(.pvstand, .pvtile):is(.s-bad, .s-ok, .s-run, .s-warn) { --wash: color-mix(in srgb, var(--tone) 11%, var(--surf)); }
+.pvown { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+/* One row per fact, with the button that changes it. */
+.pvfacts { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; margin: 12px 4px 0 6px; font-size: 13px; }
+.pvfacts:first-child { margin-top: 0; }
+.pvfacts dt { color: var(--mut); }
+.pvfacts dd { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; min-height: 34px; margin: 0; color: var(--ink); }
+.pvfacts .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pvfacts .mono { font-size: 12px; }
+.pvfacts small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--mut); }
+.pvfacts dd > :is(.pvq, .pvic) { flex: none; height: 28px; color: var(--accent); }
+.pvfacts dd > .pvic { width: 28px; margin-right: 2px; }
+.pvhead { padding: 2px 4px; margin-left: -4px; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.pvhead:hover { background: var(--surf3); }
+.pvhead b { font-weight: 600; }
+.pvkinds { display: inline-flex; gap: 4px; }
+.pvkinds button { padding: 2px 8px; border: 0; border-radius: 6px; background: none; color: var(--mut); font: 500 12.5px var(--ui); cursor: pointer; }
+.pvkinds button:hover { background: var(--surf3); }
+.pvkinds button[aria-pressed="true"] { background: var(--accent-wash); color: var(--accent); font-weight: 600; }
 #pv-related section + section { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 14px; }
 .relrow, .relhead { display: flex; align-items: center; width: 100%; gap: 10px; padding: 10px 9px; text-align: left;
   color: var(--ink); background: none; font: 550 13.5px/1.4 var(--ui); text-decoration: none; border: 0; border-radius: 8px; cursor: pointer; }
@@ -3767,12 +3790,21 @@ a.pvsha:hover { color: var(--accent); }
 .rel-warn { --tone: var(--warn); --wash: var(--warn-wash); }
 .rel-run { --tone: var(--run); --wash: var(--run-wash); }
 .rel-merged { --tone: var(--merged); --wash: var(--merged-wash); }
-#pv-related.folded { flex-basis: 96px; padding: 12px 8px; }
-.folded > .relrow { flex-direction: column; gap: 4px; font-size: 12.5px; text-align: center; font-weight: 600; padding: 8px 4px;
+#pv-related.folded { flex-basis: 96px; padding: 10px 8px; }
+#pv-related.folded:not(:has(> :not(:empty))) { display: none; }
+.folded #pv-facts:not(:empty) + #pv-links { margin-top: 0; padding-top: 0; border-top: 0; }
+.pvtile { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; margin-bottom: 8px; padding: 8px 4px; border: 0;
+  border-radius: 8px; background: var(--wash); color: var(--tone); font: 600 12px/1.35 var(--ui); cursor: pointer; }
+.pvtools { display: grid; gap: 2px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.pvtools:empty { display: none; }
+.pvtool { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 7px 2px 6px; border: 0; border-radius: 8px;
+  background: none; color: var(--ink2); font: 500 12px/1.3 var(--ui); overflow-wrap: anywhere; cursor: pointer; }
+.pvtool:hover { background: var(--surf3); color: var(--ink); }
+.folded .relrow:not(.relfile) { flex-direction: column; gap: 4px; font-size: 12.5px; text-align: center; font-weight: 600; padding: 8px 4px;
   margin-bottom: 8px; color: var(--tone, var(--mut)); background: var(--wash, var(--surf3)); }
-.folded > .relrow:hover { box-shadow: inset 0 0 0 1px currentColor; }
-.folded > .relrow svg:first-child { align-self: center; color: inherit; margin: 0; }
-.folded > .relrow span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.folded .relrow:not(.relfile):hover { box-shadow: inset 0 0 0 1px currentColor; }
+.folded .relrow:not(.relfile) svg:first-child { align-self: center; color: inherit; margin: 0; }
+.folded .relrow:not(.relfile) span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .folded .relhead { background: var(--surf3); justify-content: center; }
 .relhead.relmore { justify-content: center; color: var(--accent); font-size: 13px; background: var(--surf3); }
 .relhead.relmore:hover { text-decoration: underline; }
@@ -3793,6 +3825,12 @@ a.pvsha:hover { color: var(--accent); }
 .relitem { display: flex; align-items: center; gap: 2px; }
 .relitem > :first-child { flex: 1; min-width: 0; }
 .relitem > .wmore { flex: none; width: 28px; height: 28px; padding: 0; font-size: 16px; color: var(--mut); }
+@media (max-width: 1320px) {
+  #prview .pvtab { padding: 0 9px; }
+}
+@media (max-width: 1100px) {
+  #pv-diff { display: none; }
+}
 @media (max-width: 900px) {
   #pv-related:not(.folded) { position: absolute; z-index: 6; inset: 0 0 0 auto; width: min(350px, 90vw); box-shadow: var(--shadow-lg); }
   #prview .pvtabs { overflow-x: auto; }
@@ -3800,7 +3838,12 @@ a.pvsha:hover { color: var(--accent); }
 
 #prviewbody { padding: 16px 18px 18px; gap: 10px; }
 #prviewbody .rmain { gap: 0; }
-#prviewbody .rlogwrap > .pvterm:first-child { margin-top: 12px; }
+/* A session needs no card around it, so it reaches the edges of the view. */
+#prview:not(.boardtool) #prviewbody:not(:has(.pvpane:not([hidden]))) { padding: 0; }
+#prview:not(.boardtool) .rlogwrap { border: 0; border-radius: 0; box-shadow: none; background: none; }
+#prview:not(.boardtool) .rlogwrap > .pvterm { margin: 0; border: 0; border-radius: 0; }
+#prview:not(.boardtool) .rlogwrap > .vitals { margin: 10px 12px; }
+#prview.boardtool .rlogwrap > .pvterm:first-child { margin-top: 12px; }
 /* Buttons that belong together share one outline. */
 .pvseg { display: inline-flex; flex: none; border: 1px solid var(--line2); border-radius: var(--r-sm); overflow: hidden; }
 .pvseg:not(:has(> :not([hidden]))) { display: none; }
@@ -3910,8 +3953,9 @@ a.rbtn { text-decoration: none; }
 .ipop.reacts button[aria-checked="true"] { background: var(--accent-wash); }
 .ipop .tick { flex: none; width: 12px; }
 .ipop .mono { margin-left: auto; padding-left: 18px; font-size: 11px; font-weight: 400; color: var(--faint); }
-#issueview .pvbar > .sp { flex: 0 1 0; }
-#issueview .iseg button { padding: 6px 11px; }
+#issueview .iseg { height: 32px; box-sizing: border-box; border-radius: 8px; }
+#issueview .iseg button { width: 34px; padding: 0; }
+#iv-stand:not(:empty) { margin-bottom: 16px; }
 #iv-body { padding: 20px 18px 0; }
 @media (max-width: 1100px) { .irow > .ilabs { display: none; } .irow > .ittl, .irow > .rmain { flex: 1; } }
 
@@ -4065,7 +4109,7 @@ button.step { cursor: pointer; } button.step:hover { background: var(--surf3); }
 .sbhover .hf { margin: 10px -12px 0; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--surf2); font-size: 11px; color: var(--faint); }
 
 /* Questions and their conversations. The active row is tinted across its whole surface. */
-#prview:has(> #ask-log:not([hidden])) > :is(.pvbar, .pvworkspace) { display: none; }
+#prview:has(> #ask-log:not([hidden])) > :is(.pvbar, .pvtabs, .pvworkspace) { display: none; }
 .askpane { color: var(--ink); background: var(--surf2); overflow: hidden; min-height: 0; }
 #ask-log { flex: 1; }
 .askinner, .askmain, .askside { display: flex; min-height: 0; min-width: 0; height: 100%; }

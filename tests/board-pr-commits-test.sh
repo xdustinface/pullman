@@ -18,7 +18,7 @@ draw_list() {
     page_js - --search '?fixture=1' 2>&1 <<'JS'
 STATE = FIXTURE_STATE = makeFixture(false);
 for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
-PRVIEW = "412"; el("pv-device").options = [];
+PRVIEW = "412";
 el("askdim").hidden = el("pairdim").hidden = true;
 const text = html => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 const rows = () => [...el("cm-rows").innerHTML.matchAll(/<button class="(cmit[^"]*)"[^>]*data-sha="(\w{7})[^]*?<\/button>/g)];
@@ -172,7 +172,7 @@ read_commits() {
     page_js - 2>&1 <<'JS'
 STATE = makeFixture(false);
 for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
-PRVIEW = "412"; el("pv-device").options = [];
+PRVIEW = "412";
 const A = "a".repeat(40), B = "b".repeat(40), C = "c".repeat(40);
 const commit = (sha, over = {}) => ({ sha, subject: `fix: ${sha[0]}`, body: "", author: "Ada Lovelace", ts: STATE.now - 60, unpushed: false, merge: false,
   brought: 0, from_base: false, files: 1, additions: 1, deletions: 1, areas: ["api"], paths: ["src/x.rs"], ...over });

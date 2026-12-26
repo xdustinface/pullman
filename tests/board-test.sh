@@ -2032,25 +2032,25 @@ PY
 
     # The page reads only `res.ok`, so a refusal it may insist past says so in the body.
     BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
-        -d '{"pr":"999999","action":"reopen-review","attach":false}' "$URL/api/session")
+        -d '{"pr":"999999","action":"reopen-converge","attach":false}' "$URL/api/session")
     case "$BODY" in
         *'"retry"'*) fail "a refusal nobody may override offered a retry: $BODY" ;;
         *) pass "an ordinary refusal carries no retry, so the page cannot re-offer it" ;;
     esac
 
     BODY=$(body -X POST -H "Content-Type: application/json" -H "X-Board-Token: $TOKEN" \
-        -d '{"pr":"999999","action":"reopen-review","attach":false}' "$URL/api/session")
+        -d '{"pr":"999999","action":"reopen-converge","attach":false}' "$URL/api/session")
     case "$BODY" in
         *"no saved conversation to bring back"*)
             pass "bringing back a session nobody saved is refused, not faked" ;;
         *) fail "a reopen with no conversation was not refused (got: $BODY)" ;;
     esac
     # A list of kinds, since converge also mints a fresh conversation on every press.
-    BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/review?pr=999999")
+    BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/resumable?pr=999999")
     case "$BODY" in
         *'"resumable":{}'*)
-            pass "the review endpoint says when there is nothing to bring back" ;;
-        *) fail "the review endpoint did not report resumability (got: $BODY)" ;;
+            pass "the endpoint says when there is nothing to bring back" ;;
+        *) fail "the endpoint did not report resumability (got: $BODY)" ;;
     esac
     SAVED_CID=5e55a0d1-0099-4abc-8def-000000000099
     mkdir -p "$HOME/.claude/projects/saved"
@@ -2068,7 +2068,7 @@ state.adopt(Path('$SERVE_STATE'))
 agent_driver.save_meta('$SAVED_NAME', {'conversation': '$SAVED_CID', 'mode': {'permission_mode': 'plan'}, 'model': 'opus', 'model_picked': True, 'effort': 'high', 'effort_picked': True})"
     BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main")
     TERMINAL=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main&cols=80")
-    NONE=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=review")
+    NONE=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=converge")
     case "$BODY|$TERMINAL|$NONE" in
         *'"events":['*'Why does it stall?'*'"state":"exited"'*'"model":"opus","effort":"high","mode":{"permission_mode":"plan"}'*'|{"agent":"claude","text":'*'Why does it stall?'*'|{"error":"there is no saved conversation"}')
             pass "a saved conversation is served as events, with the model, effort and mode it comes back on, or as terminal text, and one that is not there is refused" ;;
@@ -3915,6 +3915,10 @@ eq("iPhone|", tab("ios-device"), "a label no other lane shares carries no tag");
 eq("unknown", runLabel("unknown"), "a lane the board does not name is called by its id");
 eq("Only stdout arrives from the phone.", emptyAppLogNote("ios-device"), "an empty app log says what the lane's config says");
 eq("The app has not written anything yet.", emptyAppLogNote("mac"), "and the plain fact where it says nothing");
+DEVICES = { mac: [{ id: "a", name: "A" }], "other-mac": [{ id: "b", name: "B" }], "ios-sim": [{ id: "c", name: "C" }] };
+PRVIEW = "7";
+eq("Mac Simulator", [...runMenuHTML().matchAll(/class="ipop-h">([^<]+)/g)].map(m => m[1]).join(" "),
+  "lanes sharing a label share one group in the menu beside a pull request's Run");
 process.exit(fails ? 1 : 0);
 JS
     ); then
@@ -3932,9 +3936,6 @@ grep -q '^#runner > \.runnerbar > \* { flex-shrink: 0; white-space: nowrap; }' "
 grep -q 'devSel.hidden = (DEVICES\[run.platform\] || \[\]).length <= 1;' "$PAGE" &&
     pass "a lane offering one device or none draws no picker, since there is no choice to make" ||
     fail "a lane with a single target offers a device picker for it"
-grep -q 'groups.set(name, (groups.get(name) || "") + deviceOptions(pl, false));' "$PAGE" &&
-    pass "lanes sharing a label share one group in the pull request view's picker" ||
-    fail "the pull request view's picker draws a heading per lane, so 'Mac' appears twice"
 
 section "a pull request opens on the device its labels point at"
 
@@ -3967,36 +3968,37 @@ const eq = (want, got, what) => {
   if (want === got) console.log("  ok  " + what);
   else { console.log("FAIL " + what + ": want " + JSON.stringify(want) + ", got " + JSON.stringify(got)); fails++; }
 };
-eq("desktop", defaultRunTarget(["desktop"]), "a pull request whose labels match one lane alone opens there");
-eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android", "enhancement"]),
+const usualDevice = labels => defaultRunTarget(labels).id;
+eq("desktop", usualDevice(["desktop"]), "a pull request whose labels match one lane alone opens there");
+eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", usualDevice(["android", "enhancement"]),
    "on its preferred device, past an emulator and another phone listed first");
-eq("phone", defaultRunTarget(["ios"]), "an iOS one opens on the iPhone");
-eq("phone", defaultRunTarget(["ios", "android", "core"]), "one matching several lanes opens on the default lane");
-eq("phone", defaultRunTarget(["android", "desktop"]), "even when the default lane is not among them");
-eq("phone", defaultRunTarget(["core", "ffi"]), "one matching no lane opens on the default lane");
-eq("phone", defaultRunTarget([]), "and so does a pull request with no labels yet");
-eq("phone", defaultRunTarget(undefined), "or none read at all");
+eq("phone", usualDevice(["ios"]), "an iOS one opens on the iPhone");
+eq("phone", usualDevice(["ios", "android", "core"]), "one matching several lanes opens on the default lane");
+eq("phone", usualDevice(["android", "desktop"]), "even when the default lane is not among them");
+eq("phone", usualDevice(["core", "ffi"]), "one matching no lane opens on the default lane");
+eq("phone", usualDevice([]), "and so does a pull request with no labels yet");
+eq("phone", usualDevice(undefined), "or none read at all");
 rememberDevice("android", "adb-0123456789ab-ajqUCh._adb-tls-connect._tcp");
-eq("adb-0123456789ab-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+eq("adb-0123456789ab-ajqUCh._adb-tls-connect._tcp", usualDevice(["android"]),
    "the phone a lane last ran on wins over its preferred one");
 rememberDevice("android", "adb-gone-phone._adb-tls-connect._tcp");
-eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", usualDevice(["android"]),
    "and a remembered phone that is not attached falls back to the preferred one");
 localStorage = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
 rememberDevice("android", "adb-0123456789ab-ajqUCh._adb-tls-connect._tcp");
-eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+eq("adb-TESTSERIAL01-Ls5dpb._adb-tls-connect._tcp", usualDevice(["android"]),
    "as does storage this browser will not give the page");
 DEVICES.android = DEVICES.android.filter(d => !d.id.includes("TESTSERIAL01"));
-eq("adb-0123456789ab-ajqUCh._adb-tls-connect._tcp", defaultRunTarget(["android"]),
+eq("adb-0123456789ab-ajqUCh._adb-tls-connect._tcp", usualDevice(["android"]),
    "with the preferred phone away, the first real device, never the emulator");
 DEVICES.android = [{ id: "avd-Pixel_9", virtual: true }];
-eq("avd-Pixel_9", defaultRunTarget(["android"]), "and an emulator only when nothing else is attached");
+eq("avd-Pixel_9", usualDevice(["android"]), "and an emulator only when nothing else is attached");
 DEVICES.mac = [];
-eq("phone", defaultRunTarget(["desktop"]), "a lane offering nothing falls back to the default lane");
+eq("phone", usualDevice(["desktop"]), "a lane offering nothing falls back to the default lane");
 STATE.appRunLanes = STATE.appRunLanes.map(l => ({ ...l, default: false }));
-eq("phone", defaultRunTarget(["core"]), "with no default lane, the first configured lane takes it");
+eq("phone", usualDevice(["core"]), "with no default lane, the first configured lane takes it");
 STATE.appRunLanes = [];
-eq("", defaultRunTarget(["ios"]), "and a board with no lanes names no target");
+eq(null, defaultRunTarget(["ios"]), "and a board with no lanes names no target");
 process.exit(fails ? 1 : 0);
 JS
     ); then
@@ -4006,10 +4008,6 @@ JS
         fail "default target: $(echo "$OUT" | grep -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
 fi
-grep -q 'ev.target.dataset.picked = "1";' "$PAGE" &&
-    grep -q 'if (!pvSel.dataset.picked || !offered(pvSel.value)) {' "$PAGE" &&
-    pass "a pick of the reader's own holds over the default until another pull request opens" ||
-    fail "the PR view's default overrides a device the reader picked"
 out=$(PYTHONPATH="$BOARD" python3 -c "
 from pullman import config
 from pathlib import Path
@@ -4165,8 +4163,8 @@ const check = (name, got, want) => {
   let posted = null;
   fetch = async (url, init) => {
     if (url === "/api/session") posted = JSON.parse(init.body);
-    return { ok: true, json: async () => (url.startsWith("/api/review") ? { resumable: { review: 60 } }
-      : { ok: true, session: "rocket-pr-7-review", sessions: [] }) };
+    return { ok: true, json: async () => (url.startsWith("/api/resumable") ? { resumable: { converge: 60 } }
+      : { ok: true, session: "rocket-pr-7-converge", sessions: [] }) };
   };
   shownSession = () => "";
   el("pv-term").isConnected = true;
@@ -4182,9 +4180,9 @@ const check = (name, got, want) => {
   showSaved = showSavedPage;
   await showNoSessionPage();
   await new Promise(r => setTimeout(r, 0));
-  check("a session brought back by itself leaves the reader's tab", `${mounted} ${tabs}`, "rocket-pr-7-review ");
-  check("and never starts a new conversation", `${posted.action} ${posted.resume}`, "reopen-review true");
-  await prAction("review");
+  check("a session brought back by itself leaves the reader's tab", `${mounted} ${tabs}`, "rocket-pr-7-converge ");
+  check("and never starts a new conversation", `${posted.action} ${posted.resume}`, "reopen-converge true");
+  await prAction("converge");
   check("and one the reader starts comes to the front", String(tabs), "session");
   process.exit(fails ? 1 : 0);
 })();
@@ -4418,7 +4416,7 @@ else
   render = () => true;
   renderBand = refreshWorkflow = placeMagWarning = () => {};
   const run = fields => ({ platform: "board", pr: null, phase: "idle", step: "", live: false, since: null, notes: [], ...fields });
-  const board = runs => ({ appRunLanes: [{ id: "board", label: "This board" }, { id: "phone", label: "Phone" }],
+  const board = runs => ({ features: { app_run: true }, appRunLanes: [{ id: "board", label: "This board" }, { id: "phone", label: "Phone" }],
     panels: { appruns: { data: { runs } } } });
   let up = true, served = board([run({ pr: "155", phase: "running", live: true, since: 10 })]);
   const posted = [];
@@ -4504,21 +4502,58 @@ else
   setTimeout = realTimeout;
   fetch = realFetch;
 
-  // The button in the pull request view.
-  const button = el("pv-devrun"), picker = el("pv-device");
-  const shows = () => button.textContent + (button.classList.contains("stop") ? " (stop)" : "");
-  const draw = runs => { STATE = board(runs); paintPRViewRun(); return shows(); };
+  // The button in the pull request view. It runs on the first device until the reader picks another.
+  const shows = () => {
+    const html = runSplit(viewPull(155));
+    return />(Run|Stop)</.exec(html)[1] + (html.includes('class="pvsplit stop"') ? " (stop)" : "");
+  };
+  const draw = runs => { STATE = board(runs); return shows(); };
+  DEVICES = { board: [{ id: "board", name: "This board" }], phone: [{ id: "pixel", name: "Pixel" }] };
+  RUN_DEVICE = { board: "board", phone: "pixel" };
+  prByNumber = () => ({ number: 155 });
   PRVIEW = 155;
-  picker.value = "board";
   eq("Run", draw([run({ pr: "155", phase: "closed", since: 50 })]), "a finished run of the pull request leaves the button as Run");
   eq("Run", draw([run({ pr: "156", phase: "running", live: true, since: 50 })]), "and so does a live run of another pull request");
-  eq("Stop (stop)", draw([run({ pr: "155", phase: "running", step: "the board runs #155", live: true, since: 50 })]),
+  eq("Stop (stop)", draw([run({ pr: "155", device: "board", phase: "running", step: "the board runs #155", live: true, since: 50 })]),
      "a live run of the pull request turns the button into Stop");
-  eq("the board runs #155. Stops the run on This board", button.title, "which says what is running where");
-  picker.value = "pixel";
-  paintPRViewRun();
-  eq("Run", shows(), "a device picked on another lane offers a run there instead");
-  eq("", button.title, "with nothing left over from the stop");
+  eq(true, runSplit(viewPull(155)).includes('title="the board runs #155. Stops the run on This board"'), "which says what is running where");
+  posted.length = 0;
+  pickRun("board", "board");
+  eq("", posted.join(), "picking the device it already runs on starts nothing");
+  pickRun("phone", "pixel");
+  await new Promise(done => setTimeout(done, 0));
+  eq('/api/run {"platform":"phone","pr":"155","device":"pixel"}', posted.join(), "a device picked on another lane starts a run there");
+  eq("Run", shows(), "and the button is about that device from then on");
+  eq(true, runMenuHTML().includes('aria-checked="true" data-run-on="pixel"'), "with the menu marking it");
+  PRVIEW = 156;
+  eq("board", runTarget(null).id, "another pull request starts on its own default");
+  PRVIEW = 155;
+  DEVICES.phone = [];
+  eq("board", runTarget(null).id, "as does this one once the picked device is gone");
+  DEVICES.phone = [{ id: "pixel", name: "Pixel" }, { id: "fold", name: "Fold" }];
+  STATE = board([run({ platform: "phone", device: "pixel", pr: "155", phase: "running", live: true, since: 60 })]);
+  RUN_PICK = { pr: "", lane: "", id: "" };
+  eq("Stop (stop)", shows(), "a run on another lane than the default shows Stop with nothing picked");
+  eq(true, runMenuHTML().includes('aria-checked="true" data-run-on="pixel"'), "and the menu marks the phone it is on");
+  posted.length = 0;
+  pickRun("phone", "pixel");
+  eq("", posted.join(), "picking that phone again starts nothing");
+  pickRun("phone", "fold");
+  await new Promise(done => setTimeout(done, 0));
+  eq('/api/run {"platform":"phone","pr":"155","device":"fold"}', posted.join(), "another phone of the same lane starts it there");
+  const devices = DEVICES, lanes = STATE.appRunLanes, phones = [{ id: "pixel", name: "Pixel" }];
+  DEVICES = { debug: phones, release: phones };
+  STATE = { ...board([]), appRunLanes: [{ id: "debug", label: "Debug", default: true }, { id: "release", label: "Release", pr_labels: ["release"] }] };
+  const ticked = () => (runMenuHTML().match(/aria-checked="true"[^>]*/g) || []).join();
+  RUN_PICK = { pr: "", lane: "", id: "" };
+  eq("release", runTarget({ labels: ["release"] }).lane, "a pull request's labels pick the lane, also when another one offers the same device");
+  posted.length = 0;
+  pickRun("release", "pixel");
+  await new Promise(done => setTimeout(done, 0));
+  eq('/api/run {"platform":"release","pr":"155","device":"pixel"}', posted.join(), "a device two lanes offer runs on the lane it was picked under");
+  eq('aria-checked="true" data-run-on="pixel" data-run-lane="release"', ticked(), "and the menu ticks it there alone");
+  DEVICES = devices;
+  STATE = served;
 
   globalThis.Element = class {};
   const target = { closest: sel => (sel === "[data-pv-devrun]" ? target : null) };
@@ -4526,7 +4561,7 @@ else
     (document.listeners.click || []).forEach(fn => fn({ target, stopPropagation() {} }));
     await new Promise(done => setTimeout(done, 0));
   };
-  picker.value = "board";
+  RUN_PICK = { pr: "", lane: "", id: "" };
   posted.length = 0;
   await click();
   eq('/api/run/stop {"platform":"board"}', posted.join(), "a press on Stop stops the run on that lane and starts nothing");
@@ -6890,7 +6925,7 @@ tree = {"path": str(repo), "head": git("rev-parse", "HEAD").stdout.decode().stri
 
 def view():
     w = provider.judge(tree, provider.cleanliness([str(repo)])[str(repo)])
-    return w, prruns.load(str(repo), "feat/x", w.tree_hash, w.head)
+    return w, prruns.load(str(repo), "feat/x", w.tree_hash, w.head, w.dirty or w.untracked)
 
 w, _ = view()
 if w.tree_hash is not None:
@@ -6916,10 +6951,40 @@ tree["head"] = git("rev-parse", "HEAD").stdout.decode().strip()
 _, run = view()
 if not run["moved"]:
     raise SystemExit(f"a commit past the run must read moved: {run}")
+(repo / "a.txt").write_text("two\n")
+_, run = view()
+if not run["moved"]:
+    raise SystemExit(f"an edit on top of that commit changes nothing for a finished run: {run}")
+ended = subprocess.Popen(["true"])
+ended.wait()
+(repo / ".pr-runs" / "feat__x.json").write_text(json.dumps({**record, "stop": None, "owner_pid": ended.pid}))
+_, run = view()
+if not run["dead"] or run["moved"]:
+    raise SystemExit(f"a run that died after its own commit, over edits, must not read moved: {run}")
+git("checkout", "-q", "a.txt")
+(repo / "new.txt").write_text("three\n")
+_, run = view()
+if run["moved"]:
+    raise SystemExit(f"nor over a new file: {run}")
+unread = lambda head, **more: prruns.load(str(repo), "feat/x", None, head, **more)["moved"]
+if unread(tree["head"]):
+    raise SystemExit("a dead run over a tree nobody has read must not read moved")
+git("add", "-A")
+git("commit", "-qm", "three")
+tree["head"] = git("rev-parse", "HEAD").stdout.decode().strip()
+_, run = view()
+if not run["moved"]:
+    raise SystemExit(f"it reads moved once those edits are committed: {run}")
+(repo / ".pr-runs" / "feat__x.json").write_text(json.dumps(record))
+if not unread(tree["head"]) or unread(record["head_sha"]) or unread(None):
+    raise SystemExit("over a tree nobody has read, a finished run is moved by a newer commit alone")
+stale = lambda head, dirty=None: prruns.load(str(repo), "feat/x", None, head, dirty)["stale"]
+if stale(record["head_sha"]) or not stale(record["head_sha"], True) or not stale(tree["head"]) or not stale(None):
+    raise SystemExit("and it is current on its own commit alone, unless edits are known")
 print("ok")
 PROBE
 )
-[ "$OUT" = "ok" ] && pass "a finished run on its own dirty tree is current, stale once the tree changes, and moved once committed past" ||
+[ "$OUT" = "ok" ] && pass "a finished run on its own dirty tree is current, stale once the tree changes, and moved once committed past, and a dead one only without edits left" ||
     fail "dirty-tree staleness: $OUT"
 
 section "a clean worktree is read again once git, a run or a gate writes to it, and never locked"
@@ -7264,7 +7329,7 @@ if labels.pull_requests("../../etc/passwd"):
 # The run's own timestamp reaches the page, since its phase is stamped only at boundaries.
 workflow.WORKFLOW_DIR = pathlib.Path(tempfile.mkdtemp())
 pulls = [{"number": 7, "head_sha": "abc", "pr_run": {"phase": "implementing", "at": 1234.5, "gate_kind": "ci"}}]
-snap = workflow.snapshot(pulls, {}, {}, set(), {"7": "running"})
+snap = workflow.snapshot(pulls, {}, {"7": "running"})
 if snap["7"].get("work_session") != "running":
     raise SystemExit("a task session resolved to a pull request must reach that card")
 if snap["7"]["converge"].get("at") != 1234.5:
@@ -8422,7 +8487,7 @@ if 9 in [p.number for p in board._session_held_pulls([], blocking=True)]:
 
 # `--dump-state` has no later poll, so it waits for the answer.
 answers["10"] = "MERGED"
-board._sessions_live = lambda: [sessions.Session(name="s10", pr="10", kind="review", touched=0.0)]
+board._sessions_live = lambda: [sessions.Session(name="s10", pr="10", kind="converge", touched=0.0)]
 if [p.number for p in board._session_held_pulls([], blocking=True)] != [10]:
     bad.append("a blocking snapshot left out a merged pull it had not read yet")
 

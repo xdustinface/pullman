@@ -263,7 +263,8 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
   tick(14); click("issue-act", "start"); await drain();
   check("a failed start says that its card was saved", ticked() === "14" && toastText() === "no session. Its card is saved in Tasks", toastText());
   check("a saved card can be started from the issue",
-    issueActsHTML(issueByNumber(14)).includes("Start task") && !issueActsHTML(issueByNumber(14)).includes("Add to Tasks"));
+    issueActsHTML(issueByNumber(14)).includes("Start task") && !(issueActsHTML(issueByNumber(14)) + issueStandHTML(issueByNumber(14))).includes("Add to Tasks"));
+  check("the card beside it says so", issueStandHTML(issueByNumber(14)).includes("Saved in Tasks, not started"), issueStandHTML(issueByNumber(14)));
   posts.length = 0;
   click("issue-act", "work"); await drain();
   check("but not be added a second time", posts.length === 0 && toastText().includes("already has a task"), toastText());
@@ -272,6 +273,13 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
   check("starting its issues starts that card once", JSON.stringify(posts.map(p => p[1])) === JSON.stringify([{ action: "start", id: "c2" }])
     && !ticked() && toastText() === "Started one session", JSON.stringify(posts));
   STATE.todos = []; issueWorkChanged();
+  ISSUE_OPEN = "14";
+  const others = ["Add to Tasks", "Check with Claude"];
+  check("an issue nobody works on fills Start task, with the other ways behind its arrow and in the card",
+    issueActsHTML(issueByNumber(14)).includes('class="pvsplit go"') && others.every(t => viewMenuHTML("issue").includes(t)
+      && issueStandHTML(issueByNumber(14)).includes(t)) && issueStandHTML(issueByNumber(14)).includes("Nobody works on this yet"), issueStandHTML(issueByNumber(14)));
+  check("a closed one has no card", issueStandHTML({ ...issueByNumber(14), state: "closed" }) === "", null);
+  ISSUE_OPEN = null;
   ISSUE_AT = 12;
 
   const full = { ...ROWS[1], description: { id: "I", html: "<p>Body</p>", digest: "d" }, parent: null, avatars: {},
@@ -357,6 +365,19 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
   check("an issue that cannot be read says so", el("iv-tl").innerHTML.includes("GitHub did not return issue #13"));
   closeInnermostView();
   check("closing lands back on the list", el("issueview").hidden && location.hash === "#issues", location.hash);
+  const alone = { ...full, ...ROWS[3], timeline: [], pulls: [] };
+  const list14 = pull => ({ issues: [...ROWS.slice(0, 3), { ...ROWS[3], pull }], version: "4", reading: false, complete: true, total: 4, closed: 7, error: null });
+  const says = (...words) => words.every(t => (el("iv-acts").innerHTML + el("iv-stand").innerHTML).includes(t));
+  reply = () => alone;
+  openIssue(14); await settle();
+  check("an open issue nobody works on says so in the header and the card", says("Start task", "Nobody works on this yet"), el("iv-stand").innerHTML);
+  reply = url => (url.startsWith("/api/issues") ? list14(ROWS[1].pull) : alone);
+  await loadIssues();
+  check("a pull request the list links to it changes both", says("Open #90", "A pull request works on this") && !says("Add to Tasks"),
+    el("iv-acts").innerHTML + el("iv-stand").innerHTML);
+  reply = url => (url.startsWith("/api/issues") ? list14(null) : alone);
+  await loadIssues();
+  closeInnermostView();
   const openPull = openPRView, pullsOpened = [];
   openPRView = number => { pullsOpened.push(number); enterView(`pr=${number}`); };
   reply = url => (url === "/api/issue?number=90" ? { ok: true, is_pull: true } : full);

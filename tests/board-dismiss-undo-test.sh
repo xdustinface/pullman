@@ -62,7 +62,7 @@ grep -qF '"busy": sorted(busy)' "$POLL" ||
 grep -qF 'const leave = exitWithheld(pr.number)' "$HTML" ||
   fail "the card offers its exit without asking whether a session is still printing"
 
-grep -qF 'pvDismiss.hidden = !listed || !gone || exitWithheld(PRVIEW)' "$HTML" ||
+grep -qF 'exitWithheld(PRVIEW) ? "" : quietButton(`id="pv-dismiss"' "$HTML" ||
   fail "the pull request view still offers Remove while the deck refuses it"
 
 grep -qF 'body.busy || []' "$HTML" ||
@@ -176,8 +176,6 @@ kill_line=$(printf '%s
   fail "the dismissal records its sessions after killing them, so it records nothing"
 
 # A restore reopens the old conversations, never starts fresh ones.
-awk '/_RESTORE_ACTIONS = /,/}/' "$SERVER" | contains -F 'reopen-review' ||
-  fail "restoring a review starts a new conversation instead of resuming the old one"
 awk '/_RESTORE_ACTIONS = /,/}/' "$SERVER" | contains -F 'reopen-converge' ||
   fail "restoring a converge starts a new conversation instead of resuming the old one"
 
