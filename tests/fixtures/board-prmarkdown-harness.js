@@ -128,6 +128,8 @@ for (const [name, body, want] of [
     + `${web("https://x.test/a")}؟ ${web("https://x.test/a")}। ${web("https://x.test/a")}‘ `
     + `${web("https://x.test/a")}។ ${web("https://x.test/a")}‥ ${web("https://x.test/a")}〜 `
     + `［${web("https://x.test/a")}］ 〔${web("https://x.test/a")}〕 ${web("https://x.test/a・b")}</p>`],
+  ["up to a bracket whose text has such a dash or punctuation", "https://x.test/a(旧版，已停用) https://x.test/a(b—c)",
+    `<p>${web("https://x.test/a")}(旧版，已停用) ${web("https://x.test/a")}(b—c)</p>`],
   ["up to the backtick of code that wraps onto another line",
     "run `curl https://x.test/a\nhttps://x.test/health` to check\nhttps://x.test/a(b`)",
     `<p>run \`curl ${web("https://x.test/a")}</p>\n<p>${web("https://x.test/health")}\` to check</p>\n<p>${web("https://x.test/a(b")}\`)</p>`],
