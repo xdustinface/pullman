@@ -42,7 +42,8 @@ Every event is one JSON object with the same envelope:
 | `approval.request` | `request`, `kind`, `turn`, `item`, `title`, `choices`, `parent`?, `reason`?, `description`?, `scope`?, details | The agent waits for a person. Answer with `approve`. A `request` key is never reused within a session. `reason` is why the agent's safety check asks. `description` is the agent's own words for what a command does (Claude only). `scope` is what `accept_session` would allow, such as a command prefix (Claude only). |
 | `approval.resolved` | `request`, `decision` | The request was answered or can no longer be. `decision` is null when it was answered somewhere else, such as the agent's terminal, or when the connection to the agent closed first. |
 | `usage` | `turn`?, `last`?, `tokens`?, `context_window`?, `cost_usd`?, `total_cost_usd`? or `limits` | Token use after a request or a turn, or the account's plan limits (see [Where the agents differ](#where-the-agents-differ)). |
-| `notice` | `level`, `text` | Something to show that is not part of the conversation. `level` is `info`, `warning` or `error`. |
+| `notice` | `level`, `text`, `retry`? | Something to show that is not part of the conversation. `level` is `info`, `warning` or `error`. `retry` is true when the agent retries the request by itself, and `retry.over` follows once the service answers. |
+| `retry.over` | `turn` | The agent's service answers again after a `notice` that it retries. Logged once, as the reply begins. |
 | `skills` | `skills` | What the agent can be called with, each `{name, description, kind?}`. The latest replaces any before it. |
 | `workflow` | `turn`, `item`, `run`, `name`, `status`, `started`, `ended`, `earlier`, `outcome`, `phases`, `steps`, `findings`?, `budget`?, `bot`? | Where a background workflow stands (see [Background workflows](#background-workflows)). The latest for a `run` replaces any before it. |
 | `workflow.now` | `turn`, `item`, `run`, `text` | The latest tool call of one of the workflow's agents, in a few words. |
@@ -146,6 +147,7 @@ Internally a successful driver `send` returns the new `turn` ID for Codex and An
 - **Workflows.** Claude runs native background workflows. For Codex and Antigravity, the board supplies Converge events and handles `stop_workflow` for that run.
 - **Background tasks.** Claude reports commands and subagents. The board polls Codex’s `thread/backgroundTerminals/list` for commands and emits `tasks` when the list changes. Stop looks up the selected tool call in that thread and uses `thread/backgroundTerminals/terminate` with its current process ID. Both requests require experimental API support. The server checks independently of browser requests, once on open and after each turn, then every three seconds while busy or tracking commands. On a transient failure it marks the last list `stale` and retries after 30 seconds. An unsupported list method clears restored tasks. A listing over 256 commands is rejected as a whole. Titles are limited to 512 characters. Codex subagent steps appear in the transcript only. Antigravity supplies no task list. A pause of the board stops the background work of Claude and Codex, and a Converge the board hosts as Stop does. For Codex it also asks for the commands the subagents left running, and ends all of a thread's commands with `thread/backgroundTerminals/clean`. A Codex version without these requests keeps them running during the pause.
 - **Questions.** Claude and Codex can both display a question card. Codex must request user input through its tool. Questions it writes as ordinary text stay in the conversation. Antigravity supports one-time tool approvals.
+- **What a running turn is on.** While a turn runs, the page ends the history with one word and its time: Running, Writing, Thinking or Trying again. The drivers log nothing between two steps, so Thinking also covers writing the next call, waiting for the API and compacting. Trying again comes from the retry notices of Claude and Codex, and `retry.over` ends it. Antigravity logs neither, so its retries read as Thinking. It also closes a message only at the next step or the end of the turn, so a silence after its words reads as Writing. Codex's list of background commands also names those it still waits on, so a listed command reads as Running until the agent's next step or message.
 - **Recovery.** Claude and Codex can rejoin a running conversation after a board restart. Antigravity reopens the saved conversation without replaying an interrupted prompt or pending approvals.
 
 ## The event log
@@ -231,7 +233,7 @@ Only one Codex process can hold a conversation at a time, and the daemon keeps o
 | `item/agentMessage/delta` | `message.delta` |
 | `item/completed` for `userMessage` and `agentMessage` | `message` |
 | `item/started`, `item/completed` for tool items | `tool.start`, `tool.end` |
-| `item/started` for a `subAgentActivity` of kind `started` | `tool.start` of kind `agent`, named after the subagent's `agentPath` |
+| `item/started` for a `subAgentActivity` of kind `started` | `tool.start` of kind `agent`, named after the subagent's `agentPath`, with `detached` true since the main agent works on beside it |
 | a `subAgentActivity` of kind `completed` or `interrupted` | `tool.end` of that `agent` call, with the subagent's last message as `output` |
 | a `collabAgentToolCall` | `tool.start` and `tool.end` of kind `agent`, named after its `tool`. A `spawnAgent` call is the `parent` of the subagents it starts, and a call that waited on subagents ends with what each said last as `output` |
 | the tool items, output and approval requests on a subagent's own thread | the same events, with `parent` |
@@ -242,6 +244,7 @@ Only one Codex process can hold a conversation at a time, and the daemon keeps o
 | `account/rateLimits/read` after `open`, `account/rateLimits/updated` | `usage` with `limits` |
 | `skills/list` for the thread's directory after `open`, and again on `skills/changed` | `skills`, the enabled ones once each, described by their `interface.shortDescription`, `shortDescription` or `description` |
 | `error`, `warning`, `configWarning`, `deprecationNotice` | `notice` |
+| the main thread's next `item/started` of any type after an `error` with `willRetry` | `retry.over` |
 
 Any other request Codex sends (`item/tool/call`, `mcpServer/elicitation/request` and the account requests) is refused with JSON-RPC error `-32601` and a `notice`, so Codex never waits on an answer that cannot come.
 
@@ -304,6 +307,7 @@ The board restarts an outdated host by itself (`code_restart.py`), one session a
 | `rate_limit_event` | `usage` with `limits` |
 | `result` | `usage` with the turn's cost, then `turn.end` |
 | `system/compact_boundary`, `system/api_retry` | `notice` |
+| the next `stream_event` `message_start` after a `system/api_retry` | `retry.over` |
 
 The state comes from the stream: a turn running is `working`, an open question is `waiting_input`, any other open request is `waiting_approval`, and the end of a turn is `idle`. `AskUserQuestion` reaches the board as an approval of kind `question` rather than as a tool call. Its answer goes back as the tool's input with `answers`, keyed by the question's text. `accept_session` allows the tool with the rules Claude suggests, kept to the session, and `cancel` refuses it and stops the turn. Any other request Claude sends is refused with an error and a `notice`.
 

@@ -52,6 +52,7 @@ EVENTS = (
     "approval.resolved",
     "usage",
     "notice",
+    "retry.over",
     "skills",
     "workflow",
     "workflow.now",

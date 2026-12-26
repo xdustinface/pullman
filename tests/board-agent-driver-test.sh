@@ -2308,6 +2308,30 @@ if starts != [("background", None), ("own", "/first"), ("background-2", None), (
     raise SystemExit("the turns started with " + repr(starts))
 print("ok")'
 
+probe "Claude and Codex say once that a retry got through" '
+from pullman.claude_driver import ClaudeSession
+told = lambda session: [e["type"] for e in session.log.read()
+                        if e["type"] == "retry.over" or e.get("retry")]
+claude = ClaudeSession("rocket-cl-retry", **fake("turn"))
+begin = {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg_1"}}}
+retry = {"type": "system", "subtype": "api_retry", "error": "overloaded"}
+for message in ({"type": "system", "subtype": "init", "uuid": "t1"}, begin, retry, retry, {**begin, "parent_tool_use_id": "toolu_1"}, begin, begin):
+    claude._on_message(message)
+if told(claude) != ["notice", "notice", "retry.over"]:
+    raise SystemExit("Claude told " + repr(told(claude)))
+codex = CodexDriver("rocket-codex-retry", **argvs("turn"))
+codex.thread, codex._children = TH, {"child": ("call", "t1")}
+def hear(method, thread=TH, **params):
+    codex._on_notification(method, {"threadId": thread, "turnId": "t1", "turn": {"id": "t1"}, **params})
+begun = lambda thread=TH: hear("item/started", thread, item={"type": "reasoning", "id": "r"})
+hear("turn/started"), begun(), hear("error", willRetry=True, error={"message": "Reconnecting... 1/5"}), begun("child")
+if told(codex) != ["notice"]:
+    raise SystemExit("a subagent ended the retry: " + repr(told(codex)))
+begun(), begun(), hear("error", willRetry=False, error={"message": "Reconnecting... failed"})
+if told(codex) != ["notice", "retry.over"]:
+    raise SystemExit("Codex told " + repr(told(codex)))
+print("ok")'
+
 probe "a prompt reaches the agent when a turn starts or ends just before it, and is sent once" '
 from pullman.agent_driver import WrongTurn, deliver
 class Turns:
@@ -3062,7 +3086,7 @@ end = wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
 CALL = "call_rocketsub0001"
 starts, ends = of(driver, "tool.start"), of(driver, "tool.end")
 call = next(e for e in starts if e["item"] == CALL)
-if (call["kind"], call["title"], "parent" in call) != ("agent", "echo_task", False):
+if (call["kind"], call["title"], call.get("detached"), "parent" in call) != ("agent", "echo_task", True, False):
     raise SystemExit("the agent call started as " + repr(call))
 inside = [(e["type"], e["title"], e["turn"], e.get("output")) for e in starts + ends if e.get("parent") == CALL]
 if inside != [("tool.start", "/bin/zsh -lc '"'"'echo hi'"'"'", end["turn"], None), ("tool.end", "/bin/zsh -lc '"'"'echo hi'"'"'", end["turn"], "hi\n")]:

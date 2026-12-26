@@ -422,8 +422,12 @@ def _next_messages(activities: list[dict]) -> dict[str, dict]:
 
 
 def _agent_call(item: dict) -> dict:
-    """Returns the agent call a `subAgentActivity` item stands for, named after the subagent."""
-    return {"kind": "agent", "title": str(item.get("agentPath") or "").rsplit("/", 1)[-1]}
+    """Returns the agent call a `subAgentActivity` item stands for, named after the subagent.
+
+    It is `detached`, since the main agent works on beside it and waits in a call of its own.
+    """
+    title = str(item.get("agentPath") or "").rsplit("/", 1)[-1]
+    return {"kind": "agent", "title": title, "detached": True}
 
 
 def _tokens(usage: dict | None) -> dict:
@@ -652,6 +656,8 @@ class CodexDriver(Emitter):
         self._asked: tuple[str, str] | None = None
         # The turn begun last on this connection.
         self._begun: str | None = None
+        # Whether Codex said it retries a request of the main thread and began no item since.
+        self._retrying = False
         # Held until a start is logged, so the reader thread cannot log that turn's end before it.
         self._begin_lock = threading.RLock()
         self._meta_lock = threading.Lock()
@@ -1873,9 +1879,11 @@ class CodexDriver(Emitter):
             self._ask_skills()
         elif method == "error":
             error = params.get("error") or {}
-            level = "warning" if params.get("willRetry") else "error"
+            self._retrying = bool(params.get("willRetry"))
+            level = "warning" if self._retrying else "error"
             text = error.get("message") or "Codex reported an error"
-            self._emit("notice", level=level, text=text)
+            retry = {"retry": True} if self._retrying else {}
+            self._emit("notice", level=level, text=text, **retry)
         elif method in ("warning", "configWarning", "deprecationNotice"):
             text = params.get("message") or params.get("summary") or ""
             self._emit("notice", level="warning", text=text)
@@ -1970,6 +1978,9 @@ class CodexDriver(Emitter):
             self._emit("tool.start", **fields)
 
     def _item_started(self, turn: str | None, item: dict, parent: str | None = None) -> None:
+        if self._retrying and not parent:
+            self._retrying = False
+            self._emit("retry.over", turn=turn)
         self._adopt_live(turn, item, parent)
         tool = _tool(item)
         if tool:

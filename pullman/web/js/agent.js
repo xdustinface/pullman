@@ -149,8 +149,9 @@ function agentFold(events, sent) {
     let t = m.turns.find(x => x.id === id);
     if (!t) {
       // `before` is the plan's limits as the turn started, so its line can say what it used.
+      // `beat` is when the agent last did something, and `retry` since when it cannot reach its service.
       t = { id, n: m.turns.length + 1, at, end: null, status: "running", prompt: null, items: [],
-        notes: [], cost: null, before: m.limits, limits: null, error: null };
+        notes: [], cost: null, before: m.limits, limits: null, error: null, beat: at, retry: null };
       m.turns.push(t);
     }
     return t;
@@ -158,6 +159,8 @@ function agentFold(events, sent) {
   for (const ev of events) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
     if (m.held.length && ev.turn != null && !ev.backfill) claim(t);
+    // An event read back from history can be dated before one already logged.
+    if (t && agentBeats(ev)) Object.assign(t, { beat: Math.max(t.beat, ev.at), retry: null });
     if (ev.type === "state") {
       // Notices still held when another start begins came from a start that served no turn.
       if (ev.state === "starting" && m.held.length) { (t ? t.items : m.notes).push(...m.held); m.held = []; }
@@ -239,7 +242,7 @@ function agentFold(events, sent) {
       if (t) t.items.push({ t: "req", id: `req:${ev.request}`, request: ev.request });
     } else if (ev.type === "approval.resolved") {
       const r = m.reqs[ev.request];
-      if (r) r.decision = ev.decision;
+      if (r) Object.assign(r, { decision: ev.decision, settled: ev.at });
     } else if (ev.type === "usage") {
       if (ev.limits) m.limits = ev.limits;
       if (ev.limits && t && t.status === "running") t.limits = ev.limits;
@@ -264,6 +267,7 @@ function agentFold(events, sent) {
       // One logged while the process is down or starting comes from starting it again, so `held`
       // keeps it for the turn that start serves.
       const note = { t: "note", id: `note:${ev.seq}`, at: ev.at, level: ev.level, text: ev.text };
+      if (t && ev.retry) t.retry ??= ev.at;
       (!t ? m.notes : m.state === "exited" || m.state === "starting" ? m.held : t.items).push(note);
     }
   }
@@ -278,6 +282,11 @@ function agentFold(events, sent) {
   }
   return m;
 }
+
+/* Whether `ev` is the agent itself getting on with its turn. A subagent's steps, a message sent to
+   the agent, a notice and a call's output, which a command in the background prints too, are not. */
+const agentBeats = ev => ev.parent == null && (["tool.start", "tool.end", "message.delta", "approval.resolved", "retry.over"].includes(ev.type)
+  || (ev.type === "message" && ev.role !== "user") || (ev.type === "usage" && !!ev.last));
 
 /* What a user message says and, when the reader did not send it, who did: another session by
    its name, or Pullman. Claude wraps another session's message in a tag and follows it with a
@@ -394,19 +403,36 @@ function agentTaskWords(tasks) {
     .filter(([n]) => n).map(([n, k]) => agentCount(n, `1 ${k}`, `# ${k}s`)));
 }
 
+/* What turn `t` is on: a word, since when, and the newest call it runs, if any. */
+function agentStep(t, m) {
+  if (!t || t.status !== "running") return { word: "thinking", at: null };
+  if (t.retry != null) return { word: "trying again", at: t.retry };
+  // The agent's own entries and the reader's words. A reply cut off mid-stream stays live, so only the newest counts.
+  // The agent works on beside a `detached` subagent from the start, and its call can be logged late.
+  const own = t.items.filter(i => (i.t === "tool" && !i.detached) || i.t === "msg" || (i.t === "user" && !i.task));
+  const last = own.at(-1);
+  if (last && last.t === "msg" && last.live) return { word: "writing", at: last.at };
+  // Codex lists a command as in the background while it still waits on it. Only a later step or
+  // reply shows that it went on.
+  const wentOn = tl => agentInBackground(tl, m) && own.slice(own.indexOf(tl) + 1).some(i => i.t !== "user");
+  const running = own.filter(i => i.t === "tool" && agentToolRunning(i, m) && !wentOn(i));
+  if (!running.length) return { word: "thinking", at: t.beat };
+  // A call that needed approval runs from the answer on.
+  const since = running.map(tl => (tl.asked && m.reqs[tl.asked].settled) || tl.at);
+  return { word: "running", at: Math.min(...since), tool: running.at(-1) };
+}
+
 /* What the agent is doing right now, in a few words. */
 function agentNowDoing(m) {
-  const t = agentCurrent(m);
-  const items = t ? t.items : [];
-  if (items.some(i => i.t === "msg" && i.live)) return "writing";
-  const running = [...items].reverse().find(i => i.t === "tool" && agentToolRunning(i, m));
-  if (running) return `running ${agentVerb(running)[1]}`;
+  const { word, tool } = agentStep(agentCurrent(m), m);
+  if (word === "writing") return word;
+  if (tool) return `${word} ${agentVerb(tool)[1]}`;
   const waiting = agentPending(m).length;
   if (waiting) return `waiting for ${waiting === 1 ? "your answer" : `${waiting} answers`}`;
   if (m.state === "starting") return "starting up. A message waits until it runs";
   if (m.state === "exited") return "not running. A message resumes it";
   if (m.state === "error") return "stopped on an error";
-  return AGENT_BUSY.has(m.state) ? "thinking" : "ready for a message";
+  return AGENT_BUSY.has(m.state) ? word : "ready for a message";
 }
 
 /* Why a turn stopped short, or "" for a turn that ran to its end. */
@@ -760,6 +786,17 @@ function agentAnswerRow(it, spec, full, meta = "", below = "") {
   const more = long ? `<button class="agmore" data-agact="fold" data-key="${esc(key)}" data-open="${all ? 1 : 0}">${all ? "Show less" : "Show all"}</button>` : "";
   return agentRow("rep", spec.name, it.at, `<div class="agrep${all ? "" : " cut"}"><div class="am${it.live ? " live" : ""}">${linkPaths(mdBlocks(text))}</div></div>`
     + (more || meta ? `<div class="agmeta">${more}${meta}</div>` : "") + below);
+}
+
+/* The row that ends the history while a turn runs: what the agent is on and for how long. The agents
+   log nothing while they think or write a command, so without it the history reads as finished. */
+function agentNowRow(m) {
+  const t = agentCurrent(m);
+  // A message just sent stands in for its turn before the agent reports that it works.
+  const sent = m.state === "idle" && !!t && !!t.prompt && t.prompt.id === "sent";
+  if (!t || t.status !== "running" || (m.state !== "working" && !sent) || agentPending(m).length) return "";
+  const { word, at } = agentStep(t, m);
+  return agentRow("sub now", "", null, `<div class="agnow">${checkGlyph("running")}<span>${agentCap(word)}</span>${ageSpan(at, "", true)}</div>`);
 }
 
 /* A silence between two entries, written out. Before a turn's first words the session
@@ -1939,7 +1976,7 @@ function agentDraw(v) {
   if (!yours.length) from = Math.max(0, chunks.length - 1);
   // The notes from before the first turn come first.
   patchHTML(el("agv-pastcol"), m.notes.map(agentNotice).join("") + chunks.slice(0, from).join(""));
-  patchHTML(el("agv-col"), chunks.slice(from).join("") + m.held.map(agentNotice).join(""));
+  patchHTML(el("agv-col"), chunks.slice(from).join("") + m.held.map(agentNotice).join("") + agentNowRow(m));
   const mine = yours.flatMap(agentMine);
   el("agv-jump").hidden = mine.length < 2;
   patchHTML(el("agv-jump"), mine.length < 2 ? "" : agentJumpHTML(mine, v));
@@ -2062,7 +2099,7 @@ function agentJump(id, by) {
   row.classList.add("landed");
 }
 
-/* Hides the status line's chip and words while the running turn's line, which says the same, is in view. */
+/* Hides the status line's chip and words while the row that ends the history, which says the same, is in view. */
 function agentWatchStatus(v) {
   if (!window.IntersectionObserver) return;
   const note = el("agv-note");
@@ -2072,10 +2109,10 @@ function agentWatchStatus(v) {
   }, { root: el("agv-tx"), threshold: .5 });
 }
 
-/* Watches the chip on the running turn's line as drawn now. Without one, or unless the status
-   line `repeats` it, the status line shows. */
+/* Watches the row that ends the history as drawn now. Without one, or unless the status line
+   `repeats` it, the status line shows. */
 function agentFollowStatus(v, repeats) {
-  const chip = repeats ? el("agv-col").querySelector(".agturn.cur > .trow .got > .chip") : null;
+  const chip = repeats ? el("agv-col").querySelector(".agrow.now") : null;
   if (!v.statusWatch || chip === v.statusChip) return;
   v.statusWatch.disconnect();
   v.statusChip = chip;

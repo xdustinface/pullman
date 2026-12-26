@@ -355,6 +355,54 @@ whole("w");
 check("five notes show in full, since hiding one would save nothing", !stretch("p0") && has("Note 0.", "Note 2.", "Note 4.")
   && !has("more notes"), text(open()));
 
+// --- the row that ends the history while a turn runs --------------------------------
+for (const agent of Object.keys(AGENT_SPECS)) {
+  SEQ = 0;
+  const ago = n => now() - n;
+  const make = { turn: "w", item: "s1", kind: "command", title: "make a", cwd: "/w" };
+  // The row's words when it is the last thing in the history, else "".
+  const last = () => (open().includes('class="agrow sub now"') ? text(open().slice(open().lastIndexOf('<div class="agrow'))) : "");
+  const step = (name, want, ...events) => {
+    agentEvents(events);
+    check(`${agent}: ${name}`, last() === want, text(open()));
+  };
+  mount(agent, [E("state", { state: "working" }), E("turn.start", { turn: "w", at: ago(301) }),
+    E("message", { turn: "w", item: "uw", role: "user", text: "Go", at: ago(300) })]);
+  step("before the first step the history ends with what the agent is on", "Thinking 5m");
+  step("a running step says for how long", "Running 4m", E("tool.start", { ...make, at: ago(240) }));
+  check(`${agent}: the row spins and its time ticks`, /class="agrow sub now"[^]*ckspin[^]*class="age-live/.test(open()), open());
+  agentAct("fold", { key: "w", open: "1" });
+  step("folding the running turn keeps the row", "Running 4m");
+  step("what a command prints does not restart a time", "Running 4m", E("tool.output", { turn: "w", item: "s1", text: "a\n", at: ago(200) }));
+  step("once the step ends the agent thinks", "Thinking 3m", E("tool.end", { ...make, status: "completed", exit_code: 0, at: ago(180) }));
+  step("a message sent while it works takes no place at the end", "Thinking 3m", E("message", { turn: "w", item: "uw2", role: "user", text: "Also", at: ago(170) }));
+  step("a report does not end the turn, nor does a notice", "Thinking 2m", said("w", "r1", "One.\n\nTwo.", ago(120)), E("notice", { level: "warning", text: "Something to know.", at: ago(110) }));
+  step("a message read back from history does not turn its time back", "Thinking 2m", said("w", "r0", "One.\n\nTwo.", ago(300), { backfill: true }));
+  step("a reply streams in, also past a background task's notice", "Writing 50s", E("message.delta", { turn: "w", item: "m1", text: "So ", at: ago(50) }),
+    E("message", { turn: "w", item: "uw3", role: "user", origin: "task", text: "The build ended", at: ago(48) }));
+  const beside = (item, at) => E("tool.start", { turn: "w", item, kind: "agent", title: "scan", detached: true, at });
+  step("a subagent logged while it writes does not hide the reply", "Writing 50s", beside("d0", ago(50)));
+  step("a reply your message cut off is no longer written", "Thinking 50s", E("message", { turn: "w", item: "uw4", role: "user", text: "Stop that", at: ago(45) }));
+  for (const words of ["Claude is retrying: unknown", "Reconnecting... 2/5"]) {
+    step(`"${words}" says it tries again, counted from the first notice`, "Trying again 40s",
+      E("notice", { level: "warning", text: words, retry: true, at: ago(40) }), E("notice", { level: "warning", text: words, retry: true, at: ago(30) }));
+    step("until the service answers", "Thinking 20s", E("retry.over", { turn: "w", at: ago(20) }));
+  }
+  step("a subagent's step is not the agent's own", "Thinking 20s", E("tool.start", { turn: "w", item: "x1", parent: "s1", kind: "command", title: "ls", at: ago(5) }));
+  step("nor is a subagent working beside it", "Thinking 19s", beside("d1", ago(19)));
+  const listed = E("tasks", { tasks: [{ task_id: "7", item: "b1", kind: "command", title: "make a", started: ago(18) }], at: ago(18) });
+  step("a command listed as in the background is what it is on until it goes on", "Running 18s", E("tool.start", { ...make, item: "b1", at: ago(18) }), listed);
+  step("a subagent logged after it does not show that it went on", "Running 18s", beside("d2", ago(17)));
+  step("and no longer once it does", "Thinking 15s", said("w", "r2", "It builds.", ago(15)));
+  step("a request that waits on you takes its place", "", E("tool.start", { ...make, item: "s9", title: "make b", at: ago(9) }), E("approval.request", { turn: "w", request: "rn", item: "s9", kind: "command", title: "make b", choices: ["accept"], at: ago(4) }));
+  step("an approved step runs from your answer on", "Running 3s", E("approval.resolved", { request: "rn", decision: "accept", at: ago(3) }));
+  step("an agent that is gone does nothing", "", E("state", { state: "exited" }));
+  step("a turn that never ended leaves the row to the next one", "Thinking 2s", E("state", { state: "working" }), E("turn.start", { turn: "w2", at: ago(2) }),
+    E("message", { turn: "w2", item: "uw5", role: "user", text: "Again", at: ago(2) }));
+  check(`${agent}: only one row shows`, all().split('class="agrow sub now"').length === 2, text(all()));
+  step("a turn that ended has no row", "", E("message.delta", { turn: "w2", item: "m3", text: "Half", at: ago(1) }), E("turn.end", { turn: "w2", status: "failed", at: ago(1) }), E("state", { state: "idle" }));
+}
+
 // --- messages sent to the agent --------------------------------------------------
 const peer = (name, words, tag = "cross-session-message", attr = "from-name", lead = "Another Claude session sent a message:\n") => lead
   + `<${tag}${attr === "from" ? "" : ' from="uds:/tmp/x.sock"'} ${attr}="${name}" from-mode="bypass">\n${words}\n</${tag}>\n\n`
@@ -429,7 +477,8 @@ agentEvents([
   E("message", { turn: "e", item: "ue", role: "user", text: "And now", at: 9842 }),
 ]);
 check("the history's own rail writes no pause, since each message carries its time", !onRail(past()).includes("agrow aside gap") && !open().includes("gap"), past());
-check("a turn with only your message is that message alone, with no card and no link", text(open()) === `You ${fmtClock(9842)} And now`, text(open()));
+check("a turn with only your message is that message and what the agent is on, with no card and no link",
+  text(open()) === `You ${fmtClock(9842)} And now Thinking ${fmtShort(now() - 9842)}`, text(open()));
 
 // --- turns a background task started --------------------------------------------
 SEQ = 0;
@@ -663,7 +712,7 @@ v = mount("claude", [
   ...step("o2", "so2", "check", 80201), said("o2", "no2", "Picking it up.", 80262), ...step("o2", "so3", "check again", 80263),
   E("message", { turn: "o2", item: "um", role: "user", text: "is it ok?", at: 80330 }),
   said("o2", "no3", "Checking.", 80331), ...step("o2", "so4", "status", 80332), said("o2", "ro2", "Yes, fine.", 80400),
-  E("notice", { turn: "o2", level: "warning", text: "Claude is retrying: overloaded", at: 80401 }),
+  E("notice", { turn: "o2", level: "warning", text: "Claude is retrying: overloaded", retry: true, at: 80401 }),
   E("notice", { turn: "o2", level: "error", text: "lost the connection", at: 80402 }),
   E("turn.end", { turn: "o2", status: "completed", at: 80403 }),
   ...woke("o3", 80500, "API down", { status: "failed", error: "API down" }),
@@ -1430,6 +1479,7 @@ agentSubmit("  /fixup now ");
 check("a message to an idle agent starts a turn", JSON.stringify(sent.pop()) === '{"command":"send","text":"/fixup now"}');
 check("the sent message shows as the prompt before the turn starts",
   v.m.turns.length === 2 && text(open()).includes("now") && !text(open()).includes("No prompt recorded"), open());
+check("the agent reads as thinking under it at once", /Thinking \d+s$/.test(text(open())), text(open()));
 agentEvents([E("turn.start", { turn: "s1" }), E("state", { state: "working" })]);
 check("the turn the message started shows it until Claude echoes it",
   v.m.turns.length === 2 && v.m.turns[1].id === "s1" && v.m.turns[1].prompt.text === "/fixup now", v.m.turns);
@@ -1466,7 +1516,7 @@ agentSubmit("and the docs");
 check("a message to a busy Claude is sent to wait its turn", JSON.stringify(sent.pop()) === '{"command":"steer","text":"and the docs"}');
 check("it waits in Up next as Claude's next step", !el("agv-upnext").hidden
   && text(el("agv-upnext").innerHTML) === "Up next 1 At Claude's next step ↳ and the docs", el("agv-upnext").innerHTML);
-agentEvents([E("turn.start", { turn: "j" }), E("notice", { level: "warning", text: "Claude is retrying: overloaded" })]);
+agentEvents([E("turn.start", { turn: "j" }), E("notice", { level: "warning", text: "Claude is retrying: overloaded", retry: true })]);
 check("a turn the queued message started never says Claude started it",
   text(open()).includes("No prompt recorded.") && !text(open()).includes("on its own"), open());
 agentEvents([E("message", { turn: "j", item: "uj", role: "user", text: "and the docs" })]);
@@ -1525,7 +1575,7 @@ check("it still waits once Claude is ready", shows("--fast") === 1 && !!upNext()
 agentEvents([E("turn.start", { turn: "p1" }), E("state", { state: "working" })]);
 check("its turn shows it until Claude's echo", shows("--fast") === 1 && !upNext() && v.m.turns[0].prompt.text === "/implement Add a --fast flag", text(all()));
 check("a reload before the echo shows it once", (v = mount("claude", v.events), shows("--fast")) === 1 && !upNext(), text(all()));
-agentEvents([E("notice", { level: "warning", text: "Claude is retrying: overloaded" }),
+agentEvents([E("notice", { level: "warning", text: "Claude is retrying: overloaded", retry: true }),
   E("message", { turn: "p1", item: "up1", role: "user", text: "/implement\nAdd a --fast flag [Image #1]" })]);
 check("the echo takes its place, also with other words", shows("--fast") === 1 && text(all()).includes("[Image #1]")
   && v.m.turns.length === 1 && v.m.turns[0].prompt.id === "up1" && !v.m.turns[0].items.some(i => i.t === "user"), v.m.turns);
@@ -2114,20 +2164,20 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   const told = () => note.classList.contains("told");
   const scrolled = (intersectionRatio, target = chip) => watch.report([{ target, intersectionRatio }]);
   mount("claude", base);
-  check("the status line watches the running turn's chip in the transcript", watch.on === chip && watch.opts.root === el("agv-tx"), watch.opts);
+  check("the status line watches the row that ends the history", watch.on === chip && watch.opts.root === el("agv-tx"), watch.opts);
   scrolled(1);
-  check("the status line hides while the running turn's line is in view", told() && text(note.innerHTML).includes("working"), note.className);
+  check("the status line hides while that row is in view", told() && text(note.innerHTML).includes("working"), note.className);
   agentRender();
   check("a redraw keeps it hidden", told() && watch.on === chip, note.className);
   scrolled(.2);
-  check("it shows once that line is scrolled out of view", !told(), note.className);
+  check("it shows once that row is scrolled out of view", !told(), note.className);
   scrolled(1);
   const old = chip;
   chip = { chip: 2 };
   agentRender();
-  check("a chip drawn anew is watched in place of the old one", watch.on === chip, watch.on);
+  check("a row drawn anew is watched in place of the old one", watch.on === chip, watch.on);
   scrolled(0, old);
-  check("a late report on the old chip changes nothing", told(), note.className);
+  check("a late report on the old row changes nothing", told(), note.className);
   agentEvents([E("approval.request", { turn: "t1", request: "rs", item: "cs", kind: "command", title: "make deploy", choices: ["accept", "decline"] })]);
   check("a request shows the status line wherever the turn's line is", !told() && !watch.on && text(note.innerHTML).includes("Answer"), note.className);
   agentEvents([E("approval.resolved", { request: "rs", decision: "accept" })]);
