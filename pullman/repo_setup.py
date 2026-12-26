@@ -286,7 +286,8 @@ class RepoSetup:
         Returns the board's name. Raises `RuntimeError` when a config there is for another repo,
         or when its board has another checkout, since the two would share their sessions. Also
         raises it when the personal config would be the machine's own file, or would be read as
-        the personal settings of another board.
+        the personal settings of another board, and when that of another checkout would be read as
+        the ones of this board.
         """
         own = path / config.DEFAULT_FILENAME
         # Before `config_read`, which would take the machine's file for this repo's config.
@@ -298,6 +299,8 @@ class RepoSetup:
         held = commands.config_read(path)
         if held is not None:
             _refuse_large_config(path)
+            if held.resolve() == own.resolve():
+                _refuse_taken_personal(path)
             cfg = config.load(None, path)
             root = state.last_root(cfg.name, cfg.state_dir)
             repos = {repo.lower()}
@@ -329,7 +332,7 @@ class RepoSetup:
                 f" personal settings of the board {path.name} in {shown(root)}."
                 " Use a folder with another name"
             )
-        target = Path(os.path.expanduser(config.USER_CONFIG_DIR)) / f"{path.name}.toml"
+        target = _personal_config(path.name)
         taken = {one.name for one in self._setups.values() if one.name}
         taken |= _configured_names(target.parent)
         taken |= {named for _, named in self._own_names()}
@@ -629,6 +632,27 @@ def _refuse_large_config(path: Path) -> None:
     own = path / config.DEFAULT_FILENAME
     if own.is_file() and agents.config_bytes(own) is None:
         raise config.too_large(own)
+
+
+def _personal_config(name: str) -> Path:
+    return Path(os.path.expanduser(config.USER_CONFIG_DIR)) / f"{name}.toml"
+
+
+def _refuse_taken_personal(path: Path) -> None:
+    """Raises `RuntimeError` when the personal file of the board at `path` is a whole config.
+
+    Such a file sets `name` and belongs to a checkout found by its folder's name. It would be read
+    as the personal settings of the board that the repo's own config names.
+    """
+    own = path / config.DEFAULT_FILENAME
+    name = _name_in(own, path.name)
+    personal = _personal_config(name or path.name)
+    if name and personal.resolve() != own.resolve() and _name_in(personal, ""):
+        raise RuntimeError(
+            f"the personal config of another checkout already uses {shown(personal)}, the file name"
+            f" of the board {name}. Set another `name` in {shown(own)}, or remove the personal"
+            " config if it is an old one of this checkout"
+        )
 
 
 def _refuse_own_state(path: Path) -> None:

@@ -748,6 +748,11 @@ added acme/idle | contains "^failed .*the personal settings of the board idle in
     [ ! -e "$HOME/.config/pullman/idle.toml" ] && pass "also when that board waits for an answer and never ran" ||
     fail "$(added acme/idle)"
 repos '{"op":"drop","repo":"acme/four"}' >/dev/null
+make_checkout "$HOME/spare/manual" "https://github.com/acme/manual.git"
+printf 'name = "handbook"\n[github]\nrepo = "acme/manual"\n' >"$HOME/spare/manual/.pullman.toml"
+repos '{"op":"add","repo":"acme/manual","path":"~/spare/manual"}' >/dev/null
+added acme/manual | contains "^failed .*the personal config of another checkout already uses ~/.config/pullman/handbook.toml" &&
+    pass "a repo whose board is named like the personal config of another checkout is refused, and says why" || fail "$(added acme/manual)"
 # Configs nobody can read, which the scan finds beside the others.
 make_checkout "$HOME/twins/endless" "https://github.com/acme/endless.git"
 ln -s /dev/zero "$HOME/twins/endless/.pullman.toml"
