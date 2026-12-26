@@ -698,6 +698,11 @@ agree sam/fork "$(settings_of sam/fork)" >/dev/null
 [ "$(added sam/fork)" = "ready forked False" ] || fail "$(added sam/fork)"
 (cd "$HOME/GIT/fork" && python3 "$BOARD" stop >/dev/null) || fail "no board of the fork ran"
 [ "$(fork_added)" = "True False" ] && pass "and the list says it is added once its board ran" || fail "the fork is offered again: $(fork_added)"
+git -C "$HOME/GIT/fork" remote set-url origin https://github.com/rival/fork.git
+git -C "$HOME/GIT/fork" remote set-url upstream https://github.com/rival/forked.git
+[ "$(fork_added rival/fork)" = "False" ] && pass "but not another repo that took its folder" || fail "the old board adds another repo: $(fork_added rival/fork)"
+git -C "$HOME/GIT/fork" remote set-url origin https://github.com/sam/fork.git
+git -C "$HOME/GIT/fork" remote set-url upstream https://github.com/acme/forked.git
 make_checkout "$HOME/spare/fork" "https://github.com/sam/fork.git"
 [ "$(fork_added)" = "False False" ] && pass "unless it has another checkout without a board" || fail "a second checkout is hidden: $(fork_added)"
 make_checkout "$HOME/GIT/sprout" "https://github.com/sam/sprout.git"

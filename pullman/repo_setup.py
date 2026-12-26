@@ -450,18 +450,21 @@ class RepoAdder(RepoSetup):
 
         The page cannot tell by the repo alone, since the config of a fork can name another.
         Only a checkout whose `origin` is the repo counts. The board of a fork does not add the
-        repo it was forked from.
+        repo it was forked from. Nor does a board that ran for a repo no remote names any more.
         """
-        origins = {shown(c.path): c.repos[0].lower() for c in found}
-        boards = _board_roots()
+        remotes = {shown(c.path): [name.lower() for name in c.repos] for c in found}
+        boards = [(root, _board_repo(held)) for held, root in _board_roots()]
 
         def has_board(at: str) -> bool:
-            return any(_same_folder(os.path.expanduser(at), root) for _, root in boards)
+            return any(
+                (repo is None or repo in remotes[at]) and _same_folder(os.path.expanduser(at), root)
+                for root, repo in boards
+            )
 
         return [
             {**row, "added": bool(own) and all(map(has_board, own))}
             for row in super()._rows(listed, found)
-            for own in ([at for at in row["at"] if origins[at] == row["repo"].lower()],)
+            for own in ([at for at in row["at"] if remotes[at][0] == row["repo"].lower()],)
         ]
 
     def _read(self, read: Callable[[], None]) -> None:
@@ -767,6 +770,15 @@ def _board_roots() -> list[tuple[Path, str]]:
     """Returns the state directory of each board, running or not, with its checkout."""
     dirs = [lock.parent for lock in state.state_root().glob(f"*/{state.LOCK_FILE}")]
     return [(held, root) for held in dirs if (root := state.last_root(held.name))]
+
+
+def _board_repo(state_dir: Path) -> str | None:
+    """Returns the repo the board in `state_dir` last ran for, in lower case, or None if unknown."""
+    try:
+        repo = state.last_record(state_dir).get("repo")
+    except (OSError, ValueError):
+        return None
+    return repo.lower() if isinstance(repo, str) else None
 
 
 def _other_board(repo: str, path: Path | str, boards: list[tuple[Path, str]]) -> str | None:
