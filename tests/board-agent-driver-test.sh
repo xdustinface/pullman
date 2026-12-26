@@ -370,7 +370,7 @@ driver = opened("rocket-as-3", read, config, ask, {"dir": "in", "msg": {"id": 90
 if aside(driver, "Early") != {"error": "Codex can be asked here once it has had a message"}:
     raise SystemExit("a conversation without a message reads " + repr(of(driver, "aside")))
 driver.stop()
-driver = opened("rocket-as-5", read, {"dir": "in", "msg": {"id": 89, "error": {"code": -32600, "message": "bad config"}}})
+driver = opened("rocket-as-7", read, {"dir": "in", "msg": {"id": 89, "error": {"code": -32600, "message": "bad config"}}})
 if "bad config" not in aside(driver, "Which servers?")["error"] or asked("thread/fork"):
     raise SystemExit("copied with its MCP servers unknown: " + repr(of(driver, "aside")))
 driver.stop()
