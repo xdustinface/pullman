@@ -3195,6 +3195,7 @@ a.rbtn.go, .pvacts > .rbtn.go { font-weight: 600; }
 .pvsplit { display: inline-flex; height: 32px; box-sizing: border-box; border: 1px solid var(--line2); border-radius: 8px; background: var(--surf2); color: var(--ink2); overflow: hidden; }
 .pvsplit button { display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border: 0; background: none; color: inherit;
   font: 500 13px var(--ui); white-space: nowrap; cursor: pointer; }
+.pvsplit .pvnote { max-width: 20ch; margin-left: -3px; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
 .pvsplit button + button { padding: 0 6px; border-left: 1px solid var(--line2); }
 .pvsplit button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .pvsplit button:disabled { opacity: .5; cursor: default; }
@@ -3863,6 +3864,7 @@ a.pvsha:hover { color: var(--accent); }
   #pv-related:not(.folded) { position: absolute; z-index: 6; inset: 0 0 0 auto; width: min(350px, 90vw); box-shadow: var(--shadow-lg); }
   #pv-aside { position: absolute; z-index: 6; inset: 0 0 0 auto; width: min(380px, 94vw); box-shadow: var(--shadow-lg); }
   #prview .pvtabs { overflow-x: auto; }
+  .pvbar .pvnote { display: none; }
 }
 
 #prviewbody { padding: 16px 18px 18px; gap: 10px; }
