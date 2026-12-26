@@ -4505,16 +4505,16 @@ else
   // The button in the pull request view. It runs on the first device until the reader picks another.
   const shows = () => {
     const html = runSplit(viewPull(155));
-    return />(Run|Stop)</.exec(html)[1] + (html.includes('class="pvsplit stop"') ? " (stop)" : "");
+    return html.split("</button>")[0].replace(/<[^>]*>/g, "") + (html.includes('class="pvsplit stop"') ? " (stop)" : "");
   };
   const draw = runs => { STATE = board(runs); return shows(); };
   DEVICES = { board: [{ id: "board", name: "This board" }], phone: [{ id: "pixel", name: "Pixel" }] };
   RUN_DEVICE = { board: "board", phone: "pixel" };
   prByNumber = () => ({ number: 155 });
   PRVIEW = 155;
-  eq("Run", draw([run({ pr: "155", phase: "closed", since: 50 })]), "a finished run of the pull request leaves the button as Run");
-  eq("Run", draw([run({ pr: "156", phase: "running", live: true, since: 50 })]), "and so does a live run of another pull request");
-  eq("Stop (stop)", draw([run({ pr: "155", device: "board", phase: "running", step: "the board runs #155", live: true, since: 50 })]),
+  eq("Run on This board", draw([run({ pr: "155", phase: "closed", since: 50 })]), "a finished run of the pull request leaves the button as Run");
+  eq("Run on This board", draw([run({ pr: "156", phase: "running", live: true, since: 50 })]), "and so does a live run of another pull request");
+  eq("Stop on This board (stop)", draw([run({ pr: "155", device: "board", phase: "running", step: "the board runs #155", live: true, since: 50 })]),
      "a live run of the pull request turns the button into Stop");
   eq(true, runSplit(viewPull(155)).includes('title="the board runs #155. Stops the run on This board"'), "which says what is running where");
   posted.length = 0;
@@ -4523,7 +4523,7 @@ else
   pickRun("phone", "pixel");
   await new Promise(done => setTimeout(done, 0));
   eq('/api/run {"platform":"phone","pr":"155","device":"pixel"}', posted.join(), "a device picked on another lane starts a run there");
-  eq("Run", shows(), "and the button is about that device from then on");
+  eq("Run on Pixel", shows(), "and the button is about that device from then on");
   eq(true, runMenuHTML().includes('aria-checked="true" data-run-on="pixel"'), "with the menu marking it");
   PRVIEW = 156;
   eq("board", runTarget(null).id, "another pull request starts on its own default");
@@ -4533,7 +4533,7 @@ else
   DEVICES.phone = [{ id: "pixel", name: "Pixel" }, { id: "fold", name: "Fold" }];
   STATE = board([run({ platform: "phone", device: "pixel", pr: "155", phase: "running", live: true, since: 60 })]);
   RUN_PICK = { pr: "", lane: "", id: "" };
-  eq("Stop (stop)", shows(), "a run on another lane than the default shows Stop with nothing picked");
+  eq("Stop on Pixel (stop)", shows(), "a run on another lane than the default shows Stop with nothing picked");
   eq(true, runMenuHTML().includes('aria-checked="true" data-run-on="pixel"'), "and the menu marks the phone it is on");
   posted.length = 0;
   pickRun("phone", "pixel");
@@ -4541,7 +4541,16 @@ else
   pickRun("phone", "fold");
   await new Promise(done => setTimeout(done, 0));
   eq('/api/run {"platform":"phone","pr":"155","device":"fold"}', posted.join(), "another phone of the same lane starts it there");
-  const devices = DEVICES, lanes = STATE.appRunLanes, phones = [{ id: "pixel", name: "Pixel" }];
+  eq("Stop on Pixel (stop)", draw([run({ platform: "phone", device: "pixel", pr: "155", phase: "running", live: true, since: 60 })]),
+     "and until that run shows, Stop names the phone the live one is on");
+  RUN_PICK = { pr: "", lane: "", id: "" };
+  eq("Stop on Phone (stop)", draw([run({ platform: "phone", device: "gone", pr: "155", phase: "running", live: true, since: 60 })]),
+     "a run on a device the board does not offer names its lane");
+  const devices = DEVICES, phones = [{ id: "pixel", name: "Pixel" }];
+  DEVICES = {};
+  eq("Run", draw([]), "without a device the button is a plain Run");
+  DEVICES = { board: [{ id: "board", name: 'A<b>&"' }] };
+  eq("Run on A&lt;b&gt;&amp;&quot;", draw([]), "a device's name is escaped");
   DEVICES = { debug: phones, release: phones };
   STATE = { ...board([]), appRunLanes: [{ id: "debug", label: "Debug", default: true }, { id: "release", label: "Release", pr_labels: ["release"] }] };
   const ticked = () => (runMenuHTML().match(/aria-checked="true"[^>]*/g) || []).join();

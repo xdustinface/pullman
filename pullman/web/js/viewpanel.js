@@ -18,10 +18,10 @@ const VIEW_ICONS = Object.fromEntries(Object.entries({
 }).map(([name, path]) => [name, pvIcon(path)]));
 
 /* A button with its other choices behind an arrow, or a plain one without a `menu`. `attrs` is
-   what a click on the button is read by. */
-function splitButton(attrs, label, menu, { cls = "", icon = "", title = "", off = false } = {}) {
+   what a click on the button is read by, `note` a quieter word after its label. */
+function splitButton(attrs, label, menu, { cls = "", icon = "", note = "", title = "", off = false } = {}) {
   return `<span class="pvsplit${cls ? " " + cls : ""}"><button ${attrs}${title ? ` title="${esc(title)}"` : ""}${off ? " disabled" : ""}>`
-    + `${icon}<span>${esc(label)}</span></button>${menu ? `<button data-view-menu="${menu}" aria-haspopup="menu"`
+    + `${icon}<span>${esc(label)}</span>${note ? ` <span class="pvnote">${esc(note)}</span>` : ""}</button>${menu ? `<button data-view-menu="${menu}" aria-haspopup="menu"`
     + ` aria-label="More choices for ${esc(label)}">${VIEW_ICONS.down}</button>` : ""}</span>`;
 }
 
@@ -99,10 +99,12 @@ function prViewRun() {
 
 function runSplit(pr) {
   if (!prByNumber(PRVIEW) || !feature("app_run")) return "";
-  const target = runTarget(pr), run = prViewRun();
-  const title = run ? `${run.step || run.phase}. Stops the run on ${runLabel(run.platform)}` : target ? `Runs it on ${target.name}` : "";
+  const run = prViewRun();
+  // Stop acts on the live run, which `runTarget` does not name once another device is picked.
+  const { name = run ? runLabel(run.platform) : "" } = (run ? offeredTarget(run.platform, run.device) : runTarget(pr)) || {};
+  const title = run ? `${run.step || run.phase}. Stops the run on ${name}` : name && `Runs it on ${name}`;
   return splitButton(`id="pv-devrun" data-pv-devrun`, run ? "Stop" : "Run", offeredTargets().length > 1 ? "run" : "",
-    { cls: run ? "stop" : "", icon: run ? VIEW_ICONS.stop : VIEW_ICONS.play, title });
+    { cls: run ? "stop" : "", icon: run ? VIEW_ICONS.stop : VIEW_ICONS.play, note: name && `on ${name}`, title });
 }
 
 function runOn(lane, id) {

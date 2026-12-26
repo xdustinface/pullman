@@ -146,7 +146,7 @@ By default a session starts with Claude's normal permission prompts: it asks bef
 
 A pull request, a task or an issue opens under the board's tabs, so another tab stays one click or key away. Press the lit tab to go back to its list.
 
-The top row names the pull request and says when it is ready to merge or conflicts with its base. **Run** puts it on the device its labels point to, and the arrow beside it picks another one. **Merge** or, on a conflict, **Rebase** comes next, with the other one behind its arrow. The filled button is what the pull request needs next. When that is Converge, it is the one in the side panel.
+The top row names the pull request and says when it is ready to merge or conflicts with its base. **Run** puts it on the device its labels point to, which the button names, and the arrow beside it picks another one. **Merge** or, on a conflict, **Rebase** comes next, with the other one behind its arrow. The filled button is what the pull request needs next. When that is Converge, it is the one in the side panel.
 
 The tabs below hold the session, the conversation, the commits, the checks and the changed files. **Checks** counts how many checks passed. The number is green when all did, orange while some still run and red once one failed.
 
