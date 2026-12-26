@@ -619,7 +619,7 @@ def _rules_check(cfg: config.BoardConfig) -> dict:
     """
     try:
         used, unknown = extra_rules.found(cfg.repo_root, cfg.name)
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         detail = f"a rules folder could not be read: {exc}"
         return {"name": "extra_rules", "state": "broken", "detail": detail}
     if unknown:

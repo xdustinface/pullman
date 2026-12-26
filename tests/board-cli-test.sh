@@ -729,6 +729,19 @@ printf '%s' "$out" | contains -E "^broken +extra_rules .*chekc.md names no skill
 mkdir "$T/no-config" && git -C "$T/no-config" init -q
 (cd "$T/no-config" && pullman context --rules check) | contains -x "mine everywhere" &&
     pass "a repo without a config still gets your rules" || fail "context --rules without a config"
+git clone -q --bare "$CTX" "$T/bare-clone.git"
+git -C "$T/bare-clone.git" worktree add -q "$T/bare-wt" -b bare-side
+mkdir -p "$T/bare-wt/.pullman/rules"
+echo "the branch's own" >"$T/bare-wt/.pullman/rules/check.md"
+out="$(cd "$T/bare-wt" && pullman context --rules check | grep -E "^(mine|the)")"
+[ "$out" = "mine everywhere" ] &&
+    pass "a worktree of a bare clone never supplies the repo's rules" || fail "context --rules in a bare clone: $out"
+git init -q --separate-git-dir "$T/apart.git" "$T/apart"
+mkdir -p "$T/apart/.pullman/rules"
+echo "the repo's" >"$T/apart/.pullman/rules/check.md"
+out="$(cd "$T/apart" && pullman context --rules check | grep -E "^(mine|the)")"
+[ "$out" = "$(printf 'mine everywhere\nthe repo'"'"'s')" ] &&
+    pass "a main checkout with its git folder elsewhere does" || fail "context --rules with a separate git dir: $out"
 echo "name = [" >"$CTX/.pullman.toml"
 out="$(cd "$CTX" && pullman context --rules check 2>&1)"
 [ $? = 2 ] && pass "and a config that does not load is an error, never no rules" || fail "context --rules broken config: $out"

@@ -6,6 +6,7 @@ import stat
 from pathlib import Path
 
 from . import config, todos
+from .providers.worktrees import git_dir_of
 
 SKILLS = ("check", "converge", "fix", "merge", "pr", "rebase")
 BRIEFS = ("ask", "coordinator", "pr-session", "task", "trunk-red-lead")
@@ -29,14 +30,24 @@ INTRO = (
 )
 
 
+def _is_linked_worktree(checkout: Path) -> bool:
+    # Only a linked worktree's git folder names a common one. A submodule's does not.
+    return (git_dir_of(checkout) / "commondir").is_file()
+
+
 def folders(root: Path, board: str) -> tuple[Path, ...]:
     """Returns the folders that can hold rules, the one that wins last.
 
     The repo's are read from the main checkout of `root`, whatever it has checked out. A pull
-    request checked out there supplies its own rules. One in another worktree does not.
+    request checked out there supplies its own rules. One in another worktree does not, so the
+    repo has no folder here when `todos.main_checkout` finds only a linked worktree.
+
+    Raises `OSError` or `UnicodeDecodeError` when the checkout's `.git` file cannot be read.
     """
     user = config.user_dir() / "rules"
-    return user, todos.main_checkout(root) / REPO_DIR, user / board
+    checkout = todos.main_checkout(root)
+    repo = () if _is_linked_worktree(checkout) else (checkout / REPO_DIR,)
+    return user, *repo, user / board
 
 
 def _refuse_broken_link(path: Path) -> None:
@@ -86,7 +97,7 @@ def _files(folder: Path) -> list[Path]:
 def found(root: Path, board: str) -> tuple[list[Path], list[Path]]:
     """Returns the rules files in use, and those named after no skill or brief.
 
-    Raises `OSError` for a folder that exists and cannot be listed.
+    Raises `OSError` for a folder that exists and cannot be listed, and what `folders` raises.
     """
     files = [path for folder in folders(root, board) for path in _files(folder)]
     return (

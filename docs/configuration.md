@@ -368,7 +368,7 @@ A repo with an app for two platforms could keep this in `.pullman/rules/check.md
 - Never call a pull request ready while its screenshots show the old screen.
 ```
 
-The rules add to the built-in text or change it. They are told never to loosen the safety rules, such as never merging around a failed check, or never merging an outside contribution without the owner's approval for that pull request at its current head. That is an instruction and not a lock, so keep branch protection on. The repo's rules are those of whatever the main checkout has checked out. A copy in another worktree has no effect, but a pull request checked out in the main checkout supplies the rules for its own review. So review an outside pull request in its own worktree.
+The rules add to the built-in text or change it. They are told never to loosen the safety rules, such as never merging around a failed check, or never merging an outside contribution without the owner's approval for that pull request at its current head. That is an instruction and not a lock, so keep branch protection on. The repo's rules are those of whatever the main checkout has checked out. A copy in another worktree has no effect, but a pull request checked out in the main checkout supplies the rules for its own review. So review an outside pull request in its own worktree. A repo with no main checkout to read, such as a bare clone with worktrees, gets no repo rules.
 
 A session gets the rules for its brief when it starts, and a Claude session again when it resumes. A resumed Codex or Antigravity conversation keeps the brief it started with, so a rule added or changed later reaches only new ones.
 
