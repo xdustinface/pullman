@@ -6639,8 +6639,9 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
     console.log("unstarted", sheet(), el("toast-undo").textContent);
     el("toast-undo").click();
     console.log("reopened", `${sheet()}|`);
-    await todoAction("close");
     el("todo-prompt").value = "";
+    el("todo-prompt").dispatchEvent({ type: "input" });
+    await todoAction("close");
     fetch = taken;
   }
   await todoAction("open");
@@ -6697,6 +6698,204 @@ grep -qF '#compose-card > :is(.composefield, .composeprops) { contain: inline-si
     grep -qF '.composetabs .nm::before { content: attr(data-name); display: block; height: 0; visibility: hidden; font-weight: 600; }' "$PKG/web/board.css" &&
     pass "typing and switching repo tabs leave the dialog width alone" ||
     fail "the prompt, repo controls or selected tab can resize New task"
+
+section "a prompt being written outlives a page reload"
+DRAFT_JS='
+setInterval = () => 0;
+FIXTURE_STATE = makeFixture(false);
+STATE = FIXTURE_STATE;
+STATE.todos = [{ id: "a", plain: false, prompt: "a saved card" }];
+poll = async () => {};
+const box = el("todo-prompt");
+el("compose").hidden = true;
+const type = text => { box.value = text; box.dispatchEvent({ type: "input" }); };
+// What a new page has: the storage, and none of the fields or reads.
+const reload = () => {
+  for (const id of ["todo-prompt", "todo-model", "todo-effort", "todo-category"]) el(id).value = "";
+  el("compose").hidden = true;
+  COMPOSE_REPO = null; TODO_CMD = ""; TODO_EDITING = null;
+  REPO_READS.clear();
+};
+const sheet = () => el("compose").hidden ? "shut"
+  : [COMPOSE_REPO || "-", TODO_CMD, el("todo-model").value || "-", el("todo-category").value || "-", box.value].join(" ");
+(async () => {
+  if (HOSTED) await readBoards();
+  const read = new Map(REPO_READS);
+  readRepo = async name => { REPO_READS.set(name, read.get(name)); };
+  await todoAction("open");
+  if (HOSTED) await todoAction("repo", "shop");
+  await todoAction("cmdset", "review");
+  el("todo-model").value = "opus";
+  el("todo-category").value = "c1";
+  type("half a thought");
+  reload();
+  await openCompose();
+  console.log("reloaded", sheet());
+  // As in the real field, writing the text takes out a file still on its way.
+  let text = box.value, written = 0;
+  Object.defineProperty(box, "value", { configurable: true, get: () => text, set: t => { text = t; written++; } });
+  await todoAction("close");
+  await openCompose();
+  console.log("shut and opened", written, sheet());
+  await todoAction("close");
+  text = "half a thought /tmp/a.png";
+  box.dispatchEvent({ type: "input" });
+  await openCompose();
+  console.log("file landed", sheet(), "/", composeDraft().text);
+  Object.defineProperty(box, "value", { configurable: true, writable: true, enumerable: true, value: text });
+  el("todo-model").value = "retired";
+  el("compose").dispatchEvent({ type: "change" });
+  reload();
+  await openCompose();
+  console.log("unlisted", el("todo-model").value, /value="retired" selected disabled>[^<]* not available</.test(el("todo-model").innerHTML));
+  await todoAction("close");
+  box.value = "left in this tab";
+  await openCompose();
+  console.log("other text", sheet(), "/", composeDraft().text);
+  fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, message: "Saved" }) });
+  await todoAction("add");
+  reload();
+  await openCompose();
+  console.log("sent", `${sheet()}|`);
+  type("for this repo");
+  await todoAction("close");
+  await todoAction("edit", "a");
+  type("a saved card, edited");
+  await todoAction("close");
+  await todoAction("open");
+  console.log("after an edit", sheet());
+  let lose;
+  fetch = () => new Promise((done, lost) => { lose = lost; });
+  const refused = todoAction("addstart");
+  LAST_TYPED = -Infinity;
+  const held = isWriting();
+  lose(new Error("gone"));
+  await refused;
+  console.log("unanswered", held, sheet(), "/", el("toast-text").textContent);
+  reload();
+  await openCompose();
+  console.log("given back", sheet());
+  reload();
+  let yes = false;
+  askConfirm = async () => yes;
+  returnPrompt({ repo: null, text: "an older prompt", cmd: "", model: null, effort: null, category: null }, "no");
+  const press = async () => {
+    el("toast-undo").click();
+    await new Promise(done => setTimeout(done));
+    return `${sheet()}, ${composeDraft().text}, ${el("toast").hidden ? "no offer" : el("toast-undo").textContent}`;
+  };
+  console.log("declined", await press());
+  yes = true;
+  console.log("replaced", await press());
+  let started;
+  fetch = () => new Promise(done => { started = done; });
+  const starting = todoAction("start", "a");
+  await todoAction("edit", "a");
+  type("an edit in progress");
+  started({ ok: true, status: 200, json: async () => ({ ok: true, session: "rocket-work-a", message: "started" }) });
+  await starting;
+  console.log("started meanwhile", TODO_EDITING, el("compose").hidden ? "shut" : box.value, "/", el("toast-undo").textContent);
+  await todoAction("close");
+  await openCompose();
+  type("");
+  reload();
+  await openCompose();
+  console.log("emptied", `${sheet()}|`);
+  type("early"); reload();
+  STATE = null;
+  await todoAction("open");
+  STATE = FIXTURE_STATE;
+  renderModels();
+  console.log("before the first snapshot", sheet());
+  const openAt = async root => {
+    reload();
+    STATE = { ...FIXTURE_STATE, project: { ...FIXTURE_STATE.project, repo: null, root } };
+    await openCompose();
+    return box.value || "-";
+  };
+  await openAt("/one");
+  type("for one");
+  console.log("no repo", await openAt("/two"), await openAt("/one"));
+})();
+'
+OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
+expect_bar "reloaded shop /review opus c1 half a thought" "a reload brings the prompt back with its repo, command, model and category"
+expect_bar "shut and opened 0 shop /review opus c1 half a thought" "and so does opening the sheet again, which leaves a file on its way in the box"
+expect_bar "file landed shop /review opus c1 half a thought /tmp/a.png / half a thought /tmp/a.png" "and one that landed while it was shut joins the draft"
+expect_bar "unlisted retired true" "a model the board no longer lists stays picked, shown as not available"
+expect_bar "other text - /pr - - left in this tab / left in this tab" "text the draft does not hold stays, without the draft's repo and picks"
+expect_bar "sent - /pr - - |" "a prompt that was sent does not come back"
+expect_bar "after an edit - /pr - - for this repo" "editing a card in between neither replaces the prompt nor leaves the card's text"
+expect_bar "unanswered true - /pr - - for this repo / the board did not answer" "a prompt being sent holds the reload, and is given back when this repo's board does not take it"
+expect_bar "given back - /pr - - for this repo" "and then outlives a reload too"
+expect_bar "declined shut, for this repo, Open the prompt" "a refused prompt replaces a newer draft only after a yes, and is offered again after a no"
+expect_bar "replaced -  - - an older prompt, an older prompt, no offer" "and becomes the draft after a yes"
+expect_bar "started meanwhile a an edit in progress / Open it" "a session that finishes starting is offered, not opened over a card being edited"
+expect_bar "emptied - /pr - - |" "an emptied prompt leaves no draft"
+expect_bar "before the first snapshot - /pr - - early" "a sheet opened before the first snapshot gets its draft with it"
+expect_bar "no repo - for one" "boards without a GitHub repo each keep their own draft"
+OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1' 2>&1)
+expect_bar "reloaded - /review opus c1 half a thought" "a board on its own keeps the draft too"
+
+section "a changed page waits to reload while something is written"
+OUT=$(page_js - 2>&1 <<'JS'
+let reloads = 0;
+location.reload = () => { reloads++; };
+setTimeout = fn => { fn(); return 0; };
+drawState = () => {};
+refreshWorkflow = () => {};
+STATE = null;
+SPLASH_HELD = Promise.resolve();
+fetchWithin = async () => answer;
+let version = "one", unchanged = false, answer;
+const ask = async () => {
+  answer = { status: unchanged ? 304 : 200, ok: !unchanged, headers: { get: () => null }, json: async () => ({ page_version: version }) };
+  await poll();
+  return reloads;
+};
+let boxes = [];
+document.querySelectorAll = wanted => (wanted === WRITING_BOXES ? boxes : []);
+const field = (value, { shown = true, drafts = false } = {}) => ({ value, getClientRects: () => (shown ? [1] : []),
+  matches: () => drafts, closest: () => null });
+const press = inside => document.listeners.keydown.filter(fn => String(fn).includes("LAST_TYPED"))
+  .forEach(fn => fn({ type: "keydown", target: { closest: () => (inside ? {} : null) } }));
+(async () => {
+  console.log("first", await ask());
+  version = "two";
+  boxes = [field("half a thought")];
+  console.log("written", await ask());
+  boxes = [];
+  document.listeners.input.forEach(fn => fn({ type: "input", target: field("") }));
+  console.log("typing", await ask());
+  LAST_TYPED = -Infinity;
+  press(false);
+  const elsewhere = LAST_TYPED;
+  press(true);
+  console.log("terminal", elsewhere, await ask());
+  LAST_TYPED = -Infinity;
+  CHIPS.set("1", { state: "sending" });
+  console.log("uploading", await ask());
+  CHIPS.clear();
+  document.querySelector = wanted => (wanted === "[data-attaching]" ? {} : null);
+  console.log("attaching", await ask());
+  document.querySelector = () => null;
+  ASK_DRAFTS.set("chat", { text: "an unsent question", model: "" });
+  console.log("chat", await ask());
+  ASK_DRAFTS.set("chat", { text: "", model: "opus" });
+  boxes = [field(""), field("shut", { shown: false }), field("kept", { drafts: true })];
+  unchanged = true;
+  console.log("done", await ask(), await ask());
+})();
+JS
+)
+expect_bar "first 0" "the first snapshot reloads nothing"
+expect_bar "written 0" "a page with text in an open form does not reload under it"
+expect_bar "typing 0" "nor one typed in a moment ago"
+expect_bar "terminal -Infinity 0" "nor one with a key just pressed in a terminal"
+expect_bar "uploading 0" "nor one with a file on its way"
+expect_bar "attaching 0" "nor one with a file on its way into a terminal"
+expect_bar "chat 0" "nor one with an unsent Chat question, on screen or not"
+expect_bar "done 1 1" "it reloads once when the writing is done, even if the board has nothing new to say"
 
 section "the repo tabs stay above every view, in an order of the reader's own"
 grep -qF '.runner { position: fixed; inset: var(--tabs-h) 0 var(--sb-h); max-height: calc(100dvh - var(--sb-h) - var(--tabs-h));' "$PKG/web/board.css" &&

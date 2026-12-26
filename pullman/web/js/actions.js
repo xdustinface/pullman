@@ -272,7 +272,8 @@ document.addEventListener("click", ev => {
   // A link in a task card's ask opens that link, not the session.
   const td = ev.target.closest("[data-todo]");
   if (td && !ev.target.closest("a[href]")) {
-    todoAction(td.dataset.todo, td.dataset.id);
+    if (td.dataset.todo === "open") openCompose();
+    else todoAction(td.dataset.todo, td.dataset.id);
     return;
   }
   // Before the card-open handler, so dismissing never also opens the card.

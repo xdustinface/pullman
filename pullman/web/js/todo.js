@@ -208,7 +208,10 @@ function renderModels(editModel = null) {
       wanted += `<option value="${esc(selected)}" selected disabled>${label}</option>`;
     }
     if (cardSel.innerHTML !== wanted) cardSel.innerHTML = wanted;
-    if (TODO_CMD === null && STATE) { TODO_CMD = workPrefixCommand(); renderCompose(); } else { renderComposeModel(); renderComposeEffort(); }
+    if (TODO_CMD === null && STATE) {
+      TODO_CMD = workPrefixCommand();
+      if (el("compose").hidden) renderCompose(); else restoreCompose();
+    } else { renderComposeModel(); renderComposeEffort(); }
   }
 }
 
@@ -502,6 +505,8 @@ function openWorkSession(session, questions) {
    closes it, since a sheet dismissed mid-edit would otherwise save over that card. */
 function composeReset() {
   el("todo-prompt").release();
+  // A card's own text must not turn up as the next new prompt.
+  if (TODO_EDITING) el("todo-prompt").value = "";
   TODO_EDITING = null;
   TODO_MOVING = null;
   COMPOSE_REPO = null;
@@ -513,6 +518,53 @@ function composeReset() {
   if (save) save.textContent = "Save";
   TODO_SKILLS_ALL = false;
   if (el("todo-skills")) el("todo-skills").hidden = true;
+}
+
+/* The new prompt being written on each repo's page, with its picks, kept in this browser so it
+   outlives a reload. */
+const COMPOSE_DRAFT_KEY = "board.composedrafts";
+
+function composeDraft() {
+  return (STATE && storedIn(COMPOSE_DRAFT_KEY)[repoKey("new")]) || null;
+}
+
+/* Keeps `draft` as this repo's draft, or drops the stored one when it is null or has no text. */
+function storeComposeDraft(draft) {
+  if (!STATE) return;
+  const drafts = storedIn(COMPOSE_DRAFT_KEY);
+  delete drafts[repoKey("new")];
+  if (draft && draft.text.trim()) drafts[repoKey("new")] = draft;
+  try { localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify(drafts)); } catch (e) { /* forgotten on reload */ }
+}
+
+/* Keeps what the open sheet holds as the draft. An edited card is no draft, since the card still
+   has its text. Never called by a redraw, which can fall back to this page's repo. */
+function keepComposeDraft() {
+  if (TODO_EDITING || el("compose").hidden) return;
+  storeComposeDraft({ repo: COMPOSE_REPO, text: el("todo-prompt").value, cmd: TODO_CMD, model: el("todo-model").value,
+    effort: el("todo-effort").value, category: el("todo-category").value });
+}
+
+/* The new prompt not sent yet, or "". After a reload only the draft has it. */
+function unsentPrompt() {
+  return el("todo-prompt").value.trim() || (composeDraft() || { text: "" }).text.trim();
+}
+
+/* Fills the open sheet with the draft. Other text in the box stays and becomes the draft, without
+   the picks made for the old one. */
+function restoreCompose() {
+  const draft = composeDraft(), text = el("todo-prompt").value;
+  if (draft && (!text.trim() || text === draft.text)) { fillCompose(draft); return; }
+  renderCompose();
+  keepComposeDraft();
+}
+
+/* Opens the sheet for a new prompt. The other repo its draft goes to is read first, since the
+   sheet can only point at a repo it has read. */
+async function openCompose() {
+  const { repo } = composeDraft() || {};
+  if (HOSTED && repo && !REPO_READS.has(repo)) await readRepo(repo);
+  todoAction("open");
 }
 
 /* --- the command a prompt is typed after ------------------------------------ */
@@ -693,26 +745,42 @@ function pickComposeRepo(name) {
   renderCompose();
 }
 
-/* Opens the sheet on `kept`, a prompt another repo's board did not take. */
+/* Opens the sheet on `kept`, a prompt a board did not take. */
 function reopenPrompt(kept) {
   todoAction("open");
+  fillCompose(kept);
+  storeComposeDraft(kept);
+}
+
+/* Puts `kept`, a prompt with its repo and picks, in the open sheet. */
+function fillCompose(kept) {
+  const box = el("todo-prompt");
+  // Writing the same text again would drop a file still on its way into the box.
+  if (box.value !== kept.text) box.value = kept.text;
   pickComposeRepo(kept.repo);
-  el("todo-prompt").value = kept.text;
   // A repo that stopped meanwhile leaves the sheet on this one, where its picks mean nothing.
   if (COMPOSE_REPO !== kept.repo) return;
+  // Rebuilt for the prompt's model, since a list without it would fall back to the default.
+  renderModels(kept.model || "");
   TODO_CMD = kept.cmd;
   setComposePicks(kept.model, kept.effort);
   el("todo-category").value = kept.category || "";
   renderCompose();
 }
 
-/* Says why another repo's board did not take `kept`, and gives the prompt back. `offer` leaves
+/* Says why a board did not take `kept`, and gives the prompt back. `offer` leaves
    opening it to a press on the toast. */
 function returnPrompt(kept, why, offer) {
   // A prompt begun since then is not written over unasked.
-  const ask = offer || !el("compose").hidden;
-  toast(why, ask ? () => reopenPrompt(kept) : null, true, "Open the prompt");
-  if (!ask) reopenPrompt(kept);
+  if (!offer && el("compose").hidden && !unsentPrompt()) {
+    toast(why, null, true);
+    reopenPrompt(kept);
+    return;
+  }
+  toast(why, async () => {
+    if (!unsentPrompt() || await askConfirm("Replace your unsaved task prompt with this one?", { ok: "Replace" })) reopenPrompt(kept);
+    else returnPrompt(kept, why, true);
+  }, true, "Open the prompt", 60);
 }
 
 /* Draws the command in front of the prompt, the way back to the work prefix once it is
@@ -756,21 +824,24 @@ const COMPOSE_CMD_ACTS = {
     TODO_CMD = `/${name}`;
     TODO_SKILLS_ALL = false;
     renderCompose();
+    keepComposeDraft();
     el("todo-prompt").focus();
   },
   cmdclear() {
     TODO_CMD = "";
     TODO_SKILLS_ALL = false;
     renderCompose();
+    keepComposeDraft();
     el("todo-prompt").focus();
   },
   cmdadd() {
     TODO_CMD = workPrefixCommand();
     renderCompose();
+    keepComposeDraft();
     el("todo-prompt").focus();
   },
   repo(name) {
-    if (name !== (COMPOSE_REPO || HOSTED.name)) pickComposeRepo(name);
+    if (name !== (COMPOSE_REPO || HOSTED.name)) { pickComposeRepo(name); keepComposeDraft(); }
     el("todo-prompt").focus();
   },
 };
@@ -804,7 +875,12 @@ el("todo-prompt").addEventListener("input", () => {
   TODO_SKILL = 0;
   TODO_SKILLS_ALL = false;
   renderComposeSkills();
+  keepComposeDraft();
+  // A file can land after the sheet was closed, when only the draft still has the prompt's picks.
+  const draft = el("compose").hidden && composeDraft();
+  if (draft) storeComposeDraft({ ...draft, text: el("todo-prompt").value });
 });
+el("compose").addEventListener("change", keepComposeDraft);
 el("todo-model").addEventListener("change", () => {
   const level = el("todo-effort").value, state = composeState();
   renderCompose();
@@ -817,14 +893,20 @@ el("compose").addEventListener("click", ev => {
   renderComposeSkills();
 });
 
+// How many card actions still wait for their answer. A reload would lose a prompt being sent.
+let TODO_POSTS = 0;
+
 /* Sends a card action to this repo's board, or to repo `repo`'s through the host. */
 async function postTodo(payload, repo = null) {
-  const res = await fetch(repo ? repoUrl(repo, "api/todo") : `${API}todo`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  return { res, body: await res.json().catch(() => ({})) };
+  TODO_POSTS++;
+  try {
+    const res = await fetch(repo ? repoUrl(repo, "api/todo") : `${API}todo`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return { res, body: await res.json().catch(() => ({})) };
+  } finally { TODO_POSTS--; }
 }
 
 async function todoAction(kind, id, confirmed = null) {
@@ -844,7 +926,7 @@ async function todoAction(kind, id, confirmed = null) {
     if (el("todo-category")) el("todo-category").value = "";
     renderModels();
     setComposePicks();
-    renderCompose();
+    restoreCompose();
     el("todo-prompt").focus();
     return;
   }
@@ -898,7 +980,7 @@ async function todoAction(kind, id, confirmed = null) {
   let editedId = null;
   // Another repo's board, for a new prompt written for it.
   let repo = null;
-  // That prompt as written, given back when the board does not take it.
+  // A new prompt as written, given back when the board does not take it.
   let kept = null;
   if (kind === "add" || kind === "addstart") {
     const box = el("todo-prompt");
@@ -922,8 +1004,9 @@ async function todoAction(kind, id, confirmed = null) {
     // Kept before the reset clears them: Start while editing saves, then starts this card.
     editedId = TODO_EDITING;
     repo = TODO_EDITING ? null : COMPOSE_REPO;
-    if (repo) kept = { repo, text: box.value, cmd: TODO_CMD, model, effort, category: payload.category };
+    if (!TODO_EDITING) kept = { repo, text: box.value, cmd: TODO_CMD, model, effort, category: payload.category };
     box.value = "";
+    keepComposeDraft();
     el("compose").hidden = true;
     composeReset();
     setViewHash(shownHash());
@@ -951,6 +1034,7 @@ async function todoAction(kind, id, confirmed = null) {
     payload = { action: "remove", id };
   }
   if (!payload) return;
+  const from = repo ? `${repoLabel(repo)}: ` : "";
   try {
     let { res, body } = await postTodo(payload, repo);
     if (!res.ok && body.retry) {
@@ -960,18 +1044,20 @@ async function todoAction(kind, id, confirmed = null) {
     const said = body.message || body.error || `that did not work (${res.status})`;
     if (kept && !res.ok) {
       // A start refused with 409 has usually saved the card, so a second press could save it twice.
-      returnPrompt(kept, `${repoLabel(repo)}: ${said}`, payload.start && res.status === 409);
-      readBoards();
+      returnPrompt(kept, from + said, payload.start && res.status === 409);
+      if (repo) readBoards(); else { ETAG = null; await poll(); }
       return;
     }
     if (repo) {
       // Its card is on that repo's board, so that is where it opens.
       const started = body.session;
-      toast(`${repoLabel(repo)}: ${said}`, started ? () => openRepo(repo, `work=${body.session}`) : null,
+      toast(from + said, started ? () => openRepo(repo, `work=${body.session}`) : null,
         !body.ok, started ? "Open it" : null);
       readBoards();
       return;
     }
+    // Taken, so a failure while drawing it must not offer the prompt again.
+    kept = null;
     if (res.ok) noteSessionView(body.session, body);
     if (res.ok && body.ok && kind === "park") closeCards([id]);
     const undo = body.removed ? () => todoAction("restore", body.removed) : null;
@@ -982,12 +1068,16 @@ async function todoAction(kind, id, confirmed = null) {
     await poll();
     // The whole board: the overview cards may show the removed prompt too.
     render(true);
-    if (res.ok && body.session && kind !== "addstart") openWorkSession(body.session);
+    if (res.ok && body.session && kind !== "addstart") {
+      // Opening it would drop the changes to a card being edited meanwhile.
+      if (TODO_EDITING) toast(said, () => openWorkSession(body.session), !body.ok, "Open it");
+      else openWorkSession(body.session);
+    }
     if (res.ok && body.ok && editedId && kind === "addstart") {
       await todoAction("start", editedId);
     }
   } catch {
-    if (kept) returnPrompt(kept, `${repoLabel(repo)}: the board did not answer`);
+    if (kept) returnPrompt(kept, `${from}the board did not answer`);
     else toast("the board did not answer", null, true);
   }
 }

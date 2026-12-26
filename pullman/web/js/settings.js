@@ -567,7 +567,7 @@ function openSettings(section) {
       .filter(key => settingAt(key).name === "palette").map(key => [key, ownPalette(key)]));
     PERSONAL_SCOPE = "repo";
     // Refresh externally edited files on reopen, keeping any unsaved work.
-    if (!FILE_EDIT.busy && Object.values(FILE_EDIT.drafts).every(d => !Object.keys(d).length)) {
+    if (!FILE_EDIT.busy && !filesDrafted()) {
       Object.assign(FILE_EDIT, { view: null, targets: {}, error: "", saved: "" });
     }
     el("settings-search").value = "";

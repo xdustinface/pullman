@@ -335,11 +335,15 @@ class AskPane {
       if (this.quick) closeQuickAsk();
       const box = el("todo-prompt");
       const prompt = askWorkPrompt(row);
-      if (box.value.trim() && box.value !== prompt &&
+      const unsent = unsentPrompt();
+      if (unsent && unsent !== prompt.trim() &&
           !await askConfirm("Replace your unsaved task prompt with this question and answer?", { ok: "Replace" })) return;
+      // The answer is about this repo, so the sheet must not open with the old draft's picks.
+      storeComposeDraft(null);
       todoAction("open");
       box.value = prompt;
       renderCompose();
+      keepComposeDraft();
       box.focus();
       box.setSelectionRange(0, 0);
     }

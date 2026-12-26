@@ -543,7 +543,7 @@ document.addEventListener("keydown", ev => {
   // something else. The default is refused, since a browser would open a window.
   if (shortcutIs("new", ev)) {
     ev.preventDefault();
-    if (el("compose").hidden) todoAction("open");
+    if (el("compose").hidden) openCompose();
     return;
   }
   if (shortcutIs("settings", ev)) {

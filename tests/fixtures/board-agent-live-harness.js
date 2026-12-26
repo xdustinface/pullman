@@ -991,5 +991,12 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
     && el("todo-prompt").value.includes("My answer") && posts.length === before, el("todo-prompt").value);
   await todoAction("close");
   check("canceling keeps Chat open and starts nothing", !log.hidden && posts.length === before, posts);
+  // As after a reload, when only the draft holds the prompt.
+  el("todo-prompt").value = "";
+  const replaced = [];
+  askConfirm = async text => { replaced.push(text); return false; };
+  await ASK_TAB.act("work", { question: "Another question", answer: "Another answer" });
+  check("the handoff asks before it replaces a prompt only the draft holds", replaced.length === 1 && el("compose").hidden
+    && composeDraft().text.includes("My answer"), [replaced, composeDraft()]);
   closeTerminal();
 })();
