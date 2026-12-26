@@ -3863,6 +3863,7 @@ a.pvsha:hover { color: var(--accent); }
   #pv-related:not(.folded) { position: absolute; z-index: 6; inset: 0 0 0 auto; width: min(350px, 90vw); box-shadow: var(--shadow-lg); }
   #pv-aside { position: absolute; z-index: 6; inset: 0 0 0 auto; width: min(380px, 94vw); box-shadow: var(--shadow-lg); }
   #prview .pvtabs { overflow-x: auto; }
+  .pvbar .pvnote { display: none; }
 }
 
 #prviewbody { padding: 16px 18px 18px; gap: 10px; }
