@@ -539,7 +539,7 @@ const checks = () => el("pv-checks-list").innerHTML;
   const finding = { id: 1, file: "src/a.rs", state: "open", title: "x", why: "y" };
   agentOpen = () => true;
   console.log("fields", review.title.includes("1645") && !review.title.includes("{pr}"),
-    flowFindingHTML({ run: "r", status: "done" }, finding).includes("Show in Files changed"));
+    flowFindingHTML({ run: "r", status: "done" }, { runs: [] }, finding).includes("Show in Files changed"));
   console.log("card actions", el("pv-park").hidden, el("pv-editor").hidden, el("pv-dismiss").hidden);
   // The stand-in page draws the start card in use, which holds a new session back.
   el("start-cmd").hidden = true;
