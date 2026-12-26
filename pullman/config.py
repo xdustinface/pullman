@@ -2093,16 +2093,19 @@ def _interactive_apps(entries: object) -> tuple[InteractiveApp, ...]:
 def settings_in(path: Path) -> list[dict[str, str]]:
     """Returns every setting in the file at `path`, each with its `name` and value as `note`."""
 
+    # JSON spells out line breaks and invisible characters, which could hide a command.
     def rows(value: object, where: str) -> Iterator[dict[str, str]]:
         entries: list = []
         if isinstance(value, dict):
-            entries = list(value.items())
+            entries = [
+                (key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key), inner)
+                for key, inner in value.items()
+            ]
         elif isinstance(value, list) and any(isinstance(entry, dict) for entry in value):
             entries = list(enumerate(value, 1))
         for name, inner in entries:
             yield from rows(inner, f"{where}.{name}" if where else str(name))
         if not entries:
-            # JSON spells out line breaks and invisible characters, which could hide a command.
             yield {"name": where, "note": json.dumps(value, default=str)}
 
     return list(rows(_decode(path.read_bytes(), path), ""))

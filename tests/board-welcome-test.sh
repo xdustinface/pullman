@@ -903,6 +903,8 @@ preset = "claude-toolbox"
 [[providers]]
 command = ["disk"]
 ttl = 5
+[env."a.b\n\u200b"]
+c = 1
 """)
 got = {one["name"]: one["note"] for one in config.settings_in(path)}
 assert got == {
@@ -912,9 +914,10 @@ assert got == {
     "coordinator": "{}",
     "providers.1.command": '["disk"]',
     "providers.1.ttl": "5",
+    r'env."a.b\n\u200b".c': "1",
 }, got
 PY
-    pass "is all listed, with line breaks spelled out"
+    pass "is all listed, with line breaks and invisible characters spelled out"
 else
     fail "a setting a config brings is not listed"
 fi
