@@ -743,6 +743,9 @@ fetch = async (url, opts) => {
   console.log("retried", kept());
   await retry;
   filesDown = false;
+  // The push is undone right after the new diff failed to load.
+  await refreshPRFiles(pr);
+  console.log("undone after a failure", kept());
   // GitHub still answers the head from before the push.
   FETCHED_AT -= 61;
   await refreshPRFiles({ ...pr, head_sha: "h2" });
@@ -1012,6 +1015,7 @@ JS
 	expect "retried true,false,true,false,true" "and while they are read once more"
 	expect "behind true,false,false,false,true" "and when GitHub still answers the old head"
 	expect "undone push true false" "a push that is undone gives the controls back"
+	expect "undone after a failure true,false,false,false,false" "a push undone after a failed read gives the controls back at once"
 expect "one read 1" "details that arrive during the first read do not start another"
 expect "first visit false,true" "a pull request opened for the first time waits for its files"
 expect "back again true,false,false,3 true false" "going back to one shows its files at once, folded as at first, without a tick GitHub refused"
