@@ -180,11 +180,11 @@ function needWords(need) {
     .filter(Boolean).join(" · ").replace(/<\/?a\b[^>]*>/g, "");
 }
 
-/* What still stands between a pull request and its merge, as its steps tell it. A review and a
-   gate that passed are all `prNeed` looks at. */
+/* What still stands between a pull request and its merge, as its steps tell it, else as the server
+   does. A review and a gate that passed are all `prNeed` looks at. */
 function mergeHolds(pr) {
   return [pr.draft && "Still a draft", ...cardSteps(pr).filter(s => s.tone === "bad" || s.tone === "warn").map(s => s.detail)]
-    .filter(Boolean).join(". ");
+    .filter(Boolean).join(". ") || capitalised(pr.hold || "");
 }
 
 // What a run does in each phase its record names. Any other phase is already such a word.

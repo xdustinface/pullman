@@ -46,6 +46,10 @@ for (const [name, flow] of [["never converged", {}], ["changed since", cv({ stop
     !facts().includes("pv-act-converge") && filled() === "nothing" && words(card()).includes("once #412 has merged"), [filled(), words(card())]);
   check(`nor does its folded panel, ${name}`, !pullTiles(stacked).includes('data-pv-act="converge"'), pullTiles(stacked));
 }
+STATE.review_pulls = [...(STATE.review_pulls || []), { number: 9001, branch: "feat/theirs", base: "main", state: "OPEN" }];
+show(409, {}, { base: "feat/theirs" });
+check("one stacked on a pull request to review waits for that one", filled() === "nothing" && words(card()).includes("once #9001 has merged"), [filled(), words(card())]);
+STATE.review_pulls.pop();
 show(409, {}, { base: "release/2" });
 check("a base that is no open pull request's branch keeps Converge", filled() === "Converge", filled());
 for (const [name, fields, base] of [["a fork's branch of that name", { fork: true }, "feat/x"], ["the trunk itself", {}, "main"]]) {
@@ -126,6 +130,9 @@ for (const [name, remote, merges] of [["that differ from GitHub", "b".repeat(40)
   const need = prNeed(pr);
   check(`and those ${name} ${merges ? "ask" : "do not ask"} for a merge in Needs you`, (!!need && need.kind === "merge") === merges, [need, wfDisplay(412)]);
 }
+const held = show(412, { ...reviewed, review: "ready", gate: "passed", ...cv({ stop: "ready", verdict: "READY" }) }, { ...ready412, hold: "a review is still required" });
+check("Needs you names the server's reason for one it holds back", mergeHolds(held) === "A review is still required", [mergeHolds(held), prNeed(held)]);
+check("and the step's own when one has it", mergeHolds({ ...held, draft: true, hold: "it is a draft" }) === "Still a draft", mergeHolds({ ...held, draft: true, hold: "it is a draft" }));
 const passing = { name: "unit", state: "passed" };
 show(412, reviewed, { local_head: null, remote_head: null, ...ready412, check_list: [passing],
   display_checks: [passing, { name: "flaky", state: "failed" }] });
