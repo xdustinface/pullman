@@ -724,7 +724,7 @@ def _other_board(repo: str, path: Path | str, boards: list[tuple[Path, str]]) ->
         if not held:
             github = config.load(None, Path(path)).github
             served = [github.repo if github else None]
-    except (OSError, ValueError, config.ConfigError):
+    except Exception:  # noqa: BLE001 - one broken config must not hide the list of every repo
         return None
     if any(not one or one.lower() == repo.lower() for one in served):
         return None

@@ -700,6 +700,9 @@ upstream_refused() {
             pass "and refused there $1 ($way)" || fail "$1, $way: $said"
     done
 }
+printf 'theme = 1\n[github]\nrepo = "sam/sprout"\n' >"$HOME/.config/pullman/sprout.toml"
+[ "$(FIELD='at' fork_added sam/sprout acme/sprout)" = "['~/GIT/sprout'] ['~/GIT/sprout']" ] &&
+    pass "a value of the wrong type in one config does not take the list away" || fail "no list: $(FIELD='at' fork_added sam/sprout acme/sprout)"
 printf 'name = "sprout"\n[github]\nrepo = "sam/sprout"\n' >"$HOME/.config/pullman/sprout.toml"
 [ "$(FIELD='at' fork_added sam/sprout acme/sprout)" = "['~/GIT/sprout'] []" ] &&
     pass "the upstream is not offered in a fork that is set up, though its board never ran" ||
