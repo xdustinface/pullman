@@ -138,6 +138,8 @@ for (const [name, body, want] of [
     "<p>https://x.test/Foo_(ba… https://x.test/Foo_(… (https://x.test/Foo_(ba…) https://x.test/Rubik&#39;…</p>"],
   ["a quote ends an address, so it cannot write markup", 'https://x.test/a"onclick=x <img>',
     `<p>${web("https://x.test/a")}&quot;onclick=x &lt;img&gt;</p>`],
+  ["code that closes inside a link's target cannot write attributes", "`[t](http://y.test/`https://a.test/style=position:fixed;inset:0/x)",
+    `<p><code>[t](http://y.test/</code>${web("https://a.test/style=position:fixed;inset:0/x")})</p>`],
   ["not with letters after it", "#12abc", "<p>#12abc</p>"],
   ["not an escaped quote's entity", "it's", "<p>it&#39;s</p>"],
 ]) run(name, body, (g) => g === want ? "" : "expected " + JSON.stringify(want));
