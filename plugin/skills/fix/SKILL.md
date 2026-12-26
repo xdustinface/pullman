@@ -9,7 +9,9 @@ disable-model-invocation: true
 
 Take the findings of the most recent code review in this conversation and have one agent address them in the working tree they apply to. The findings come from the conversation, not from GitHub.
 
-Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter, for example about pushing, commit messages or which checks to run.
+Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter or more specific, for example about pushing, commit messages or which checks to run.
+
+**Run `pullman context --rules fix` first and follow what it prints.** Those are extra rules for this skill, from the repository and from the user, and they win over the text below. Exit `127` means no Pullman is installed, but the repository or the user can still have such rules. Look for `fix.md` in `.pullman/rules/` of the main checkout and anywhere under `~/.config/pullman/rules/`. If one exists, stop and say that Pullman is needed to apply it, with the install hint the command printed. If none exists, carry on. If the command does not know `--rules`, the installed Pullman is older than this plugin, so stop and tell the user to upgrade it. On any other failure, stop and report the error.
 
 ## Arguments
 
@@ -58,6 +60,7 @@ Filter by the argument from above. Then print the target worktree, why it is the
 
 Spawn one general-purpose agent, on the most capable model available. Its working directory is the worktree from step 2: every command and every file path it uses points there. Its brief:
 
+- **Follow the extra rules**: what `pullman context --rules fix` printed, word for word. Leave this item out when there are none.
 - **Address the findings one at a time**, in the order given.
 - **Before each edit**, read the cited file and the code around it again. Confirm the finding still applies, because the code may have moved since the review. Find the callers, tests and neighbouring code the change could break.
 - **Make the smallest change** that fixes the finding. Do not refactor beyond it. Follow the repository's own conventions.

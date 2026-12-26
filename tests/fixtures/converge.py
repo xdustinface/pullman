@@ -527,9 +527,11 @@ def controls():
             raise CommandFailed("git -C root: fatal: bad revision")
         return b"a\r.py\0b\xff.py\0"
 
-    cfg = SimpleNamespace(
-        github=None, gate=None, converge=SimpleNamespace(push="ready", territories=("apps",))
-    )
+    pushed = SimpleNamespace(push="ready", territories=("apps",))
+    cfg = SimpleNamespace(github=None, gate=None, converge=pushed, repo_root=root, name="board")
+    rules = root / ".pullman/rules/converge.md"
+    rules.parent.mkdir(parents=True)
+    rules.write_text("Name the platform.")
     host = converge.Host(parent, root, "41", make, cfg)
     with patch("pullman.converge.run_bytes", side_effect=fake_git):
         host.launch()
@@ -538,6 +540,7 @@ def controls():
         args = host.arguments({"base": "origin/main"})
         assert args["branchFiles"] == ["a\r.py", "b\udcff.py"]
         assert args["territories"] == ["apps"]
+        assert args["rules"].endswith("Name the platform.")
         host.launch("nope")
         refused(host, {"base": "origin/nope"}, "git diff failed: git -C root: fatal: bad revision")
         host.launch("release@2")
@@ -556,7 +559,9 @@ def controls():
             cfg.github, cfg.gate, cfg.converge.push = github, gate, "ready"
             host.launch("main")
             said = " ".join(parent.sent[-1].split())
-            assert "skip step 2, since the board has read the settings." in said
+            assert "skip step 2 and never run `pullman context --rules converge`, since" in said
+            assert "for this whole Converge, in the prologue and again when you report" in said
+            assert said.endswith("Name the platform.")
             assert f"The push mode is `{push}`. The gate is `{gated}`" in said
 
 
@@ -1371,6 +1376,7 @@ def unsent_report():
         check = f"bash {script} --root {shlex.quote(str(root))} --base origin/main"
         assert check in sent[0].splitlines() and "CLAUDE_PLUGIN_ROOT" not in sent[0], sent
         assert "`decision-unapplied` stop cannot resume" in sent[0], sent
+        assert "extra rules in the message that started this Converge still apply" in sent[0], sent
         assert not attached().sent
     host.path.write_text(json.dumps(unsent))
     before = parent.log.seq

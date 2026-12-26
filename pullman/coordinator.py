@@ -776,7 +776,7 @@ def launch_message(
     ordered = [lines[pr] for pr in sorted(lines, key=int, reverse=True)]
     return (
         "You are the board's coordinator. Your brief is your system prompt "
-        f"({claude.brief_file(claude.COORD_BRIEF)}). "
+        f"({claude.saved_brief(claude.COORD_BRIEF)}). "
         f"Main checkout: {checkout}. Your directory: {directory()}. "
         f"Your session name: {sessions.fixed_name(sessions.COORD_KIND)}. "
         "Start from state.json in your directory, and drop from it every pull request "
@@ -904,18 +904,22 @@ def _supervise(board: object, engine: object | None, now: float | None) -> dict:
         ]
         # A dead session resumes its conversation unless a pass would replace it too.
         full = context_full(cfg, now, memory)
-        memory.update(passed, spawns=[*spawns, now])
-        if full:
-            memory["floor"] = None
         # Counted before it is attempted, as the lead's is, so a start that
         # hangs or fails still pushes the next one back.
+        memory["spawns"] = [*spawns, now]
         store(memory)
         try:
+            # Built before the pass is recorded, so a failure keeps `floor` and the untold changes.
+            message = launch_message(
+                lines, checkout, fresh if full else [p["text"] for p in problems], merge
+            )
+            memory.update(passed)
+            if full:
+                memory["floor"] = None
+            store(memory)
             start(
                 board.cfg.repo_root,
-                launch_message(
-                    lines, checkout, fresh if full else [p["text"] for p in problems], merge
-                ),
+                message,
                 fresh=full,
                 model=cfg.model,
                 engine=engine,
@@ -929,12 +933,14 @@ def _supervise(board: object, engine: object | None, now: float | None) -> dict:
             memory["error"] = str(exc)
     elif action == "pass" and context_full(cfg, now, memory):
         # Not counted as a spawn: nothing died, so no backoff is owed.
-        memory.update(passed, floor=None)
-        store(memory)
         try:
+            # Built before the record changes, so a failure leaves the changes for the next tick.
+            message = launch_message(lines, checkout, fresh, merge)
+            memory.update(passed, floor=None)
+            store(memory)
             start(
                 board.cfg.repo_root,
-                launch_message(lines, checkout, fresh, merge),
+                message,
                 fresh=True,
                 model=cfg.model,
                 engine=engine,
@@ -949,6 +955,7 @@ def _supervise(board: object, engine: object | None, now: float | None) -> dict:
         with contextlib.suppress(sessions.SessionError), _send_lock:
             if engine.send_prompt(name, pass_message(moved, len(lines), fresh, merge)):
                 memory.update(passed)
+                memory.pop("error", None)
                 woke = [*actionable, *fresh]
                 remember_pass(memory, now, "pass" if woke else "heartbeat", woke)
     store(memory)

@@ -2202,5 +2202,83 @@ console.log('\n87. A base the shell would read is quoted in every range')
   check('no range is left bare in a command', !/git -C [^\n]* origin\/a/.test(all))
 }
 
+console.log('\nExtra rules reach the agents that judge or edit, and no other')
+{
+  const rules = 'Every reply names the platform.'
+  const has = (calls) => (by) => {
+    const asked = calls.filter((c) => c.label.startsWith(by))
+    return asked.length > 0 && asked.every((c) => c.prompt.includes(rules))
+  }
+  const { result, calls } = await run({
+    args: { ...BASE_ARGS, rules },
+    answer: (label, _prompt, calls) => {
+      if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
+      if (label.startsWith('scan:'))
+        return { findings: calls.some((c) => c.label.startsWith('fix:')) ? [] : [finding({ title: 'one' })] }
+      if (label === 'judge') return { verdicts: [{ index: 1, refuted: false, reason: 'real' }] }
+      if (label.startsWith('fix:')) return fixed({ addressed: ['one'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
+      if (label.startsWith('verdict:')) return READY_VERDICT
+      if (label.startsWith('gate:')) return GREEN
+      return undefined
+    },
+  })
+  check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
+  check('each reviewer, judge and fixer has them', ['scan:', 'judge', 'fix:review:', 'verdict:'].every(has(calls)))
+  const without = calls.filter((c) => c.label === 'triage' || c.label.startsWith('gate:'))
+  check('triage and the gate do not', without.length === 2 && !without.some((c) => c.prompt.includes(rules)))
+
+  const deep = await run({
+    args: { ...BASE_ARGS, depth: 'deep', rules },
+    answer: (label) => {
+      if (label === 'classify') return null
+      if (label.startsWith('scan:')) return { findings: [finding({ title: 'one' })] }
+      if (label.startsWith('verify:')) return { verdicts: [{ index: 1, refuted: true, reason: 'not real' }] }
+      if (label.startsWith('verdict:')) return READY_VERDICT
+      if (label.startsWith('gate:')) return GREEN
+      return undefined
+    },
+  })
+  check('the deep run finished ready', deep.result.stop === 'ready', 'stop=' + deep.result.stop)
+  check(
+    'both correctness reviewers and each refuter have them',
+    ['scan:correctness:opus', 'scan:correctness:sonnet', 'verify:'].every(has(deep.calls)),
+    deep.labels.join()
+  )
+
+  const bot = await run({
+    args: { ...BOT_ARGS, rules },
+    answer: botAnswer(
+      [
+        { state: 'changes', head: 'b1', draft: false, items: [THREAD_BOT] },
+        { state: 'approved', head: 'c1', draft: false, items: [] },
+      ],
+      {
+        'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 's', rationale: 'r', file: 'src/a.rs' }] },
+        'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
+        'gate:': GREEN,
+      }
+    ),
+  })
+  check('the bot run finished ready', bot.result.stop === 'ready', 'stop=' + bot.result.stop)
+  check('the judge and the fixer of review items have them', ['bot:judge:', 'fix:review:'].every(has(bot.calls)), bot.labels.join())
+
+  let verdicts = 0
+  let gates = 0
+  const sentBack = await run({
+    args: { ...BASE_ARGS, rules },
+    answer: (label) => {
+      if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
+      if (label.startsWith('scan:')) return { findings: [] }
+      if (label.startsWith('verdict:'))
+        return ++verdicts === 1 ? { ...READY_VERDICT, verdict: 'ADDRESS_FIRST', summary: 's', blockers: ['[critical] b'] } : READY_VERDICT
+      if (label.startsWith('gate:')) return ++gates === 1 ? { passed: false, summary: 'a test failed', failures: ['AssertionError'] } : GREEN
+      if (label.startsWith('fix:')) return fixed({ addressed: ['x'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
+      return undefined
+    },
+  })
+  check('the run sent back twice finished ready', sentBack.result.stop === 'ready', 'stop=' + sentBack.result.stop)
+  check('the fixers of the verdict and the gate have them', ['fix:verdict:', 'fix:gate:'].every(has(sentBack.calls)), sentBack.labels.join())
+}
+
 console.log(failures === 0 ? '\nALL PASS\n' : '\n' + failures + ' FAILURE(S)\n')
 process.exit(failures === 0 ? 0 : 1)

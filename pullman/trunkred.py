@@ -110,8 +110,8 @@ def lead_step(open_ids: list[str], lead: str, memory: dict, now: float) -> str:
 
 
 def brief() -> Path:
-    """The lead's brief, which `[claude] brief_dir` can supply."""
-    return claude.brief_file(claude.TRUNK_RED_BRIEF)
+    """The lead's brief with its extra rules, which `[claude] brief_dir` can supply."""
+    return claude.saved_brief(claude.TRUNK_RED_BRIEF)
 
 
 def launch_message(open_ids: list[str], checkout: Path, trunk: str, script: Path) -> str:
@@ -259,9 +259,16 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         except (common.ActionError, sessions.SessionError) as exc:
             memory["error"] = str(exc)
     elif step == "nudge":
-        memory.update(told=open_ids, told_at=now)
-        with contextlib.suppress(sessions.SessionError):
-            engine.send_prompt(name, nudge_message(open_ids, trunk))
+        try:
+            message = nudge_message(open_ids, trunk)
+        except common.ActionError as exc:
+            # The claims are not marked as told, so the next tick tries again.
+            memory["error"] = str(exc)
+        else:
+            memory.update(told=open_ids, told_at=now)
+            with contextlib.suppress(sessions.SessionError):
+                engine.send_prompt(name, message)
+                memory.pop("error", None)
 
     sweep = record.get("sweep") or {}
     cards = (getattr(board, "trunk_red_status", None) or {}).get("cards") or {}

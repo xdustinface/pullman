@@ -9,7 +9,9 @@ disable-model-invocation: true
 
 Rebase a branch on top of a base branch, resolve the conflicts you are sure about, ask about the rest, and verify the result independently.
 
-Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter, for example about pushing or rewriting history.
+Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter or more specific, for example about pushing or rewriting history.
+
+**Run `pullman context --rules rebase` first and follow what it prints.** Those are extra rules for this skill, from the repository and from the user, and they win over the text below. Exit `127` means no Pullman is installed, but the repository or the user can still have such rules. Look for `rebase.md` in `.pullman/rules/` of the main checkout and anywhere under `~/.config/pullman/rules/`. If one exists, stop and say that Pullman is needed to apply it, with the install hint the command printed. If none exists, carry on. If the command does not know `--rules`, the installed Pullman is older than this plugin, so stop and tell the user to upgrade it. On any other failure, stop and report the error.
 
 ## Arguments
 
@@ -134,6 +136,8 @@ Spawn one fresh general-purpose agent, never one that took part in the resolutio
 > 4. **Sanity checks.** The commit count is as expected (`git log --oneline <NEW_BASE_TIP>..<FEATURE>`), there are no conflict markers left (`git grep -nE '^(<<<<<<<|=======|>>>>>>>)' <FEATURE> --`), and no rebase is half done.
 >
 > Start your answer with exactly `VERIFIED CLEAN` or `PROBLEMS FOUND` on the first line, then a short list of concrete findings: file, commit, and what was lost or wrongly resolved. Do not fix anything. Only report.
+
+When there are extra rules, also give the agent what `pullman context --rules rebase` printed, word for word. Put it before the brief's last paragraph, so the agent still only reports and starts with that first line.
 
 Act on the verdict:
 

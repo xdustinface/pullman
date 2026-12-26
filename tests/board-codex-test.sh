@@ -342,6 +342,37 @@ if workflow.claude_id("c0c0c0c0c0c0", "work") or workflow.codex_launch("c0c0c0c0
     raise SystemExit("the unprompted launch stopped waiting")
 print("ok")'
 
+probe "a rule added to a brief later reaches a resumed Claude session, but only new Codex and Antigravity ones" '
+actions.claude.adopt(ClaudeConfig(), (), CodexConfig(), repo=tree)
+class Started:
+    def launch(self, *args, **kwargs): return kwargs
+def brief_sent(agent, fresh, model=None):
+    launch = actions.claude._plan_conversation("a7a7a7a7a7a7", "work", tree, fresh, None, model, None, None, None, None)
+    if (launch.agent, launch.resume) != (agent, not fresh):
+        raise SystemExit("planned " + repr(launch))
+    asked = actions.claude.launch_driver(Started(), launch)
+    if agent != "claude":
+        return asked.get("instructions")
+    words = asked["claude"]
+    return pathlib.Path(words[words.index("--append-system-prompt-file") + 1]).read_text()
+claude_id = str(uuid.uuid4())
+transcript = actions.claude._conversation_path(tree, claude_id)
+transcript.parent.mkdir(parents=True)
+transcript.write_text(json.dumps({"type": "user", "cwd": str(tree)}) + "\n")
+held = {"claude": claude_id, "codex": rollout(tree, "a task"), "antigravity": agents.ANTIGRAVITY_PREFIX + str(uuid.uuid4())}
+rules = tree / ".pullman" / "rules" / "task.md"
+rules.parent.mkdir(parents=True)
+rules.write_text("Added later.")
+for agent, model in (("claude", "opus"), ("codex", "codex"), ("antigravity", agents.NEON)):
+    workflow.set_claude_id("a7a7a7a7a7a7", "work", held[agent])
+    if "Added later." not in brief_sent(agent, True, model):
+        raise SystemExit("a new conversation misses the rule: " + agent)
+    resumed = brief_sent(agent, False)
+    if ("Added later." in resumed) if agent == "claude" else (resumed is None):
+        continue
+    raise SystemExit("resumed " + agent + " with " + repr(resumed))
+print("ok")'
+
 probe "a launch still waiting for its id is not resumable once its folder is gone" '
 settings.set_model("codex")
 gone = tree / "gone"

@@ -849,13 +849,18 @@ eng = Engine()
 def tick(at):
     return coordinator.supervise(board, engine=eng, now=at)
 
+rules = checkout / ".pullman" / "rules" / "coordinator.md"
+rules.parent.mkdir(parents=True)
+rules.write_text("Name the platform.")
 s = tick(now)
 name, cwd, command = eng.started[0]
 print("start", len(eng.started), name, cwd == checkout, s["step"], s["in_scope"])
 brief = actions.claude.brief_file(actions.claude.COORD_BRIEF)
 saved = actions.claude._brief(sessions.COORD_KIND)
-print("brief", f"--append-system-prompt-file {actions.claude._state_word(saved)}" in command and saved.read_text() == brief.read_text(),
-      str(brief) in eng.prompts[0])
+print("brief", f"--append-system-prompt-file {actions.claude._state_word(saved)}" in command, f"({saved})" in eng.prompts[0])
+text = saved.read_text()
+print("ruled", text.startswith(brief.read_text().rstrip()), text.endswith("\n\nName the platform.\n"))
+rules.unlink()
 print("named", f"--name {sessions.fixed_name(sessions.COORD_KIND)}" in command)
 print("launch", "#7 converging" in eng.prompts[0], "#8 @bbbbbbbbb not converged yet" in eng.prompts[0],
       "state.json" in eng.prompts[0])
@@ -915,6 +920,7 @@ PY
 )
 expect "start 1 rocket-coordinator True spawn 2" "the coordinator starts in the main checkout on the first tick"
 expect "brief True True" "briefed by its file as a system prompt, so a compaction keeps it"
+expect "ruled True True" "which is the built-in brief followed by the repo's extra rules"
 
 # The board's messages point the session at these sections of the default brief.
 for section in Machine Merging; do
@@ -1146,7 +1152,7 @@ class Engine:
     def send_prompt(self, name, text, prefix=""): self.prompts.append(text); return True
 eng = Engine()
 
-heads = iter("bcdefghij")
+heads = iter("bcdefghijkl")
 
 def holds(tokens, at, *, silent=60.0, agent=None, sidechain=None):
     """Gives the conversation this much context, last written `silent` seconds before the pass at `at`."""
@@ -1192,11 +1198,37 @@ s = coordinator.supervise(board, engine=eng, now=now + 7660)
 print("told", s["step"], s["pending"])
 print("costly-start", *wake(now + 9500, 900, silent=7200.0), coordinator.load().get("floor"))
 print("not-grown", *wake(now + 11400, 1200, silent=7200.0))
-print("full", *wake(now + 13300, 1500, sidechain=5))
+rules = pathlib.Path(board.cfg.repo_root) / ".pullman/rules/coordinator.md"
+rules.parent.mkdir(parents=True, exist_ok=True)
+rules.write_bytes(b"\xff")
+before = coordinator.load()
+print("rules-bad", *wake(now + 13300, 1500, sidechain=5), "extra rules" in coordinator.load()["error"],
+      all(coordinator.load()[key] == before[key] for key in ("told", "passed_at", "floor")))
+rules.unlink()
+full = holds(1500, now + 13360, sidechain=5)
+s = coordinator.supervise(board, engine=eng, now=now + 13360)
+print("full", s["step"], eng.calls.count("restart"),
+      workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND) != full, s["error"],
+      coordinator.load()["passes"][-1]["woke"])
 eng.up = False
 print("died-small", *wake(now + 20000, 400, silent=7200.0)[:2], eng.calls[-1])
 eng.up = False
-print("died-large", *wake(now + 30000, 900, silent=7200.0)[:2], eng.calls[-1], len(coordinator.load()["spawns"]))
+rules.write_bytes(b"\xff")
+before = coordinator.load()
+print("died-rules-bad", *wake(now + 30000, 900, silent=7200.0)[:2], "extra rules" in coordinator.load()["error"],
+      len(coordinator.load()["spawns"]), before["floor"],
+      all(coordinator.load()[key] == before[key] for key in ("told", "passed_at", "floor")))
+rules.unlink()
+holds(900, now + 30060, silent=7200.0)
+s = coordinator.supervise(board, engine=eng, now=now + 30060)
+print("died-large", s["step"], eng.calls.count("restart"), eng.calls[-1], len(coordinator.load()["spawns"]),
+      s["error"], "#8 @jjjjjjjjj" in coordinator.load()["told"]["8"])
+eng.up = False
+rules.write_bytes(b"\xff")
+print("died-again", wake(now + 40000, 400)[0], "extra rules" in coordinator.load()["error"])
+rules.unlink()
+eng.up = True
+print("error-over", *wake(now + 41900, 400), board.coordinator_status["error"])
 PY
 )
 expect "measured 600 None" "the context is read from the last reply, and a missing conversation says nothing"
@@ -1209,9 +1241,13 @@ expect "fresh-woke start ['#8 @eeeeeeeee not converged yet']" "and is recorded w
 expect "told wait 0" "and the fresh session is not told the same lines again"
 expect "costly-start pass 1 False 900.0" "a fresh conversation already past the idle limit at its first pass is kept, and measured"
 expect "not-grown pass 1 False" "and kept past both limits until it has grown by half"
-expect "full pass 2 True" "then replaced, and a sidechain's usage never counts"
+expect "rules-bad pass 1 False True True" "rules that cannot be read are the status's error, and the change stays untold"
+expect "full pass 2 True None ['#8 @hhhhhhhhhh not converged yet']" "then replaced with that change once they can, and a sidechain's usage never counts"
 expect "died-small spawn 2 ensure" "a session that died resumes a conversation a pass would keep"
-expect "died-large spawn 3 restart 1" "and starts fresh on one a pass would replace, still counted as a spawn"
+expect "died-rules-bad spawn 2 True 1 400.0 True" "unreadable rules stop its respawn, which still counts, and leave the change untold and the conversation's measured size alone"
+expect "died-large spawn 3 restart 2 None True" "and starts fresh on one a pass would replace once they can be read, still counted as a spawn"
+expect "died-again spawn True" "a later respawn reports unreadable rules again"
+expect "error-over pass 3 False None" "and a pass that reaches the session clears that error"
 
 echo "== its report =="
 OUT=$(py <<'PY'

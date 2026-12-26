@@ -616,7 +616,7 @@ def list_worktrees(root: Path) -> list[dict]:
     return trees
 
 
-def _git_dir(path: Path) -> Path:
+def git_dir_of(path: Path) -> Path:
     """Returns the folder git keeps its state for the worktree at `path` in."""
     dot_git = path / ".git"
     if not dot_git.is_file():
@@ -632,7 +632,7 @@ def _last_written(path: str, gate_dir: str) -> tuple[int, int, int] | None:
     about the worktree at `path` would make a new record look stale.
     """
     try:
-        git_dir = _git_dir(Path(path))
+        git_dir = git_dir_of(Path(path))
         records = [*_run_records(path), *(Path(path) / gate_dir).glob("*.json")]
         return (
             (git_dir / "index").stat().st_mtime_ns,
@@ -646,7 +646,7 @@ def _last_written(path: str, gate_dir: str) -> tuple[int, int, int] | None:
 def rebasing_branch(path: Path) -> str | None:
     """Returns the branch a rebase in the worktree at `path` is rewriting, or None."""
     try:
-        git_dir = _git_dir(path)
+        git_dir = git_dir_of(path)
         for state in ("rebase-merge", "rebase-apply"):
             head = git_dir / state / "head-name"
             if head.is_file():

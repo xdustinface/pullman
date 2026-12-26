@@ -683,6 +683,69 @@ out="$(cd "$CTX" && pullman context --state-dir "$T/ctx-state" 2>&1)"
 printf '%s\n' "$out" | contains -x "converge.model: haiku" &&
     pass "a PR sessions pick wins over the default model when nothing else sets Converge's" ||
     fail "context with a PR sessions pick: $out"
+
+RULES="$HOME/.config/pullman/rules"
+[ "$(cd "$CTX" && pullman context --rules check)" = "No extra rules for check." ] &&
+    pass "--rules says when there are none" || fail "context --rules with none"
+mkdir -p "$RULES/bare" "$CTX/.pullman/rules" "$T/context-wt/.pullman/rules"
+echo "mine everywhere" >"$RULES/check.md"
+echo "the repo's" >"$CTX/.pullman/rules/check.md"
+echo "mine here" >"$RULES/bare/check.md"
+echo "the branch's own" >"$T/context-wt/.pullman/rules/check.md"
+out="$(cd "$T/context-wt" && pullman context --rules check | grep -E "^(mine|the)")"
+[ "$out" = "$(printf 'mine everywhere\nthe repo'"'"'s\nmine here')" ] &&
+    pass "the later file wins: yours, the main checkout's, yours for this board, and never the branch's" ||
+    fail "context --rules order: $out"
+out="$(cd "$CTX" && pullman context --rules chekc 2>&1)"
+[ $? = 2 ] && pass "an unknown name is refused" || fail "context --rules chekc: $out"
+out="$(cd "$CTX" && pullman doctor 2>&1 | grep extra_rules)"
+printf '%s' "$out" | contains -E "^on +extra_rules .*bare/check.md" && pass "doctor lists the files" || fail "doctor rules: $out"
+printf '\377' >"$CTX/.pullman/rules/fix.md"
+out="$(cd "$CTX" && pullman doctor 2>&1 | grep extra_rules)"
+printf '%s' "$out" | contains -E "^broken +extra_rules .*fix.md could not be read" && pass "and one it cannot read" || fail "doctor unreadable: $out"
+rm "$CTX/.pullman/rules/fix.md"
+refused_rules() {
+    out="$(cd "$CTX" && pullman context --rules fix 2>&1)"
+    [ $? = 2 ] && printf '%s' "$out" | contains "could not be read" &&
+        pass "$1 is an error, never no rules" || fail "context --rules, $1: $out"
+    out="$(cd "$CTX" && pullman doctor 2>&1 | grep extra_rules)"
+    printf '%s' "$out" | contains -E "^broken +extra_rules .*could not be read" &&
+        pass "and doctor reports it" || fail "doctor, $1: $out"
+}
+ln -s "$T/no-such-rules.md" "$CTX/.pullman/rules/fix.md"
+refused_rules "a broken symlink"
+# Unlike `/dev/zero`, it cannot hang a reader that opens it.
+ln -sf /dev/null "$CTX/.pullman/rules/fix.md"
+refused_rules "a link to a device"
+rm "$CTX/.pullman/rules/fix.md"
+mv "$CTX/.pullman/rules" "$CTX/.pullman/kept"
+ln -s "$T/no-such-rules" "$CTX/.pullman/rules"
+refused_rules "a rules folder that is a broken symlink"
+rm "$CTX/.pullman/rules"
+mv "$CTX/.pullman/kept" "$CTX/.pullman/rules"
+echo x >"$CTX/.pullman/rules/chekc.md"
+out="$(cd "$CTX" && pullman doctor 2>&1 | grep extra_rules)"
+printf '%s' "$out" | contains -E "^broken +extra_rules .*chekc.md names no skill" && pass "and one that nothing reads" || fail "doctor typo: $out"
+mkdir "$T/no-config" && git -C "$T/no-config" init -q
+(cd "$T/no-config" && pullman context --rules check) | contains -x "mine everywhere" &&
+    pass "a repo without a config still gets your rules" || fail "context --rules without a config"
+git clone -q --bare "$CTX" "$T/bare-clone.git"
+git -C "$T/bare-clone.git" worktree add -q "$T/bare-wt" -b bare-side
+mkdir -p "$T/bare-wt/.pullman/rules"
+echo "the branch's own" >"$T/bare-wt/.pullman/rules/check.md"
+out="$(cd "$T/bare-wt" && pullman context --rules check | grep -E "^(mine|the)")"
+[ "$out" = "mine everywhere" ] &&
+    pass "a worktree of a bare clone never supplies the repo's rules" || fail "context --rules in a bare clone: $out"
+git init -q --separate-git-dir "$T/apart.git" "$T/apart"
+mkdir -p "$T/apart/.pullman/rules"
+echo "the repo's" >"$T/apart/.pullman/rules/check.md"
+out="$(cd "$T/apart" && pullman context --rules check | grep -E "^(mine|the)")"
+[ "$out" = "$(printf 'mine everywhere\nthe repo'"'"'s')" ] &&
+    pass "a main checkout with its git folder elsewhere does" || fail "context --rules with a separate git dir: $out"
+echo "name = [" >"$CTX/.pullman.toml"
+out="$(cd "$CTX" && pullman context --rules check 2>&1)"
+[ $? = 2 ] && pass "and a config that does not load is an error, never no rules" || fail "context --rules broken config: $out"
+rm -r "$RULES" "$CTX/.pullman" "$T/context-wt/.pullman"
 printf 'name = "bare"\n[claude]\nmodel = "sonnet"\n' >"$CTX/.pullman.toml"
 out="$(cd "$CTX" && pullman context 2>&1)"
 printf '%s\n' "$out" | contains -x "converge.model: sonnet" &&
