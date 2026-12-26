@@ -273,11 +273,12 @@ class RepoSetup:
             one.step = READY
 
     def _prepare(self, one: Setup, path: Path) -> None:
+        # No earlier board ran for a checkout that Pullman is about to make.
+        repos = () if one.new else checkouts.repos_of(path)
+        _refuse_running(path, repos)
         if one.new:
-            _refuse_running(path)
             _clone(one.repo, path)
-        # No earlier board ran for a checkout that Pullman just made.
-        _forget_boards(path, () if one.new else checkouts.repos_of(path))
+        _forget_boards(path, repos)
         self._name(one, path)
 
     def _name(self, one: Setup, path: Path) -> None:
@@ -782,6 +783,14 @@ def _board_repo(state_dir: Path) -> str | None:
     return repo.lower() if isinstance(repo, str) else None
 
 
+def _ran_for(state_dir: Path, repos: tuple[str, ...]) -> bool:
+    """Whether the board in `state_dir` last ran for one of `repos`, the ones a checkout names.
+
+    A board whose repo is unknown counts too, unless `repos` is empty.
+    """
+    return bool(repos) and _board_repo(state_dir) in {None, *(repo.lower() for repo in repos)}
+
+
 def _other_board(repo: str, path: Path | str, boards: list[tuple[Path, str]]) -> str | None:
     """Returns the repo whose board keeps `repo` out of the checkout at `path`, or None.
 
@@ -814,18 +823,19 @@ def _refuse_other_board(repo: str, path: Path | str) -> None:
         raise ActionError(why, 409)
 
 
-def _refuse_running(path: Path) -> None:
+def _refuse_running(path: Path, repos: tuple[str, ...]) -> None:
     """Raises `RuntimeError` when a board still runs from an earlier checkout at `path`.
 
-    `_forget_boards` keeps the lock of such a board, which would let the new checkout start
-    before the user has read its settings.
+    Such a board would be taken for the one of the new checkout. `_forget_boards` keeps its lock,
+    which would let the new checkout start before the user has read its settings. A board that
+    `_ran_for` one of `repos` is not refused.
     """
     wanted = str(path.resolve()).casefold()
     for state_dir, root in _board_roots():
         # Only the names of folders that are gone can be compared. macOS usually ignores their case.
         gone = not os.path.exists(root) and root.casefold() == wanted
         held = state.holder(state_dir) if gone or _same_folder(root, path) else None
-        if held is not None:
+        if held is not None and not _ran_for(state_dir, repos):
             raise RuntimeError(
                 f"the board {state_dir.name} still runs from {shown(root)}"
                 f" (pid {held.get('pid', 'unknown')}). Stop it and try again"
@@ -836,14 +846,12 @@ def _forget_boards(path: Path, repos: tuple[str, ...]) -> None:
     """Removes the lock of every stopped board that ran for an earlier checkout at `path`.
 
     Such a lock would let the new checkout start before the user has read its settings. A board
-    that ran for one of `repos` keeps its lock, and so does one whose repo is unknown unless
-    `repos` is empty.
+    that `_ran_for` one of `repos` keeps its lock.
     """
-    kept = {None, *(repo.lower() for repo in repos)} if repos else set()
     for state_dir, root in _board_roots():
         if (
             _same_folder(root, path)
-            and _board_repo(state_dir) not in kept
+            and not _ran_for(state_dir, repos)
             and state.holder(state_dir) is None
         ):
             (state_dir / state.LOCK_FILE).unlink(missing_ok=True)

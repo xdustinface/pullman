@@ -591,6 +591,14 @@ agree acme/armed "$(settings_of acme/armed)" >/dev/null
     pass "its board starts once the user agrees" || fail "$(added acme/armed), the host: $(cat "$T/told")"
 repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
 [ "$(added acme/armed)" = "ready armed False" ] && pass "and is not asked about again, since it ran from that checkout" || fail "$(added acme/armed)"
+# Another repo cloned by hand into the folder of a checkout whose board still runs.
+mv "$HOME/GIT/armed" "$HOME/running-armed"
+make_checkout "$HOME/GIT/armed" "https://github.com/rival/armed.git"
+sed 's,acme/armed,rival/armed,' "$HOME/running-armed/.pullman.toml" >"$HOME/GIT/armed/.pullman.toml"
+repos '{"op":"add","repo":"rival/armed","path":"~/GIT/armed"}' >/dev/null
+added rival/armed | contains "^failed .*the board armed still runs from ~/GIT/armed (pid [0-9]*)" &&
+    pass "another repo in the folder of a running board is refused until that board stops" || fail "$(added rival/armed)"
+mv "$HOME/GIT/armed" "$HOME/rival-armed" && mv "$HOME/running-armed" "$HOME/GIT/armed"
 for name in handbook probe armed; do (cd "$HOME/GIT/$name" && python3 "$BOARD" stop >/dev/null) || fail "no board of $name ran"; done
 # Another owner's repo in that folder, with the same board name.
 git -C "$HOME/GIT/armed" remote set-url origin https://github.com/rival/armed.git
