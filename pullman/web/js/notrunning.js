@@ -263,7 +263,7 @@ function restAct(act, data, v) {
 }
 
 /* Starts the session of view `v` on `text`. The message waits in Up next meanwhile, where the
-   session's own view shows it until its turn starts. */
+   session's own view shows it until its turn starts. Returns whether the session started. */
 async function restStart(v, text) {
   const { rest } = v;
   rest.starting = true;
@@ -271,15 +271,16 @@ async function restStart(v, text) {
   v.m = Object.assign(agentFold(v.events), { state: "starting" });
   agentRender();
   const ok = await prAction(rest.action, "", true, restPicks(rest, text));
-  if (ok) return;
+  if (ok) return true;
   agentGiveBack(v.session, text);
-  if (AGENT_VIEW !== v) return;
+  if (AGENT_VIEW !== v) return false;
   rest.starting = false;
   v.queued = [];
   v.m = agentFold(v.events);
   refreshStarterAgents();
   agentRender();
   agentFitComposer();
+  return false;
 }
 
 // ---------------------------------------------------------------------------

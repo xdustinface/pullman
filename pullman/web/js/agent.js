@@ -2532,29 +2532,33 @@ async function agentCommand(command) {
   return false;
 }
 
-/* Sends the reader's message, and gives a refused one back. */
+/* Sends the reader's message, and gives a refused one back. Returns whether the session took it. */
 async function agentDeliver(v, command) {
-  if (await agentCommand(command) === false) agentGiveBack(v.session, command.text);
+  const took = await agentCommand(command);
+  if (took === false) agentGiveBack(v.session, command.text);
+  return took;
 }
 
 /* Sends what the composer holds: a new turn when the agent is free, else steered into
    the running turn. Claude takes a steered message between two steps, so it waits in
-   the composer until then. */
+   the composer until then. The promise it returns holds whether the message was taken. */
 function agentSubmit(text) {
   const v = AGENT_VIEW;
   text = String(text || "").trim();
-  if (!v || !text) return;
-  if (v.rest) { restStart(v, text); return; }
+  if (!v || !text) return Promise.resolve(false);
+  if (v.rest) return restStart(v, text);
+  let taken;
   // A message sent before the first one's turn starts joins that turn.
   if (AGENT_BUSY.has(v.m.state) || v.sent) {
     if (v.agent !== "codex") v.queued.push(text);
-    agentDeliver(v, { command: "steer", text });
+    taken = agentDeliver(v, { command: "steer", text });
   } else {
     v.sent = { text, at: Date.now() / 1000, after: v.m.turns.length };
     v.m = agentFold(v.events, v.sent);
-    agentDeliver(v, { command: "send", text });
+    taken = agentDeliver(v, { command: "send", text });
   }
   agentRender();
+  return taken;
 }
 
 /* Picks option `k` of question `qi`, or the reader's own words for `AGENT_OWN`. One

@@ -399,5 +399,26 @@ check("its worktree opens in the editor by the card", JSON.stringify(posted) ===
   await todoAction("remove", task.id, closePRView);
   check("a confirmed one closes it", closed.join() === "closed", closed);
   closeView = real;
+  const take = agentCommand;
+  for (const agent of ["claude", "codex"]) {
+    AGENT_SESSIONS = { [mainSession]: { view: "agent", agent } };
+    show(409, {}, plain);
+    mountMain(agent, ["state", { state: "idle" }], ["aside", { aside: "s1", thread: "t", question: "Why?" }], ["aside", { aside: "s1", thread: "t", answer: "So." }]);
+    asideToggle(true);
+    agentCommand = async () => false;
+    asideAct("send", { id: "s1" });
+    const during = list();
+    await new Promise(done => setTimeout(done, 0));
+    check(`an answer ${agent} refuses can be sent again`, during.includes("Sent to the session") && list().includes("Send to session")
+      && !list().includes("Sent to the session") && el("agv-in").value.includes("Your answer: So."), [during, list(), el("agv-in").value]);
+    agentCommand = take;
+    sent.length = 0;
+    asideAct("send", { id: "s1" });
+    await new Promise(done => setTimeout(done, 0));
+    check(`and one ${agent} takes stays marked`, sent.length === 1 && list().includes("Sent to the session"), [sent, list()]);
+    ASIDE_SENT.clear();
+    asideToggle(false);
+    closeAgentView();
+  }
   console.log("ok the checks ran to their end");
 })();

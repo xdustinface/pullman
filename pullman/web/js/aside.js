@@ -141,7 +141,11 @@ function asideAct(act, data = {}) {
   } else if (act === "copy" && row) copySelection(row.answer, "answer");
   else if (act === "send" && row && !ASIDE_SENT.has(row.id)) {
     ASIDE_SENT.add(row.id);
-    agentSubmit(asideMessage(row));
+    agentSubmit(asideMessage(row)).then(took => {
+      if (took) return;
+      ASIDE_SENT.delete(row.id);
+      asideDraw();
+    });
     asideDraw();
   }
 }
