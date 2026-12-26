@@ -1310,18 +1310,14 @@ in <code>{path}</code>.</p></main>
             extra["removed"] = result.command[0]
         if action == "add" and result.command and not session:
             extra["added"] = result.command[0]
-            # The page moves a card only when this count matches, 0 included. A board on older code
-            # sends none, and drops the queue and the typed name without an error.
+            # Tells the page that this board is new enough to take a moved card's queue and name.
             extra["queued"] = len(payload.get("queue") or [])
         self._reply(result, extra)
 
     def _handover(self, query: dict) -> None:
         """Returns what a task card takes along when it moves to another repo's board."""
         card = (query.get("id") or [""])[0]
-        cfg = self.server.board.cfg
-        gh = cfg.github
-        trunk, patterns = (gh.trunk, gh.trunk_patterns) if gh else ("main", ())
-        self._json(HTTPStatus.OK, handover(card, cfg.name, trunk, patterns))
+        self._json(HTTPStatus.OK, handover(card, self.server.board.cfg))
 
     def _categories(self, payload: dict) -> None:
         """Has Claude file the task cards or suggest how to sort them, or save what was picked."""

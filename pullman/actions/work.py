@@ -23,7 +23,6 @@ from .. import (
     workflow,
 )
 from ..agent_driver import BUSY_STATES, AgentError
-from ..config import on_trunk
 from ..providers import UnreadableState
 from . import categories, titles
 from .claude import (
@@ -202,13 +201,11 @@ def _queue(payload: dict) -> list[str]:
     return [prompt.strip() for prompt in queue]
 
 
-def handover(card_id: str, board: str, trunk: str = "main", patterns: tuple[str, ...] = ()) -> dict:
+def handover(card_id: str, cfg) -> dict:
     """Returns what another board's card needs to carry on this one's work.
 
     `note` goes after the prompt and points a new session at the earlier conversation, its branch
     and its saved files. It is empty for a card with none of them, such as one never started.
-    It leaves out a branch that is `trunk` or matches one of `patterns`. This board does not know
-    the trunk of the other repo, so the note tells the new session not to continue on that one.
     `queue` holds the prompts still queued behind the session, and `held` whether they wait.
     """
     card = next((i for i in todos.load() if i["id"] == card_id), None)
@@ -216,13 +213,13 @@ def handover(card_id: str, board: str, trunk: str = "main", patterns: tuple[str,
         raise ActionError("no saved prompt with that id")
     queued = backlog.load(f"work-{card_id}")
     return {
-        "note": _handover_note(card, board, trunk, patterns),
+        "note": _handover_note(card, cfg),
         "queue": [item["prompt"] for item in queued["items"]],
         "held": queued["held"],
     }
 
 
-def _handover_note(card: dict, board: str, trunk: str, patterns: tuple[str, ...]) -> str:
+def _handover_note(card: dict, cfg) -> str:
     session = card.get("session")
     if not session:
         return ""
@@ -236,11 +233,11 @@ def _handover_note(card: dict, board: str, trunk: str, patterns: tuple[str, ...]
             "latest messages first."
         )
     branch = labels.work_branch(card)
-    if branch and not on_trunk(branch, trunk, patterns):
+    # Continuing on the trunk would commit to it.
+    if branch and not (cfg.github.is_trunk(branch) if cfg.github else branch == "main"):
         lines.append(
-            f"- It worked on the branch `{branch}`. If this repository has that branch and it "
-            "is not the trunk here, continue on it, in its worktree if there is one. Otherwise its "
-            "code is only a reference."
+            f"- It worked on the branch `{branch}`. If this repository has that branch, continue "
+            "on it, in its worktree if there is one. Otherwise its code is only a reference."
         )
     saved = session_outputs.outputs(session)
     if saved:
@@ -249,8 +246,8 @@ def _handover_note(card: dict, board: str, trunk: str, patterns: tuple[str, ...]
         return ""
     return "\n".join(
         [
-            f"This task was moved here from the {board} board, where a session already worked on "
-            "it and was ended. Carry on from where it stopped instead of starting over.",
+            f"This task was moved here from the {cfg.name} board, where a session already worked "
+            "on it and was ended. Carry on from where it stopped instead of starting over.",
             *lines,
         ]
     )

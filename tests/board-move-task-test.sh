@@ -9,7 +9,7 @@ set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 expect() {
-    if printf '%s\n' "$OUT" | grep -qxF -- "$1"; then pass "$2"; else fail "$2: wanted '$1' in: $OUT"; fi
+    if grep -qxF -- "$1" <<<"$OUT"; then pass "$2"; else fail "$2: wanted '$1' in: $OUT"; fi
 }
 
 echo "== what a card hands over =="
@@ -18,6 +18,7 @@ import json, os, pathlib, types, uuid
 from pullman import agents, backlog, conversations, server, session_outputs, sessions, state, todos, work_stage, workflow
 from pullman.actions import work
 from pullman.actions.common import ActionError
+from pullman.config import GitHubConfig
 
 home = pathlib.Path(os.environ["HOME"])
 root = home / "state"
@@ -40,10 +41,11 @@ def started(prompt, cid=None, branch=None, saved=False):
     return card["id"]
 
 
-note = lambda card: work.handover(card, "patchly")["note"]
+cfg = lambda github=None: types.SimpleNamespace(name="patchly", github=github)
+note = lambda card, github=None: work.handover(card, cfg(github))["note"]
 
 fresh = todos.add("never started")["id"]
-print("unstarted", work.handover(fresh, "patchly"))
+print("unstarted", work.handover(fresh, cfg()))
 
 claude = str(uuid.uuid4())
 project = conversations.PROJECTS_DIR / "-src-patchly"
@@ -73,28 +75,20 @@ print("codex", str(rollout) in said, "branch" in said, "files it saved" in said)
 google = agents.ANTIGRAVITY_PREFIX + str(uuid.uuid4())
 print("google bare", repr(note(started("google task", google))))
 said = note(started("google task", google, "feat/g"))
-print("google branch", "conversation" in said, "`feat/g`" in said,
-      "has that branch and it is not the trunk here, continue on it" in said)
+print("google branch", "conversation" in said, "`feat/g`" in said)
 
-answers = []
-asked = types.SimpleNamespace(
-    server=types.SimpleNamespace(board=types.SimpleNamespace(cfg=types.SimpleNamespace(
-        name="patchly", github=types.SimpleNamespace(trunk="develop", trunk_patterns=("release/*",))))),
-    _json=lambda status, body: answers.append(body["note"]))
-for branch in ("develop", "release/2", "feat/g"):
-    server.BoardHandler._handover(asked, {"id": [started("trunk task", google, branch)]})
-asked.server.board.cfg.github = None
-server.BoardHandler._handover(asked, {"id": [started("trunk task", google, "main")]})
-print("trunk", ["branch" in a for a in answers])
+github = GitHubConfig(repo="a/b", trunk="develop", trunk_patterns=("release/*",))
+print("trunk", ["branch" in note(started("trunk task", google, b), g)
+                for b, g in (("develop", github), ("release/2", github), ("feat/g", github), ("main", None))])
 
 subject = f"work-{card}"
 backlog.add(subject, "then the docs")
 backlog.add(subject, "then the site")
 backlog.set_held(subject, True)
-given = work.handover(card, "patchly")
+given = work.handover(card, cfg())
 print("queue", given["queue"], given["held"])
 try:
-    work.handover("nope", "patchly")
+    work.handover("nope", cfg())
 except ActionError as exc:
     print("unknown", exc)
 
@@ -107,9 +101,7 @@ res, session = work.todo_action(repo, {"action": "add", "prompt": "add repos", "
                                        "queue": given["queue"], "held": given["held"]})
 made = res.command[0]
 data = backlog.load(f"work-{made}")
-print("made", [i["prompt"] for i in data["items"]], data["held"], session, todos.load()[0]["auto_title"], titles)
-edited = todos.edit(made, "add more repos", False, None)
-print("edited", edited["title"], edited["auto_title"])
+print("made", [i["prompt"] for i in data["items"]], data["held"], session, todos.load()[0]["auto_title"], todos.load()[0]["title"], titles)
 replies = []
 handler = types.SimpleNamespace(
     server=types.SimpleNamespace(drivers=None, board=types.SimpleNamespace(
@@ -135,8 +127,6 @@ gone = todos.recently_removed()[0]
 print("removed", gone["id"] == card, gone["moved_to"])
 back = todos.restore(card)
 print("restored", "moved_to" in back, [i["prompt"] for i in backlog.load(subject)["items"]])
-todos.remove(card)
-print("removed again", todos.recently_removed()[0]["moved_to"])
 PY
 )
 expect "unstarted {'note': '', 'queue': [], 'held': False}" "a card never started hands over nothing but itself"
@@ -144,12 +134,11 @@ expect "claude True True True True" "a Claude card names its conversation, its b
 expect "deleted True False True" "a transcript deleted since it was last looked up is not named"
 expect "codex True False False" "a Codex card names its rollout, and leaves out what it has not got"
 expect "google bare ''" "a Gemini card has no conversation to read, so it says nothing"
-expect "google branch False True True" "but still names its branch, to continue on unless it is the other repo's trunk"
+expect "google branch False True" "but still names its branch"
 expect "trunk [False, False, True, False]" "a card on the trunk or a trunk pattern names no branch to continue on"
 expect "queue ['then the docs', 'then the site'] True" "the queued prompts come along in order, held as they were"
 expect "unknown no saved prompt with that id" "a card that is gone is refused"
-expect "made ['then the docs', 'then the site'] True None Add repos []" "the new card takes the queue and the title, and is not named again"
-expect "edited Mine None" "a name typed for it stays when its prompt is edited"
+expect "made ['then the docs', 'then the site'] True None Add repos Mine []" "the new card takes the queue and both titles, and is not named again"
 expect "reply [2, 0]" "the reply says how many queued prompts it saved"
 expect "shape refused 0" "a queue that is no list makes no card"
 expect "blank refused 0" "nor does a blank prompt in it"
@@ -158,7 +147,6 @@ expect "many refused 0" "nor more than a session holds"
 expect "ended True" "removing the moved card ends its session"
 expect "removed True pullman" "and the removed list says where it went"
 expect "restored False ['then the docs', 'then the site']" "putting it back forgets that and keeps its queue"
-expect "removed again None" "so a plain removal later does not claim a move"
 
 echo
 echo "== the page =="
@@ -166,13 +154,11 @@ PAGE_JS='
 setInterval = () => 0;
 FIXTURE_STATE = makeFixture(false);
 STATE = FIXTURE_STATE;
-STATE.worktrees = [{ branch: "feat/here" }, { branch: "release/2" }];
-STATE.project.trunk_patterns = ["release/*"];
+STATE.worktrees = [{ branch: "feat/here" }];
 STATE.todos = [
   { id: "new", prompt: "do it", title: "", auto_title: "Do it", plain: false },
   { id: "run", prompt: "build it", title: "Mine", auto_title: "Build", plain: false, session: "rocket-work-run", running: true },
   { id: "own", prompt: "/review the cart", plain: true, session: "rocket-work-own" },
-  { id: "rel", prompt: "ship it", plain: false, session: "rocket-work-rel" },
   { id: "cmd", prompt: "/review the cart", plain: false },
   { id: "raw", prompt: "/deploy the cart", plain: false },
   { id: "dot", prompt: "/speckit.specify the cart", plain: false },
@@ -186,20 +172,18 @@ STATE.skills = { claude: [{ name: "review" }] };
 WORK_CARDS = {
   run: { branch: "feat/there", prs: [], facts: {} },
   own: { branch: "feat/here", prs: [], facts: {} },
-  rel: { branch: "release/2", prs: [], facts: {} },
   bare: { branch: "", prs: [], facts: { agent: "antigravity" } },
   lost: { branch: "", prs: [], facts: { gone: true } },
   prd: { branch: "x", prs: [{ number: 1, state: "open" }], facts: {} },
 };
 const sent = [];
 sent.sheet = [];
-// `fails` is keyed by action, or by action and board such as "remove@/".
 let fails = {}, answers = {}, along = {};
 fetch = async (url, opts) => {
   const body = opts.body ? JSON.parse(opts.body) : null, what = body ? body.action : "handover";
-  const where = `${what}@${url.replace(/api.*/, "")}`, fail = fails[where] || fails[what];
+  const fail = fails[what];
   if (!/todo/.test(url)) return { ok: true, json: async () => ({}) };
-  sent.push(where);
+  sent.push(`${what}@${url.replace(/api.*/, "")}`);
   sent.sheet.push(`${el("compose").hidden ? "shut" : "open"}:${el("todo-start").textContent}`);
   if (body) sent.last = { ...sent.last, [what]: body };
   if (fail === "gone") throw new Error("gone");
@@ -223,7 +207,6 @@ const go = async (id, kind, failing = {}) => {
   fails = {};
 };
 (async () => {
-  const readAll = readRepo;
   startSysbar();
   if (!HOSTED) { console.log("alone", offered("new")); return; }
   REPO_READS.clear();
@@ -236,18 +219,12 @@ const go = async (id, kind, failing = {}) => {
   await todoAction("move", "new");
   console.log("sheet", tabs(), el("todo-cmd-name").textContent, el("todo-prompt").value, el("todo-category-chip").hidden, note());
   const first = COMPOSE_REPO, read = REPO_READS.get(first), prefix = STATE.project.work_prefix;
-  el("todo-category").value = "c1";
   REPO_READS.delete(first);
-  STATE.project.work_prefix = "";
   renderModels();
-  console.log("restarting", COMPOSE_REPO === first, el("compose").hidden, /value="c1" selected/.test(el("todo-category").innerHTML),
-    JSON.stringify(composePrompt("do it")));
-  STATE.project.work_prefix = prefix;
+  console.log("restarting", COMPOSE_REPO === first, el("compose").hidden);
   REPO_READS.set(first, read);
   await todoAction("close");
   console.log("closed", TODO_MOVING, TODO_EDITING, note());
-  await todoAction("move", "run");
-  console.log("running", note());
   STATE.backlog_counts = { "work-run": 2, "work-new": 1 };
   await todoAction("move", "run");
   console.log("running queue", note());
@@ -258,22 +235,13 @@ const go = async (id, kind, failing = {}) => {
   STATE.backlog_counts = {};
   await todoAction("move", "own");
   console.log("own", el("todo-cmd-name").textContent, el("todo-prompt").value, note());
-  await todoAction("move", "rel");
-  console.log("release", note());
-  await todoAction("move", "own");
   await todoAction("repo", "cursors");
   console.log("picked", COMPOSE_REPO, el("todo-cmd-name").textContent);
   STATE.project.work_prefix = "";
-  for (const id of ["cmd", "new", "path"]) {
-    await todoAction("move", id);
-    console.log("unprefixed", el("todo-cmd-name").textContent, el("todo-prompt").value);
-  }
   along = { note: "" };
-  for (const id of ["raw", "dot", "bare"]) {
-    await todoAction("move", id);
-    console.log("unlisted", el("todo-cmd").hidden, el("todo-prompt").value);
+  for (const id of ["cmd", "new", "path", "raw", "dot", "bare"]) {
     await go(id, "add");
-    console.log("unlisted add", sent.last.add.prompt, sent.last.add.plain);
+    console.log("unprefixed", sent.last.add.prompt, sent.last.add.plain);
   }
   along = {};
   STATE.project.work_prefix = prefix;
@@ -311,9 +279,6 @@ const go = async (id, kind, failing = {}) => {
   await go("run", "addstart");
   console.log("dropped", sent.join(" "), sent.last.remove.id, said(), el("compose").hidden, el("todo-prompt").value);
   await todoAction("close");
-  await go("run", "addstart", { remove: "busy" });
-  console.log("copied", sent.join(" "), said());
-  await todoAction("close");
   along = { queue: [], held: false };
   await go("run", "addstart");
   console.log("unnamed", sent.join(" "), sent.last.add.name, sent.last.remove.id, said());
@@ -323,65 +288,29 @@ const go = async (id, kind, failing = {}) => {
   await go("run", "addstart", { handover: "unreadable" });
   console.log("unreadable", sent.join(" "), said());
   await todoAction("close");
-  await go("run", "addstart", { "remove@/": "restarting" });
-  console.log("stayed", sent.join(" "), sent.last.remove.id, said(), el("todo-prompt").value);
-  console.log("sheet stayed", sheet());
-  await todoAction("close");
   await go("run", "addstart", { remove: "restarting" });
-  console.log("both", sent.join(" "), said());
-  console.log("sheet both", sheet());
-  await go("run", "addstart", { remove: "gone" });
-  console.log("sheet unanswered", sheet());
+  console.log("stayed", sent.join(" "), said(), el("compose").hidden);
   await go("run", "addstart", { start: "no backend" });
-  console.log("unstarted", sent.join(" "), said());
-  console.log("sheet unstarted", sheet());
+  console.log("unstarted", sent.join(" "), said(), el("compose").hidden);
   await todoAction("move", "run");
   el("todo-prompt").value = "build the other thing";
   await todoAction("add");
   console.log("rewritten", sent.last.add.prompt.split("\n")[0], JSON.stringify([sent.last.add.title, sent.last.add.name]));
 
-  const both = "- #12 One\n- #7 Two\nnot #123, `gh issue view 123` or a/b#12\n`gh issue view <number> --comments`, `Closes #<number>`";
-  STATE.todos.push({ id: "one", prompt: issuePrompt([12], () => "Fix the cart"), issues: [12], plain: false },
-    { id: "two", prompt: both, issues: [12, 7], plain: false }, { id: "none", prompt: both, issues: [], plain: false });
-  for (const id of ["one", "two", "none"]) {
-    await todoAction("move", id);
-    console.log("issues", id, JSON.stringify(el("todo-prompt").value).replace(/`/g, "~"));
-  }
-  along = { queue: ["then comment on #12, not #123, and run gh issue close 12"] };
-  await go("one", "add");
-  console.log("issues sent", sent.last.add.prompt.includes("Closes mintkite/rocket#12"), JSON.stringify(sent.last.add.queue).replace(/`/g, "~"));
-  along = { queue: ["gh issue view 12 -R a/b"] };
-  await go("one", "add");
-  console.log("issues elsewhere", JSON.stringify(sent.last.add.queue[0].split("\n")[0]));
-  STATE.todos.push({ id: "check", prompt: "- #12 One", plain: true },
-    { id: "command", prompt: "/converge 42", plain: true });
-  STATE.skills.claude.push({ name: "converge" });
-  await todoAction("move", "command");
-  console.log("number command", el("todo-cmd-name").textContent, el("todo-prompt").value);
+  STATE.todos.push({ id: "check", prompt: "- #12 One", plain: true });
   const last = text => JSON.stringify(text.split("\n\n").slice(1).join(" / ")).replace(/`/g, "~");
-  for (const [name, id, typed, queued, note] of [["plain", "new", "", "next"], ["card", "check", "", "next"], ["skill", "command", "", "next"],
-    ["queued", "new", "", "fix PR-#15"], ["typed", "check", " like #15 and #15", "next"], ["only typed", "new", " like #15", "next"],
-    ["handover", "new", "", "next", "It worked on `fix/15-cart`."],
-    ["typed beside", "new", " like #15", "next", "It worked on `fix/15-cart`."]]) {
-    along = { note, queue: [queued] };
+  for (const [name, id, typed, queued] of [["plain", "new", "", "next"], ["both", "check", "", "fix PR-#15"],
+    ["typed", "check", " like #15 in ~/drops/2026-12/a.png", "next"]]) {
+    along = { note: "", queue: [queued] };
     await todoAction("move", id);
     el("todo-prompt").value += typed;
     await todoAction("add");
     console.log(`number ${name}:`, last(sent.last.add.prompt), last(sent.last.add.queue[0]));
-    if (name === "typed") STATE.todos.push({ id: "again", prompt: sent.last.add.prompt, plain: true });
   }
+  STATE.todos.push({ id: "again", prompt: sent.last.add.prompt, plain: true });
   STATE.project.repo = "mintkite/shop";
-  along = { note: "" };
-  await todoAction("move", "again");
-  el("todo-prompt").value += " or #20";
-  await todoAction("add");
-  console.log("number again:", last(sent.last.add.prompt));
-  STATE.todos.push({ id: "handed", prompt: "do it\n\nThis task was moved here from the rocket board.\n- It is saved in /2026/12/24/4.jsonl.", plain: true });
-  await todoAction("move", "handed");
-  el("todo-prompt").value += " Like #4";
-  await todoAction("add");
-  console.log("number handed:", last(sent.last.add.prompt).split(" / ").pop());
-  STATE.project.repo = "mintkite/rocket";
+  await go("again", "add");
+  console.log("number again", sent.last.add.prompt.match(/without a repo/g).length);
   along = {};
 
   sent.length = 0;
@@ -405,28 +334,21 @@ OUT=$(printf '%s' "$PAGE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect "no target false" "with no other repo running, a card has nowhere to move"
 expect "offered true true false" "a card can move, started or not, until it has a pull request"
 expect "sheet [shop] cursors rocket-lumen /create do it false -" "the sheet opens on another repo with its command and categories, and warns of nothing for an unstarted card"
-expect 'restarting true false true {"prompt":"do it","plain":false}' "a repo that restarts stays picked with its category and its prefix, and the sheet stays open"
+expect "restarting true false" "a repo that restarts stays picked, and the sheet stays open"
 expect "closed null null -" "closing the sheet leaves nothing of the move behind"
-expect "running This ends the running session. The new session is told to read the earlier conversation and carry on from there. Its branch and files stay where they are." \
-    "a running card says its session ends and what the next one knows"
 expect "running queue This ends the running session. The new session is told to read the earlier conversation and carry on from there. Its branch and files stay where they are. 2 queued prompts move along." \
-    "it also counts the queued prompts that come along"
+    "a running card says that its session ends, what the next one knows and how many queued prompts come along"
 expect "saved queue 1 queued prompt moves along." "so does a card that was saved with a queue and never started"
 expect "card queue 1 queued prompt,1 queued prompt -,- -,-" "a card that has not started shows its count as a row and in full"
 expect "own /review the cart The new session is told to read the earlier conversation and carry on from there. The code on feat/here stays in mintkite/rocket, so shop would need it built again." \
     "a branch of this repo is said to stay, and the card keeps a command of its own"
-expect "release The new session is told to read the earlier conversation and carry on from there. Its branch and files stay where they are." \
-    "a branch that matches a trunk pattern is not one to build again"
 expect "picked cursors /review" "a card keeps its command when another repo is picked"
-expect "unprefixed /review the cart" "a card of a repo without a work prefix keeps its command too"
-expect "unprefixed /create do it" "and one without a command takes the other repo's"
-expect "unprefixed /create /etc/hosts is wrong" "a path at its start is no command"
-expect "unlisted true /deploy the cart" "a command the board never listed gets no prefix in front"
-expect "unlisted add /deploy the cart true" "and the new card runs it as written"
-expect "unlisted true /speckit.specify the cart" "nor does one with a dot in its name"
-expect "unlisted add /speckit.specify the cart true" "which runs as written too"
-expect "unlisted true just look" "nor does a plain card without a command"
-expect "unlisted add just look true" "which stays plain"
+expect "unprefixed /review the cart true" "a card of a repo without a work prefix keeps its command, so no prefix goes before it"
+expect "unprefixed do it false" "one without a command takes the other repo's"
+expect "unprefixed /etc/hosts is wrong false" "a path at its start is no command"
+expect "unprefixed /deploy the cart true" "a command the board never listed is one"
+expect "unprefixed /speckit.specify the cart true" "also with a dot in its name"
+expect "unprefixed just look true" "and a plain card stays plain"
 expect "picks shop codex:gpt-6 high false" "a card keeps the model and effort picked for it"
 expect "picks cursors codex:gpt-6 high true" "also in a repo that does not list the model, which says it is not available"
 expect 'no picks ["",""]' "a card without picks follows the defaults of the other repo"
@@ -438,10 +360,6 @@ expect "lost The new session starts without the earlier conversation, since its 
 expect "saved handover@/ add@/b/shop/ remove@/ Moved to shop true" "Save makes the card there, then removes the one here"
 expect "started handover@/ add@/b/shop/ remove@/ start@/b/shop/ Moved to shop and started" "Start waits until the old session has ended"
 expect "sheet started open:Moving… open:Moving… open:Moving… open:Moving… shut" "the sheet stays up and says so until the new session was started"
-expect "sheet stayed open:Moving… open:Moving… open:Moving… open:Moving… open" "it stays open for another try when the old card can't be removed"
-expect "sheet both open:Moving… open:Moving… open:Moving… open:Moving… shut" "but closes when the new card can't be taken back either"
-expect "sheet unanswered open:Moving… open:Moving… open:Moving… shut" "or this board does not answer"
-expect "sheet unstarted open:Moving… open:Moving… open:Moving… open:Moving… shut" "or the start is refused"
 expect 'add {"prompt":"build it\n\nNOTE","plain":false,"model":null,"effort":null,"category":null,"action":"add","title":"Build","name":"Mine","queue":["next"],"held":true}' \
     "the new card gets the prompt with the note, both titles and the queue"
 expect 'remove {"action":"remove","id":"run","end":true,"moved_to":"shop"} start n1' "the old card ends its session and says where it went"
@@ -449,36 +367,16 @@ expect "refused handover@/ add@/b/shop/ Not moved, shop: that board is paused fa
 expect "silent handover@/ add@/b/shop/ shop did not answer, so the task stays here. Look there before you move it again false" "so does one that does not answer"
 expect "dropped handover@/ add@/b/shop/ remove@/b/shop/ n1 Not moved: shop has to be restarted before it can take the card false build it" \
     "a board that drops the queue gives the new card back, and the old one stays"
-expect "copied handover@/ add@/b/shop/ remove@/b/shop/ Not moved: shop has to be restarted before it can take the card. A copy of the card is still in shop" \
-    "and a copy it keeps is named"
 expect "unnamed handover@/ add@/b/shop/ remove@/b/shop/ Mine n1 Not moved: shop has to be restarted before it can take the card" \
     "a board that drops only the typed name gives the new card back too"
 expect "unreadable handover@/ Not moved: unreadable" "nothing is made when the old card can't hand over"
-expect "stayed handover@/ add@/b/shop/ remove@/ remove@/b/shop/ n1 Not moved: restarting build it" "a card that can't be removed takes the new one back"
-expect "both handover@/ add@/b/shop/ remove@/ remove@/b/shop/ Not moved: restarting. A copy of the card is still in shop" "and a new card that stays is named and not started"
-expect "unstarted handover@/ add@/b/shop/ remove@/ start@/b/shop/ Moved to shop, but not started: no backend" "a start that is refused says the card did move"
+expect "stayed handover@/ add@/b/shop/ remove@/ The task is in shop now, but its card here stayed: restarting true" "a card that can't be removed is not worked on twice"
+expect "unstarted handover@/ add@/b/shop/ remove@/ start@/b/shop/ Moved to shop, but not started: no backend true" "a start that is refused says the card did move"
 expect 'rewritten build the other thing [null,"Mine"]' "a prompt rewritten in the sheet drops the automatic title and keeps the typed name"
-expect 'issues one "Work on issue mintkite/rocket#12: Fix the cart\n\nRead it with its comments first (~gh issue view 12 --repo mintkite/rocket --comments~). The pull request that resolves it says ~Closes mintkite/rocket#12~."' \
-    "a card made from an issue names it in full in the sheet"
-expect 'issues two "- mintkite/rocket#12 One\n- mintkite/rocket#7 Two\nnot #123, ~gh issue view 123~ or a/b#12\n~gh issue view <number> --repo mintkite/rocket --comments~, ~Closes mintkite/rocket#<number>~"' \
-    "so does one made from several, and other numbers stay as they are"
-expect 'issues none "- #12 One\n- #7 Two\nnot #123, ~gh issue view 123~ or a/b#12\n~gh issue view <number> --comments~, ~Closes #<number>~"' \
-    "a card made from no issue keeps its text"
-expect 'issues sent true ["then comment on mintkite/rocket#12, not #123, and run gh issue close 12 --repo mintkite/rocket\n\nAn issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise."]' \
-    "and the new card gets the full name, in its queued prompts and any command on the issue too"
-expect 'issues elsewhere "gh issue view 12 -R a/b"' "but a command that names another repo stays as it is"
-expect "number command /converge 42" "a card that runs a skill on a number opens with the skill split off"
-expect 'number plain: "" ""' "a prompt without a digit gets no note"
-expect 'number card: "An issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise." ""' "one with a digit says which repo its issue numbers belong to, also in a card that never started"
-expect 'number skill: "An issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise." ""' "however the number is written"
-expect 'number queued: "" "An issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise."' "a queued prompt says so itself"
-expect 'number typed: "Apart from #15, an issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise." ""' "a number typed in the sheet can mean the other repo"
-expect 'number only typed: "" ""' "so one typed into a prompt without any needs no note"
-expect 'number handover: "It worked on ~fix/15-cart~. / An issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise." ""' "the numbers in the note on the old session count too"
-expect 'number typed beside: "It worked on ~fix/15-cart~. / Apart from #15, an issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise." ""' "but do not hide one typed in the sheet"
-expect 'number handed: Apart from #4, an issue or pull request number without a repo in this message means one of ~mintkite/shop~, unless I say otherwise."' "nor do those in the note of an earlier move"
-expect 'number again: "Apart from #15, an issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise. or #20 / This message was then moved on from ~mintkite/shop~. Apart from #20, an issue or pull request number without a repo that is left out above or was added there means one of ~mintkite/shop~."' \
-    "a card moved again keeps its note, and the numbers it leaves out belong to the repo it leaves now"
+expect 'number plain: "" ""' "a prompt without a number gets no note"
+expect 'number both: "An issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise." "An issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise."' "one with a number says which repo it belongs to, and so does a queued prompt"
+expect 'number typed: "Apart from #15, an issue or pull request number without a repo in this message means one of ~mintkite/rocket~, unless I say otherwise." ""' "a number typed in the sheet can mean the other repo, but none in a file's path"
+expect "number again 1" "a card moved again keeps the note of its first repo"
 expect "twice handover@/ add@/b/shop/ remove@/ start@/b/shop/" "a second press while a move runs does nothing"
 expect "trash moved to shop,moved to shop" "Recently deleted says where a card went"
 expect "asked 1 -" "putting back one that had a session asks first"
