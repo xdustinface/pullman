@@ -391,16 +391,23 @@ class RepoAdder(RepoSetup):
 
         The page cannot tell by the repo alone, since the config of a fork can name another.
         Only a checkout whose `origin` is the repo counts. The board of a fork does not add the
-        repo it was forked from.
+        repo it was forked from, which is not offered in that checkout either.
         """
         origins = {shown(c.path): c.repos[0].lower() for c in found}
-        roots = [root for _, root in _board_roots()]
+        boards = _board_roots()
 
         def has_board(at: str) -> bool:
-            return any(_same_folder(os.path.expanduser(at), root) for root in roots)
+            return any(_same_folder(os.path.expanduser(at), root) for _, root in boards)
+
+        def is_free(repo: str, at: str) -> bool:
+            return _other_board(repo, os.path.expanduser(at), boards) is None
 
         return [
-            {**row, "added": bool(own) and all(map(has_board, own))}
+            {
+                **row,
+                "at": [at for at in row["at"] if is_free(row["repo"], at)],
+                "added": bool(own) and all(map(has_board, own)),
+            }
             for row in super()._rows(listed, found)
             for own in ([at for at in row["at"] if origins[at] == row["repo"].lower()],)
         ]
@@ -424,7 +431,9 @@ class RepoAdder(RepoSetup):
     def place(self, payload: dict) -> dict:
         """Returns the folder a repo would use, or the repo checked out in a folder alone."""
         if payload.get("repo"):
-            return super().place(payload)
+            placed = super().place(payload)
+            _refuse_other_board(payload["repo"], os.path.expanduser(placed["path"]))
+            return placed
         folder = _folder(payload.get("path"))
         # `main_of` also takes a folder that is gone, which here is a typo below a checkout.
         if not os.path.isdir(folder):
@@ -440,6 +449,7 @@ class RepoAdder(RepoSetup):
         _refuse_shared_config()
         repo = _repo(payload.get("repo"))
         path, new = _placed(repo, _folder(payload.get("path")))
+        _refuse_other_board(repo, path)
         on_bar = payload.get("on_bar") is not False
         with self._lock:
             for held in self._setups.values():
@@ -625,6 +635,32 @@ def _board_roots() -> list[tuple[Path, str]]:
     """Returns the state directory of each board, running or not, with its checkout."""
     dirs = [lock.parent for lock in state.state_root().glob(f"*/{state.LOCK_FILE}")]
     return [(held, root) for held in dirs if (root := state.last_root(held.name))]
+
+
+def _other_board(repo: str, path: Path | str, boards: list[tuple[Path, str]]) -> str | None:
+    """Returns the repo whose board keeps `repo` out of the checkout at `path`, or None.
+
+    Such a checkout names `repo` in a remote other than `origin`, as that of a fork does. Its
+    board can still serve `repo`, since the config of a fork can name it.
+    """
+    held = [state_dir for state_dir, root in boards if _same_folder(root, path)]
+    if not held or repo.lower() in map(str.lower, checkouts.repos_of(Path(path))[:1]):
+        return None
+    try:
+        served = [state.last_record(state_dir).get("repo") for state_dir in held]
+    except (OSError, ValueError):
+        return None
+    if any(not one or one.lower() == repo.lower() for one in served):
+        return None
+    return served[0]
+
+
+def _refuse_other_board(repo: str, path: Path | str) -> None:
+    """Raises `ActionError` when another repo's board keeps `repo` out of `path`."""
+    other = _other_board(repo, path, _board_roots())
+    if other is not None:
+        why = f"{shown(path)} has the board of {other}. Pick a folder with another name for {repo}"
+        raise ActionError(why, 409)
 
 
 def _refuse_running(path: Path) -> None:

@@ -651,17 +651,17 @@ cat >"$T/gh-forks/repos" <<'EOF'
 [{"repo":"sam/sprout","private":false,"archived":false,"trunk":"main","pushed_at":"2026-12-01T00:00:00Z"},
  {"repo":"acme/sprout","private":false,"archived":false,"trunk":"main","pushed_at":"2026-12-01T00:00:00Z"}]
 EOF
-# fork_added [<repo>...]: whether the list says that each is added
+# fork_added [<repo>...]: whether the list says that each is added, or its $FIELD instead
 fork_added() {
     [ $# -gt 0 ] || set -- sam/fork acme/website
     GH_STATE="$T/gh-forks" python3 -c '
-import sys
+import os, sys
 from pathlib import Path
 from pullman import repo_setup
 adder = repo_setup.RepoAdder(Path.home() / "GIT/fork", "rocket")
 adder.look({"path": "~/spare"})
 adder.read_github()
-rows = {row["repo"]: row["added"] for row in adder.snapshot()["repos"]["list"]}
+rows = {row["repo"]: row[os.environ.get("FIELD", "added")] for row in adder.snapshot()["repos"]["list"]}
 print(*(rows[repo] for repo in sys.argv[1:]))' "$@"
 }
 [ "$(fork_added)" = "False False" ] || fail "a fork that waits counts as added: $(fork_added)"
@@ -673,13 +673,18 @@ make_checkout "$HOME/spare/fork" "https://github.com/sam/fork.git"
 [ "$(fork_added)" = "False False" ] && pass "unless it has another checkout without a board" || fail "a second checkout is hidden: $(fork_added)"
 make_checkout "$HOME/GIT/sprout" "https://github.com/sam/sprout.git"
 git -C "$HOME/GIT/sprout" remote add upstream https://github.com/acme/sprout.git
+[ "$(FIELD='at' fork_added acme/sprout)" = "['~/GIT/sprout']" ] || fail "the upstream is not offered in a fork without a board: $(FIELD='at' fork_added acme/sprout)"
 repos '{"op":"add","repo":"sam/sprout","path":"~/GIT/sprout"}' >/dev/null
 [ "$(added sam/sprout)" = "ready sprout False" ] || fail "$(added sam/sprout)"
 [ "$(fork_added sam/sprout acme/sprout)" = "True False" ] && pass "the board of a fork does not add the repo it was forked from" ||
     fail "the fork and its upstream are added: $(fork_added sam/sprout acme/sprout)"
-repos '{"op":"add","repo":"acme/sprout","path":"~/GIT/sprout"}' >/dev/null
-added acme/sprout | contains "^failed .*already sets up another repo named like this one" &&
-    pass "which is refused in the fork's folder" || fail "$(added acme/sprout)"
+[ "$(FIELD='at' fork_added sam/sprout acme/sprout)" = "['~/GIT/sprout'] []" ] && pass "which is not offered in the fork's folder" ||
+    fail "where the fork and its upstream are: $(FIELD='at' fork_added sam/sprout acme/sprout)"
+for way in '"place","path":"~/GIT"' '"place","path":"~/GIT/sprout"' '"add","path":"~/GIT/sprout"'; do
+    said="$(repos "{\"repo\":\"acme/sprout\",\"op\":$way}")"
+    contains "~/GIT/sprout has the board of sam/sprout. Pick a folder with another name for acme/sprout" <<<"$said" &&
+        pass "and refused there ($way)" || fail "$way: $said"
+done
 (cd "$HOME/GIT/sprout" && python3 "$BOARD" stop >/dev/null) || fail "no board of the second fork ran"
 # Checkouts whose own configs all name the same board.
 for repo in one two three; do
