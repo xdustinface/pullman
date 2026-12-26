@@ -129,6 +129,10 @@ assert json.load(sys.stdin)["state_dir"] == sys.argv[1]
 ' "$T/elsewhere" && pass "and reports the state directory --state-dir names" || fail "doctor --state-dir: $out"
 out="$(cd "$PERSONAL_REPO" && pullman init --yes --personal 2>&1)"
 [ $? = 1 ] && pass "a second --personal refuses too" || fail "second --personal: $out"
+mkdir -p "$T/machine" && git -C "$T/machine" init -q
+out="$(cd "$T/machine" && pullman init --yes --personal --force 2>&1)"
+[ $? = 2 ] && contains "machine.toml is the machine's own file" <<<"$out" && [ ! -e "$HOME/.config/pullman/machine.toml" ] &&
+    pass "and a folder called machine never gets the machine's own file, even with --force" || fail "--personal in a folder called machine: $out"
 out="$(cd "$PERSONAL_REPO" && pullman init --yes 2>&1)"
 rc=$?
 [ "$rc" = 1 ] && [ ! -e "$PERSONAL_REPO/.pullman.toml" ] && printf '%s' "$out" | contains "$PERSONAL" &&

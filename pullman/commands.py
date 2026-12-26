@@ -271,6 +271,10 @@ def init(args: argparse.Namespace) -> int:
         return 2
     main = todos.main_checkout(root).resolve()
     if args.personal:
+        if main.name.casefold() == config.MACHINE_NAME:
+            machine = config.USER_CONFIG_DIR / config.MACHINE_FILE
+            _say(f"{machine} is the machine's own file. Rename {main}, or leave out --personal.")
+            return 2
         target = Path(os.path.expanduser(config.USER_CONFIG_DIR)) / f"{main.name}.toml"
     else:
         target = main / config.DEFAULT_FILENAME
