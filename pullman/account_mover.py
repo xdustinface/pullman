@@ -63,6 +63,7 @@ REASK_PROMPT = (
 ANSWERED_PROMPT = (
     "The user answered the question you last waited on, so do not ask it again. Check"
     " whether you acted on that answer, and carry on with it if you have not."
+    " Retry any step whose approval was closed."
 )
 # Sent to a session whose turn a pause interrupted.
 RESUMED_PROMPT = (

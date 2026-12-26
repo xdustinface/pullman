@@ -3646,8 +3646,8 @@ from pullman.agent_driver import EventLog, log_path
 def restarted(pr, *asks, at=100.0):
     name = 'rocket-pr-' + pr
     log = EventLog(log_path(name))
-    for request, decision in asks:
-        log.append(name, 'approval.request', {'request': request, 'kind': 'question'})
+    for request, decision, *kind in asks:
+        log.append(name, 'approval.request', {'request': request, 'kind': (kind or ['question'])[0]})
         log.append(name, 'approval.resolved', {'request': request, 'decision': decision})
     sess = sessions.Session(name=name, pr=pr, kind='converge', touched=0.0)
     server.drivers.running = lambda session: object()
@@ -3659,16 +3659,18 @@ def restarted(pr, *asks, at=100.0):
     workflow_poll.reask_lost_questions(server, Engine(), [sess], {}, {pr: run(pr, at=at)}, {name: False}, {name: 50.0}, set(), [sess])
     workflow_poll.error_retry.send_claimed = sends
     return typed[:], workflow.reasked(pr) == at
-for pr in ('21', '22', '23', '24'): workflow.set_reasked(pr, None)
+for pr in ('21', '22', '23', '24', '25'): workflow.set_reasked(pr, None)
 print('answered', restarted('21', ('a', None), ('b', 'accept')))
 print('closed', restarted('22', ('a', 'accept'), ('b', None)))
 print('dismissed', restarted('23', ('a', 'decline')))
 print('earlier', restarted('24', ('a', 'accept'), at=time.time() + 60))
+print('approval', restarted('25', ('a', 'accept'), ('b', None, 'command')))
 ")
 expect "answered (['carry on'], True)" "a question the log shows answered is not asked again after a restart, and the session carries on with the answer"
 expect "closed (['ask again'], True)" "a question closed after an earlier one was answered is asked again"
 expect "dismissed (['ask again'], True)" "a declined question is asked again, as before"
 expect "earlier (['ask again'], True)" "an answer from before the stop does not count for the question the run stopped on"
+expect "approval (['carry on'], True)" "a session whose approval a restart closed after its question was answered is prompted too"
 expect "first ['rocket-pr-1']" "only an idle converge session restarted since its stop on a question, showing none, is asked again"
 expect "guarded [True]" "the prompt is sent off the request thread, with the session claimed"
 expect "cleared ['rocket-pr-10']" "a session with a draft in its input box is asked once the draft is gone"
