@@ -1071,8 +1071,22 @@ function hidePRView() {
 // it a control where the agent view can show the file.
 const MD_LOCAL_LINK = /\[([^\]]+)\]\((?:&lt;((?:\/(?!\/)|~\/|file:).*?)&gt;|((?:\/(?!\/)|~\/|file:)(?:[^()\n]|\([^()\n]*\))*?))(?:(?<! ) +&quot;(?:(?!&quot;)[^\n])*&quot;)?\)/gi;
 
+// Punctuation that belongs to the sentence when it ends a web address.
+const URL_TRAILING = "?!.,:;*_~’";
+// One piece of a web address in `esc`-ed text, with no character of `except`. Brackets count only
+// in pairs, so the last one in "(see https://example.test)" is not part of the address.
+const urlPiece = (except = "") => String.raw`&amp;|\((?:[^\s<>&()]|&amp;)*\)|\[(?:[^\s<>&[\]]|&amp;)*\]|[^\s<>&()[\]…“”${except}]`;
+// A link, code or any other tag, which stays as it is, or a bare web address and the `…` that
+// says it was cut short.
+const BARE_URL = new RegExp(String.raw`<a\b[\s\S]*?</a>|<code>[\s\S]*?</code>|<[^>]*>`
+  + String.raw`|(?<![\p{L}\p{N}])(https?://[\p{L}\p{N}](?:(?:${urlPiece()}|&#39;)*(?:${urlPiece(URL_TRAILING)}))?)([${URL_TRAILING}]*…)?`, "gu");
+
+/* Links every web address in `html` that is no link yet. `html` must be built from `esc`-ed text. */
+const linkUrls = html => html.replace(BARE_URL, (part, url, cut) => !url || cut ? part
+  : `<a href="${url}" target="_blank" rel="noopener">${url}</a>`);
+
 // A markdown subset for what agents write: headings, paragraphs, bullets, inline
-// code, fences, tables, bold, links and `#123` mentions. GitHub renders its own text. Text is escaped first and
+// code, fences, tables, bold, links, bare web addresses and `#123` mentions. GitHub renders its own text. Text is escaped first and
 // every construct is built from escaped text, so a body cannot inject markup.
 // `mdInline` is the part inside one line. Pass `links` false for text placed
 // inside a button, which cannot hold one. Pass `boardRefs` of the whole body only
@@ -1088,7 +1102,7 @@ function mdInline(t, links = true, refs) {
     })
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => safeHref(href)
       ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text);
-  return links ? markRefs(html, refs) : html.replace(/<\/?a\b[^>]*>/g, "");
+  return links ? linkUrls(markRefs(html, refs)) : html.replace(/<\/?a\b[^>]*>/g, "");
 }
 
 // Whether a click on a mention of this repo opened that pull request's or issue's view, at the

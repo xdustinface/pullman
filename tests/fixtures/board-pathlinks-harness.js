@@ -95,9 +95,9 @@ drawn("quotes, brackets and bold around a path stay outside the link",
   `<p>&quot;${link(F)}&quot; (${link(F)}) <strong>${link(F)}</strong></p>`);
 drawn("a path in a fenced block is a link", "```\ncp a " + F + "\n```",
   `<pre>cp a ${link(F)}</pre>`);
-drawn("a slash command, a URL and a relative path are not links",
+drawn("a slash command, a URL and a relative path are no path links",
   "run /review, read https://host/a/b and src/a/b.py",
-  "<p>run /review, read https://host/a/b and src/a/b.py</p>");
+  `<p>run /review, read <a href="https://host/a/b" target="_blank" rel="noopener">https://host/a/b</a> and src/a/b.py</p>`);
 drawn("a markdown link keeps its own target, with no link inside it",
   "[the file " + F + "](https://host/x)",
   `<p><a href="https://host/x" target="_blank" rel="noopener">the file ${F}</a></p>`);
