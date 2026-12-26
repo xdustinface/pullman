@@ -133,6 +133,7 @@ for (const [name, body, want] of [
     `<p>(<a href="https://x.test/Foo_(bar)" target="_blank" rel="noopener">w</a>)</p>`],
   ["nor one cut short, inside a word or without a host", "https://x.test/lo… https://www.… xhttps://x.test https://",
     "<p>https://x.test/lo… https://www.… xhttps://x.test https://</p>"],
+  ["but one right after Chinese text is a link", "详见https://x.test/a。", `<p>详见${web("https://x.test/a")}。</p>`],
   ["nor one cut short at a bracket or an apostrophe",
     "https://x.test/Foo_(ba… https://x.test/Foo_(… (https://x.test/Foo_(ba…) https://x.test/Rubik'…",
     "<p>https://x.test/Foo_(ba… https://x.test/Foo_(… (https://x.test/Foo_(ba…) https://x.test/Rubik&#39;…</p>"],
