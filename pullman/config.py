@@ -90,6 +90,9 @@ CONFIG_ENV = "PULLMAN_CONFIG"
 # The most bytes the settings of one file may take as JSON. The page sends them all back in one
 # request, which `server.MAX_BODY_BYTES` limits.
 SETTINGS_MAX = 48 * 1024
+# The most bytes of a repo's config, and dots in one line of it, that `untrusted_bytes` takes.
+UNTRUSTED_MAX = 64 * 1024
+UNTRUSTED_LINE_DOTS = 200
 
 
 class ConfigError(Exception):
@@ -2098,6 +2101,20 @@ def too_large(path: Path) -> ConfigError:
     return ConfigError(f"{path} is too large to show. Run `pullman` in {path.parent} instead")
 
 
+def untrusted_bytes(path: Path) -> bytes | None:
+    """Returns the bytes of a config a repo brings, empty when it is missing or unreadable.
+
+    Returns None for one that is not safe to parse. In some Python versions the memory `tomllib`
+    takes grows with the square of the parts in a dotted key, so a small file can exhaust it.
+    """
+    data = agents.config_bytes(path)
+    if data is None or len(data) > UNTRUSTED_MAX:
+        return None
+    if any(line.count(b".") > UNTRUSTED_LINE_DOTS for line in data.splitlines()):
+        return None
+    return data
+
+
 def settings_in(path: Path) -> list[dict[str, str]]:
     """Returns every setting in the file at `path`, each with its `name` and value as `note`.
 
@@ -2122,7 +2139,7 @@ def settings_in(path: Path) -> list[dict[str, str]]:
         if not entries:
             yield {"name": where, "note": json.dumps(value, default=str)}
 
-    raw = agents.config_bytes(path)
+    raw = untrusted_bytes(path)
     if raw is None:
         raise too_large(path)
     found, size = [], 0

@@ -757,7 +757,7 @@ added acme/manual | contains "^failed .*the personal config of another checkout 
 make_checkout "$HOME/twins/endless" "https://github.com/acme/endless.git"
 ln -s /dev/zero "$HOME/twins/endless/.pullman.toml"
 make_checkout "$HOME/twins/nested" "https://github.com/acme/nested.git"
-python3 -c 'print("x = " + "[" * 100000 + "]" * 100000)' >"$HOME/twins/nested/.pullman.toml"
+python3 -c 'print("x = " + "[" * 20000 + "]" * 20000)' >"$HOME/twins/nested/.pullman.toml"
 make_checkout "$HOME/spare/still" "https://github.com/acme/idle.git"
 if python3 -c '
 from pathlib import Path
@@ -993,11 +993,18 @@ def refused(why):
         raise AssertionError(f"listed, though it should be refused: {why}")
 
 
-path.write_text("x = " + "[" * 100000 + "]" * 100000)
+path.write_text("x = " + "[" * 20000 + "]" * 20000)
 refused("too deeply")
-many = "".join(f"k{n} = 1\n" for n in range(5000))
-for table in ("t" * 200000, "t" * 20000, "t"):
-    path.write_text(f"[{table}]\n{many}")
+many = "".join(f"k{n} = 1\n" for n in range(4000))
+# The last two are not safe to parse: a file of that size, and a small one with a long dotted key.
+for text in (
+    "[" + "t" * 50000 + "]\nk = 1\n",
+    "[" + "t" * 20000 + f"]\n{many}",
+    f"[t]\n{many}",
+    "# " + "x" * config.UNTRUSTED_MAX,
+    "a." * 5000 + "a = 1",
+):
+    path.write_text(text)
     refused("too large to show")
 path.unlink()
 path.symlink_to("/dev/zero")

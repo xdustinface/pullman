@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import agents, checkouts, commands, config, github_login, hosting, restart, state
+from . import checkouts, commands, config, github_login, hosting, restart, state
 from .actions.common import ActionError, ActionResult
 from .providers import CommandFailed, run
 
@@ -628,9 +628,9 @@ def _refuse_shared_config() -> None:
 
 
 def _refuse_large_config(path: Path) -> None:
-    """Raises `ConfigError` when the checkout at `path` has a config too large to parse safely."""
+    """Raises `ConfigError` when the checkout at `path` has a config that is not safe to parse."""
     own = path / config.DEFAULT_FILENAME
-    if own.is_file() and agents.config_bytes(own) is None:
+    if own.is_file() and config.untrusted_bytes(own) is None:
         raise config.too_large(own)
 
 
@@ -818,7 +818,7 @@ def _name_in(path: Path, default: str) -> str | None:
     None when the file is empty or cannot be read. A repo can bring one that never ends, such as a
     link to `/dev/zero`.
     """
-    data = agents.config_bytes(path)
+    data = config.untrusted_bytes(path)
     if not data:
         return None
     try:
