@@ -245,7 +245,10 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
     posts.length = 0;
     toasts.length = 0;
     answer = { ok: true, status: 200, body: { ok: true, session: "rocket-pr-7", view: "agent", agent: "codex" } };
-    agentAct("restart");
+    const button = { tagName: "BUTTON", dataset: { agact: "restart" } };
+    const press = detail => agentClick({ detail, target: { closest: sel => (sel === "[data-agact]" ? button : null) } });
+    press(2);
+    press(1);
     await later(5);
     check("Restart runs the session again in the agent view", JSON.stringify(posts.map(([, b]) => [b.command, b.view, b.force]))
       === '[["restart","agent",false]]' && JSON.stringify(toasts) === `[["the session restarted on the board's current code",false]]`, [posts, toasts]);

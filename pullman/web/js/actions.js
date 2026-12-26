@@ -243,6 +243,9 @@ async function pressPRButton(id) {
   return prAction(id);
 }
 
+// The buttons whose second press goes ahead with what the board refused.
+const FORCES_ON_SECOND = "[data-pv-act],[data-pv-merge],[data-pv-switch],[data-past],[data-bl=run],[data-reask]";
+
 document.addEventListener("click", ev => {
   if (openMention(ev) || otherRepoClick(ev) || boardLinkClick(ev)) {
     // What the link opened would lie under the file viewer.
@@ -253,6 +256,8 @@ document.addEventListener("click", ev => {
   const viewMenu = ev.target.closest("[data-view-menu]");
   if (viewMenu) { closeIssueMenu(); closeWorkMenu(); openViewMenu(viewMenu); return; }
   closeViewMenu();
+  // A refusal can arrive between the two clicks, and a double click must not confirm it.
+  if (ev.detail > 1 && ev.target.closest(FORCES_ON_SECOND)) return;
   const runOn = ev.target.closest("[data-run-on]");
   if (runOn) { pickRun(runOn.dataset.runLane, runOn.dataset.runOn); return; }
   const taskRemove = ev.target.closest("[data-task-remove]");
@@ -418,14 +423,8 @@ document.addEventListener("click", ev => {
     return;
   }
   const pvAct = ev.target.closest("[data-pv-act]");
-  const pvMerge = ev.target.closest("[data-pv-merge]");
-  if (pvAct || pvMerge) {
-    // A refusal can arm the button between the two clicks, and a double click must not confirm it.
-    if (ev.detail > 1) return;
-    if (pvAct) pressPRButton(pvAct.dataset.pvAct);
-    else startMerge();
-    return;
-  }
+  if (pvAct) { pressPRButton(pvAct.dataset.pvAct); return; }
+  if (ev.target.closest("[data-pv-merge]")) { startMerge(); return; }
   const pvGate = ev.target.closest("[data-pv-gate]");
   if (pvGate) {
     const pr = PRVIEW;

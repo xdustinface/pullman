@@ -2711,6 +2711,8 @@ function agentClick(ev) {
   // A drag across text outside a button, such as a path or an open turn's prompt, is a
   // selection to copy, not a click.
   if (b && b.tagName !== "BUTTON" && String(window.getSelection() || "")) return;
+  // A busy session refuses the first press on Restart, and a double click must not confirm that.
+  if (b && b.dataset.agact === "restart" && ev.detail > 1) return;
   if (b) agentAct(b.dataset.agact, b.dataset);
 }
 
