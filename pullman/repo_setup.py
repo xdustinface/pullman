@@ -333,7 +333,8 @@ class RepoSetup:
                 " Use a folder with another name"
             )
         target = _personal_config(path.name)
-        taken = {one.name for one in self._setups.values() if one.name}
+        with self._lock:
+            taken = {one.name for one in self._setups.values() if one.name}
         taken |= _configured_names(target.parent)
         taken |= {named for _, named in self._own_names()}
         name = _free_name(repo, path, taken)
