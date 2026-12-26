@@ -14,7 +14,7 @@ expect() {
 
 echo "== what a card hands over =="
 OUT=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
-import json, os, pathlib, types, uuid
+import http.client, json, os, pathlib, threading, types, uuid
 from pullman import agents, backlog, conversations, server, session_outputs, sessions, state, todos, work_stage, workflow
 from pullman.actions import work
 from pullman.actions.common import ActionError
@@ -111,6 +111,34 @@ handler = types.SimpleNamespace(
 for extra in ({"queue": ["one", "two"]}, {}):
     server.BoardHandler._todo(handler, {"action": "add", "prompt": "p", "title": "P", **extra})
 print("reply", [r["queued"] for r in replies])
+
+httpd = server.BoardServer(("127.0.0.1", 0), types.SimpleNamespace(
+    cfg=types.SimpleNamespace(name="patchly", repo_root=repo, work=types.SimpleNamespace(prefix=None)),
+    features={}, forget_sessions=lambda: None, forget_snapshot=lambda: None), "tok", False)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+
+def post(route, body=b"", length=None):
+    conn = http.client.HTTPConnection(*httpd.server_address, timeout=30)
+    conn.request("POST", route, body, {"Content-Type": "application/json", server.TOKEN_HEADER: "tok",
+                                       "Content-Length": str(length or len(body))})
+    res = conn.getresponse()
+    said = res.status, json.loads(res.read())
+    conn.close()
+    return said
+
+
+longest = chr(0x10348) * todos.MAX_PROMPT
+full = [longest] * backlog.MAX_ITEMS
+body = json.dumps({"action": "add", "prompt": longest, "title": "Big", "queue": full}, ensure_ascii=False).encode()
+status, said = post("/api/todo", body)
+print("big", status, next(i for i in todos.load() if i["id"] == said.get("added"))["prompt"] == longest,
+      [i["prompt"] for i in backlog.load(f"work-{said['added']}")["items"]] == full)
+print("too big", post("/api/todo", length=server.MAX_CARD_BYTES + 1))
+print("other route", post("/api/backlog", length=server.MAX_BODY_BYTES + 1))
+httpd.shutdown()
+httpd.server_close()
+
 before = len(todos.load())
 for why, queue in (("shape", "x"), ("blank", ["ok", " "]), ("long", ["x" * (todos.MAX_PROMPT + 1)]),
                    ("many", ["x"] * (backlog.MAX_ITEMS + 1))):
@@ -140,6 +168,9 @@ expect "queue ['then the docs', 'then the site'] True" "the queued prompts come 
 expect "unknown no saved prompt with that id" "a card that is gone is refused"
 expect "made ['then the docs', 'then the site'] True None Add repos Mine []" "the new card takes the queue and both titles, and is not named again"
 expect "reply [2, 0]" "the reply says how many queued prompts it saved"
+expect "big 200 True True" "the longest prompt with a full queue of them arrives in one request"
+expect "too big (400, {'error': 'the request body is too large'})" "a card beyond that is refused"
+expect "other route (400, {'error': 'the request body is too large'})" "and every other route keeps the small limit"
 expect "shape refused 0" "a queue that is no list makes no card"
 expect "blank refused 0" "nor does a blank prompt in it"
 expect "long refused 0" "nor one too long"

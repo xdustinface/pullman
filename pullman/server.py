@@ -168,6 +168,8 @@ MOVE_ATTACH_WAIT = 15.0
 # How long a key waits for a pty attached on its behalf to print.
 INPUT_ATTACH_WAIT = 1.0
 MAX_BODY_BYTES = 64 * 1024
+# Fits a moved task card: its prompt and a full queue of the longest prompts, sent in one request.
+MAX_CARD_BYTES = 8 * 1024 * 1024
 # How much of an upload refused by the pause is read, so the browser gets to see the refusal.
 MAX_DISCARD_BYTES = 16 * 1024 * 1024
 # Below the body cap, so an oversized paste gets its own refusal message.
@@ -828,14 +830,14 @@ class BoardHandler(BaseHTTPRequestHandler):
         self.responded = True
         super().end_headers()
 
-    def _body(self) -> dict:
+    def _body(self, limit: int) -> dict:
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError as exc:
             raise ActionError("Content-Length is not a number") from exc
         if length <= 0:
             return {}
-        if length > MAX_BODY_BYTES:
+        if length > limit:
             raise ActionError("the request body is too large")
         try:
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
@@ -953,7 +955,7 @@ class BoardHandler(BaseHTTPRequestHandler):
                 with self._activity(route):
                     raw(self, query)
                 return
-            payload = self._body()
+            payload = self._body(MAX_CARD_BYTES if route == "/api/todo" else MAX_BODY_BYTES)
             handler = self.POST_ROUTES.get(route)
             if handler is None:
                 self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
