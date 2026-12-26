@@ -15,6 +15,12 @@ import pytest
 TESTS = Path(__file__).resolve().parent
 SCRIPTS = sorted(TESTS.glob("board*-test.sh"))
 
+# Start the longest scripts from CI's duration reports on separate workers.
+# Only change the order. A new script still runs without joining this set.
+if "PYTEST_XDIST_WORKER" in os.environ:
+    slow = {"board-agent-driver-test", "board-cli-test", "board-test", "board-workflow-test"}
+    SCRIPTS.sort(key=lambda script: script.stem not in slow)
+
 
 @pytest.mark.parametrize("script", SCRIPTS, ids=[s.stem for s in SCRIPTS])
 def test_script(script: Path) -> None:

@@ -255,6 +255,9 @@ JS
   await settle(); mounted.length = 0;
   openPRView(2); openPRView(3); await settle();
   check("a late answer for a view already left does nothing", mounted.join(), "none for 3");
+  flushPendingDismissals();
+  check("leaving the page sends both removals", posted.filter(url => url === "/api/pr/dismiss").length, 2);
+  clearTimeout(toastTimer);
   console.log(`fails ${fails}`);
 })();
 JS

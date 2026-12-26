@@ -597,7 +597,7 @@ const checks = () => el("pv-checks-list").innerHTML;
   // The conversation of a PR on neither list starts before its details name the head.
   const talks = [], plainFetch = fetch;
   fetch = url => url.startsWith("/api/pr-conversation?") ? new Promise(done => talks.push(done)) : plainFetch(url);
-  const talk = () => json({ author: "bob", description: { body: "words" }, reviewers: [], issues: [], timeline: [] });
+  const talk = (body = "words") => json({ author: "bob", description: { body }, reviewers: [], issues: [], timeline: [] });
   const body = n => PR_CONV.get(n)?.data?.description.body;
   openViewForHash("pr=1650/checks");
   details.shift()(json({ pull: { ...pr, number: 1650 } }));
@@ -619,6 +619,9 @@ const checks = () => el("pv-checks-list").innerHTML;
   talks[2](talk());
   await settle();
   console.log("pushed twice", talks.length);
+  talks[3](talk("latest"));
+  await settle();
+  console.log("refreshed", PR_CONV.get("1651").head, PR_CONV.get("1651").busy, body("1651"));
   fetch = plainFetch;
   const pendingHistory = [], pendingFiles = [], normalFetch = fetch;
   fetch = url => {
@@ -655,6 +658,7 @@ expect "details first 1 words" "details that name the head do not discard the co
 expect "details last 2 words" "nor read it again when they arrive after it"
 expect "pushed 3 true" "a push still reads the conversation again"
 expect "pushed twice 4" "also one that lands during that read"
+expect "refreshed 123 false latest" "the last read finishes with the conversation for the newest head"
 expect "fields true true" "button hints and converge findings know a PR opened by number"
 expect "card actions true true true" "without a session, Park, Open in editor and Remove require a listed PR"
 expect "park true false" "a PR on neither list can be parked while it has a session"
