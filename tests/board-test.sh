@@ -6235,6 +6235,9 @@ const wflow = WFLOW;
   console.log("quiet", card("rocket-lumen").includes("<p>Nothing is going on."), card("rocket-lumen").includes("nygrp"));
   console.log("off", card("sandbox").includes("<p>Not running. Opening it starts its board.</p>"), card("sandbox").includes("nygrp"),
     card("sandbox").includes("<span class=\"org\">tinker/</span>"));
+  own.adding = [{ repo: "tinker/sandbox", step: "starting", name: "sandbox", at: 1 }];
+  console.log("being added", card("sandbox").includes("<p>Starting its board…</p>"));
+  delete own.adding;
   console.log("column", needsColumn(rows).includes("data-other-repo=\"cursors\""));
   await showOnBar("cursors", false);
   console.log("hidden", otherRepoNeeds().map(i => i.repo).join(" "), el("repo-segs").innerHTML.includes("data-repo=\"cursors\""));
@@ -6265,6 +6268,7 @@ expect_bar "card true true" "a tab's card names the repo, then lists its asks as
 expect_bar "working true true true false" "a working session's row shows what it last said and opens its repo on that session, and one that asks is not listed as working"
 expect_bar "quiet true false" "a repo where nothing goes on says so in one line"
 expect_bar "off true false true" "and a stopped repo says opening it starts it, with the org the host read"
+expect_bar "being added true" "unless it is being added, which starts its board"
 expect_bar 'review {"n":0,"stopped":false,"working":1} true' "a pull request whose converge runs counts as at work, and its row opens it"
 expect_bar "script true" "and the card carries no inline handler"
 expect_bar "column true" "the Needs you column draws them with this repo's"

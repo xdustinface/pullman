@@ -56,6 +56,7 @@ let SIGN_IN_TIMER = null;
 
 // The stopped repos the bar is starting, each opened once the host lists it running.
 const STARTING = new Map();
+const isStarting = name => STARTING.has(name) || beingAdded(name);
 // The stopped repos being popped out, each with the view its window opens on once the board runs.
 const POPPING = new Map();
 
@@ -638,7 +639,7 @@ function segment(tab, popped) {
   const forNow = openForNow(board);
   const name = esc(board.name);
   const here = board.name === HOSTED.name;
-  const starting = STARTING.has(board.name) || beingAdded(board.name);
+  const starting = isStarting(board.name);
   const { n, stopped: asks, working } = needCount(board.name);
   const pause = board.running ? pauseButton(board.name) : "";
   const count = n ? `<span class="c ${asks ? "warn" : "ok"}">${n}</span>` : "";
@@ -680,7 +681,7 @@ function tabCardHTML(board) {
   const head = `<div class="top"><b>${repoIdent(board)}</b><button class="rbtn tiny" data-pop="${esc(board.name)}">`
     + `${away ? "Bring its window forward" : "Open in its own window"}</button></div>`;
   const line = words => `${head}<p>${words}</p>`;
-  if (STARTING.has(board.name)) return line("Starting its board…");
+  if (isStarting(board.name)) return line("Starting its board…");
   if (!board.running) return line("Not running. Opening it starts its board.");
   if (!REPO_NEEDS.has(board.name)) return line("Its board has not answered yet.");
   const { items, working } = repoGoingOn(board.name);
@@ -787,7 +788,7 @@ function repoMarks(board) {
   const { n, stopped, working } = needCount(board.name);
   return workingDot(board.name, working)
     + (n ? `<span class="xcnt ${stopped ? "warn" : "ok"}">${n}</span>` : "")
-    + (STARTING.has(board.name) || beingAdded(board.name) ? `<span class="xst">starting…</span>` : board.running ? "" : `<span class="xst">stopped</span>`);
+    + (isStarting(board.name) ? `<span class="xst">starting…</span>` : board.running ? "" : `<span class="xst">stopped</span>`);
 }
 
 function repoMenuHTML() {
