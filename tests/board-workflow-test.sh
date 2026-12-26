@@ -3633,7 +3633,31 @@ print('raced', poll(), account_moves.is_moving('rocket-pr-1'))
 workflow_poll.agent_started = read_started
 by_pr['1']['pr_run']['at'] = 200.0
 print('unrestarted', poll())
+# The log of a driver session tells an answered question from one a restart closed.
+from pullman.agent_driver import EventLog, log_path
+def restarted(pr, *asks):
+    name = 'rocket-pr-' + pr
+    log = EventLog(log_path(name))
+    for request, decision in asks:
+        log.append(name, 'approval.request', {'request': request, 'kind': 'question'})
+        log.append(name, 'approval.resolved', {'request': request, 'decision': decision})
+    sess = sessions.Session(name=name, pr=pr, kind='converge', touched=0.0)
+    server.drivers.running = lambda session: object()
+    typed.clear()
+    sends = workflow_poll.error_retry.send_claimed
+    workflow_poll.error_retry.send_claimed = lambda server, engine, name, *rest, **more: (typed.append(name), account_moves.release(name))
+    started[name] = 150.0
+    workflow_poll.reask_lost_questions(server, Engine(), [sess], {}, {pr: run(pr)}, {name: False}, {name: 50.0}, set(), [sess])
+    workflow_poll.error_retry.send_claimed = sends
+    return typed[:], workflow.reasked(pr)
+for pr in ('21', '22', '23'): workflow.set_reasked(pr, None)
+print('answered', restarted('21', ('a', None), ('b', 'accept')))
+print('closed', restarted('22', ('a', 'accept'), ('b', None)))
+print('dismissed', restarted('23', ('a', 'decline')))
 ")
+expect "answered ([], 100.0)" "a question the log shows answered is not asked again after a restart"
+expect "closed (['rocket-pr-22'], 100.0)" "a question closed after an earlier one was answered is asked again"
+expect "dismissed (['rocket-pr-23'], 100.0)" "a declined question is asked again, as before"
 expect "first ['rocket-pr-1']" "only an idle converge session restarted since its stop on a question, showing none, is asked again"
 expect "guarded [True]" "the prompt is sent off the request thread, with the session claimed"
 expect "cleared ['rocket-pr-10']" "a session with a draft in its input box is asked once the draft is gone"

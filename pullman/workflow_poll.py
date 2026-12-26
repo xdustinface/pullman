@@ -43,7 +43,7 @@ from .actions.claude import session_agent
 from .actions.common import ActionError, reap_detached
 from .actions.pr_sessions import end_session
 from .actions.questions import end_shared_chat, park_idle_chats
-from .agent_driver import log_path, said_last_turn
+from .agent_driver import log_path, read_events, said_last_turn
 from .providers import UnreadableState, prruns
 
 MAINTENANCE_INTERVAL = 300.0
@@ -147,6 +147,7 @@ def reask_lost_questions(
     user. Only a session whose agent started after the stop can have lost it that way. The
     account mover records each converge it restarts, so this covers restarts by other means.
     Those cannot tell a closed question from a dismissed one, so both are asked again, once.
+    A question the session's event log shows answered is not asked again.
     A prompt that did not land does not count, so a later poll sends it again.
     """
     rows = None
@@ -175,6 +176,9 @@ def reask_lost_questions(
             started, _ = agent_started(server, engine, sess.name, driver, agent, rows)
             if started is None or started <= at:
                 continue
+            if driver is not None and _answered_since(sess.name, at):
+                workflow.set_reasked(sess.pr, at)
+                continue
             if not _claim_reask(sess, at):
                 continue
         except UnreadableState:
@@ -189,6 +193,18 @@ def reask_lost_questions(
             label,
             on_failure=partial(_forget_reask, sess.pr),
         )
+
+
+def _answered_since(session: str, at: float) -> bool:
+    """Whether the last question a driver session asked was answered after `at`."""
+    last, answered = None, False
+    for event in read_events(log_path(session)):
+        kind = event.get("type")
+        if kind == "approval.request" and event.get("kind") == "question":
+            last, answered = event["request"], False
+        elif kind == "approval.resolved" and event["request"] == last:
+            answered = event.get("decision") in ("accept", "accept_session") and event["at"] > at
+    return answered
 
 
 def _claim_reask(sess: sessions.Session, at: float) -> bool:
