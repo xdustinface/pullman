@@ -579,9 +579,11 @@ class ClaudeSession(Emitter):
             request["history"] = [{"question": q, "response": a} for q, a in before]
         reply = self._control(request, ASIDE_TIMEOUT)
         answer = reply.get("response")
-        # Claude marks words of its own that stand in for an answer it did not get.
-        if reply.get("synthetic") or not isinstance(answer, str) or not answer:
+        if not isinstance(answer, str) or not answer:
             raise AgentError("Claude had no answer. Ask again, or ask in the session.")
+        # Claude marks words of its own that stand in for an answer it did not get.
+        if reply.get("synthetic"):
+            raise AgentError(answer)
         return answer
 
     def set_model(self, model: str | None) -> None:

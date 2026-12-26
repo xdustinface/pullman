@@ -1646,7 +1646,7 @@ driver.send("7", skill="check")
 wait_for(driver, "the prompt", lambda e: e["type"] == "message")
 if (first := aside(driver, "What are you doing?")) != DOING or (then := aside(driver, "Still?")) != STILL:
     raise SystemExit("answered " + repr((first, then)))
-if "no answer" not in (none := aside(driver, "Alone", "t2")).get("error", ""):
+if (none := aside(driver, "Alone", "t2")) != {"error": "(API error: usage limit reached)"}:
     raise SystemExit("words that stand in for an answer read " + repr(none))
 wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
 if controls("side_question") != [
