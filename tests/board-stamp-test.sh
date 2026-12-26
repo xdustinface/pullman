@@ -131,11 +131,13 @@ git -C "$WT" commit -qam two
 board_view "$WT" feat/x | contains -Fx "stale=True" && pass "and a stale one once the tree moves" ||
     fail "board view after a commit: $(board_view "$WT" feat/x)"
 
-for stop in needs-input decision-unapplied; do
+for stop in needs-input decision-unapplied needs-approval; do
     pullman stamp --root "$WT" --phase "done" --stop "$stop" --pid $$ --result "$T/result.json"
     [ "$(field "$RECORD" verdict)" = None ] && pass "a run that stopped with $stop keeps no READY" ||
         fail "record: $(cat "$RECORD")"
 done
+pullman stamp --root "$WT" --phase "done" --stop gate-blocked --pid $$ --result "$T/result.json"
+[ "$(field "$RECORD" verdict)" = "'READY'" ] && pass "while a blocked gate keeps it" || fail "record: $(cat "$RECORD")"
 
 printf 'not json' >"$T/bad.json"
 pullman stamp --root "$WT" --phase "done" --stop ready --pid $$ --result "$T/bad.json"

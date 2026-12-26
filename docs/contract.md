@@ -49,7 +49,7 @@ The file is rewritten whole on every update. Write it atomically (to a temporary
 | `review_scope` | string or null | What the run reviews, in words |
 | `areas_reviewed` | list of strings | The review areas the run covered |
 | `classification` | object or null | How the areas were chosen. See below |
-| `verdict` | string or null | The review verdict: `READY` or `ADDRESS_FIRST`. A `READY` becomes null when the run stopped with `needs-input` or `decision-unapplied` |
+| `verdict` | string or null | The review verdict: `READY` or `ADDRESS_FIRST`. A `READY` becomes null when the run stops with anything but `ready`, `gate-blocked`, `gate-failed` or `base-broken`, since it does not cover a later fix, an open question or an unapplied answer |
 | `summary` | string or null | The verdict's summary |
 | `blockers` | list | What stands between the branch and `READY`, each `{"summary", "file", "line"}`. `file` and `line` may be null. The board reads them but does not show them |
 | `needs_input` | list | Questions the run needs a person to answer, each an object with a `title` or `question` |
