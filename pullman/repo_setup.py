@@ -293,12 +293,6 @@ class RepoSetup:
         the ones of this board.
         """
         own = path / config.DEFAULT_FILENAME
-        # Before `config_read`, which would take the machine's file for this repo's config.
-        if path.name.casefold() == config.MACHINE_NAME and not own.is_file():
-            raise RuntimeError(
-                f"{shown(path)} cannot be set up, since its config would be the machine's own file,"
-                f" {config.USER_CONFIG_DIR / config.MACHINE_FILE}. Use a folder with another name"
-            )
         held = commands.config_read(path)
         if held is not None:
             _refuse_large_config(path)
@@ -326,6 +320,11 @@ class RepoSetup:
             if root and os.path.isdir(root) and not _same_folder(root, path):
                 raise RuntimeError(f"the board {cfg.name} already serves {shown(root)}")
             return cfg.name
+        if path.name.casefold() == config.MACHINE_NAME:
+            raise RuntimeError(
+                f"{shown(path)} cannot be set up, since its config would be the machine's own file,"
+                f" {config.USER_CONFIG_DIR / config.MACHINE_FILE}. Use a folder with another name"
+            )
         # That board's own config gets `<board name>.toml` merged over it, which may not set `name`.
         root = state.last_root(path.name)
         if not root or not (Path(root) / config.DEFAULT_FILENAME).is_file():

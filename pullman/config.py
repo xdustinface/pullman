@@ -724,7 +724,9 @@ def candidate_paths(explicit: str | None, cwd: Path) -> list[tuple[Path, Path | 
     # The main checkout's, so a linked worktree finds the same files.
     main = todos.main_checkout(git_root(cwd)).resolve()
     paths.append((main / DEFAULT_FILENAME, None))
-    paths.append((Path(_expand(str(USER_CONFIG_DIR))) / f"{main.name}.toml", main))
+    # `machine.toml` is the machine's own file, never the config of a checkout with that name.
+    if main.name.casefold() != MACHINE_NAME:
+        paths.append((Path(_expand(str(USER_CONFIG_DIR))) / f"{main.name}.toml", main))
     return paths
 
 

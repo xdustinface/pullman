@@ -133,6 +133,11 @@ make_repo "$T/machine" "https://github.com/acme/gadget.git" ""
 out="$(cd "$T/machine" && pullman init --yes --personal --force 2>&1)"
 [ $? = 2 ] && contains "machine.toml is the machine's own file" <<<"$out" && [ ! -e "$HOME/.config/pullman/machine.toml" ] &&
     pass "and a folder called machine never gets the machine's own file, even with --force" || fail "--personal in a folder called machine: $out"
+echo "# the machine's own" >"$HOME/.config/pullman/machine.toml"
+out="$(cd "$T/machine" && pullman init --yes 2>&1)"
+[ $? = 0 ] && [ -f "$T/machine/.pullman.toml" ] && pass "which is not taken for the config of that folder either" ||
+    fail "init beside machine.toml: $out"
+rm "$HOME/.config/pullman/machine.toml"
 out="$(cd "$PERSONAL_REPO" && pullman init --yes 2>&1)"
 rc=$?
 [ "$rc" = 1 ] && [ ! -e "$PERSONAL_REPO/.pullman.toml" ] && printf '%s' "$out" | contains "$PERSONAL" &&
