@@ -274,6 +274,10 @@ class RepoSetup:
             _refuse_running(path)
             _clone(one.repo, path)
             _forget_boards(path)
+        self._name(one, path)
+
+    def _name(self, one: Setup, path: Path) -> None:
+        """Gives `one` the name its config sets. Raises when no board can run with that config."""
         one.name = self._configure(one.repo, path)
 
     def _configure(self, repo: str, path: Path) -> str:
@@ -510,7 +514,7 @@ class RepoAdder(RepoSetup):
                 one.settings = now
                 raise ActionError(f"the settings of {one.repo} changed. Look at them again", 409)
             one.step = STARTING
-        background(lambda: self._start_one(one))
+        background(lambda: self._start_read(one, Path(one.path)))
         return done(f"starting the board of {one.repo}")
 
     def drop(self, payload: dict) -> ActionResult:
@@ -534,7 +538,6 @@ class RepoAdder(RepoSetup):
     def _add_one(self, one: Setup, path: Path) -> None:
         try:
             self._prepare(one, path)
-            _refuse_own_state(path)
             unread = self._unread(one, path)
         except Exception as exc:  # noqa: BLE001 - see `_fail`
             _fail(one, exc)
@@ -545,6 +548,19 @@ class RepoAdder(RepoSetup):
             return
         one.step = STARTING
         self._start_one(one)
+
+    def _name(self, one: Setup, path: Path) -> None:
+        super()._name(one, path)
+        _refuse_own_state(path)
+
+    def _start_read(self, one: Setup, path: Path) -> None:
+        """Starts the board of `one`, whose config can have changed while it waited."""
+        try:
+            self._name(one, path)
+        except Exception as exc:  # noqa: BLE001 - see `_fail`
+            _fail(one, exc)
+        else:
+            self._start_one(one)
 
     def _unread(self, one: Setup, path: Path) -> list[dict[str, str]] | None:
         """Returns the settings the user has to read before the board of `one` starts.

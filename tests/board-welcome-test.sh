@@ -620,7 +620,24 @@ added acme/armed | contains "^failed .*5m" || fail "a wrong value was taken: $(a
 sed -i.bak 's/"5m"/1/' "$HOME/GIT/armed/.pullman.toml"
 repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
 [ "$(added acme/armed)" = "asking armoured False" ] && pass "and when its first try failed" || fail "a second try starts unread: $(added acme/armed)"
-repos '{"op":"drop","repo":"acme/armed"}' >/dev/null
+# agree_anew: starts the board once the settings changed and were read again
+agree_anew() {
+    agree acme/armed '[]' | contains "changed. Look at them again" || fail "no settings are taken for the ones read"
+    agree acme/armed "$(settings_of acme/armed)" >/dev/null
+}
+printf '[state]\ndir = "~/armed-state"\n' >>"$HOME/GIT/armed/.pullman.toml"
+agree_anew
+added acme/armed | contains "^failed armoured False its config keeps the board's state in ~/armed-state" && [ ! -e "$HOME/armed-state" ] &&
+    pass "a state folder of its own that came while it waited is refused" || fail "$(added acme/armed)"
+sed -i.bak '/^\[state\]/,$d' "$HOME/GIT/armed/.pullman.toml"
+repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
+[ "$(added acme/armed)" = "asking armoured False" ] || fail "$(added acme/armed)"
+sed -i.bak 's/"armoured"/"renamed"/' "$HOME/GIT/armed/.pullman.toml"
+: >"$T/told"
+agree_anew
+[ "$(added acme/armed)" = "ready renamed False" ] && [ "$(cat "$T/told")" = '/host/api/hidden {"name": "renamed", "hidden": false} host-tok' ] &&
+    pass "and a name that changed meanwhile is the one that gets the tab" || fail "$(added acme/armed), the host: $(cat "$T/told")"
+(cd "$HOME/GIT/armed" && python3 "$BOARD" stop >/dev/null) || fail "no board of the renamed checkout ran"
 if python3 -c '
 import os
 from pathlib import Path
