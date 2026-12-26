@@ -209,6 +209,8 @@ class Host:
         self.thread = None
         self.last = ""
         self.turn = None
+        # Whether the board resumed the run by itself, without the user asking.
+        self.unasked = False
         self.path = record_path(parent.session)
         self.saved = {}
 
@@ -254,6 +256,7 @@ class Host:
                 self.thread.start()
             elif turn := self.saved.get("resume"):
                 self.save(resume=None)
+                self.unasked = True
                 self.thread = threading.Thread(
                     target=self._start, args=(MARK + "{}", turn), daemon=True
                 )
@@ -417,6 +420,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             if self.thread and self.thread.is_alive():
                 return
             self.turn = None
+            self.unasked = False
             self.cancel.clear()
             self.model = getattr(self.parent, "model", None) or self.model
             self.mode = getattr(self.parent, "mode", {})
@@ -667,16 +671,18 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 resume = False
                 self.notice(HALF_DONE)
         if self.saved:
+            # A run that ends while it still replays keeps the finished steps it did not reach.
+            cache = self.current + self.cache[len(self.current) :]
             # A blocked gate is retried on resume, never replayed as another failure.
             if result and result["stop"] == "gate-blocked":
-                while self.current and self.current[-1]["label"].startswith("gate:"):
-                    self.current.pop()
+                while cache and cache[-1]["label"].startswith("gate:"):
+                    cache.pop()
             # If the board stops before the disk has space, the next one reads the finished run as
             # interrupted.
             self.save(
                 elapsed=self.flow.earlier + self.flow.ended - self.flow.started,
                 args=args,
-                cache=self.current,
+                cache=cache,
                 tree=tree_hash(self.root),
                 stop=result["stop"] if result else status,
                 resume=turn if resume else None,
@@ -723,11 +729,17 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         return "Gemini 4 Neon" if self.model == agents.NEON else self.model.removeprefix("codex:")
 
     def schedule(self, pool, msg):
-        """Resume the longest identical prompt prefix, never a matching later role."""
+        """Resume the longest identical prompt prefix, never a matching later role.
+
+        Raises `AgentError` when a run the board resumed by itself would repeat a changing step.
+        """
         key = hashlib.sha256(json.dumps(msg, sort_keys=True).encode()).hexdigest()
         i = len(self.current)
         cached = self.cache[i] if i < len(self.cache) else None
         if not cached or cached["key"] != key or "answer" not in cached:
+            # Every step from here on runs again, also one that had finished.
+            if self.unasked and any(e["label"].startswith(CHANGING_STEPS) for e in self.cache[i:]):
+                raise AgentError(HALF_DONE)
             self.cache = []
             cached = None
         entry = {"key": key, "label": msg["label"]}

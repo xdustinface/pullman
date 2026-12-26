@@ -1008,6 +1008,43 @@ def stamped_phases():
 stamped_phases()
 
 
+def reordered_replay():
+    """Judges asked in another order than before repeat a finished fix only when the user asks."""
+    from unittest.mock import Mock
+
+    def replay(order, cache, unasked):
+        host = converge.Host(Parent(agents.CODEX), root, "41", None, None)
+        host.flow = WorkflowRun("w1", "t1", {"workflowName": "converge"}, {}, 100.0)
+        host.flow.phases = CONVERGE_PHASES
+        host.answers, host.cache, host.current, host.phase = {}, cache, [], None
+        host.stamp, host.proc, host.unasked = Mock(), Mock(), unasked
+        pool = Mock()
+        for i, label in enumerate(order):
+            phase = "Fix" if label.startswith("fix:") else "Verify"
+            host.schedule(pool, {"id": i, "label": label, "phase": phase})
+        return host.current, pool.submit.call_count
+
+    asked = ["verify:tests", "verify:errors", "fix:review:1"]
+    cache, started = replay(asked, [], False)
+    assert started == 3
+    for entry in cache:
+        entry["answer"] = {}
+    assert replay(asked, cache, True)[1] == 0
+    swapped = [asked[1], asked[0], asked[2]]
+    assert replay(swapped, cache, False)[1] == 3
+    try:
+        replay(swapped, cache, True)
+    except AgentError as error:
+        assert str(error) == converge.HALF_DONE, error
+    else:
+        raise AssertionError("repeated a finished fix unasked")
+    # Without a changing step behind it, a judge is simply asked again.
+    assert replay(swapped[:2], cache[:2], True)[1] == 2
+
+
+reordered_replay()
+
+
 def dead_roles():
     """A role without a usable answer goes to the loop's own fallbacks, except a finder."""
     dead = ("no", "still no")
@@ -1213,7 +1250,10 @@ merge_host()
 
 
 def shut_down(provider, step):
-    """The next board resumes a run cut off in `step`, unless that step makes changes."""
+    """The next board resumes a run cut off in `step`, unless that would repeat a changing step.
+
+    In `judge` the run is cut off after a finished fix, with a judge before it that failed.
+    """
     import threading
 
     from pullman import drivers
@@ -1232,9 +1272,11 @@ def shut_down(provider, step):
     fix["touchedFiles"] = ["a.py"]
     clean = {"findings": []}
     ready = {"verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"}
+    found, code = {"findings": [flaw]}, {**small, "trivial": False}
     before, after = {
         "review": ([small], [clean, ready]),
-        "fix": ([small, {"findings": [flaw]}], [fix, clean, ready]),
+        "fix": ([small, found], [fix, clean, ready]),
+        "judge": ([code, found, ["no", "still no"], fix], [["no", "still no"], fix, clean, ready]),
     }[step]
 
     def hosted(answers):
@@ -1269,10 +1311,15 @@ def shut_down(provider, step):
 
     parent, host, workers = hosted(list(after))
     host.attach("c2", seen=rejoined(parent) if provider == agents.ANTIGRAVITY else None)
-    if step == "fix":
+    if step != "review":
+        if step == "judge":
+            host.thread.join(20)
+            assert last_run(parent)["status"] == "failed", last_run(parent)
+        else:
+            assert host.thread is None
         notices = [e["text"] for e in parent.log.read() if e["type"] == "notice"]
         assert notices[-1].endswith(converge.HALF_DONE), notices
-        assert host.thread is None and not workers, "repeated a half-done fix unasked"
+        assert not workers, "repeated a fix unasked"
         # What Carry on asks the agent for.
         parent._emit("turn.start", turn="t2")
         parent._emit("message", turn="t2", role="assistant", text="PULLMAN_CONVERGE {}")
@@ -1290,7 +1337,7 @@ def shut_down(provider, step):
 
 
 for provider in (agents.CODEX, agents.ANTIGRAVITY):
-    for step in ("review", "fix"):
+    for step in ("review", "fix", "judge"):
         with patch("pullman.converge.tree_hash", return_value="same"):
             shut_down(provider, step)
 
