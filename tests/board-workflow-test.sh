@@ -700,15 +700,20 @@ stack = [
     {'number': 9, 'branch': 'feat/top', 'base': 'feat/below'},
     {'number': 8, 'branch': 'feat/below', 'base': 'dev'},
 ]
-def act_in(pulls, action):
+def act_in(pulls, action, github=None):
     try:
-        r = actions.pr_sessions.session_action(Path('/main'), {'pr': '9', 'action': action}, cwd=Path('$WORK'), engine=Fake(), pulls=pulls, actions=TOOLBOX)
+        r = actions.pr_sessions.session_action(Path('/main'), {'pr': '9', 'action': action}, cwd=Path('$WORK'), engine=Fake(), pulls=pulls, actions=TOOLBOX, github=github)
         return 'ok:' + r.command[0]
     except actions.common.ActionError as exc:
         return 'refused:' + str(exc)
 print('stacked-converge', act_in(stack, 'converge'))
 print('stacked-open', act_in(stack, 'open'))
 print('retargeted', act_in([{'number': 9, 'branch': 'feat/top', 'base': 'dev'}, stack[1]], 'converge'))
+trunk = config.GitHubConfig(repo='a/b', trunk='dev', trunk_patterns=('release/*',))
+def on_base(base, github=trunk, **below):
+    return act_in([{'number': 9, 'branch': 'feat/top', 'base': base}, {'number': 8, 'branch': base, 'base': 'dev', **below}], 'converge', github)
+print('trunk-head', on_base('dev'), on_base('release/2'))
+print('fork-head', on_base('feat/below', None, fork=True), on_base('feat/below'))
 print('below-merged', act_in([stack[0], dict(stack[1], state='MERGED')], 'converge'))
 # With no worktree, a session opens in the main checkout, never the board's own tree.
 todos.main_checkout = lambda root: Path('/checkout')
@@ -767,6 +772,10 @@ echo "$out" | contains "^converge-unknown refused:#9's converge session is alrea
 	&& pass "and one whose directory cannot be read is still counted" || fail "unknown: $out"
 echo "$out" | contains "^stacked-converge refused:#9 is stacked on #8 (feat/below)" \
 	&& pass "a stacked pull request is not converged, and the refusal names the one below" || fail "stacked: $out"
+echo "$out" | contains -x "trunk-head ok:rocket-pr-9-converge ok:rocket-pr-9-converge" \
+	&& pass "one that targets a trunk is converged, though another pull request comes from that branch" || fail "trunk head: $out"
+echo "$out" | contains "^fork-head ok:rocket-pr-9-converge refused:#9 is stacked on #8" \
+	&& pass "and so is one whose base only shares the name of a fork's branch" || fail "fork head: $out"
 echo "$out" | contains "^stacked-open ok:" \
 	&& pass "a stacked pull request's own session still opens" || fail "stacked open: $out"
 echo "$out" | contains "^retargeted ok:rocket-pr-9-converge" \
@@ -1221,7 +1230,7 @@ print('broken', resolve(None, broken, '431'))
 seen = []
 server.session_action = lambda root, payload, cwd=None, pulls=None, **_: (
     seen.append(cwd) or types.SimpleNamespace(ok=True, message='', command=['pr-431-converge']))
-fresh.cfg = types.SimpleNamespace(repo_root=pathlib.Path('/tmp'), actions=None, coordinator=None)
+fresh.cfg = types.SimpleNamespace(repo_root=pathlib.Path('/tmp'), actions=None, coordinator=None, github=None)
 fresh.forget_sessions = lambda: None
 asked_again = []
 fresh.cache = types.SimpleNamespace(expire=asked_again.append)

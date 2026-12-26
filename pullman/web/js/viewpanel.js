@@ -178,7 +178,8 @@ function openViewMenu(button) {
 const CONVERGE_WAITS = { approval: "Converge used up its cycles", contested: "Converge contested", error: "Converge stopped on an error" };
 /* The open pull request this one is stacked on, or undefined. The server refuses a converge until
    that one merges, as `stacked_on` finds it. */
-const stackedOn = pr => pr.base && (STATE.pulls || []).find(p => p.branch === pr.base && p.number !== pr.number && !finishedPull(p));
+const stackedOn = pr => (isStacked(pr) || undefined)
+  && (STATE.pulls || []).find(p => p.branch === pr.base && !p.fork && p.number !== pr.number && !finishedPull(p));
 
 const RUN_AGAIN = "Run it again to review what changed.";
 

@@ -1188,6 +1188,7 @@ in <code>{path}</code>.</p></main>
             actions=board.cfg.actions,
             drivers=drivers,
             restore=partial(merged_worktrees.for_reply, board, number, starting=True),
+            github=board.cfg.github,
         )
         try:
             result = start(payload)

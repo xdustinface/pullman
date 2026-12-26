@@ -23,7 +23,7 @@ from .. import (
     workflow,
 )
 from ..agent_driver import BUSY_STATES, AgentError, deliver, load_meta
-from ..config import ActionsConfig, expand, template_fields
+from ..config import ActionsConfig, GitHubConfig, expand, template_fields
 from ..drivers import CHECK_MODES, Starting
 from ..model import find_pull
 from ..providers import UnreadableState
@@ -379,17 +379,21 @@ def refuse_replace(
         drivers.clear_converge(sessions.session_name(pr, "converge"), where, force)
 
 
-def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
-    """Returns the open pull request whose branch is this one's base, or None."""
+def stacked_on(pr: str, pulls: list[dict], github: GitHubConfig | None = None) -> dict | None:
+    """Returns the open pull request whose branch is this one's base, or None.
+
+    A fork's branch only shares the name, and one that targets the trunk is never stacked.
+    """
     mine = find_pull(pulls, pr)
     base = (mine or {}).get("base")
-    if not base:
+    if not base or (github and github.is_trunk(base)):
         return None
     return next(
         (
             p
             for p in pulls
             if p.get("branch") == base
+            and not p.get("fork")
             and str(p.get("number")) != pr
             and str(p.get("state") or "OPEN") == "OPEN"
         ),
@@ -625,6 +629,7 @@ def session_action(
     drivers=None,
     prompt: str | None = None,
     restore: Callable[..., Path | None] | None = None,
+    github: GitHubConfig | None = None,
 ) -> ActionResult:
     """Opens a pull request's Claude session, or types a command into it.
 
@@ -648,7 +653,7 @@ def session_action(
     # A stacked pull request's base keeps moving, so it converges only once it
     # targets the trunk. Reopening a saved converge conversation stays allowed.
     if action == "converge" and pulls:
-        below = stacked_on(pr, pulls)
+        below = stacked_on(pr, pulls, github)
         if below is not None:
             raise ActionError(
                 f"#{pr} is stacked on #{below.get('number')} ({below.get('branch')}). "

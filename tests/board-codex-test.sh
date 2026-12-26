@@ -397,7 +397,7 @@ def unreachable(n):
 github = SimpleNamespace(view=view, lookup=lambda n: {"state": "CLOSED"}, commits=lambda n: [])
 toolbox = config.ActionsConfig(commands={"rebase": "/rebase"})
 snapshot = {"pulls": [{"number": 42, "pr_run": {"stop": "needs-input", "at": 1.0}}]}
-board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree, actions=toolbox), snapshot=lambda: snapshot, github=github,
+board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree, actions=toolbox, github=None), snapshot=lambda: snapshot, github=github,
     pull=lambda n: pull, listed_merged=lambda n: False, forget_sessions=lambda: None, drivers=None, cache=SimpleNamespace(expire=lambda key: None))
 launched, sent = [], []
 drivers = server.drivers.Drivers()
