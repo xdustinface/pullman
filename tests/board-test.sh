@@ -6482,6 +6482,8 @@ const click = async html => { (document.listeners.click || []).forEach(fn => fn(
   console.log("slow refused", await slow(() => {}, false));
   console.log("slow twice", await slow(() => click(other.html)));
   console.log("slow left", await slow(() => cancelRepoSwitch(true)));
+  console.log("slow closed", await slow(() => closePeek("cursors")));
+  console.log("slow spared", await slow(() => closePeek("rocket-docs")));
   console.log("slow moved", await slow(() => { location.hash = "#pr=7"; }));
 })();
 '
@@ -6503,6 +6505,8 @@ expect_bar "slow asked bare covered bare 1 repo cursors pr=88" "the loader cover
 expect_bar "slow refused bare covered bare 1 -" "a slow refusal uncovers the row again"
 expect_bar "slow twice bare covered bare 1 repo cursors pr=88" "a second press while it waits asks nothing twice"
 expect_bar "slow left bare covered bare 1 -" "a reader who picked a tab meanwhile stays there"
+expect_bar "slow closed bare covered bare 1 -" "nor does the repo open once its tab was closed"
+expect_bar "slow spared bare covered bare 1 repo cursors pr=88" "which closing another repo's tab leaves alone"
 expect_bar "slow moved bare covered bare 1 -" "and so does one who opened another view"
 
 ASK_JS='

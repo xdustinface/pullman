@@ -856,7 +856,7 @@ async function closePeek(name) {
   hideTabCard();
   // Before `setPeek`, whose request the stop of a navigation could cut off.
   if (PINNED && !shellWindows()) cancelInOpener(name);
-  if (OPENING_REPO?.name === name || REPO_NAVIGATION?.name === name) cancelRepoSwitch(true);
+  if ([OPENING_REPO, REPO_NAVIGATION, ASKING_REPO].some(pending => pending?.name === name)) cancelRepoSwitch(true);
   // The hidden repo on screen has a tab even while the one for now is another repo's.
   if (HOST_PEEK && HOST_PEEK.name === name) await setPeek(null);
   // As a pick, so a repo with a window of its own still replaces the closed tab here.
