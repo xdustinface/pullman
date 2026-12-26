@@ -13,7 +13,10 @@ from .. import (
     attention,
     backends,
     backlog,
+    conversations,
     efforts,
+    labels,
+    session_outputs,
     sessions,
     settings,
     todos,
@@ -85,6 +88,7 @@ def todo_action(
             raise ActionError("the prompt is empty")
         _refuse_long_prompt(prompt)
         picks = _picks(payload)
+        queue = _queue(payload)
         with todos.changing:
             item = todos.add(
                 prompt,
@@ -92,8 +96,15 @@ def todo_action(
                 **picks,
                 issues=payload.get("issues"),
                 auto_title=payload.get("title"),
+                title=payload.get("name"),
                 category=_category(payload),
             )
+        if queue:
+            try:
+                backlog.fill(f"work-{item['id']}", queue, payload.get("held") is True)
+            except (OSError, UnreadableState, backlog.BacklogError) as exc:
+                todos.remove(item["id"])
+                raise ActionError(f"its queued prompts could not be saved: {exc}", 409) from exc
         if not item["auto_title"]:
             titles.request(item)
         if not item["placed"]:
@@ -102,7 +113,12 @@ def todo_action(
             return _todo_start(repo_root, item, prefix, drivers)
         return ActionResult(True, 0, "saved", [item["id"]]), None
     if action == "remove":
-        return _todo_remove(str(payload.get("id", "")), bool(payload.get("end")), drivers), None
+        return _todo_remove(
+            str(payload.get("id", "")),
+            bool(payload.get("end")),
+            drivers,
+            payload.get("moved_to"),
+        ), None
     if action == "edit":
         prompt = str(payload.get("prompt", "")).strip()
         if not prompt:
@@ -175,13 +191,75 @@ def _category(payload: dict) -> str | None:
     return wanted
 
 
-def _todo_remove(wanted: str, end: bool, drivers=None) -> ActionResult:
+def _queue(payload: dict) -> list[str]:
+    """Returns the prompts a new card's session gets after its first, checked one by one."""
+    queue = payload.get("queue") or []
+    if not isinstance(queue, list) or not all(isinstance(p, str) and p.strip() for p in queue):
+        raise ActionError("`queue` must be a list of prompts")
+    for prompt in queue:
+        _refuse_long_prompt(prompt)
+    return [prompt.strip() for prompt in queue]
+
+
+def handover(card_id: str, cfg) -> dict:
+    """Returns what another board's card needs to carry on this one's work.
+
+    `note` goes after the prompt and points a new session at the earlier conversation, its branch
+    and its saved files. It is empty for a card with none of them, such as one never started.
+    `queue` holds the prompts still queued behind the session, and `held` whether they wait.
+    """
+    card = next((i for i in todos.load() if i["id"] == card_id), None)
+    if card is None:
+        raise ActionError("no saved prompt with that id")
+    queued = backlog.load(f"work-{card_id}")
+    return {
+        "note": _handover_note(card, cfg),
+        "queue": [item["prompt"] for item in queued["items"]],
+        "held": queued["held"],
+    }
+
+
+def _handover_note(card: dict, cfg) -> str:
+    session = card.get("session")
+    if not session:
+        return ""
+    lines = []
+    path = conversations.transcript(workflow.claude_id(card["id"], sessions.WORK_KIND))
+    # The path is cached, and Claude deletes old transcripts.
+    if path is not None and path.is_file():
+        lines.append(
+            f"- The earlier conversation is saved in {path}. It is JSON lines and can be long, so "
+            "search it rather than reading it whole. Look for the plan, my answers and the "
+            "latest messages first."
+        )
+    branch = labels.work_branch(card)
+    # Continuing on the trunk would commit to it.
+    if branch and not (cfg.github.is_trunk(branch) if cfg.github else branch == "main"):
+        lines.append(
+            f"- It worked on the branch `{branch}`. If this repository has that branch, continue "
+            "on it, in its worktree if there is one. Otherwise its code is only a reference."
+        )
+    saved = session_outputs.outputs(session)
+    if saved:
+        lines.append(f"- The files it saved for me are in {saved[0]['folder']}.")
+    if not lines:
+        return ""
+    return "\n".join(
+        [
+            f"This task was moved here from the {cfg.name} board, where a session already worked "
+            "on it and was ended. Carry on from where it stopped instead of starting over.",
+            *lines,
+        ]
+    )
+
+
+def _todo_remove(wanted: str, end: bool, drivers=None, moved_to: object = None) -> ActionResult:
     """Removes a card, first ending its session when `end` is set."""
     if end:
         item = next((i for i in todos.load() if i["id"] == wanted), None)
         if item is not None:
             _park_card(item, drivers)
-    removed = todos.remove(wanted)
+    removed = todos.remove(wanted, moved_to)
     # The id comes back so the page can offer an undo.
     if removed is None:
         # The trash tells a second press of Remove from an unknown id.

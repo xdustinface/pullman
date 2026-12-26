@@ -149,6 +149,7 @@ Internally a successful driver `send` returns the new `turn` ID for Codex and An
 - **Questions.** Claude and Codex can both display a question card. Codex must request user input through its tool. Questions it writes as ordinary text stay in the conversation. Antigravity supports one-time tool approvals.
 - **What a running turn is on.** While a turn runs, the page ends the history with one word and its time: Running, Writing, Thinking or Trying again. The drivers log nothing between two steps, so Thinking also covers writing the next call, waiting for the API and compacting. Trying again comes from the retry notices of Claude and Codex, and `retry.over` ends it. Antigravity logs neither, so its retries read as Thinking. It also closes a message only at the next step or the end of the turn, so a silence after its words reads as Writing. Codex's list of background commands also names those it still waits on, so a listed command reads as Running until the agent's next step or message.
 - **Recovery.** Claude and Codex can rejoin a running conversation after a board restart. Antigravity reopens the saved conversation without replaying an interrupted prompt or pending approvals.
+- **Move to repo.** A task card moved to another repo's board starts a new session there. For Claude and Codex, its prompt names the file with the earlier conversation. Antigravity keeps no conversation file Pullman can point to, so the new session is told only the branch and the saved files.
 
 ## The event log
 

@@ -426,7 +426,7 @@ function renderTrash() {
       <div class="what">
         <b>${esc(cardName(t))}</b>
         <div class="meta">
-          ${t.removed_at ? `removed ${ageSpan(t.removed_at)}` : ""}
+          ${t.removed_at ? `${t.moved_to ? `moved to ${esc(movedTo(t))}` : "removed"} ${ageSpan(t.removed_at)}` : ""}
           ${keeps}
           ${t.plain ? `<span class="mono" title="Saved to run in a plain Claude session.">plain</span>` : ""}
           ${cardPick(t) ? `<span class="mono">${esc(cardPick(t))}</span>` : ""}
@@ -503,6 +503,7 @@ function openWorkSession(session, questions) {
 function composeReset() {
   el("todo-prompt").release();
   TODO_EDITING = null;
+  TODO_MOVING = null;
   COMPOSE_REPO = null;
   const head = el("compose-head");
   if (head) head.innerHTML = `New task<span class="mono" data-keycap="new">${esc(shortcutLabel("new"))}</span>`;
@@ -579,12 +580,15 @@ function composeSkills(agent = composeAgent(), state = composeState()) {
   return ((state && state.skills) || {})[agent] || [];
 }
 
+// A prompt's first word written as a command, which a path such as /etc/hosts is not.
+const COMMAND_WORD_RE = /^[/$]([\w.:-]+)(?:\s+|$)/;
+
 /* A saved card's command and the text after it. A plain card starts with a command only
    when its first word is one the agent listed, so a path is never read as one. */
 function composeSplit(item) {
   const prefix = workPrefixCommand();
   if (!item.plain) return [prefix, item.prompt];
-  const m = /^[/$]([\w:-]+)(?:\s+|$)/.exec(item.prompt);
+  const m = COMMAND_WORD_RE.exec(item.prompt);
   const known = m && (composeSkills().some(s => s.name === m[1]) || composeCall(m[0].trim()) === composeCall(prefix));
   return known ? [`/${m[1]}`, item.prompt.slice(m[0].length)] : ["", item.prompt];
 }
@@ -644,6 +648,7 @@ function placeComposeCmd() {
 /* The tabs of the repos a new prompt can go to under a host: this one and every other one read,
    in the bar's order and with the bar's keys. */
 function composeTabs() {
+  if (TODO_MOVING) return moveTargets();
   if (!HOSTED || TODO_EDITING) return [];
   return repoTabs().filter(({ board }) => board.name === HOSTED.name || REPO_READS.has(board.name));
 }
@@ -651,6 +656,11 @@ function composeTabs() {
 /* A tab per repo the prompt can go to, with the sheet in the picked repo's colours. */
 function renderComposeRepos() {
   const row = el("compose-repos"), tabs = composeTabs();
+  if (TODO_MOVING) {
+    renderMoveNote();
+    // A repo that restarts reads as stopped for a moment, and the sheet stays on it.
+    if (!tabs.some(t => t.board.name === COMPOSE_REPO)) return;
+  }
   // A repo that stopped or left the bar is no longer read, so the prompt goes back to this one.
   if (COMPOSE_REPO && !tabs.some(t => t.board.name === COMPOSE_REPO)) {
     const gone = repoLabel(COMPOSE_REPO);
@@ -659,7 +669,7 @@ function renderComposeRepos() {
     if (!el("compose").hidden) toast(`${gone} stopped or was hidden, so this prompt now goes to ${repoLabel(HOSTED.name)}`, null, true);
     return;
   }
-  row.hidden = tabs.length < 2;
+  row.hidden = tabs.length < (TODO_MOVING ? 1 : 2);
   const html = row.hidden ? "" : tabs.map(tab => `<button class="seg" role="tab" data-todo="repo" data-id="${esc(tab.board.name)}"`
     + ` aria-selected="${tab.board.name === (COMPOSE_REPO || HOSTED.name)}">${tabName(tab, { reserveBold: true })}${tabKey(tab)}</button>`).join("");
   if (row.innerHTML !== html) row.innerHTML = html;
@@ -673,10 +683,12 @@ function pickComposeRepo(name) {
   // A prompt waiting for its files would otherwise go to the new repo by itself.
   el("todo-prompt").release();
   COMPOSE_REPO = HOSTED && name !== HOSTED.name ? name : null;
-  TODO_CMD = STATE ? workPrefixCommand() : null;
+  TODO_CMD = (TODO_MOVING && TODO_MOVING.cmd) ?? (STATE ? workPrefixCommand() : null);
   TODO_SKILLS_ALL = false;
-  renderModels();
-  setComposePicks();
+  // A moved card keeps its own picks, also those this repo does not list.
+  const { model, effort } = TODO_MOVING || {};
+  renderModels(model);
+  setComposePicks(model, effort);
   el("todo-category").value = "";
   renderCompose();
 }
@@ -818,6 +830,7 @@ async function postTodo(payload, repo = null) {
 async function todoAction(kind, id, confirmed = null) {
   if (kind === "workprs") { toggleWorkFold(WORK_UNFOLDED, id); return; }
   if (kind === "whatsleft") { askWhatsLeft(id); return; }
+  if (kind === "move") { openMoveSheet(id); return; }
   if (kind === "workprompt") { toggleWorkFold(WORK_PROMPTS_OPEN, id); return; }
   if (kind === "open") {
     // Reset here too: the sheet can be dismissed without a close, by a session opened
@@ -863,6 +876,10 @@ async function todoAction(kind, id, confirmed = null) {
   if (kind === "trash") { renderTrash(); el("trashdim").hidden = false; return; }
   if (kind === "trashclose") { el("trashdim").hidden = true; return; }
   if (kind === "unremove") {
+    const gone = ((STATE && STATE.trash) || []).find(t => t.id === id && !t.pr);
+    if (gone && gone.moved_to && gone.session && !await askConfirm(
+      `This task was moved to ${movedTo(gone)}. Opening it here as well could put two sessions on the same work.`,
+      { ok: "Put back" })) return;
     // Through the same action as the undo toast, so both behave alike.
     el("trashdim").hidden = true;
     await todoAction("restore", id);
@@ -890,6 +907,10 @@ async function todoAction(kind, id, confirmed = null) {
     if (!prompt) { toast("write the prompt first", null, true); return; }
     const model = (el("todo-model") || { value: "" }).value || null;
     const effort = el("todo-effort").value || null;
+    if (TODO_MOVING) {
+      await moveCard({ prompt, plain, model, effort, category: el("todo-category").value || null }, kind === "addstart");
+      return;
+    }
     if (TODO_EDITING) {
       payload = { action: "edit", id: TODO_EDITING, prompt, plain, model, effort };
     } else {

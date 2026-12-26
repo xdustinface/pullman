@@ -107,7 +107,13 @@ from .actions.queue import reprioritize
 from .actions.review import THREAD_RE, review_write
 from .actions.review import body as comment_body
 from .actions.runs import list_devices, start_run, stop_run
-from .actions.work import BacklogAutosend, backlog_action, backlog_subject, todo_action
+from .actions.work import (
+    BacklogAutosend,
+    backlog_action,
+    backlog_subject,
+    handover,
+    todo_action,
+)
 from .agent_driver import (
     AgentError,
     LiveTail,
@@ -162,6 +168,8 @@ MOVE_ATTACH_WAIT = 15.0
 # How long a key waits for a pty attached on its behalf to print.
 INPUT_ATTACH_WAIT = 1.0
 MAX_BODY_BYTES = 64 * 1024
+# Fits a moved task card: its prompt and a full queue of the longest prompts, sent in one request.
+MAX_CARD_BYTES = 8 * 1024 * 1024
 # How much of an upload refused by the pause is read, so the browser gets to see the refusal.
 MAX_DISCARD_BYTES = 16 * 1024 * 1024
 # Below the body cap, so an oversized paste gets its own refusal message.
@@ -822,14 +830,14 @@ class BoardHandler(BaseHTTPRequestHandler):
         self.responded = True
         super().end_headers()
 
-    def _body(self) -> dict:
+    def _body(self, limit: int) -> dict:
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError as exc:
             raise ActionError("Content-Length is not a number") from exc
         if length <= 0:
             return {}
-        if length > MAX_BODY_BYTES:
+        if length > limit:
             raise ActionError("the request body is too large")
         try:
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
@@ -947,7 +955,7 @@ class BoardHandler(BaseHTTPRequestHandler):
                 with self._activity(route):
                     raw(self, query)
                 return
-            payload = self._body()
+            payload = self._body(MAX_CARD_BYTES if route == "/api/todo" else MAX_BODY_BYTES)
             handler = self.POST_ROUTES.get(route)
             if handler is None:
                 self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
@@ -1304,7 +1312,14 @@ in <code>{path}</code>.</p></main>
             extra["removed"] = result.command[0]
         if action == "add" and result.command and not session:
             extra["added"] = result.command[0]
+            # Tells the page that this board is new enough to take a moved card's queue and name.
+            extra["queued"] = len(payload.get("queue") or [])
         self._reply(result, extra)
+
+    def _handover(self, query: dict) -> None:
+        """Returns what a task card takes along when it moves to another repo's board."""
+        card = (query.get("id") or [""])[0]
+        self._json(HTTPStatus.OK, handover(card, self.server.board.cfg))
 
     def _categories(self, payload: dict) -> None:
         """Has Claude file the task cards or suggest how to sort them, or save what was picked."""
@@ -2730,6 +2745,7 @@ in <code>{path}</code>.</p></main>
         "/api/artifact": _artifact,
         "/api/saved": _saved,
         "/api/backlog": _backlog,
+        "/api/todo/handover": _handover,
         "/api/pr-commits": _pr_commits,
         "/api/pr-commit": _pr_commit,
         "/api/pr-detail": _pr_detail,
