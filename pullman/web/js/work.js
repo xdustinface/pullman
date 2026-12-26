@@ -49,7 +49,7 @@ const isOpenPR = p => p.state === "open" || p.state === "draft";
 
 /* The one thing an open pull request waits on now, from the steps its card in the merge queue
    shows, as a tone and words: the first problem, else review, else the first step not done
-   yet. "Ready to merge" needs every step done. A pull request the board has not read says only
+   yet. "Ready to merge" needs every step done and `prStanding` to agree. A pull request the board has not read says only
    that it is open. */
 function workPRStatus(p) {
   if (p.state === "draft") return ["idle", "Draft"];
@@ -73,7 +73,9 @@ function workPRStatus(p) {
   // A repo without checks has none to wait on.
   const idle = steps.find(s => s.tone !== "ok" && !(s === checks && s.word === "none") && !s.heldOut);
   if (idle) return ["idle", `${idle.label}: ${idle.word}`];
-  return ["ok", "Ready to merge"];
+  // `prStanding` also knows what no step shows, such as commits GitHub does not have.
+  const { tone, word } = prStanding(pr);
+  return [tone, word];
 }
 
 /* What resting on a pull request's line shows: the popup a mention has, or a plain tooltip on a

@@ -89,7 +89,7 @@ for (const [name, more, flow, fields, word, merges] of [
   STATE.features.gate_verdicts = !("verdict" in fields);
   const pr = show(412, { ...reviewed, gate: null, ...cv({ verdict: "READY", cycle: 1, ...more }), ...flow }, { ...ready412, ...fields });
   const got = [card().includes(word), filled() === (merges ? "Merge" : OUTDATED.includes(word) ? "Converge" : "nothing"), words(head()).includes("Ready to merge") === merges,
-    (reviewStep(pr).tone === "ok") === (word === DONE)];
+    (reviewStep(pr).tone === "ok") === (word === DONE), (workPRStatus({ number: 412, state: "open" })[1] === "Ready to merge") === merges];
   check(`${name} ${merges ? "leaves it ready" : "keeps it from ready"}, in the header, the card and the queue`, got.every(Boolean),
     [got, filled(), words(head()), words(card()), prStanding(pr)]);
   if (more.stop === "gate-blocked" && !merges)
@@ -112,6 +112,8 @@ for (const [name, remote, merges] of [["that differ from GitHub", "b".repeat(40)
     { ...ready412, local_head: { sha: "a".repeat(40) }, remote_head: { sha: remote } });
   check(`reviewed commits ${name} ${merges ? "leave" : "keep"} it ${merges ? "ready" : "from ready"}`,
     words(head()).includes("Ready to merge") === merges && (merges || prStanding(pr).word === "Reviewed, not in step with GitHub"), [words(head()), prStanding(pr)]);
+  check(`and a task card ${merges ? "says so" : "does not call it ready"} too`,
+    (workPRStatus({ number: 412, state: "open" })[1] === "Ready to merge") === merges, workPRStatus({ number: 412, state: "open" }));
   const need = prNeed(pr);
   check(`and those ${name} ${merges ? "ask" : "do not ask"} for a merge in Needs you`, (!!need && need.kind === "merge") === merges, [need, wfDisplay(412)]);
 }
