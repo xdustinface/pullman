@@ -1111,8 +1111,9 @@ function mdInline(t, links = true, refs) {
       const path = esc(localPath(unesc(quoted || bare))).replace(/[[\]]/g, c => c === "[" ? "&#91;" : "&#93;");
       return path ? `<a data-path="${path}" title="${path}">${text.replace(/\[/g, "&#91;")}</a>` : text;
     })
-    // The target can hold pairs of brackets of its own.
-    .replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g, (link, text, href) => safeHref(href)
+    // The target can hold pairs of brackets of its own. A `<` starts a tag written above, which
+    // must not end up inside the `href`.
+    .replace(/\[([^\]]+)\]\(((?:[^()\s<]|\([^()\s<]*\))+)\)/g, (link, text, href) => safeHref(href)
       ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text);
   return links ? linkUrls(markRefs(html, refs)) : html.replace(/<\/?a\b[^>]*>/g, "");
 }
