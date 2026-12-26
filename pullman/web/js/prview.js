@@ -1088,9 +1088,12 @@ const urlPiece = (except = "") => String.raw`&amp;|${URL_PAIR}|(?!${URL_END})[^\
 // One whose text runs into punctuation of another script ends the address instead. A `…` there does not,
 // because `BARE_URL` has to reach it to see that the address was cut short.
 const URL_MIDDLE = String.raw`${URL_APOSTROPHE}|(?!${URL_PAIR}|[([{][^\s<>()[\]{}\x60…]*(?!…)${URL_END})[([{]`;
+// A Chinese, Japanese or Korean letter right after a Latin letter or a digit. These languages put no
+// space after an address, so in a host such a letter starts the words that follow.
+const URL_GLUED = String.raw`(?<=[\p{Script=Latin}\p{N}])[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]`;
 // The host of a web address, with its user name and port. It holds no apostrophe, comma or bracket,
 // so "https://example.test's" is linked without the `'s`.
-const URL_HOST = String.raw`[\p{L}\p{N}](?:[\p{L}\p{M}\p{N}._~%:@-]*[\p{L}\p{M}\p{N}])?`;
+const URL_HOST = String.raw`[\p{L}\p{N}](?:(?:(?!${URL_GLUED})[\p{L}\p{M}\p{N}._~%:@-])*(?!${URL_GLUED})[\p{L}\p{M}\p{N}])?`;
 // A link, code or any other tag, which stays as it is, or a bare web address and the `…` that
 // says it was cut short. Chinese and Japanese put no space before an address, so only a Latin
 // letter or a digit before it makes it part of a word.
