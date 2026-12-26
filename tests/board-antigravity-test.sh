@@ -76,6 +76,7 @@ for name in ("allow", "deny", "cancel", "interrupt", "exit", "invalid", "nested"
         wait(d, "waiting_approval")
         ask = next(e for e in d.history() if e["type"] == "approval.request")
         assert set(ask["choices"]) == {"accept", "decline", "cancel"}
+        assert ask["kind"] == "permissions"
         try:
             d.approve(ask["request"], "accept_session")
             raise AssertionError("permanent grants cannot mean allow for this session")
@@ -89,7 +90,8 @@ for name in ("allow", "deny", "cancel", "interrupt", "exit", "invalid", "nested"
         wait(d, "idle")
         events = d.history()
         assert [e["text"] for e in events if e["type"] == "message"] == ["test", "Hello there"]
-        assert sum(e["type"] == "approval.resolved" for e in events) == 1
+        resolved = [e for e in events if e["type"] == "approval.resolved"]
+        assert len(resolved) == 1 and "answers" not in resolved[0], resolved
         status = next(e["status"] for e in events if e["type"] == "turn.end")
         assert status == ("interrupted" if case == "cancel" else "completed")
         assert not any("error" in e for e in events)
