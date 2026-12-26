@@ -112,12 +112,10 @@ def of(driver) -> Host | None:
 def running(driver) -> bool:
     """Whether the board prepares, runs or reports a workflow for `driver` now.
 
-    The driver's own state does not show it. A resume that waits out a pause does not count.
+    The driver's own state does not show it.
     """
     host = of(driver)
-    if not host or host.proc:
-        return bool(host)
-    return bool(host.thread and host.thread.is_alive() and not host.held)
+    return bool(host and (host.proc or (host.thread and host.thread.is_alive())))
 
 
 def closing_line(text: str) -> str:
@@ -217,17 +215,18 @@ class Host:
         self.turn = None
         # Whether the board resumed the run by itself, without the user asking.
         self.unasked = False
-        # Whether that resume waits until the board is no longer paused.
-        self.held = False
         self.path = record_path(parent.session)
         self.saved = {}
 
     def attach(self, conversation, fresh=False, seen=None):
         """Binds the host to `conversation`. `seen` is the last event logged before a reattach.
 
-        Only a reattach resumes a run the last board cut off. A user who opens the conversation
-        without one decides with Carry on.
+        Only a reattach resumes a run the last board cut off, and not while the board is paused.
+        Otherwise the user decides with Carry on.
         """
+        # `pause` imports the drivers, which import this module.
+        from . import pause
+
         if not fresh:
             try:
                 self.saved = hosted(self.parent.session, conversation)
@@ -267,11 +266,9 @@ class Host:
                 self.thread = threading.Thread(target=self._report_saved, daemon=True)
                 self.thread.start()
             elif turn := self.saved.get("resume"):
-                if seen is None:
-                    self.save(resume=None)
+                self.save(resume=None)
+                if seen is None or pause.requested(todos.state_dir()):
                     return
-                # `resume` stays saved until the run starts, so a board that stops first leaves
-                # it to the next one.
                 self.unasked = True
                 self.thread = threading.Thread(
                     target=self._start, args=(MARK + "{}", turn), daemon=True
@@ -446,29 +443,13 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             )
             self.thread.start()
 
-    def wait_out_pause(self):
-        """Waits while the board is paused. Returns False when it stops meanwhile."""
-        # `pause` imports the drivers, which import this module.
-        from . import pause
-
-        root = todos.state_dir()
-        self.held = pause.requested(root)
-        while self.held and not self.cancel.wait(1):
-            self.held = pause.requested(root)
-        return not self.cancel.is_set()
-
     def _start(self, line, turn):
         try:
-            if self.unasked and not self.wait_out_pause():
-                return
             request = json.loads(line.split(" ", 1)[1])
             args = self.arguments(request)
             if not self.cancel.is_set():
                 self.run(args, turn)
         except Exception as exc:  # noqa: BLE001 - surface a failed start on the card
-            if self.unasked:
-                # Reported once, not again at every restart.
-                self.save(resume=None)
             self.notice(str(exc))
 
     def arguments(self, request):
@@ -647,7 +628,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         self.cache = self.saved.get("cache", [])
         if self.saved:
             # Written first, so a run that could not be saved never blocks the next attempt.
-            saved = {**self.saved, "args": args, "stop": "running", "report": None, "resume": None}
+            saved = {**self.saved, "args": args, "stop": "running", "report": None}
             save_record(self.path, saved)
             self.saved = saved
         self.current = []

@@ -1250,82 +1250,27 @@ merge_host()
 
 
 def cut_short(hosted, reattach):
-    """An automatic resume the board stops early is left whole to the next board.
-
-    A refused one is reported once.
-    """
-    import threading
-
+    """A paused board starts nothing, and a run stopped while it replays keeps its steps."""
     from pullman import pause, todos
 
-    saved = converge.hosted("rocket-pr-41-converge", "c2")
-    checking, checked = threading.Event(), threading.Event()
-
-    def check(_base):
-        checking.set()
-        assert checked.wait(10)
-
-    parent, host, workers = hosted([])
-    host.refuse_conflict = check
-    reattach(parent, host)
-    assert checking.wait(10)
-    host.stop(INTERRUPTED)
-    checked.set()
-    host.thread.join(10)
-    assert not host.thread.is_alive() and not workers
-    assert converge.hosted(parent.session, "c2") == saved
-
-    # A pause set while no board ran holds it, and a board that stops meanwhile leaves it waiting.
+    record = converge.record_path("rocket-pr-41-converge")
+    saved = record.read_text()
     paused = pause.switches(todos.state_dir())[0]
     paused.touch()
     parent, host, workers = hosted([])
-    host.refuse_conflict = lambda _base: checked.set()
-    checked.clear()
     reattach(parent, host)
-    since = time.monotonic()
-    while not host.held:
-        assert time.monotonic() - since < 10
-        time.sleep(0.02)
-    assert host.thread.is_alive() and not converge.running(parent)
-    host.stop(INTERRUPTED)
-    host.thread.join(10)
-    assert not host.thread.is_alive() and not workers and not checked.is_set()
-    assert converge.hosted(parent.session, "c2") == saved
-    # The next one starts once the pause ends.
-    parent, host, workers = hosted([])
-    host.refuse_conflict = check
-    checking.clear()
-    reattach(parent, host)
-    assert not checking.wait(0.3)
     paused.unlink()
-    assert checking.wait(10) and converge.running(parent)
-    host.stop(INTERRUPTED)
-    checked.set()
-    host.thread.join(10)
-    assert not host.thread.is_alive()
+    assert host.thread is None and not workers
+    assert not converge.hosted(parent.session, "c2")["resume"]
+    record.write_text(saved)
 
-    # Stopped while it still replays the finished steps.
     parent, host, workers = hosted([])
     host._loop = lambda _args: host.stop(INTERRUPTED)
     reattach(parent, host)
     host.thread.join(10)
     assert not host.thread.is_alive() and not workers
     left = converge.hosted(parent.session, "c2")
-    assert left["resume"] and left["cache"] == saved["cache"], left
-
-    def refuse(_base):
-        raise AgentError("conflicts")
-
-    before = parent.log.seq
-    for _ in range(2):
-        parent, host, workers = hosted([])
-        host.refuse_conflict = refuse
-        reattach(parent, host)
-        if host.thread:
-            host.thread.join(10)
-        assert not workers and not converge.hosted(parent.session, "c2")["resume"]
-    notices = [e["text"] for e in parent.log.read(before) if e["type"] == "notice"]
-    assert notices == ["Converge: conflicts"], notices
+    assert left["resume"] and left["cache"] == json.loads(saved)["cache"], left
 
 
 def shut_down(provider, step):
