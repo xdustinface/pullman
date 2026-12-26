@@ -63,6 +63,7 @@ for (const [name, body, href] of [
 // The status and label of a mention are board-mentions-harness.js's to check.
 const mention = (n) => `<a class="ghref short" href="https://github.com/acme/rocket/issues/${n}" target="_blank" rel="noopener"`
   + ` data-ref="acme/rocket#${n}" data-mention="${n}">${refIcon(refState(`acme/rocket#${n}`))}rocket#${n}</a>`;
+const web = (url) => `<a href="${url}" target="_blank" rel="noopener">${url}</a>`;
 run("a mention is text while the repo is unknown", "fixed in #170", lacks("<a"));
 STATE = { project: { repo: "acme/rocket" } };
 for (const [name, body, want] of [
@@ -99,7 +100,22 @@ for (const [name, body, want] of [
     `<p><a href="https://example.test/x" target="_blank" rel="noopener"><code>abc</code> (#170)</a></p>`],
   ["not after a link inside code", "`[a](https://x.test) #170`",
     `<p><code><a href="https://x.test" target="_blank" rel="noopener">a</a> #170</code></p>`],
-  ["not glued to a word or a URL", "a#1 https://x.test/p#2", "<p>a#1 https://x.test/p#2</p>"],
+  ["not glued to a word or a URL", "a#1 https://x.test/p#2", `<p>a#1 ${web("https://x.test/p#2")}</p>`],
+  ["a bare address is a link, without the brackets and full stop around it", "see (https://x.test/a?b=1&c=2).",
+    `<p>see (${web("https://x.test/a?b=1&amp;c=2")}).</p>`],
+  ["in bold, in quotes and in angle brackets", `**https://x.test/a**, "https://x.test/b", 'https://x.test/c' <http://localhost:4173/>`,
+    `<p><strong>${web("https://x.test/a")}</strong>, &quot;${web("https://x.test/b")}&quot;, &#39;${web("https://x.test/c")}&#39; `
+    + `&lt;${web("http://localhost:4173/")}&gt;</p>`],
+  ["with its own brackets and apostrophe", "https://x.test/Foo_(bar) https://x.test/?ids[]=3 https://x.test/Rubik's_Cube",
+    `<p>${web("https://x.test/Foo_(bar)")} ${web("https://x.test/?ids[]=3")} ${web("https://x.test/Rubik&#39;s_Cube")}</p>`],
+  ["beside a mention", "https://github.com/acme/rocket/issues/7, https://x.test/a", `<p>${mention(7)}, ${web("https://x.test/a")}</p>`],
+  ["but not in code", "run `curl https://x.test/a` now", "<p>run <code>curl https://x.test/a</code> now</p>"],
+  ["nor a second time in a link", "[https://x.test/a](https://x.test/b)",
+    `<p><a href="https://x.test/b" target="_blank" rel="noopener">https://x.test/a</a></p>`],
+  ["nor one cut short, inside a word or without a host", "https://x.test/lo… https://www.… xhttps://x.test https://",
+    "<p>https://x.test/lo… https://www.… xhttps://x.test https://</p>"],
+  ["a quote ends an address, so it cannot write markup", 'https://x.test/a"onclick=x <img>',
+    `<p>${web("https://x.test/a")}&quot;onclick=x &lt;img&gt;</p>`],
   ["not with letters after it", "#12abc", "<p>#12abc</p>"],
   ["not an escaped quote's entity", "it's", "<p>it&#39;s</p>"],
 ]) run(name, body, (g) => g === want ? "" : "expected " + JSON.stringify(want));
