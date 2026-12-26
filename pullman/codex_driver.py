@@ -1700,8 +1700,6 @@ class CodexDriver(Emitter):
         with self._task_publication:
             proc, self._proc, self._channel = self._proc, None, None
         self._fail_waiting("the connection to Codex was closed")
-        if side := self._side:
-            side.done.put("the connection to Codex was closed")
         self._drop_pending()
         # A new connection hears no more from the subagents of this one.
         self._children.clear()
@@ -1715,6 +1713,8 @@ class CodexDriver(Emitter):
 
     def _fail_waiting(self, reason: str) -> None:
         self._replies.fail_all({"error": {"message": reason}})
+        if side := self._side:
+            side.done.put(reason)
 
     def _drop_pending(self) -> None:
         """Logs every unanswered request as resolved, since a closed connection cannot answer it."""

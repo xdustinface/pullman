@@ -353,10 +353,10 @@ limits = next(i for i, line in enumerate(turn) if json.loads(line)["msg"].get("m
 read = {"dir": "out", "msg": {"id": 89, "method": "config/read", "params": {}}}
 config = {"dir": "in", "msg": {"id": 89, "result": {"config": {}, "origins": {}}}}
 ask = {"dir": "out", "msg": {"id": 90, "method": "thread/fork", "params": {}}}
-def opened(session, *then):
+def opened(session, *then, then_exit=False):
     script = home / (session + ".ndjson")
     script.write_text("\n".join([*turn[: limits + 2], *map(json.dumps, then)]) + "\n")
-    driver = CodexDriver(session, **argvs(script))
+    driver = CodexDriver(session, **argvs(script, then_exit=then_exit))
     driver.open(WORK)
     return driver
 driver = opened("rocket-as-2", read, config, ask)
@@ -379,6 +379,13 @@ for n, result in enumerate(([], {"thread": {"id": "copy"}})):
     if "did not name the copy" not in (unnamed := aside(driver, "Which copy?"))["error"]:
         raise SystemExit("a malformed copy reads " + repr(unnamed))
     driver.stop()
+copied = {"dir": "in", "msg": {"id": 90, "result": {"thread": {"id": "0b9e6a52-3c1d-7e4f-9a2b-5c8d7e6f1b01"}}}}
+begin = {"dir": "out", "msg": {"id": 91, "method": "turn/start", "params": {}}}
+begun = {"dir": "in", "msg": {"id": 91, "result": {"turn": {"id": T3}}}}
+driver = opened("rocket-as-8", read, config, ask, copied, begin, begun, then_exit=True)
+if "the proxy stopped" not in (lost := aside(driver, "Still there?"))["error"] or driver._aside_lock.locked():
+    raise SystemExit("a lost connection left the question " + repr(lost))
+driver.stop()
 left_by_a_board("rocket-as-4")
 log = agent_driver.EventLog(agent_driver.log_path("rocket-as-4"))
 log.append("rocket-as-4", "aside", {"aside": "a1", "thread": "t1", "question": "Done?"})
