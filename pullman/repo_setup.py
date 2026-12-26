@@ -620,7 +620,7 @@ def done(message: str) -> ActionResult:
 
 
 def background(work: Callable[[], object]) -> None:
-    threading.Thread(target=work, name="welcome", daemon=True).start()
+    threading.Thread(target=work, name="board-repo-setup", daemon=True).start()
 
 
 def _fail(one: Setup, exc: Exception) -> None:
