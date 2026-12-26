@@ -1143,8 +1143,8 @@ console.log('\n34. A dead gate agent buys a retry, not an error')
 
 console.log('\n35. A gate agent that dies twice still ends the run')
 {
-  const { result } = await run({
-    args: BASE_ARGS,
+  const died = (args) => run({
+    args,
     answer: (label) => {
       if (label === 'triage') return { trivial: false, subtle: true, why: 'w', nature: 'n' }
       if (label.startsWith('scan:')) return { findings: [] }
@@ -1153,8 +1153,13 @@ console.log('\n35. A gate agent that dies twice still ends the run')
       return undefined
     },
   })
+  const { result } = await died(BASE_ARGS)
   check('ended as gate-failed', result.stop === 'gate-failed', 'stop=' + result.stop)
   check('says the tree may hold a partial run', /UNKNOWN/.test(result.summaryBlock), result.summaryBlock)
+
+  const unapplied = await died({ ...BASE_ARGS, decisions: { [ESCALATED]: 'Treat it as an error' } })
+  check('an answer that reached no fixer outranks the dead gate', unapplied.result.stop === 'decision-unapplied', 'stop=' + unapplied.result.stop)
+  check('and still says the tree may hold a partial run', /UNKNOWN/.test(unapplied.result.summaryBlock), unapplied.result.summaryBlock)
 }
 
 console.log('\n36. An ADDRESS_FIRST verdict naming no blocker still hands the fixer something')

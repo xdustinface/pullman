@@ -2932,7 +2932,7 @@ const unapplied = [
     (t) => !isScopeDecision(t) && !delivered.has(t) && !reRaised.includes(t)
   ),
 ]
-if (unapplied.length && ['ready', 'gate-blocked', 'decision-unapplied'].includes(stop)) {
+if (unapplied.length && ['ready', 'gate-blocked', 'gate-failed', 'decision-unapplied'].includes(stop)) {
   stop = 'decision-unapplied'
   pending = unapplied.map((t) => t + ' => ' + decisions[t])
   history.push('cycle ' + cycle + ': ' + unapplied.length + ' answered decision(s) never reached a fixer')
@@ -3000,7 +3000,7 @@ const summaryLines = [
   '  Gate:      ' +
     (!gateCmd || gateCmd === 'none'
       ? 'skipped by request'
-      : stop === 'gate-failed'
+      : !gate && gateAgentRetried
         ? 'UNKNOWN — the agent died mid-run, so the tree may hold a partial run'
         : gate && gate.baseConflict
           ? 'not run — the branch conflicts with ' + base + ', so there was no mergeable tree to verify'
