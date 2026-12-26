@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import checkouts, commands, config, github_login, hosting, restart, state
+from . import agents, checkouts, commands, config, github_login, hosting, restart, state
 from .actions.common import ActionError, ActionResult
 from .providers import CommandFailed, run
 
@@ -772,11 +772,15 @@ def _configured_names(folder: Path) -> set[str]:
 def _name_in(path: Path, default: str) -> str | None:
     """Returns the board name the config at `path` sets, or `default` when it sets none.
 
-    None when the file cannot be read.
+    None when the file is empty or cannot be read. A repo can bring one that never ends, such as a
+    link to `/dev/zero`.
     """
+    data = agents.config_bytes(path)
+    if not data:
+        return None
     try:
-        return str(tomllib.loads(path.read_text("utf-8")).get("name") or default)
-    except (OSError, ValueError):
+        return str(tomllib.loads(data.decode("utf-8")).get("name") or default)
+    except (ValueError, RecursionError):
         return None
 
 

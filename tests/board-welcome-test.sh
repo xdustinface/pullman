@@ -748,6 +748,11 @@ added acme/idle | contains "^failed .*the personal settings of the board idle in
     [ ! -e "$HOME/.config/pullman/idle.toml" ] && pass "also when that board waits for an answer and never ran" ||
     fail "$(added acme/idle)"
 repos '{"op":"drop","repo":"acme/four"}' >/dev/null
+# Configs nobody can read, which the scan finds beside the others.
+make_checkout "$HOME/twins/endless" "https://github.com/acme/endless.git"
+ln -s /dev/zero "$HOME/twins/endless/.pullman.toml"
+make_checkout "$HOME/twins/nested" "https://github.com/acme/nested.git"
+python3 -c 'print("x = " + "[" * 100000 + "]" * 100000)' >"$HOME/twins/nested/.pullman.toml"
 if python3 -c '
 from pathlib import Path
 from pullman import repo_setup
@@ -919,8 +924,24 @@ assert got == {
     "providers.1.ttl": "5",
     r'env."a.b\n\u200b".c': "1",
 }, got
+
+
+def refused(why):
+    try:
+        config.settings_in(path)
+    except config.ConfigError as exc:
+        assert why in str(exc), exc
+    else:
+        raise AssertionError(f"listed, though it should be refused: {why}")
+
+
+path.write_text("x = " + "[" * 100000 + "]" * 100000)
+refused("too deeply")
+path.unlink()
+path.symlink_to("/dev/zero")
+refused("too large to show")
 PY
-    pass "is all listed, with line breaks and invisible characters spelled out"
+    pass "is all listed, with line breaks and invisible characters spelled out, or refused"
 else
     fail "a setting a config brings is not listed"
 fi

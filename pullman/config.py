@@ -2091,7 +2091,10 @@ def _interactive_apps(entries: object) -> tuple[InteractiveApp, ...]:
 
 
 def settings_in(path: Path) -> list[dict[str, str]]:
-    """Returns every setting in the file at `path`, each with its `name` and value as `note`."""
+    """Returns every setting in the file at `path`, each with its `name` and value as `note`.
+
+    Raises `ConfigError` when the file cannot be shown.
+    """
 
     # JSON spells out line breaks and invisible characters, which could hide a command.
     def rows(value: object, where: str) -> Iterator[dict[str, str]]:
@@ -2108,7 +2111,13 @@ def settings_in(path: Path) -> list[dict[str, str]]:
         if not entries:
             yield {"name": where, "note": json.dumps(value, default=str)}
 
-    return list(rows(_decode(path.read_bytes(), path), ""))
+    raw = agents.config_bytes(path)
+    if raw is None:
+        raise ConfigError(f"{path} is no regular file, or too large to show")
+    try:
+        return list(rows(_decode(raw, path), ""))
+    except RecursionError as exc:
+        raise ConfigError(f"{path} nests its settings too deeply to show") from exc
 
 
 def _command(table: dict, where: str) -> tuple[str, ...]:
