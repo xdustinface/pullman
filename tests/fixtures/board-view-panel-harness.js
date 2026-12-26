@@ -270,6 +270,27 @@ for (const [agent, name] of [["claude", "Claude"], ["codex", "Codex"]]) {
   const folded = RELATED_FOLDED;
   foldRelated();
   check("the side panel's button closes the pane and leaves the panel as it was", el("pv-aside").hidden && RELATED_FOLDED === folded, RELATED_FOLDED);
+  asideToggle();
+  mountMain(agent);
+  const before = list();
+  hear("aside", { aside: "b1", thread: "earlier", question: "Before?" });
+  hear("aside", { aside: "b1", thread: "earlier", answer: "Long ago." });
+  sent.length = 0;
+  asideAsk("And since?");
+  ASIDE_ASKING = "";
+  check("a history that arrives in an open pane shows its questions, and a follow-up joins them", before.startsWith("Ask without interrupting")
+    && list().includes("Long ago.") && sent[0].thread === "earlier", [before, list(), sent]);
+  asideAct("new");
+  asideAsk("Afresh");
+  ASIDE_ASKING = "";
+  const { thread: fresh } = sent[1];
+  hear("aside", { aside: "b2", thread: fresh, question: "Afresh" });
+  hear("aside", { aside: "b2", thread: fresh, answer: "Yes." });
+  const own = list();
+  hear("aside", { aside: "b3", thread: "elsewhere", question: "From another page" });
+  check("a thread begun in another page takes over once New's has a question", own.includes("Afresh")
+    && list().includes("From another page") && !list().includes("Afresh"), [own, list()]);
+  asideToggle();
   AGENT_SESSIONS[mainSession].commands = ["send"];
   mountMain(agent, ["state", { state: "idle" }]);
   asideToggle();

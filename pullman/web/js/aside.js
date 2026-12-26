@@ -27,12 +27,11 @@ function asideView() {
 }
 
 function asideThread(v) {
-  if (!ASIDE_THREADS.has(v.session)) {
-    const last = v.m.asides[v.m.asides.length - 1];
-    if (last) return last.thread;
-    ASIDE_THREADS.set(v.session, asideNewThread());
-  }
-  return ASIDE_THREADS.get(v.session);
+  const begun = ASIDE_THREADS.get(v.session);
+  if (begun && !v.m.asides.some(a => a.thread === begun)) return begun;
+  ASIDE_THREADS.delete(v.session);
+  const last = v.m.asides[v.m.asides.length - 1];
+  return last ? last.thread : asideNewThread();
 }
 
 /* The questions of the thread the pane shows. */
