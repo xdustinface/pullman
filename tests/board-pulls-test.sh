@@ -534,7 +534,7 @@ const checks = () => el("pv-checks-list").innerHTML;
   const finding = { id: 1, file: "src/a.rs", state: "open", title: "x", why: "y" };
   agentOpen = () => true;
   console.log("fields", rebase.title.includes("Types /rebase main") && !rebase.title.includes("{base}"),
-    flowFindingHTML({ run: "r", status: "done" }, finding).includes("Show in Files changed"));
+    flowFindingHTML({ run: "r", status: "done" }, { runs: [] }, finding).includes("Show in Files changed"));
   const side = id => el("pv-facts").innerHTML.includes(`id="pv-${id}"`);
   console.log("card actions", !side("park"), !side("editor"), !side("dismiss"));
   // The stand-in page draws the start card in use, which holds a new session back.
