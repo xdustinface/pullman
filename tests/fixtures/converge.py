@@ -435,7 +435,9 @@ def controls():
         assert board.facts(time.time())[parent.session][0] == "working", rest
         workers[0].listener({"type": "approval.request", **ask})
         assert board.facts(time.time())[parent.session][0] == "waiting_approval", rest
-        workers[0].listener({"type": "approval.resolved", "request": "r1", "decision": "accept"})
+        given = {"decision": "accept", "answers": {"q": "yes"}}
+        workers[0].listener({"type": "approval.resolved", "request": "r1", **given})
+        assert parent.log.read()[-1]["answers"] == {"q": "yes"}, rest
     # A pause also stops the session's own background commands, which are no part of the run.
     parent.stop_task = Mock()
     board.stop_task(parent.session, "exec-1")

@@ -137,7 +137,8 @@ function shownSession() {
    sent that the agent has not echoed yet, as `{text, at, after}`. */
 function agentFold(events, sent) {
   const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [], queued: [] };
-  const tools = {}, msgs = {};
+  // `asks` holds the item of each request.
+  const tools = {}, msgs = {}, asks = {};
   // The next live turn takes the notices logged while the process was down or starting. A turn
   // read back from history never does, since nobody started it from here.
   const claim = t => { t.notes.push(...m.held); m.held = []; };
@@ -236,10 +237,14 @@ function agentFold(events, sent) {
         tools[ev.item].asked = ev.request;
         m.reqs[ev.request].tool = tools[ev.item];
       }
-      if (t) t.items.push({ t: "req", id: `req:${ev.request}`, request: ev.request });
+      if (t) t.items.push(asks[ev.request] = { t: "req", id: `req:${ev.request}`, request: ev.request });
     } else if (ev.type === "approval.resolved") {
       const r = m.reqs[ev.request];
       if (r) r.decision = ev.decision;
+      // An answer is the reader's own words, so it becomes a message of theirs where it was asked.
+      if (asks[ev.request] && ev.answers) {
+        Object.assign(asks[ev.request], { t: "user", at: ev.at, text: agentGivenWords(r, ev.answers), answered: agentAskedName(r) });
+      }
     } else if (ev.type === "usage") {
       if (ev.limits) m.limits = ev.limits;
       if (ev.limits && t && t.status === "running") t.limits = ev.limits;
@@ -638,6 +643,7 @@ function agentUserRow(it, t, spec) {
   const key = `${t.id}:m:${it.id}`;
   const all = !long || agentOpen(key, false);
   const from = [it.from ? `<b>${esc(it.from)}</b>${it.task || it.board ? "" : "<span>another session</span>"}` : "",
+    it.answered != null ? `<span>answered ${esc(it.answered)}</span>` : "",
     it.steer ? `<span>${spec === AGENT_SPECS.codex ? "steered the running turn" : "sent while it worked"}</span>` : "",
     it === t.prompt && upnextFrom(t) ? "<span>sent from Up next</span>" : ""].join("");
   const more = long ? `<button class="more" data-agact="fold" data-key="${esc(key)}" data-open="${all ? 1 : 0}">${all ? "Show less" : "Show all"}</button>` : "";
@@ -650,15 +656,26 @@ const AGENT_DECIDED = {
   accept: "allowed", accept_session: "allowed for this session", decline: "declined", cancel: "declined, turn stopped",
 };
 
-/* A request once it is settled, where no tool row already shows it. A null decision
-   was made elsewhere, so the reader's own pick may never have arrived. */
+/* What a question request asked about, in a few words. */
+function agentAskedName(r) {
+  const qs = r.questions || [];
+  return qs.length > 1 ? `${qs.length} questions` : (qs[0] || {}).header || r.title || "Question";
+}
+
+/* The reader's `answers` to request `r`. Those to several questions get a line each. */
+function agentGivenWords(r, answers) {
+  const qs = (r.questions || []).filter(q => q.secret || answers[q.id] != null);
+  return qs.map(q => (r.questions.length > 1 ? `${q.header || q.question}: ` : "") + agentAnswerWords(q, answers[q.id])).join("\n");
+}
+
+/* A request once it is settled, where no tool row or message of the reader's already shows it. A
+   null decision was made elsewhere, so the reader's own pick may never have arrived. */
 function agentResolved(r) {
-  const answer = r.decision === "accept" && AGENT_VIEW && AGENT_VIEW.answered[r.request];
-  const word = answer || (r.decision ? AGENT_DECIDED[r.decision] : "answered elsewhere, or no longer asked");
+  const word = r.decision ? AGENT_DECIDED[r.decision] : "answered elsewhere, or no longer asked";
   if (r.kind === "question") {
-    const qs = r.questions || [];
-    const head = qs.length > 1 ? `${qs.length} questions` : (qs[0] || {}).header || r.title || "Question";
-    return `<div class="agdone"><span class="v">Answered</span>${esc(head)}: <b>${chipPaths(esc(word), true)}</b></div>`;
+    // An older log says that a question was answered, but not how.
+    const how = r.decision === "accept" ? "" : `: <b>${esc(word)}</b>`;
+    return `<div class="agdone"><span class="v">Answered</span>${esc(agentAskedName(r))}${how}</div>`;
   }
   return `<div class="agdone"><span class="v">Asked</span>${esc(r.title)}: <b>${esc(word)}</b></div>`;
 }
@@ -843,10 +860,11 @@ function agentTurnSpend(t) {
 function agentAuto(t, spec) {
   if (t.prompt) return !!t.prompt.task;
   const first = t.items.find(i => i.t !== "note");
-  return spec === AGENT_SPECS.claude && !!first && first.t !== "user";
+  return spec === AGENT_SPECS.claude && !!first && (first.t !== "user" || first.answered != null);
 }
 
-/* The messages the reader sent in turn `t`, oldest first: its prompt, and any sent while it ran. */
+/* The messages the reader sent in turn `t`, oldest first: its prompt, any sent while it ran, and
+   their answers to its questions. */
 const agentMine = t => (t.prompt ? [t.prompt] : []).concat(t.items.filter(i => i.t === "user")).filter(i => !i.from);
 
 /* Whether the reader had no part in turn `t`: nobody sent it, or another session, a task or
@@ -1145,11 +1163,13 @@ function agentOutcomeHTML(t, said, v, full) {
 }
 
 /* A turn the reader wrote in: each of their messages on the rail, then the answer to it, the last
-   one with what the turn came to. `full` shows a long answer whole. */
+   one with what the turn came to. A turn they only answered a question in starts with the report
+   that led to it. `full` shows a long answer whole. */
 function agentExchangeHTML(t, v, full) {
   const { m, spec } = v;
   const items = agentTurnItems(t, m), mine = agentMine(t);
-  return mine.map((msg, n) => {
+  const led = mine[0].answered != null ? agentAnswer(items, 0, items.indexOf(mine[0])) : null;
+  return (led ? agentAnswerRow(led, spec, full) : "") + mine.map((msg, n) => {
     const next = mine[n + 1];
     const said = agentAnswer(items, items.indexOf(msg) + 1, next ? items.indexOf(next) : items.length);
     // What the agent said just before the reader wrote again is rarely an answer, so only a report shows there.
@@ -1628,7 +1648,7 @@ function mountAgentView(host, opts) {
   AGENT_VIEW = {
     pr: PRVIEW, session: opts.session, agent: opts.agent, spec, host,
     model: opts.model, effort: opts.effort || "", mode: spec.modeValue(opts.mode), models: opts.models || [],
-    events: [], m: agentFold([]), open: new Set(), batch: [], tab: null, queued: [], sent: null, asks: {}, answered: {}, skill: 0,
+    events: [], m: agentFold([]), open: new Set(), batch: [], tab: null, queued: [], sent: null, asks: {}, skill: 0,
     recall: null, caretAuto: false, keysHeld: 0, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
     // Cut outputs drawn, by `seq`: "wanted", "loading", or `{error}` once the fetch failed.
     outputs: new Map(),
@@ -2541,7 +2561,6 @@ function agentAnswerSend(r) {
   const qs = r.questions || [];
   if (!qs.length || !qs.every(q => agentAnswered(r, q))) return;
   const answers = Object.fromEntries(qs.map(q => [q.id, agentAnswerOf(r, q)]));
-  v.answered[r.request] = qs.map(q => agentAnswerWords(q, answers[q.id])).join(" · ");
   // Cleared once sent, so a refused answer can be given again.
   delete v.asks[r.request];
   agentCommand({ command: "approve", request: r.request, decision: "accept", answers });

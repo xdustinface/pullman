@@ -180,6 +180,8 @@ if (askRow(rows[0], true).includes("<untrusted>")) throw Error("unsafe question"
 if (askRow(rows[0], true).includes("Turn into a task")) throw Error("offered to send an incomplete answer");
 const [failed, cut, done] = askExchanges(agentFold([
   msg("4", "4a", "user", "Answered idea"),
+  { type: "approval.request", turn: "4", request: "q", kind: "question", questions: [{ id: "a", header: "Scope" }] },
+  { type: "approval.resolved", request: "q", decision: "accept", answers: { a: "All of it" } },
   msg("4", "4b", "assistant", "Full answer", "final_answer"),
   msg("4", "4c", "user", "Cut off idea"),
   { type: "turn.end", turn: "4", status: "interrupted" },
@@ -187,6 +189,7 @@ const [failed, cut, done] = askExchanges(agentFold([
   msg("5", "5b", "assistant", "usage limit reached"),
   { type: "turn.end", turn: "5", status: "failed", error: "usage limit reached" },
 ]));
+if (done.question !== "Answered idea" || done.answer !== "Full answer") throw Error("an answer to the agent split its exchange");
 if (done.status || !askRow(done, true).includes("Turn into a task")) throw Error("an answered question took the turn's status");
 if (cut.answer || cut.status !== "Interrupted.") throw Error("an interrupted question lost its status");
 if (failed.answer || askRow(failed, true).split("usage limit reached").length !== 2) throw Error("an error shows twice");

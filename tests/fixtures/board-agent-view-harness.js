@@ -574,6 +574,50 @@ agentEvents([E("approval.resolved", { request: "r3", decision: "accept" }), E("s
 check("the turn's report takes its place once the request is answered", !open().includes('class="agturn')
   && text(open()).endsWith(`› 1 earlier report ${spanned(25100, 25103)} Claude ${fmtClock(25202)} Fine. › The whole turn · 1 tool · 3.0s · $0.10`), open());
 
+// An answer is the reader's own message, so a limit that ends the turn right after it hides neither.
+const LIMIT = "You've hit your weekly limit";
+for (const agent of ["claude", "codex"]) {
+  const answeredWith = (resolved, before = []) => {
+    SEQ = 0;
+    v = mount(agent, [
+      ...asked("u", 25400, "Watch it"),
+      E("turn.start", { turn: "q", at: 25500 }),
+      E("message", { turn: "q", item: "uq", role: "user", text: '<agent-message from="lead">look</agent-message>', at: 25500 }),
+      ...before,
+      E("approval.request", { request: "rq", turn: "q", kind: "question", title: "Leftovers", at: 25510,
+        questions: [{ id: "How far?", header: "Leftovers", question: "How far?", multiple: true, options: [{ label: "Docs (Recommended)" }, { label: "Code" }] }] }),
+      E("approval.resolved", { request: "rq", at: 25900, ...resolved }),
+      E("turn.end", { turn: "q", status: "failed", error: LIMIT, at: 25901 }),
+      E("turn.start", { turn: "c", at: 25905, prompt: "Your last turn was cut off by the account's usage limit." }),
+      said("c", "rc", "Carrying on.", 25910), E("turn.end", { turn: "c", status: "completed", at: 25911 })]);
+  };
+  const row = `You ${fmtClock(25900)} answered Leftovers Docs, Code`;
+  answeredWith({ decision: "accept", answers: { "How far?": ["Docs (Recommended)", "Code"] } }, [said("q", "rq1", "One thing is open.", 25505)]);
+  check(`${agent}: an answer shows as your message though a limit ended its turn, after the report that led to it`,
+    text(all()).includes(`${fmtClock(25505)} One thing is open. ${row} › The whole turn`) && text(all()).includes(`Failed: ${LIMIT}`) && !all().includes(RUN), text(all()));
+  whole("q");
+  check(`${agent}: the opened turn shows the answer where it was asked, without a second line for it`,
+    text(inCard(all())).includes(row) && !all().includes("agdone"), text(all()));
+  check(`${agent}: recalling the messages typed here leaves an answer out`, agentSentTexts(v).join() === "Watch it", agentSentTexts(v));
+  for (const [what, resolved, line] of [["a log without the words", { decision: "accept" }, "Answered Leftovers"], ["a declined question", { decision: "decline" }, "Answered Leftovers: declined"]]) {
+    answeredWith(resolved);
+    check(`${agent}: ${what} leaves the turn folded`, all().includes(RUN) && text(all()).includes("1 turn failed") && !text(all()).includes("answered"), text(all()));
+    agentAct("fold", { key: "run:q", open: "0" });
+    agentAct("fold", { key: "quiet:q", open: "0" });
+    whole("q");
+    check(`${agent}: and ${what} says only what is known`, text(all()).includes(line) && !text(all()).includes("allowed"), text(all()));
+  }
+}
+// Claude can open a turn on its own with a question.
+SEQ = 0;
+v = mount("claude", [E("turn.start", { turn: "w", at: 25950 }),
+  E("approval.request", { request: "rw", turn: "w", kind: "question", title: "Base", questions: [{ id: "b", header: "Base", question: "Which?", options: [] }], at: 25951 }),
+  E("turn.start", { turn: "x", at: 25960 }), E("message", { turn: "x", item: "ux", role: "user", text: "Next", at: 25960 }),
+  E("approval.resolved", { request: "rw", decision: "accept", answers: { b: "main" }, at: 25970 })]);
+check("an answer lands in the turn that asked, though a newer one runs", text(all()).indexOf("answered Base main") >= 0 && text(all()).indexOf("answered Base main") < text(all()).indexOf("Next"), text(all()));
+whole("w");
+check("a turn Claude opened with a question still says who started it", text(all()).includes("Claude started this turn on its own."), text(all()));
+
 // The driver logs why the session died as a notice between turns, which lands in the last one.
 SEQ = 0;
 v = mount("claude", [
@@ -1260,9 +1304,9 @@ check("Enter in an own answer opens the next tab instead of sending",
 check("the right arrow stops at Review", key("ArrowRight") && text(open()).includes("Check your answers"), text(open()));
 key("Enter");
 check("Enter on Review sends them all", JSON.stringify(sent.pop()) === '{"command":"approve","request":"r9","decision":"accept","answers":{"q1":"30s","q2":"rocket"}}');
-agentEvents([E("approval.resolved", { request: "r9", decision: "accept" })]);
+agentEvents([E("approval.resolved", { request: "r9", decision: "accept", answers: { q1: "30s" } })]);
 check("a secret answer stays hidden once resolved",
-  text(open()).includes("Answered 2 questions: 30s · (hidden)") && !text(open()).includes("rocket"), text(open()));
+  text(open()).includes("answered 2 questions Timeout: 30s Name: (hidden)") && !text(open()).includes("rocket"), text(open()));
 
 // A question taking several answers, and what Claude recommends.
 SEQ = 0;
