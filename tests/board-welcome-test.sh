@@ -932,6 +932,32 @@ PY
 else
     fail "the rows of unlisted repos are wrong"
 fi
+if python3 - <<'PY'; then
+from pathlib import Path
+from pullman import github_login, welcome
+from pullman.actions.common import ActionError
+
+setup = welcome.Welcome(Path.home() / "GIT/sprout")
+github_login.check = lambda: {"state": github_login.OK}
+listed = [{"repo": repo, "private": False, "archived": False, "pushed_at": None} for repo in ("acme/sprout", "sam/sprout")]
+setup._read_repos = lambda: setup._repos.update(state="ready", list=listed)
+setup.read_github()
+setup.read_checkouts()
+rows = {row["repo"]: (row["at"], row["here"]) for row in setup.snapshot()["repos"]["list"]}
+assert rows["acme/sprout"] == ([], False) and rows["sam/sprout"] == (["~/GIT/sprout"], True), rows
+at = {"repo": "acme/sprout", "path": "~/GIT/sprout"}
+for refuse in (lambda: setup.place(at), lambda: setup.set_up({"repos": [at]})):
+    try:
+        refuse()
+    except ActionError as exc:
+        assert "~/GIT/sprout is set up for sam/sprout" in str(exc), exc
+    else:
+        raise AssertionError("the folder of a fork is taken for its upstream")
+PY
+    pass "the setup neither offers nor takes a fork that is set up for the repo it was forked from"
+else
+    fail "the setup mixes up a fork and its upstream"
+fi
 
 section "a checkout that takes too long"
 touch "$GH_STATE/stuck"

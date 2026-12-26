@@ -146,13 +146,16 @@ class RepoSetup:
         """Returns the repos to pick from, with where each is on this machine.
 
         A checkout of a repo GitHub did not list is offered too, such as one the user only
-        sends pull requests to from a fork, or the one Pullman was started in.
+        sends pull requests to from a fork, or the one Pullman was started in. A checkout set up
+        for a fork is not offered for the repo it was forked from.
         """
         here = checkouts.main_of(self._here)
+        boards = _board_roots()
         at: dict[str, list[checkouts.Checkout]] = {}
         for checkout in found:
             for repo in checkout.repos:
-                at.setdefault(repo.lower(), []).append(checkout)
+                if _other_board(repo, checkout.path, boards) is None:
+                    at.setdefault(repo.lower(), []).append(checkout)
         known = {entry["repo"].lower() for entry in listed}
         others = {
             c.repos[0].lower(): {
@@ -444,7 +447,7 @@ class RepoAdder(RepoSetup):
 
         The page cannot tell by the repo alone, since the config of a fork can name another.
         Only a checkout whose `origin` is the repo counts. The board of a fork does not add the
-        repo it was forked from, which is not offered in that checkout either.
+        repo it was forked from.
         """
         origins = {shown(c.path): c.repos[0].lower() for c in found}
         boards = _board_roots()
@@ -452,15 +455,8 @@ class RepoAdder(RepoSetup):
         def has_board(at: str) -> bool:
             return any(_same_folder(os.path.expanduser(at), root) for _, root in boards)
 
-        def is_free(repo: str, at: str) -> bool:
-            return _other_board(repo, os.path.expanduser(at), boards) is None
-
         return [
-            {
-                **row,
-                "at": [at for at in row["at"] if is_free(row["repo"], at)],
-                "added": bool(own) and all(map(has_board, own)),
-            }
+            {**row, "added": bool(own) and all(map(has_board, own))}
             for row in super()._rows(listed, found)
             for own in ([at for at in row["at"] if origins[at] == row["repo"].lower()],)
         ]
@@ -484,9 +480,7 @@ class RepoAdder(RepoSetup):
     def place(self, payload: dict) -> dict:
         """Returns the folder a repo would use, or the repo checked out in a folder alone."""
         if payload.get("repo"):
-            placed = super().place(payload)
-            _refuse_other_board(payload["repo"], os.path.expanduser(placed["path"]))
-            return placed
+            return super().place(payload)
         folder = _folder(payload.get("path"))
         # `main_of` also takes a folder that is gone, which here is a typo below a checkout.
         if not os.path.isdir(folder):
@@ -502,7 +496,6 @@ class RepoAdder(RepoSetup):
         _refuse_shared_config()
         repo = _repo(payload.get("repo"))
         path, new = _placed(repo, _folder(payload.get("path")))
-        _refuse_other_board(repo, path)
         on_bar = payload.get("on_bar") is not False
         with self._lock:
             for held in self._setups.values():
@@ -702,6 +695,7 @@ def _placed(repo: str, path: Path) -> tuple[Path, bool]:
             main = checkouts.main_of(folder)
             if main is None or repo.lower() not in map(str.lower, checkouts.repos_of(main)):
                 raise ActionError(f"{shown(folder)} is a checkout of something else", 409)
+            _refuse_other_board(repo, main.resolve())
             return main.resolve(), False
         if not folder.exists():
             return folder, True
