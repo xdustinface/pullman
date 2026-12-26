@@ -1249,6 +1249,54 @@ def merge_host():
 merge_host()
 
 
+def cut_short(hosted, reattach):
+    """An automatic resume the board stops early is left whole to the next board.
+
+    A refused one is reported once.
+    """
+    import threading
+
+    saved = converge.hosted("rocket-pr-41-converge", "c2")
+    checking, checked = threading.Event(), threading.Event()
+
+    def check(_base):
+        checking.set()
+        assert checked.wait(10)
+
+    parent, host, workers = hosted([])
+    host.refuse_conflict = check
+    reattach(parent, host)
+    assert checking.wait(10)
+    host.stop(INTERRUPTED)
+    checked.set()
+    host.thread.join(10)
+    assert not host.thread.is_alive() and not workers
+    assert converge.hosted(parent.session, "c2") == saved
+
+    # Stopped while it still replays the finished steps.
+    parent, host, workers = hosted([])
+    host._loop = lambda _args: host.stop(INTERRUPTED)
+    reattach(parent, host)
+    host.thread.join(10)
+    assert not host.thread.is_alive() and not workers
+    left = converge.hosted(parent.session, "c2")
+    assert left["resume"] and left["cache"] == saved["cache"], left
+
+    def refuse(_base):
+        raise AgentError("conflicts")
+
+    before = parent.log.seq
+    for _ in range(2):
+        parent, host, workers = hosted([])
+        host.refuse_conflict = refuse
+        reattach(parent, host)
+        if host.thread:
+            host.thread.join(10)
+        assert not workers and not converge.hosted(parent.session, "c2")["resume"]
+    notices = [e["text"] for e in parent.log.read(before) if e["type"] == "notice"]
+    assert notices == ["Converge: conflicts"], notices
+
+
 def shut_down(provider, step):
     """The next board resumes a run cut off in `step`, unless that would repeat a changing step.
 
@@ -1320,6 +1368,10 @@ def shut_down(provider, step):
     assert host.thread is None and not workers
     assert not converge.hosted(parent.session, "c2")["resume"]
     host.path.write_text(record)
+
+    if step == "review":
+        cut_short(hosted, reattach)
+        host.path.write_text(record)
 
     parent, host, workers = hosted(list(after))
     reattach(parent, host)

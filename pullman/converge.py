@@ -259,9 +259,11 @@ class Host:
                 self.thread = threading.Thread(target=self._report_saved, daemon=True)
                 self.thread.start()
             elif turn := self.saved.get("resume"):
-                self.save(resume=None)
                 if seen is None:
+                    self.save(resume=None)
                     return
+                # `resume` stays saved until the run starts, so a board that stops first leaves
+                # it to the next one.
                 self.unasked = True
                 self.thread = threading.Thread(
                     target=self._start, args=(MARK + "{}", turn), daemon=True
@@ -443,6 +445,9 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             if not self.cancel.is_set():
                 self.run(args, turn)
         except Exception as exc:  # noqa: BLE001 - surface a failed start on the card
+            if self.unasked:
+                # Reported once, not again at every restart.
+                self.save(resume=None)
             self.notice(str(exc))
 
     def arguments(self, request):
@@ -621,7 +626,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         self.cache = self.saved.get("cache", [])
         if self.saved:
             # Written first, so a run that could not be saved never blocks the next attempt.
-            saved = {**self.saved, "args": args, "stop": "running", "report": None}
+            saved = {**self.saved, "args": args, "stop": "running", "report": None, "resume": None}
             save_record(self.path, saved)
             self.saved = saved
         self.current = []
