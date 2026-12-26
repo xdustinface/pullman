@@ -350,7 +350,7 @@ class Drivers:
         )
 
     def hosts_converge(self) -> bool:
-        """Whether the board itself runs a Converge. A restart ends that run for good."""
+        """Whether the board itself runs a Converge. A restart loses the step it is in."""
         with self._changed:
             return any(converge.running(driver) for driver in self._drivers.values())
 

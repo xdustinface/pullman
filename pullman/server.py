@@ -495,7 +495,7 @@ class BoardServer(LocalServer):
             "Claude filing cards into categories": categories.busy(),
             "Claude reviewing the task columns": categories.reviewing(),
             "a queued prompt about to be sent": self.autosend.busy(),
-            "a Converge run of Codex or Antigravity, which cannot be resumed": (
+            "the current step of a Converge run of Codex or Antigravity": (
                 self.drivers.hosts_converge()
             ),
             "an agent that is starting or runs inside the board": self.drivers.cut_by_restart(),
