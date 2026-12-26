@@ -121,6 +121,9 @@ for (const [name, body, want] of [
     `<p>${web("https://x.test/a")}。次の文 （${web("https://x.test/a")}） «${web("https://x.test/a")}» ${web("https://x.test")}—then `
     + `${web("https://x.test/A–B_c")} ${web("https://x.test/a")}– `
     + `${web("https://x.test/a")}؟ ${web("https://x.test/a")}। ${web("https://x.test/a")}‘</p>`],
+  ["up to the backtick of code that wraps onto another line",
+    "run `curl https://x.test/a\nhttps://x.test/health` to check\nhttps://x.test/a(b`)",
+    `<p>run \`curl ${web("https://x.test/a")}</p>\n<p>${web("https://x.test/health")}\` to check</p>\n<p>${web("https://x.test/a(b")}\`)</p>`],
   ["beside a mention", "https://github.com/acme/rocket/issues/7, https://x.test/a", `<p>${mention(7)}, ${web("https://x.test/a")}</p>`],
   ["as a mention in angle brackets too", "<https://github.com/acme/rocket/issues/7>", `<p>&lt;${mention(7)}&gt;</p>`],
   ["but not in code", "run `curl https://x.test/a` now", "<p>run <code>curl https://x.test/a</code> now</p>"],

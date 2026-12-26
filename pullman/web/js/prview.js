@@ -1074,12 +1074,12 @@ const MD_LOCAL_LINK = /\[([^\]]+)\]\((?:&lt;((?:\/(?!\/)|~\/|file:).*?)&gt;|((?:
 // Punctuation that belongs to the sentence when it ends a web address.
 const URL_TRAILING = "?!.,:;*_~’–";
 // Punctuation that ends a web address even with no space after it.
-const URL_END = "…“”‘—―„«»‹›。、，．：；！？（）【】《》〈〉「」『』｡､｢｣،؛؟۔।॥";
+const URL_END = "…“”‘—―„«»‹›。、，．：；！？（）【】《》〈〉「」『』｡､｢｣،؛؟۔।॥`";
 // An apostrophe inside a word of a web address. Any other one is a closing quote.
 const URL_APOSTROPHE = String.raw`&#39;(?=[\p{L}\p{N}_])`;
 // A pair of brackets inside a web address in `esc`-ed text. It can hold one more level of pairs.
 const URL_PAIR = [["\\(", "\\)"], ["\\[", "\\]"], ["\\{", "\\}"]].map(([open, close]) => {
-  const inner = String.raw`[^\s<>&${open}${close}…]|&amp;|${URL_APOSTROPHE}`;
+  const inner = String.raw`[^\s<>&${open}${close}…\x60]|&amp;|${URL_APOSTROPHE}`;
   return `${open}(?:${inner}|${open}(?:${inner})*${close})*${close}`;
 }).join("|");
 // One piece of a web address in `esc`-ed text, with no character of `except`. A closing bracket counts
