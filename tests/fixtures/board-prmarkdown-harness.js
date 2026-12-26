@@ -121,6 +121,9 @@ for (const [name, body, want] of [
     "https://example.com's https://example.com’s https://a.test,https://b.test https://x.test(docs) http://x.test:4173?a=1&b=2",
     `<p>${web("https://example.com")}&#39;s ${web("https://example.com")}’s ${web("https://a.test")},${web("https://b.test")} `
     + `${web("https://x.test")}(docs) ${web("http://x.test:4173?a=1&amp;b=2")}</p>`],
+  ["only up to Chinese or Korean words right after a host, but with a host in such a script",
+    "请打开https://example.com然后登录 http://localhost:3000에서 https://日本語.jp/a",
+    `<p>请打开${web("https://example.com")}然后登录 ${web("http://localhost:3000")}에서 ${web("https://日本語.jp/a")}</p>`],
   ["up to a dash or punctuation of another script, but with an en dash inside it",
     "https://x.test/a。次の文 （https://x.test/a） «https://x.test/a» https://x.test—then https://x.test/A–B_c https://x.test/a– "
     + "https://x.test/a؟ https://x.test/a। https://x.test/a‘ "
