@@ -115,6 +115,10 @@ for (const [name, body, want] of [
     "{'url': 'https://x.test/a'} {https://x.test/a} ['https://x.test/a','https://x.test/b'] https://x.test/{id}/a",
     `<p>{&#39;url&#39;: &#39;${web("https://x.test/a")}&#39;} {${web("https://x.test/a")}} `
     + `[&#39;${web("https://x.test/a")}&#39;,&#39;${web("https://x.test/b")}&#39;] ${web("https://x.test/{id}/a")}</p>`],
+  ["up to a dash or punctuation of another script, but with an en dash inside it",
+    "https://x.test/a。次の文 （https://x.test/a） «https://x.test/a» https://x.test—then https://x.test/A–B_c https://x.test/a–",
+    `<p>${web("https://x.test/a")}。次の文 （${web("https://x.test/a")}） «${web("https://x.test/a")}» ${web("https://x.test")}—then `
+    + `${web("https://x.test/A–B_c")} ${web("https://x.test/a")}–</p>`],
   ["beside a mention", "https://github.com/acme/rocket/issues/7, https://x.test/a", `<p>${mention(7)}, ${web("https://x.test/a")}</p>`],
   ["as a mention in angle brackets too", "<https://github.com/acme/rocket/issues/7>", `<p>&lt;${mention(7)}&gt;</p>`],
   ["but not in code", "run `curl https://x.test/a` now", "<p>run <code>curl https://x.test/a</code> now</p>"],

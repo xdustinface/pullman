@@ -1072,7 +1072,9 @@ function hidePRView() {
 const MD_LOCAL_LINK = /\[([^\]]+)\]\((?:&lt;((?:\/(?!\/)|~\/|file:).*?)&gt;|((?:\/(?!\/)|~\/|file:)(?:[^()\n]|\([^()\n]*\))*?))(?:(?<! ) +&quot;(?:(?!&quot;)[^\n])*&quot;)?\)/gi;
 
 // Punctuation that belongs to the sentence when it ends a web address.
-const URL_TRAILING = "?!.,:;*_~’";
+const URL_TRAILING = "?!.,:;*_~’–";
+// Punctuation that ends a web address even with no space after it.
+const URL_END = "…“”—„«»‹›。、，．：；！？（）【】《》〈〉「」『』";
 // An apostrophe inside a word of a web address. Any other one is a closing quote.
 const URL_APOSTROPHE = String.raw`&#39;(?=[\p{L}\p{N}_])`;
 // A pair of brackets inside a web address in `esc`-ed text. It can hold one more level of pairs.
@@ -1082,7 +1084,7 @@ const URL_PAIR = [["\\(", "\\)"], ["\\[", "\\]"], ["\\{", "\\}"]].map(([open, cl
 }).join("|");
 // One piece of a web address in `esc`-ed text, with no character of `except`. A closing bracket counts
 // only in a pair, so the last one in "(see https://example.test)" is not part of the address.
-const urlPiece = (except = "") => String.raw`&amp;|${URL_PAIR}|[^\s<>&()[\]{}…“”${except}]`;
+const urlPiece = (except = "") => String.raw`&amp;|${URL_PAIR}|[^\s<>&()[\]{}${URL_END}${except}]`;
 // What an address can hold but not end with. An opening bracket is here only when it starts no pair.
 const URL_MIDDLE = String.raw`${URL_APOSTROPHE}|(?!${URL_PAIR})[([{]`;
 // A link, code or any other tag, which stays as it is, or a bare web address and the `…` that
