@@ -111,8 +111,10 @@ for (const [name, body, want] of [
   ["with an apostrophe or a pair inside its brackets, or one that never closes",
     "https://x.test/Help_(Beatles'_song) https://x.test/Foo_(bar_(baz)) https://x.test/a(b",
     `<p>${web("https://x.test/Help_(Beatles&#39;_song)")} ${web("https://x.test/Foo_(bar_(baz))")} ${web("https://x.test/a(b")}</p>`],
-  ["with a quoted value inside its brackets", "https://x.test/getbytitle('Documents')/items",
-    `<p>${web("https://x.test/getbytitle(&#39;Documents&#39;)/items")}</p>`],
+  ["with quoted values inside its brackets",
+    "https://x.test/getbytitle('Documents')/items https://x.test/Products(ID='x')/y https://x.test/P(ID='x',K='y')",
+    `<p>${web("https://x.test/getbytitle(&#39;Documents&#39;)/items")} ${web("https://x.test/Products(ID=&#39;x&#39;)/y")} `
+    + `${web("https://x.test/P(ID=&#39;x&#39;,K=&#39;y&#39;)")}</p>`],
   ["without the quotes and curly brackets of a value around it, but with its own",
     "{'url': 'https://x.test/a'} {https://x.test/a} ['https://x.test/a','https://x.test/b'] https://x.test/{id}/a",
     `<p>{&#39;url&#39;: &#39;${web("https://x.test/a")}&#39;} {${web("https://x.test/a")}} `
