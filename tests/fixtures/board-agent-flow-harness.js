@@ -135,11 +135,13 @@ const asks = (outcome, ...events) => mount([...turn("a", "/converge"),
 const says = (words, more = {}) => E("message", Object.assign({ turn: "b", item: "bu", role: "user", text: words, at: 1700 }, more));
 const asked = (decision, at = 1700, kind = "question") => [E("approval.request", { turn: "b", request: "r1", item: "q1", kind, title: "Which one?", questions: [], at }),
   ...(decision ? [E("approval.resolved", { request: "r1", decision, at: at + 1 })] : [])];
+const report = () => says("Pullman's Converge workflow returned. The board stamped the result.\n{}", { item: "br" });
 for (const [name, outcome, events] of [
   ["a message", "needs-input", [says("The first one.")]],
   ["an answered question", "needs-input", asked("accept")],
   ["a message about more cycles", "needs-approval", [says("Two more.")]],
   ["a message about a lost decision", "decision-unapplied", [says("Drop it.")]],
+  ["a message after Pullman's report", "needs-input", [report(), says("The first one.", { at: 1750 })]],
 ]) {
   v = asks(outcome, ...events);
   check(`${name} ends the wait without a later run`, pin().includes("flowcard stopped") && card(pin()).startsWith("Converge Stopped, you replied")
@@ -155,7 +157,8 @@ for (const [name, ...events] of [
   ["an allowed command", ...asked("accept", 1700, "command")],
   ["a task's notice", says("Command completed", { origin: "task" })],
   ["another session's message", says('<cross-session-message from-name="x">Go on.</cross-session-message>')],
-  ["Pullman's report", says("Pullman's Converge workflow returned. The board stamped the result.\n{}")],
+  ["Pullman's report", report()],
+  ["a message before Pullman's report", says("Is it done?", { at: 1650 }), report()],
 ]) {
   v = asks("needs-input", ...events);
   check(`${name} leaves the run waiting`, pin().includes("flowcard ask") && card(pin()).includes("Converge Waiting for your decision")
