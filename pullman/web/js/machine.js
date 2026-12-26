@@ -445,7 +445,8 @@ const OUTSIDE_WORDS = { calm: "calm outside", strained: "strain outside the lane
 
 /* The machine's state: a cell per main lane, the counts, and its trouble and facts in words,
    the worst first. `tone` is bad when a lane in any pool is wedged, the lanes cannot be read or the
-   machine outside the lanes is in alarm. */
+   machine outside the lanes is in alarm. The counts leave out a lane the board holds, since no
+   build runs in it and none can take it. */
 function machineSummary() {
   const lanes = machinePanel("lanes"), procs = machinePanel("processes");
   const data = (lanes.present && lanes.data) || {};
@@ -456,8 +457,8 @@ function machineSummary() {
       : s.alive === false ? "gone"
       : (acts[String(s.n)] || {}).wedged ? "wedged"
       : s.held ? "held" : "busy" }));
-  const open = cells.filter(c => c.state !== "reserved");
-  const busy = open.filter(c => c.state === "busy" || c.state === "held" || c.state === "wedged").length;
+  const open = cells.filter(c => c.state !== "reserved" && c.state !== "held");
+  const busy = open.filter(c => c.state === "busy" || c.state === "wedged").length;
   const waiting = (data.waiters || []).length;
   const outside = procs.present && procs.ts != null ? (procs.data || {}).level : null;
   const condition = (procs.data || {}).condition;
@@ -514,9 +515,9 @@ function cpuSpark() {
     + `<polyline points="${pts.join(" ")}"/></svg>`;
 }
 
-/* The machine's unit on the status bar: the lanes in numbers, then the CPU over two minutes,
-   then memory only when it is not normal. Trouble leads in red: a wedged lane, or heavy load
-   outside the cap. */
+/* Draws the machine's unit on the status bar and returns its summary: the lanes in numbers,
+   then the CPU over two minutes, then memory only when it is not normal. Trouble leads in red:
+   a wedged lane, or heavy load outside the cap. */
 function renderMachineSummary() {
   const s = machineSummary();
   const procs = machinePanel("processes");
@@ -548,6 +549,7 @@ function renderMachineSummary() {
     mem ? `<span class="mem ${mem === "critical" ? "bad" : "warn"}">memory ${esc(mem)}</span>` : "",
   ].filter(Boolean).join(sep);
   sbFit();
+  return s;
 }
 
 function leaseSection(pools) {
@@ -561,13 +563,10 @@ function leaseSection(pools) {
 function renderMachine() {
   layoutDeck();
   if (!machineShown()) return;
-  renderMachineSummary();
+  const { busy, open, read } = renderMachineSummary();
   const lanes = machinePanel("lanes");
   const pools = machinePanel("pools");
-  el("machine-chip").innerHTML = lanes.present && lanes.data
-    ? `${(lanes.data.slots || []).filter(s => s.occupied && s.alive !== false).length}/${
-        (lanes.data.slots || []).length} lanes`
-    : "";
+  el("machine-chip").innerHTML = read ? `${busy}/${open} lanes` : "";
   dim("panel-machine", lanes);
 
   if (!lanes.present || !lanes.data) {

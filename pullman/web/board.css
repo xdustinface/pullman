@@ -2291,10 +2291,10 @@ div.agworkh:hover { background: none; }
    The status bar's machine unit opens the full panel as a drawer, so nothing under it moves. */
 .machinesum .meter { display: inline-flex; gap: 2px; flex: none; }
 .machinesum .meter i { width: 6px; height: 12px; border-radius: 1.5px; box-sizing: border-box; border: 1.3px solid var(--line2); }
-.machinesum .meter i.busy, .machinesum .meter i.held { background: var(--accent); border-color: var(--accent); }
+.machinesum .meter i.busy { background: var(--accent); border-color: var(--accent); }
 .machinesum .meter i.gone { background: var(--warn); border-color: var(--warn); }
 .machinesum .meter i.wedged { background: var(--bad); border-color: var(--bad); }
-.machinesum .meter i.reserved { border-style: dashed; }
+.machinesum .meter i.held, .machinesum .meter i.reserved { border-style: dashed; }
 /* Over every view, up from the bar's machine unit at its left. */
 .mscrim { position: fixed; inset: var(--tabs-h) 0 var(--sb-h); z-index: 43; background: color-mix(in srgb, var(--ink) 16%, transparent); }
 .mdrawer { position: fixed; z-index: 44; bottom: calc(var(--sb-h) + 6px); left: 8px; width: 460px; max-width: calc(100vw - 16px);

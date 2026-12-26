@@ -5166,7 +5166,8 @@ class Context:
     issues = None
     def snapshot(self):
         return {"project":{"name":"rocket","actions":"private"}, "pulls":[{"number":8,"checks":"failed","body":"private"}],
-                "panels":{"lanes":{"data":{"slots":[{"n":1,"occupied":True,"pid":"private"}]}}}}
+                "panels":{"lanes":{"data":{"slots":[{"n":1,"occupied":True,"alive":True,"held":True,"pid":"private"},
+                                              {"n":2,"occupied":True,"alive":False,"held":True,"pid":"private"}]}}}}
 def ask(action, **kw):
     return questions.ask_action(WORK, board, dict(action=action, **kw), Context())
 def refused(fn):
@@ -5195,7 +5196,8 @@ relative = upload.relative_to(todos.state_dir())
 if directory.name != first or (directory / relative).read_bytes() != b"contents":
     raise SystemExit("missing scoped attachment")
 context = json.loads((directory / "board.json").read_text())
-if "private" in str(context) or context["pulls"][0]["checks"] != "failed" or not context["lanes"][0]["occupied"]:
+if "private" in str(context) or context["pulls"][0]["checks"] != "failed" or context["lanes"] != [
+        {"n":1,"occupied":True,"alive":True,"held":True}, {"n":2,"occupied":True,"alive":False,"held":True}]:
     raise SystemExit("wrong board context")
 if flag(args, "--permission-mode") != "dontAsk" or "--allow-dangerously-skip-permissions" in args:
     raise SystemExit("a question inherited the board permission mode")
