@@ -375,11 +375,17 @@ function refreshIssues() {
 // The main panel's tab, kept for a reload of this browser tab. The hash cannot hold it
 // while a view such as a pull request is open over the panel.
 const DECK_KEY = "board.deck";
+const deckKept = () => {
+  try { return sessionStorage.getItem(DECK_KEY); } catch { return null; } // storage may be blocked
+};
+
+// The main panel's tab, also while a view lies over it.
+const deckShown = () => workShown() ? "work"
+  : REVIEW_ON ? "review" : PULLS_ON ? "pulls" : ISSUES_ON ? "issues" : "queue";
 
 // Tool views keep the panel underneath, including its filters and scroll position.
 function selectBoardTab(hash = "") {
-  const tab = boardTool(hash) || (workShown() ? "work"
-    : REVIEW_ON ? "review" : PULLS_ON ? "pulls" : ISSUES_ON ? "issues" : "queue");
+  const tab = boardTool(hash) || deckShown();
   document.querySelectorAll("[data-board-tab]").forEach(b => {
     b.setAttribute("aria-selected", String(b.dataset.boardTab === tab));
   });

@@ -775,7 +775,7 @@ function setViewHash(hash, under = viewsUnder()) {
   selectBoardTab(hash === "todo" ? shownHash() : hash);
   const url = new URL(location.href);
   url.hash = hash || (REVIEW_ON ? "review" : PULLS_ON ? "pulls" : ISSUES_ON ? "issues" : WORK_ON ? "worktab" : "");
-  history.replaceState({ under: under.filter(h => viewId(h) !== viewId(hash)) }, "", url);
+  history.replaceState({ ...history.state, under: under.filter(h => viewId(h) !== viewId(hash)) }, "", url);
 }
 
 /* Sets the view-hash for a move the reader made, which drops an Ask or Coordinator answer
@@ -789,6 +789,30 @@ function navigate(hash, under) {
    is listed once. The page's state holds them, so they survive a reload. */
 function viewsUnder() {
   return (history.state || {}).under || [];
+}
+
+/* The view-hashes each tab of the main panel was left with, by tab, the one in front last. They
+   are in the page's state too. */
+function viewsKept() {
+  return (history.state || {}).kept || {};
+}
+
+function keepViews(kept) {
+  history.replaceState({ ...history.state, kept }, "", location.href);
+}
+
+/* The kind of session each pull request view was left on, by `viewId`. It is in the page's state too. */
+function kindsKept() {
+  return (history.state || {}).kinds || {};
+}
+
+/* Called before the open view changes. A pull request left before its session attached keeps
+   the kind it had. */
+function keepSessionKind() {
+  const kind = openSessionKind(PRVIEW);
+  if (!kind) return;
+  const kinds = { ...kindsKept(), [viewId(prViewHash())]: kind };
+  history.replaceState({ ...history.state, kinds }, "", location.href);
 }
 
 /* The part of a view-hash that names the view, without a PR's tab, the runner's device
@@ -822,6 +846,7 @@ function enterView(hash) {
   const replaces = boardTool(from) && boardTool(hash);
   // A reload opens the view its hash already names, with nothing shown yet.
   const reloads = !from && viewId(location.hash.slice(1)) === id;
+  keepSessionKind();
   navigate(hash, replaces || reloads ? viewsUnder() : from ? [...viewsUnder(), from] : []);
   closeViewMenu();
   if (id === "settings") return;
@@ -839,10 +864,15 @@ function leaveView(hash) {
   if (viewId(at) !== viewId(hash)) { setViewHash(at, under); return; }
   // Before the view under it opens, which can wait on an answer of its own.
   BOARD_OPEN++;
+  goBack(under);
+}
+
+/* Shows the last of the view-hashes `under` whose session still runs, with the others under it. */
+function goBack(under) {
   const shown = h => viewId(h) === viewId(shownHash());
   let back = under.pop();
   while (back && !shown(back) && sessionEnded(back)) back = under.pop();
-  if (back && !shown(back)) openViewForHash(back);
+  if (back && !shown(back)) openViewForHash(back, true, kindsKept()[viewId(back)]);
   // The chat session and the coordinator show only once the board has answered.
   setViewHash(shownHash() || back || "", under);
 }
@@ -856,6 +886,26 @@ function showBoard() {
   hideIssue();
   hidePRView();
   navigate("", []);
+}
+
+/* Answers a press of one of the main panel's tabs. A tab comes back with the views it was left
+   with. The selected tab closes its views and shows its list. */
+function pressDeck(tab) {
+  // Until a reload has restored the panel's tab, only storage names it.
+  const from = viewsRestored ? deckShown() : deckKept() || "queue";
+  // The chat session and the coordinator are named in the hash before they show.
+  const front = shownHash() || location.hash.slice(1);
+  const views = [...viewsUnder(), front].filter(h => !DECK_HASHES.includes(h));
+  const kept = { ...viewsKept(), [from]: views };
+  const back = tab === from && !boardTool(front) ? [] : kept[tab] || [];
+  // A board tool has a tab of its own, so it comes back only under another view.
+  while (back.length && (boardTool(back.at(-1)) || sessionEnded(back.at(-1)))) back.pop();
+  delete kept[tab];
+  keepSessionKind();
+  showBoard();
+  showDeck(tab);
+  keepViews(kept);
+  goBack(back);
 }
 
 /* Whether a view-hash names a session the board does not know to be running. Attaching to
@@ -888,13 +938,14 @@ function prViewHash() {
 const DECK_HASHES = ["", "issues", "review", "pulls", "worktab"];
 
 /* Opens the view a view-hash names, for a reload and for going back to it. `back` is false
-   for a view opened anew, whose answer then counts wherever the page is by then. */
-function openViewForHash(h, back = true) {
+   for a view opened anew, whose answer then counts wherever the page is by then. `kind` names
+   the session a pull request attaches first. */
+function openViewForHash(h, back = true, kind = "") {
   const pr = h.match(PR_HASH);
   const work = h.match(/^work=([A-Za-z0-9_.-]+)$/);
   const runner = h.match(RUNNER_HASH);
   const settings = h.match(/^settings(?:=([a-z]+(?:\/[A-Za-z0-9_.-]+)?))?$/);
-  if (pr) { openPRView(pr[1]); if (pr[2]) showPRTab(pr[2]); }
+  if (pr) { openPRView(pr[1], kind); if (pr[2]) showPRTab(pr[2]); }
   else if (work && isAskSession(work[1])) openAsk(false, back ? h : "", work[1]);
   else if (work && work[1] === sessionNames().coordinator) openCoordinator(false, back ? h : "");
   else if (work) openWorkSession(work[1]);
@@ -913,12 +964,9 @@ function openViewForHash(h, back = true) {
 function restoreView() {
   const kept = takeKeptView();
   const h = location.hash.replace(/^#/, "") || kept;
-  let deck = null;
-  try {
-    // Without a hash the panel opens on the merge queue, so an older tab must not come back later.
-    if (!h) sessionStorage.removeItem(DECK_KEY);
-    deck = sessionStorage.getItem(DECK_KEY);
-  } catch { /* storage may be blocked */ }
+  // Without a hash the panel opens on the merge queue, so an older tab must not come back later.
+  if (!h) try { sessionStorage.removeItem(DECK_KEY); } catch { /* storage may be blocked */ }
+  const deck = deckKept();
   if (!DECK_HASHES.includes(h)) {
     if (deck || /^issue=/.test(h)) showDeck(deck || "issues");
     setViewHash(h);
@@ -1035,12 +1083,20 @@ function renderVitals() {
 }
 
 function closePRView() {
-  closeView(prViewHash());
+  const hash = prViewHash();
+  hidePRView();
+  leaveView(hash);
 }
 
-/* Closes the pull request or task session `hash` names. One waiting under another view is
-   only forgotten, so going back does not reopen it. */
+/* Closes the pull request or task session `hash` names, since it was removed or its session
+   ended. One waiting under another view or on another tab is only forgotten, so going back
+   does not reopen it. */
 function closeView(hash) {
+  keepViews(Object.fromEntries(Object.entries(viewsKept())
+    .map(([tab, views]) => [tab, views.filter(h => viewId(h) !== viewId(hash))])));
+  const kinds = { ...kindsKept() };
+  delete kinds[viewId(hash)];
+  history.replaceState({ ...history.state, kinds }, "", location.href);
   if (PRVIEW && viewId(prViewHash()) === viewId(hash)) hidePRView();
   leaveView(hash);
 }
