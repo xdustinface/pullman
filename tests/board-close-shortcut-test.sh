@@ -329,7 +329,7 @@ JS
   openPRView(2); openPRView(3); await settle();
   check("a late answer for a view already left does nothing", mounted.join(), "none for 3");
   flushPendingDismissals();
-  check("leaving the page sends both removals", posted.filter(url => url === "/api/pr/dismiss").length, 2);
+  check("leaving the page sends every removal once", posted.filter(url => url === "/api/pr/dismiss").length, 5);
   clearTimeout(toastTimer);
   console.log(`fails ${fails}`);
 })();
