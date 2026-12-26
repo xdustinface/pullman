@@ -4,15 +4,17 @@ const check = (name, ok, detail) => console.log(ok ? `ok ${name}` : `FAIL ${name
 const text = html => String(html).replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
 const sent = [];
 agentCommand = c => sent.push(c);
+// Every view starts with an empty backlog, rather than the fixture's.
+loadBacklog = async subject => { BACKLOG_SUBJECT = subject; return ""; };
 STATE = makeFixture(false);
 PRVIEW = "431";
 for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
 
 let SEQ = 0;
 const E = (type, fields = {}) => Object.assign({ seq: ++SEQ, at: 1000 + SEQ, session: "s", type }, fields);
-const mount = (events, agent = "claude") => {
+const mount = (events, agent = "claude", session = "s") => {
   sent.length = 0;
-  mountAgentView(el("pv-term"), { session: "s", agent, events, model: "m1", models: [["m1", "One"]] });
+  mountAgentView(el("pv-term"), { session, agent, events, model: "m1", models: [["m1", "One"]] });
   return AGENT_VIEW;
 };
 const open = () => el("agv-col").innerHTML;
@@ -169,6 +171,20 @@ for (const agent of ["claude", "codex", "antigravity"]) {
     check(`${agent}: ${name} leaves the run waiting`, pin().includes("flowcard ask") && card(pin()).includes("Converge Waiting for your decision")
       && card(pin()).includes("1 needs you"), card(pin()));
   }
+  const receipt = agent === "claude" ? { message: "bu" } : { turn: "b" };
+  for (const [name, created_at, want] of [
+    ["before the run ended leaves the run waiting", 1500, "Converge Waiting for your decision"],
+    ["after the run ended ends the wait", 1650, "Converge Stopped, you replied"],
+  ]) {
+    BACKLOG_DATA = null;
+    // Only the PR view's main session shows the backlog.
+    v = mount([...turn("a", "/converge"), parked("needs-input"), says("Go on.")], agent, "rocket-pr-431");
+    BACKLOG_SUBJECT = "pr-431";
+    BACKLOG_DATA = { items: [], sent: [{ id: "l", prompt: "Go on.", created_at, sent_at: 1700, ...receipt }] };
+    upnextRefresh();
+    check(`${agent}: a Later prompt saved ${name}`, card(pin()).startsWith(want), card(pin()));
+  }
+  BACKLOG_DATA = null;
 }
 v = mount([...turn("a", "/converge"), E("queued", { messages: [{ item: "bu", text: "How far is it?" }], at: 1500 }), parked("needs-input"),
   E("queued", { messages: [] }), says("How far is it?")]);
