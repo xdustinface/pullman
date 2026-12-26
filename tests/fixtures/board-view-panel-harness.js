@@ -233,6 +233,12 @@ for (const [agent, name] of [["claude", "Claude"], ["codex", "Codex"]]) {
   asideToggle();
   check(`its pane says what ${name} answers from`, !el("pv-aside").hidden && list().includes(`${name} answers from what this session already knows`)
     && el("aside-note").textContent.endsWith("It keeps working."), list());
+  closeInnermostView(true);
+  const shut = el("pv-aside").hidden && !sent.length;
+  closeInnermostView(true);
+  check(`Escape outside the pane closes it, and only the next one stops ${name}`, shut && JSON.stringify(sent) === '[{"command":"interrupt"}]', [shut, sent]);
+  sent.length = 0;
+  asideToggle();
   el("aside-in").value = "Why <b>macOS</b>?";
   typed("Enter", { shiftKey: true });
   const early = sent.length;
