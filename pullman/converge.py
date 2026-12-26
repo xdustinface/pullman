@@ -22,7 +22,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import agents, stamp, workflow
+from . import agents, stamp, todos, workflow
 from .agent_driver import (
     BUSY_STATES,
     AgentError,
@@ -108,10 +108,12 @@ def of(driver) -> Host | None:
 def running(driver) -> bool:
     """Whether the board prepares, runs or reports a workflow for `driver` now.
 
-    The driver's own state does not show it.
+    The driver's own state does not show it. A resume that waits out a pause does not count.
     """
     host = of(driver)
-    return bool(host and (host.proc or (host.thread and host.thread.is_alive())))
+    if not host or host.held:
+        return False
+    return bool(host.proc or (host.thread and host.thread.is_alive()))
 
 
 def closing_line(text: str) -> str:
@@ -211,6 +213,8 @@ class Host:
         self.turn = None
         # Whether the board resumed the run by itself, without the user asking.
         self.unasked = False
+        # Whether that resume waits until the board is no longer paused.
+        self.held = False
         self.path = record_path(parent.session)
         self.saved = {}
 
@@ -438,8 +442,21 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             )
             self.thread.start()
 
+    def wait_out_pause(self):
+        """Waits while the board is paused. Returns False when it stops meanwhile."""
+        # `pause` imports the drivers, which import this module.
+        from . import pause
+
+        root = todos.state_dir()
+        self.held = pause.requested(root)
+        while self.held and not self.cancel.wait(1):
+            self.held = pause.requested(root)
+        return not self.cancel.is_set()
+
     def _start(self, line, turn):
         try:
+            if self.unasked and not self.wait_out_pause():
+                return
             request = json.loads(line.split(" ", 1)[1])
             args = self.arguments(request)
             if not self.cancel.is_set():

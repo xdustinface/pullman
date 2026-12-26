@@ -1256,6 +1256,8 @@ def cut_short(hosted, reattach):
     """
     import threading
 
+    from pullman import pause, todos
+
     saved = converge.hosted("rocket-pr-41-converge", "c2")
     checking, checked = threading.Event(), threading.Event()
 
@@ -1272,6 +1274,35 @@ def cut_short(hosted, reattach):
     host.thread.join(10)
     assert not host.thread.is_alive() and not workers
     assert converge.hosted(parent.session, "c2") == saved
+
+    # A pause set while no board ran holds it, and a board that stops meanwhile leaves it waiting.
+    paused = pause.switches(todos.state_dir())[0]
+    paused.touch()
+    parent, host, workers = hosted([])
+    host.refuse_conflict = lambda _base: checked.set()
+    checked.clear()
+    reattach(parent, host)
+    since = time.monotonic()
+    while not host.held:
+        assert time.monotonic() - since < 10
+        time.sleep(0.02)
+    assert host.thread.is_alive() and not converge.running(parent)
+    host.stop(INTERRUPTED)
+    host.thread.join(10)
+    assert not host.thread.is_alive() and not workers and not checked.is_set()
+    assert converge.hosted(parent.session, "c2") == saved
+    # The next one starts once the pause ends.
+    parent, host, workers = hosted([])
+    host.refuse_conflict = check
+    checking.clear()
+    reattach(parent, host)
+    assert not checking.wait(0.3)
+    paused.unlink()
+    assert checking.wait(10) and converge.running(parent)
+    host.stop(INTERRUPTED)
+    checked.set()
+    host.thread.join(10)
+    assert not host.thread.is_alive()
 
     # Stopped while it still replays the finished steps.
     parent, host, workers = hosted([])
