@@ -586,8 +586,7 @@ class RepoAdder(RepoSetup):
         None when the repo has no config of its own, or when its board ran from this checkout.
         """
         own = path / config.DEFAULT_FILENAME
-        root = None if one.new else state.last_root(one.name)
-        if not own.is_file() or (root and _same_folder(root, path)):
+        if not own.is_file() or (not one.new and _ran_from(one, path)):
             return None
         return config.settings_in(own)
 
@@ -674,6 +673,21 @@ def _refuse_taken_personal(path: Path) -> None:
             f" of the board {name}. Set another `name` in {shown(own)}, or remove the personal"
             " config if it is an old one of this checkout"
         )
+
+
+def _ran_from(one: Setup, path: Path) -> bool:
+    """Whether the board of `one` last ran for this same repo in the folder `path`.
+
+    The folder alone does not tell, since another repo can be checked out there by now.
+    """
+    try:
+        last = state.last_record(state.default_dir(one.name))
+    except (OSError, ValueError):
+        return False
+    root, repo = last.get("root"), last.get("repo")
+    if not isinstance(root, str) or not isinstance(repo, str):
+        return False
+    return repo.lower() == one.repo.lower() and _same_folder(root, path)
 
 
 def _same_folder(one: Path | str, other: Path | str) -> bool:

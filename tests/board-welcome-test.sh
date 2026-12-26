@@ -592,6 +592,12 @@ agree acme/armed "$(settings_of acme/armed)" >/dev/null
 repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
 [ "$(added acme/armed)" = "ready armed False" ] && pass "and is not asked about again, since it ran from that checkout" || fail "$(added acme/armed)"
 for name in handbook probe armed; do (cd "$HOME/GIT/$name" && python3 "$BOARD" stop >/dev/null) || fail "no board of $name ran"; done
+# Another owner's repo in that folder, with the same board name.
+git -C "$HOME/GIT/armed" remote set-url origin https://github.com/rival/armed.git
+sed -i.bak 's,acme/armed,rival/armed,' "$HOME/GIT/armed/.pullman.toml"
+repos '{"op":"add","repo":"rival/armed","path":"~/GIT/armed"}' >/dev/null
+[ "$(added rival/armed)" = "asking armed False" ] && pass "but another repo that took its folder is" || fail "$(added rival/armed)"
+repos '{"op":"drop","repo":"rival/armed"}' >/dev/null
 mv "$HOME/GIT/armed" "$HOME/old-armed"
 for new in True False; do
     repos '{"op":"add","repo":"acme/armed","path":"~/GIT/armed"}' >/dev/null
