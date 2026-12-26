@@ -263,7 +263,14 @@ for (const [agent, name] of [["claude", "Claude"], ["codex", "Codex"]]) {
   asideAsk("And Linux?");
   check("a follow-up stays in its thread", sent.length === 1 && sent[0].thread === command.thread, sent);
   ASIDE_ASKING = "";
+  hear("aside", { aside: "a3", thread: command.thread, question: "And Linux?" });
   asideAct("new");
+  const starters = () => [el("aside-list").innerHTML.split(/data-aside="starter" disabled/).length - 1, el("aside-list").innerHTML.split(/data-aside="starter">/).length - 1].join();
+  const held = [starters(), el("aside-note").textContent];
+  hear("aside", { aside: "a3", thread: command.thread, answer: "Faster." });
+  const freed = [starters(), el("aside-note").textContent];
+  check("New names the open question it hides and holds the starters until its answer", held.join() === "2,0,The question before is still being answered."
+    && freed.join() === "0,2,Not in the session's context. It keeps working.", [held, freed]);
   asideAsk("Something else");
   check("New starts another thread with an empty pane", sent[1].thread !== command.thread && list().startsWith("Ask without interrupting"), [sent, list()]);
   ASIDE_ASKING = "";

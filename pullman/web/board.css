@@ -3811,6 +3811,7 @@ a.pvsha:hover { color: var(--accent); }
 .asideacts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .asideempty { display: grid; justify-items: start; gap: 8px; padding-top: 6px; font-size: 13.5px; }
 .asideempty p { margin: 0 0 6px; color: var(--mut); line-height: 20px; }
+.asideempty .rbtn:disabled { opacity: .45; cursor: default; }
 #aside-note { margin: 0; padding: 0 16px 8px; font-size: 12px; line-height: 18px; color: var(--mut); }
 .asidefield { display: flex; align-items: flex-end; gap: 8px; margin: 0 12px 14px; padding: 5px 5px 5px 12px; border: 1px solid var(--line2);
   border-radius: var(--r); background: var(--surf); }

@@ -48,7 +48,8 @@ function asideRefusal(v) {
   return "";
 }
 
-const asideWaits = v => ASIDE_ASKING === v.session || v.m.asides.some(a => a.answer == null && !a.error);
+const asideUnanswered = row => row.answer == null && !row.error;
+const asideWaits = v => ASIDE_ASKING === v.session || v.m.asides.some(asideUnanswered);
 
 function asideRow(row) {
   const sent = ASIDE_SENT.has(row.id);
@@ -74,14 +75,16 @@ function asideDraw() {
     list.innerHTML = "";
   }
   const rows = asideRows(v), refusal = asideRefusal(v), waits = asideWaits(v);
+  // The session answers one question at a time, and New can put the open one out of sight.
+  const elsewhere = v.m.asides.some(asideUnanswered) && !rows.some(asideUnanswered);
   // Follows a new question and its answer, unless the reader scrolled back up.
   const end = !list.firstChild || list.scrollHeight - list.clientHeight - list.scrollTop < 60;
   patchHTML(list, rows.map(asideRow).join("") || `<div class="asideempty"><b>Ask without interrupting</b>
     <p>${esc(v.spec.name)} answers from what this session already knows. It opens no files and runs nothing.</p>
-    ${refusal ? "" : ASIDE_STARTERS.map(q => `<button class="rbtn tiny" data-aside="starter">${esc(q)}</button>`).join("")}</div>`);
+    ${refusal ? "" : ASIDE_STARTERS.map(q => `<button class="rbtn tiny" data-aside="starter"${waits ? " disabled" : ""}>${esc(q)}</button>`).join("")}</div>`);
   if (end) list.scrollTop = list.scrollHeight;
   el("aside-new").hidden = !rows.length;
-  el("aside-note").textContent = refusal
+  el("aside-note").textContent = refusal || (elsewhere && "The question before is still being answered.")
     || (AGENT_BUSY.has(v.m.state) ? "Not in the session's context. It keeps working." : "Not in the session's context.");
   box.placeholder = rows.length ? "Ask a follow-up…" : "Ask about this session…";
   box.disabled = !!refusal;
