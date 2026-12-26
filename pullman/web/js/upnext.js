@@ -124,10 +124,10 @@ function upnextTurnOf(m, item) {
   return upnextPairs(m, data && data.sent.includes(item) ? data.sent : [item]).get(item) || null;
 }
 
-/* Whether turn `t` was started by a prompt the backlog sent. */
+/* The sent backlog prompt that started turn `t`, or a falsy value when none did. */
 function upnextFrom(t) {
   const data = upnextData();
-  return !!data && !!AGENT_VIEW && data.sent.some(item => upnextFits(t, item) && upnextTurnOf(AGENT_VIEW.m, item) === t);
+  return data && AGENT_VIEW && data.sent.find(item => upnextFits(t, item) && upnextTurnOf(AGENT_VIEW.m, item) === t);
 }
 
 function upnextEditHTML(text) {

@@ -4,15 +4,17 @@ const check = (name, ok, detail) => console.log(ok ? `ok ${name}` : `FAIL ${name
 const text = html => String(html).replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
 const sent = [];
 agentCommand = c => sent.push(c);
+// Every view starts with an empty backlog, rather than the fixture's.
+loadBacklog = async subject => { BACKLOG_SUBJECT = subject; return ""; };
 STATE = makeFixture(false);
 PRVIEW = "431";
 for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
 
 let SEQ = 0;
 const E = (type, fields = {}) => Object.assign({ seq: ++SEQ, at: 1000 + SEQ, session: "s", type }, fields);
-const mount = events => {
+const mount = (events, agent = "claude", session = "s") => {
   sent.length = 0;
-  mountAgentView(el("pv-term"), { session: "s", agent: "claude", events, model: "m1", models: [["m1", "One"]] });
+  mountAgentView(el("pv-term"), { session, agent, events, model: "m1", models: [["m1", "One"]] });
   return AGENT_VIEW;
 };
 const open = () => el("agv-col").innerHTML;
@@ -127,8 +129,66 @@ check("a later run takes the slot and counts the one before it", card(pin()).sta
 check("an earlier run's line opens it under History", past().split('class="flowmark').length === 2 && past().indexOf("flowmark") > past().indexOf("Did a.")
   && !open().includes("flowmark") && past().includes('<button class="flowmark" data-agact="flowpast" data-run="wf_1">') && text(past()).endsWith("1 cycle · 10m show below"), past());
 agentAct("flowpast", { run: "wf_1" });
-check("a later run ends the wait", card(pin()).includes("Earlier runs Turn 1 · ") && card(pin()).includes("Stopped for your decision · 1 needs you 1 cycle · 10m")
+check("a later run ends the wait", card(pin()).includes("Earlier runs Turn 1 · ") && card(pin()).includes("Stopped for your decision · 1 put to you 1 cycle · 10m")
   && pin().split('class="flowold"').length === 2 && !pin().includes("flowagain"), card(pin()));
+// The run ends at 1600, after every event the helpers stamp.
+const parked = outcome => run([review, step(1, "Fix", "done", "1 for you")], [find("1", "ask")], { ...ended, outcome });
+const asks = (agent, outcome, ...events) => mount([...turn("a", "/converge"), parked(outcome), ...events], agent);
+const says = (words, more = {}) => E("message", Object.assign({ turn: "b", item: "bu", role: "user", text: words, at: 1700 }, more));
+const asked = (decision, at = 1700, kind = "question") => [E("approval.request", { turn: "b", request: "r1", item: "q1", kind, title: "Which one?", questions: [], at }),
+  ...(decision ? [E("approval.resolved", { request: "r1", decision, at: at + 1 })] : [])];
+const report = () => says("Pullman's Converge workflow returned. The board stamped the result.\n{}", { item: "br" });
+// Antigravity has no question cards. Claude runs its workflow itself, so Pullman sends it no report.
+for (const agent of ["claude", "codex", "antigravity"]) {
+  const cards = agent !== "antigravity", hosted = agent !== "claude";
+  for (const [name, outcome, events, applies = true] of [
+    ["a message", "needs-input", [says("The first one.")]],
+    ["an answered question", "needs-input", asked("accept"), cards],
+    ["a message about more cycles", "needs-approval", [says("Two more.")]],
+    ["a message about a lost decision", "decision-unapplied", [says("Drop it.")]],
+    ["a message after Pullman's report", "needs-input", [report(), says("The first one.", { at: 1750 })], hosted],
+  ]) {
+    if (!applies) continue;
+    v = asks(agent, outcome, ...events);
+    check(`${agent}: ${name} ends the wait without a later run`, pin().includes("flowcard stopped") && card(pin()).startsWith("Converge Stopped, you replied")
+      && card(pin()).includes("1 put to you"), card(pin()));
+  }
+  pressPin();
+  fold("wf_1:finds");
+  check(`${agent}: nothing on a run the reader replied to still needs them`, pin().includes('class="flowf put"') && !pin().includes("needs you"), pin());
+  for (const [name, events, applies = true] of [
+    ["an open question", [says("Hm."), ...asked(null)], cards],
+    ["a declined question", asked("decline"), cards],
+    ["a question from before the run ended", asked("accept", 1500), cards],
+    ["an allowed command", asked("accept", 1700, "command")],
+    ["a task's notice", [says("Command completed", { origin: "task" })]],
+    ["another session's message", [says('<cross-session-message from-name="x">Go on.</cross-session-message>')]],
+    ["Pullman's report", [report()], hosted],
+    ["a message before Pullman's report", [says("Is it done?", { at: 1650 }), report()], hosted],
+  ]) {
+    if (!applies) continue;
+    v = asks(agent, "needs-input", ...events);
+    check(`${agent}: ${name} leaves the run waiting`, pin().includes("flowcard ask") && card(pin()).includes("Converge Waiting for your decision")
+      && card(pin()).includes("1 needs you"), card(pin()));
+  }
+  const receipt = agent === "claude" ? { message: "bu" } : { turn: "b" };
+  for (const [name, created_at, want] of [
+    ["before the run ended leaves the run waiting", 1500, "? Converge Waiting for your decision"],
+    ["after the run ended ends the wait", 1650, "Converge Stopped, you replied"],
+  ]) {
+    BACKLOG_DATA = null;
+    // Only the PR view's main session shows the backlog.
+    v = mount([...turn("a", "/converge"), parked("needs-input"), says("Go on.")], agent, "rocket-pr-431");
+    BACKLOG_SUBJECT = "pr-431";
+    BACKLOG_DATA = { items: [], sent: [{ id: "l", prompt: "Go on.", created_at, sent_at: 1700, ...receipt }] };
+    upnextRefresh();
+    check(`${agent}: a Later prompt saved ${name}`, card(pin()).startsWith(want), card(pin()));
+  }
+  BACKLOG_DATA = null;
+}
+v = mount([...turn("a", "/converge"), E("queued", { messages: [{ item: "bu", text: "How far is it?" }], at: 1500 }), parked("needs-input"),
+  E("queued", { messages: [] }), says("How far is it?")]);
+check("claude: a message queued before the run ended and taken after it ends the wait", card(pin()).startsWith("Converge Stopped, you replied"), card(pin()));
 v = mount([...turn("a", "/converge"), run([review], [], { ...ended, outcome: "gate-failed" })]);
 check("a gate that did not finish is named", pin().includes("flowcard bad") && card(pin()).includes("The gate did not finish"), card(pin()));
 const blocked = cycle => step(cycle, "Gate", "done", "Could not run", { hold: true });
