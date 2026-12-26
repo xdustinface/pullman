@@ -271,6 +271,10 @@ def init(args: argparse.Namespace) -> int:
         return 2
     main = todos.main_checkout(root).resolve()
     if args.personal:
+        if main.name.casefold() == config.MACHINE_NAME:
+            machine = config.USER_CONFIG_DIR / config.MACHINE_FILE
+            _say(f"{machine} is the machine's own file. Rename {main}, or leave out --personal.")
+            return 2
         target = Path(os.path.expanduser(config.USER_CONFIG_DIR)) / f"{main.name}.toml"
     else:
         target = main / config.DEFAULT_FILENAME
@@ -869,14 +873,14 @@ def restart_board(args: argparse.Namespace) -> int:
         if held is None:
             _say(f"no board named {cfg.name} is running, so there is nothing to restart")
             return NO_BOARD
-        ok, text, _ = _post(held["url"], "/api/restart", body)
+        ok, text, _ = post(held["url"], "/api/restart", body)
         reply = _reply(text)
         if not ok and (reply is None or reply.get("retry") is True):
             # Another restart got there first, and its exec drops a request still in flight
             # without a reply. Ask again once that one is back.
             held = await_board(state_dir, deadline, newer_than=held.get("started_at"))
             if held is not None:
-                ok, text, _ = _post(held["url"], "/api/restart", body)
+                ok, text, _ = post(held["url"], "/api/restart", body)
         if not ok:
             _say(f"the board refused to restart: {_reply_field(text, 'error') or text}")
             return 1
@@ -1154,7 +1158,7 @@ def _trivial(args: argparse.Namespace, pr: str, root: Path, base: str) -> bool:
     return False
 
 
-def _post(url: str, route: str, body: dict) -> tuple[bool, str, bool]:
+def post(url: str, route: str, body: dict) -> tuple[bool, str, bool]:
     """Posts `body` to the board's `route`.
 
     Returns whether it answered ok, its reply, and whether the board never took the request,
@@ -1194,10 +1198,10 @@ def _post_session(url: str, pr: str, action: str, model: str | None = None) -> i
         body["model"] = model
     # A restart keeps the board's URL and token, so the same request works once it is back.
     deadline = time.monotonic() + RESTART_GAP_SECONDS
-    ok, text, untaken = _post(url, "/api/session", body)
+    ok, text, untaken = post(url, "/api/session", body)
     while untaken and time.monotonic() < deadline:
         time.sleep(0.2)
-        ok, text, untaken = _post(url, "/api/session", body)
+        ok, text, untaken = post(url, "/api/session", body)
     if not ok:
         _say(f"the board refused to start it: {text}")
         return 1

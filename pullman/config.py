@@ -17,6 +17,7 @@ import shlex
 import string
 import subprocess
 import tomllib
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -86,6 +87,12 @@ LIST_KEYS = {
 # Keys of a button that exclude each other, so setting one replaces the project's other.
 EXCLUSIVE_KEYS = {"command": "run", "run": "command"}
 CONFIG_ENV = "PULLMAN_CONFIG"
+# The most bytes the settings of one file may take as JSON. The page sends them all back in one
+# request, which `server.MAX_BODY_BYTES` limits.
+SETTINGS_MAX = 48 * 1024
+# The most bytes of a repo's config, and dots in one line of it, that `untrusted_bytes` takes.
+UNTRUSTED_MAX = 64 * 1024
+UNTRUSTED_LINE_DOTS = 200
 
 
 class ConfigError(Exception):
@@ -713,7 +720,9 @@ def candidate_paths(explicit: str | None, cwd: Path) -> list[tuple[Path, Path | 
     # The main checkout's, so a linked worktree finds the same files.
     main = todos.main_checkout(git_root(cwd)).resolve()
     paths.append((main / DEFAULT_FILENAME, None))
-    paths.append((Path(_expand(str(USER_CONFIG_DIR))) / f"{main.name}.toml", main))
+    # `machine.toml` is the machine's own file, never the config of a checkout with that name.
+    if main.name.casefold() != MACHINE_NAME:
+        paths.append((Path(_expand(str(USER_CONFIG_DIR))) / f"{main.name}.toml", main))
     return paths
 
 
@@ -1072,7 +1081,7 @@ def _desktop_only(table: dict) -> bool:
 def _decode(raw: bytes, source: Path | None) -> dict:
     try:
         return tomllib.loads(raw.decode("utf-8"))
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+    except ValueError as exc:  # also a number with too many digits
         raise ConfigError(f"{source or '<config>'}: {exc}") from exc
 
 
@@ -2083,6 +2092,66 @@ def _interactive_apps(entries: object) -> tuple[InteractiveApp, ...]:
     if len({app.name for app in apps}) != len(apps):
         raise ConfigError("[[processes.interactive_apps]] names two apps the same")
     return tuple(apps)
+
+
+def too_large(path: Path) -> ConfigError:
+    """Returns the error for a config at `path` that is too large to show."""
+    return ConfigError(f"{path} is too large to show. Run `pullman` in {path.parent} instead")
+
+
+def untrusted_bytes(path: Path) -> bytes | None:
+    """Returns the bytes of a config a repo brings, empty when it is missing or unreadable.
+
+    Returns None for one that is not safe to parse. In some Python versions the memory `tomllib`
+    takes grows with the square of the parts in a dotted key, so a small file can exhaust it.
+    """
+    data = agents.config_bytes(path)
+    if data is None or len(data) > UNTRUSTED_MAX:
+        return None
+    if any(line.count(b".") > UNTRUSTED_LINE_DOTS for line in data.splitlines()):
+        return None
+    return data
+
+
+def settings_in(path: Path) -> list[dict[str, str]]:
+    """Returns every setting in the file at `path`, each with its `name` and value as `note`.
+
+    Raises `ConfigError` when the file cannot be shown.
+    """
+
+    # JSON spells out line breaks and invisible characters, which could hide a command.
+    def rows(value: object, where: str) -> Iterator[dict[str, str]]:
+        entries: list = []
+        if isinstance(value, dict):
+            entries = [
+                (key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key), inner)
+                for key, inner in value.items()
+            ]
+        elif isinstance(value, list) and any(isinstance(entry, dict) for entry in value):
+            entries = list(enumerate(value, 1))
+        for name, inner in entries:
+            # Before the longer name is built, since every setting below repeats it.
+            if len(where) + len(str(name)) > SETTINGS_MAX:
+                raise too_large(path)
+            yield from rows(inner, f"{where}.{name}" if where else str(name))
+        if not entries:
+            yield {"name": where, "note": json.dumps(value, default=str)}
+
+    raw = untrusted_bytes(path)
+    if raw is None:
+        raise too_large(path)
+    found, size = [], 0
+    try:
+        for row in rows(_decode(raw, path), ""):
+            size += len(json.dumps(row)) + len(", ")
+            if size > SETTINGS_MAX:
+                raise too_large(path)
+            found.append(row)
+    except RecursionError as exc:
+        raise ConfigError(f"{path} nests its settings too deeply to show") from exc
+    except ValueError as exc:  # a hex number with too many digits to write as a decimal
+        raise ConfigError(f"{path}: {exc}") from exc
+    return found
 
 
 def _command(table: dict, where: str) -> tuple[str, ...]:

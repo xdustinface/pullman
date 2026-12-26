@@ -421,6 +421,8 @@ class BoardServer(LocalServer):
         self.autosend = BacklogAutosend(
             self.drivers, lambda name: self.attention.rearm(name, time.time())
         )
+        # What adds other repos to Pullman, a `repo_setup.RepoAdder`. Only `pullman` sets it.
+        self.repos = None
         self.pause = pause.Controller(self)
         self.autosend.blocked = self.pause.blocked
         if hasattr(board, "cache"):
@@ -493,6 +495,7 @@ class BoardServer(LocalServer):
             "a session being moved, restarted or sent a prompt": account_moves.in_progress(),
             "an account sign-in that is not finished": accounts and accounts.sign_ins.waiting(),
             "a phone being paired": adbpair.active(),
+            "a repo being added": self.repos and self.repos.busy(),
             "Claude filing cards into categories": categories.busy(),
             "Claude reviewing the task columns": categories.reviewing(),
             "a queued prompt about to be sent": self.autosend.busy(),
@@ -1071,6 +1074,8 @@ in <code>{path}</code>.</p></main>
         state["update"] = self.server.update()
         # Outside the cached panel, so each step of a sign-in shows on the next poll.
         state["account_sign_in"] = board.accounts and board.accounts.sign_ins.shown()
+        # The repos this board adds to Pullman, which every repo's page draws.
+        state["adding"] = self.server.repos.adding() if self.server.repos else []
         del state["now"]
         ignored = (query.get("ignore") or [""])[0].split(",")
         panels = {name: p for name, p in state["panels"].items() if name not in ignored}
@@ -1731,6 +1736,31 @@ in <code>{path}</code>.</p></main>
         else:
             self.server.pause.set(payload.get("scope"), payload.get("paused"))
         self._json(HTTPStatus.OK, {"ok": True, **self.server.pause.report()})
+
+    def _repos(self, _query: dict) -> None:
+        """Serves the repos that can be added to Pullman."""
+        self._json(HTTPStatus.OK, self._adder().offer())
+
+    def _repos_post(self, payload: dict) -> None:
+        """Adds a repo, answers for one that waits, says its folder, or asks GitHub again."""
+        repos, op = self._adder(), payload.get("op")
+        if op == "place":
+            self._json(HTTPStatus.OK, repos.place(payload))
+        elif op == "refresh":
+            self._reply(repos.github(payload))
+        elif op == "add":
+            self._reply(repos.add(payload))
+        elif op == "start":
+            self._reply(repos.start(payload))
+        elif op == "drop":
+            self._reply(repos.drop(payload))
+        else:
+            raise ActionError("unknown repo action")
+
+    def _adder(self):
+        if self.server.repos is None:
+            raise ActionError("this board cannot add repos", 409)
+        return self.server.repos
 
     def _artifacts(self, query: dict) -> None:
         """Read shared file names for the visible PRs and work cards, never arbitrary paths."""
@@ -2780,6 +2810,7 @@ in <code>{path}</code>.</p></main>
         "/api/state": _state,
         "/api/pause": _read_pause,
         "/api/history": _history,
+        "/api/repos": _repos,
         "/api/refs": _refs,
         "/api/ref": _ref_card,
         "/api/mentionable": _mentionable,
@@ -2829,6 +2860,7 @@ in <code>{path}</code>.</p></main>
         "/api/account": _account,
         "/api/account/moved": _account_moved,
         "/api/adb-pair": _adb_pair,
+        "/api/repos": _repos_post,
         "/api/settings": _settings,
         "/api/configuration": _configuration,
         "/api/session": _session,

@@ -441,6 +441,8 @@ function settingsSections() {
     { id: "shortcuts", label: "Shortcuts", keywords: "keyboard bindings keys",
       blurb: "Every key the board answers to. The terminal and system shortcuts are fixed."
         + (keysFrom ? ` They apply in every repo, ${keysFrom}.` : ""), pane: shortcutsPane },
+    ...(HOSTED ? [{ id: "repos", group: "Machine", label: "Repos", keywords: "add checkout folder tab hide pin bar", pane: reposPane,
+      blurb: "The repos Pullman runs a board for, and which of them keep a tab on the bar." }] : []),
     feature("accounts")
       ? { id: "accounts", group: "Machine", label: "Accounts", keywords: "claude codex google add account sign in usage limits", pane: accountsPane,
         blurb: "The accounts sessions can run on. Each keeps its own sign-in, and they share your conversations and settings." }
@@ -475,6 +477,7 @@ const SETTINGS_ICONS = {
   tasks: "M4 6l2 2 4-4M4 16l2 2 4-4M13 7h8m-8 10h8",
   sessions: "M3 4h18v16H3zM7 9l3 3-3 3m6 0h4",
   shortcuts: "M2 6h20v12H2zM6 10h1m4 0h1m4 0h1M8 14h8",
+  repos: "M5 3h13v18H7a2 2 0 0 1-2-2V3zm0 14h13M9 7h5",
   accounts: "M8 9a4 4 0 1 0 8 0 4 4 0 1 0-8 0M4 21v-1a8 5 0 0 1 16 0v1",
   lanes: "M3 4h18v6H3zM3 14h18v6H3zM6 7h1m-1 10h1",
   coordinator: "M9 3h6v6H9zM3 16h6v5H3zM15 16h6v5h-6zM6 16v-4h12v4M12 9v3",

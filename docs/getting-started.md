@@ -43,7 +43,7 @@ Run `pullman` in a terminal, in a folder that no config covers, and it opens the
 
 Each repo gets a personal config in `~/.config/pullman/`, so nothing is written into the repo. The setup then becomes the first repo's board, at the same address, and starts the others when you ask for them. Sessions on those boards start in Claude's default permission mode, which asks before it acts. Change `permission_mode` under `[claude]` in the config for another.
 
-`pullman setup` opens the same setup at any time, for example to add a repo. A repo that has a config keeps it.
+`pullman setup` opens the same setup at any time. A repo that has a config keeps it. In the desktop app and under `pullman host` you can also [add a repo from the board](#every-repo-on-one-page).
 
 ## Write the config yourself
 
@@ -250,7 +250,15 @@ pullman host
 
 It serves every board that has run on this machine at `http://127.0.0.1:8699/`, or another free port if that one is taken, and opens the page. Each repo is at `/b/<name>/`. When the host starts, it starts every stopped board on the bar from its checkout, so each repo's asks reach Needs you, and the page opens on a running repo, or else on the one that started last. Picking a stopped repo on the bar starts it and marks it starting, and the page switches to it once it answers. Opening a stopped repo's address starts it too, on a page that reloads until the board answers. The host has a token of its own. Its first link swaps the token for a cookie, as a board's does. The browser holds only that cookie, and the host adds each board's token when it passes a request on.
 
-The bar shows every repo whose board has run on this machine, found from the `board.lock` each board keeps under the state root. To take one off the bar, untick it in the menu beside the repos, and tick it there to bring it back. A hidden repo also leaves Needs you and the counts, and still opens at `/b/<name>/`. The host keeps the hidden names in `.host/hidden.json` under the state root (`~/.local/state/pullman/` by default), as `{"hidden": ["name"]}`, which you can also edit by hand.
+The bar shows every repo whose board has run on this machine, found from the `board.lock` each board keeps under the state root. The menu beside the tabs lists them all. A click on a repo opens it, and the pin at the end of its row keeps it on the bar or takes it off. A repo off the bar also leaves Needs you and the counts.
+
+Opening a repo that is off the bar gives it a tab for now, at the end of the bar, with a dashed edge, a name in italics and no key. It stays while you move between repos, and its asks count in Needs you meanwhile. The pin on it keeps it on the bar, and the × closes it. There is one such tab at a time, the same in every window, so opening another repo that is off the bar replaces it. It is gone once the host restarts.
+
+**Add a repo…** at the end of the menu, or Settings, Repos, adds one to Pullman. The dialog lists the checkouts it finds on this computer and what GitHub lists for you. You can also paste an `owner/name`, a GitHub link or a folder. A repo that is not on this computer is checked out into the folder you choose, and a checkout that is there stays as it is. It gets a personal config in `~/.config/pullman/`, as in the setup, unless it has one. Untick **Keep on the bar** to give it a tab only for now. Its tab says how far it got, and you can go on working meanwhile. When it fails, the tab says **not added** and gives the reason while you rest on it. A click tries again with the same choices, and the × takes the tab away.
+
+A repo that brings its own `.pullman.toml` waits once it is checked out, and so does one that is here already, unless its board already ran for that repo from there. Its tab says **waits for you** and opens a list of the settings in that file, with the commands it names. **Start its board** goes on, and **Don't add it** leaves the checkout where it is. A file with more settings than the list can show is refused. Run `pullman` in that checkout instead.
+
+The host keeps the names that are off the bar in `.host/hidden.json` under the state root (`~/.local/state/pullman/` by default), as `{"hidden": ["name"]}`, which you can also edit by hand.
 
 Drag a tab to put the repos in your own order, or press ⌥← and ⌥→ while a tab has the focus. ⌘1 to ⌘9 follow the order, and so do the tabs of the New task dialog, where the same keys pick a repo. Every window shows the same order, except that a window of one repo keeps that repo first. The host keeps it in `.host/order.json` under the state root, as `{"order": ["name"]}`. A repo the list does not name comes after the others, by name.
 
@@ -260,7 +268,7 @@ The host is a small Rust program in `pullman/host/`. `pullman host` compiles it 
 
 The host reads the machine itself, once for every repo, when `~/.config/pullman/machine.toml` lists its lane pools and process rules. The machine on the status bar and the machine drawer then show that reading in every repo. Without the file each repo shows its own board's, as before. See [the machine's file](configuration.md#the-machines-file-machinetoml).
 
-Settings lists the machine's pages first: the default model and effort, the session view, the editor, build lanes, accounts, day or night, and the shortcuts. A change there applies in every repo. Below them each repo on the bar has a page with its theme, permission prompts, Tasks tab and coordinator. The first time the host starts, it takes the shared settings over from the boards. See [the settings every repo shares](configuration.md#settings-every-repo-shares).
+Settings lists the machine's pages first: the repos and which of them keep a tab, the default model and effort, the session view, the editor, build lanes, accounts, day or night, and the shortcuts. A change there applies in every repo. Below them each repo on the bar has a page with its theme, permission prompts, Tasks tab and coordinator. The first time the host starts, it takes the shared settings over from the boards. See [the settings every repo shares](configuration.md#settings-every-repo-shares).
 
 `pullman lane run` makes a command wait for a free lane of one of the machine's pools, whichever repo it comes from, and runs it there. Pullman's own test suite runs through it once it is built. See [Running a command in a lane](configuration.md#running-a-command-in-a-lane-pullman-lane).
 

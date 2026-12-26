@@ -64,9 +64,9 @@ import subprocess
 import sys
 
 sys.path.insert(0, sys.argv[1])  # -I ignores PYTHONPATH
-from pullman import claude_driver, restart, welcome
+from pullman import claude_driver, restart, repo_setup
 
-for launch in (welcome.launcher(), restart.launcher(restart.home())):
+for launch in (repo_setup.launcher(), restart.launcher(restart.home())):
     assert launch[1] == "-I", launch
     subprocess.run([*launch, "--help"], check=True, stdout=subprocess.DEVNULL)
 subprocess.run(

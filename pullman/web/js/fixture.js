@@ -304,7 +304,7 @@ function makeFixture(calm) {
         bucket: "active", checks: "running" },
     ];
     // The quiet repository answers the page's other reads as the busy one does.
-    const { host_boards, host_repos, issues, issue_options, issue_details, pull_list, pull_counts, pr_detail, pr_conversation, pr_files,
+    const { host_boards, host_repos, repo_offer, issues, issue_options, issue_details, pull_list, pull_counts, pr_detail, pr_conversation, pr_files,
       pr_commits, pr_commit, people, refs, ref_cards } = makeFixture(false);
     const snap = {
       now: NOW, project,
@@ -417,7 +417,7 @@ function makeFixture(calm) {
       worktrees, pulls,
       branch_prs: Object.fromEntries(pulls.filter(p => p.branch).map(p => [p.branch, { number: p.number, url: p.url, title: p.title }])),
       todos: [],
-      host_boards, issues, issue_options, issue_details, pull_list, pull_counts, pr_detail, pr_conversation, pr_files, pr_commits, pr_commit,
+      host_boards, repo_offer, issues, issue_options, issue_details, pull_list, pull_counts, pr_detail, pr_conversation, pr_files, pr_commits, pr_commit,
       people, refs, ref_cards,
       // The other repositories' tasks and pull requests ask questions, so the quiet demo leaves them out.
       host_repos: Object.fromEntries(Object.entries(host_repos).map(([name, { state }]) =>
@@ -747,6 +747,19 @@ function makeFixture(calm) {
       { name: "rocket-lumen", root: "/src/lumen/rocket", repo: "lumen-labs/rocket", running: true },
       { name: "old-site", root: "/src/old-site", repo: "mintkite/old-site", running: false, hidden: true },
     ],
+    // What `/api/repos` would answer.
+    repo_offer: {
+      github: { state: "ok", login: "dev" }, looked: true, base: "~/src", setups: [],
+      repos: { state: "ready", list: [
+        { repo: "mintkite/handbook", private: false, pushed_at: new Date((NOW - h(2)) * 1000).toISOString(), here: false, sessions: 3, at: ["~/src/handbook"] },
+        { repo: "tinker/dotfiles", private: false, pushed_at: new Date((NOW - d(3)) * 1000).toISOString(), here: false, sessions: 1, at: ["~/src/dotfiles"] },
+        { repo: "mintkite/rocket", private: false, pushed_at: new Date((NOW - m(5)) * 1000).toISOString(), here: true, sessions: 9, at: ["~/src/rocket"] },
+        { repo: "mintkite/rocket-web", private: true, pushed_at: new Date((NOW - h(2)) * 1000).toISOString(), here: false, sessions: 0, at: [] },
+        { repo: "mintkite/infra", private: true, pushed_at: new Date((NOW - d(1)) * 1000).toISOString(), here: false, sessions: 0, at: [] },
+        { repo: "upstream/pagination", private: false, pushed_at: new Date((NOW - d(4)) * 1000).toISOString(), here: false, sessions: 0, at: [] },
+        { repo: "lumen-labs/telemetry", private: false, pushed_at: new Date((NOW - d(15)) * 1000).toISOString(), here: false, sessions: 0, at: [] },
+      ] },
+    },
     // What the other repos' `/api/state` and `/api/workflow` would answer through the host.
     host_repos: {
       shop: {

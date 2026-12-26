@@ -72,7 +72,7 @@ Where the board keeps everything it must not lose: saved prompts and their trash
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `dir` | `~/.local/state/pullman/<name>` | The state directory. Use an absolute path or `~`: it is never resolved against `repo_root`, so it cannot land inside a checkout |
+| `dir` | `~/.local/state/pullman/<name>` | The state directory. Use an absolute path or `~`: it is never resolved against `repo_root`, so it cannot land inside a checkout. The tab bar shows only boards under the default root, so **Add a repo…** refuses a repo that sets another one |
 
 `--state-dir` overrides it for one launch. `PULLMAN_STATE_ROOT` moves the default root for every board.
 

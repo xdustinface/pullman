@@ -55,6 +55,8 @@ WORKFLOW_SUBDIR = "workflow"
 # Per-subject prompt queues, in their own subdirectory so a listing counts them.
 BACKLOG_SUBDIR = "backlog"
 LOCK_FILE = "board.lock"
+# The most bytes read of a lock file, since a repo can bring one that never ends.
+LOCK_MAX_BYTES = 4096
 # How a session runs this board's own `pullman`: the code's folder, then the Python, one per line.
 LAUNCH_CODE_FILE = "launch-code"
 # Lives under the default root, not the adopted directory: see `hold_pool`.
@@ -357,20 +359,33 @@ def last_record(state_dir: Path) -> dict:
 
     Empty when there is no such file. Raises `OSError` or `ValueError` when it cannot be read.
     """
+    path = state_dir / LOCK_FILE
     try:
-        held = json.loads((state_dir / LOCK_FILE).read_text("utf-8"))
+        # Opening a named pipe would otherwise wait for a writer.
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     except (FileNotFoundError, NotADirectoryError):
         return {}
-    return held if isinstance(held, dict) else {}
-
-
-def last_root(name: str) -> str | None:
-    """Returns the main checkout the board called `name` last ran for, or None when unknown."""
     try:
-        root = last_record(default_dir(name)).get("root")
-    except (OSError, ValueError):
-        return None
-    return root if isinstance(root, str) else None
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"{path} is not a regular file")
+        return _parse_holder(fd)
+    finally:
+        os.close(fd)
+
+
+def last_root(name: str, state_dir: Path | None = None) -> str | None:
+    """Returns the main checkout the board called `name` last ran for, or None when unknown.
+
+    Looks in `state_dir` first, for a config that names one, then in the default directory.
+    """
+    for held in filter(None, (state_dir, default_dir(name))):
+        try:
+            root = last_record(held).get("root")
+        except (OSError, ValueError):
+            continue
+        if isinstance(root, str):
+            return root
+    return None
 
 
 def note_url(url: str) -> None:
@@ -383,9 +398,17 @@ def note_url(url: str) -> None:
 
 def _read_holder(fd: int) -> dict:
     try:
-        os.lseek(fd, 0, os.SEEK_SET)
-        raw = os.read(fd, 4096).decode("utf-8")
-        held = json.loads(raw)
+        return _parse_holder(fd)
     except (OSError, ValueError):
         return {}
+
+
+def _parse_holder(fd: int) -> dict:
+    """Returns what the lock file open at `fd` says. Raises `OSError` or `ValueError`."""
+    os.lseek(fd, 0, os.SEEK_SET)
+    raw = os.read(fd, LOCK_MAX_BYTES).decode("utf-8")
+    try:
+        held = json.loads(raw)
+    except RecursionError as exc:
+        raise ValueError("the lock file is nested too deeply") from exc
     return held if isinstance(held, dict) else {}
