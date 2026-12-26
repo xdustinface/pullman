@@ -3044,6 +3044,16 @@ procs.condition = "calm";
 console.log("calm", line());
 STATE.panels.processes.ts = null;
 console.log("unread", line());
+const slots = STATE.panels.lanes.data.slots;
+STATE.panels.lanes.data.slots = [
+  ...[1, 2].map(n => ({ ...slots[0], n })),
+  ...[3, 4].map(n => ({ ...slots[0], n, held: true, label: "board: lane cap 4" })),
+  ...[5, 6].map(n => ({ ...slots[3], n })),
+];
+renderMachine();
+console.log("held", line(), "|", el("machine-chip").innerHTML, "|",
+  /<span class="lanes">.*? busy<\/span>/.exec(el("machinesum").innerHTML)[0]);
+STATE.panels.lanes.data.slots = slots;
 // The stand-in shows every element, so every other view is hidden first.
 ["issuedlg", "compose", "catdim", "reviewdim", "trashdim", "palette", "settings", "runner", "issueview", "prview"].forEach(id => { el(id).hidden = true; });
 showMachine(true);
@@ -3077,6 +3087,8 @@ JS
 	expect "calm ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting, calm outside" \
 		"a calm machine reads as counts, and a reserved lane is not counted"
 	expect "unread ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting" "an unread process table claims nothing about outside"
+	expect 'held ok busy,busy,held,held,reserved,reserved | 2 of 2 lanes busy, nobody waiting | 2/2 lanes | <span class="lanes"><b>2 of 2</b> busy</span>' \
+		"a lane the board holds counts neither as busy nor as open, in the bar and in the panel alike"
 	expect "open false false true machine" "the summary opens the panel as a drawer in front of the board"
 	expect "esc true true" "and Escape folds it again"
 fi
