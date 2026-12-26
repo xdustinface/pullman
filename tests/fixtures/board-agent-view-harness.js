@@ -607,6 +607,16 @@ for (const agent of ["claude", "codex"]) {
     whole("q");
     check(`${agent}: and ${what} says only what is known`, text(all()).includes(line) && !text(all()).includes("allowed"), text(all()));
   }
+  const settled = (n, at) => [
+    E("approval.request", { request: `rs${n}`, turn: "s", kind: "question", title: "Base", questions: [{ id: "b", header: `Base ${n}`, question: "Which?", options: [{ label: "main" }] }], at }),
+    E("approval.resolved", { request: `rs${n}`, decision: "accept", answers: { b: "main" }, at: at + 1 })];
+  SEQ = 0;
+  v = mount(agent, [E("state", { state: "working" }), E("turn.start", { turn: "s", at: 25920 }),
+    E("message", { turn: "s", item: "us", role: "user", text: '<agent-message from="lead">look</agent-message>', at: 25920 }),
+    said("s", "rs1", "First thing is open.", 25921), ...settled(1, 25922), said("s", "rs2", "Second thing is open.", 25924), ...settled(2, 25925)]);
+  check(`${agent}: while a turn runs on after your answers, the reports that led to them show once, in its card`,
+    ["First", "Second"].every(which => count(text(all()), `${which} thing is open.`) === 1 && inCard(all()).includes(`${which} thing is open.`))
+      && text(onRail(all())).includes("answered Base 1 main") && text(onRail(all())).includes("answered Base 2 main"), text(all()));
 }
 // Claude can open a turn on its own with a question.
 SEQ = 0;

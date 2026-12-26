@@ -1165,16 +1165,19 @@ function agentOutcomeHTML(t, said, v, full) {
 
 /* A turn the reader wrote in: each of their messages on the rail, then the answer to it, the last
    one with what the turn came to. A turn they only answered a question in starts with the report
-   that led to it. `full` shows a long answer whole. */
+   that led to it, unless the open card of an active turn shows that report already. `full` shows a
+   long answer whole. */
 function agentExchangeHTML(t, v, full) {
   const { m, spec } = v;
   const items = agentTurnItems(t, m), mine = agentMine(t);
-  const led = mine[0].answered != null ? agentAnswer(items, 0, items.indexOf(mine[0])) : null;
+  const inCard = agentActive(t, m) && agentOpen(t.id, true, t.items);
+  const led = !inCard && mine[0].answered != null ? agentAnswer(items, 0, items.indexOf(mine[0])) : null;
   return (led ? agentAnswerRow(led, spec, full) : "") + mine.map((msg, n) => {
     const next = mine[n + 1];
     const said = agentAnswer(items, items.indexOf(msg) + 1, next ? items.indexOf(next) : items.length);
     // What the agent said just before the reader wrote again is rarely an answer, so only a report shows there.
-    return agentUserRow(msg, t, spec) + (!next ? agentOutcomeHTML(t, said, v, full) : said ? agentAnswerRow(said, spec, full) : "");
+    return agentUserRow(msg, t, spec) + (!next ? agentOutcomeHTML(t, said, v, full)
+      : said && !(inCard && next.answered != null) ? agentAnswerRow(said, spec, full) : "");
   }).join("");
 }
 
