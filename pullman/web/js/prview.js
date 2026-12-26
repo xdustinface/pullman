@@ -1075,11 +1075,10 @@ const MD_LOCAL_LINK = /\[([^\]]+)\]\((?:&lt;((?:\/(?!\/)|~\/|file:).*?)&gt;|((?:
 const URL_TRAILING = "?!.,:;*_~’–〜～";
 // An apostrophe inside a word of a web address. Any other one is a closing quote.
 const URL_APOSTROPHE = String.raw`&#39;(?=[\p{L}\p{N}_])`;
-// A pair of brackets inside a web address in `esc`-ed text. It can hold one more level of pairs,
-// or one value in single quotes.
+// A pair of brackets inside a web address in `esc`-ed text. It can hold one more level of pairs.
 const URL_PAIR = [["\\(", "\\)"], ["\\[", "\\]"], ["\\{", "\\}"]].map(([open, close]) => {
-  const inner = String.raw`(?!${URL_END})[^\s<>&${open}${close}\x60]|&amp;|${URL_APOSTROPHE}`;
-  return `${open}(?:&#39;(?:${inner})*&#39;${close}|(?:${inner}|${open}(?:${inner})*${close})*${close})`;
+  const inner = String.raw`(?!${URL_END})[^\s<>&${open}${close}\x60]|&amp;|&#39;`;
+  return `${open}(?:${inner}|${open}(?:${inner})*${close})*${close}`;
 }).join("|");
 // One piece of a web address in `esc`-ed text, with no character of `except`. A closing bracket counts
 // only in a pair, so the last one in "(see https://example.test)" is not part of the address.
