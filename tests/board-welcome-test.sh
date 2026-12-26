@@ -840,6 +840,23 @@ for how in open beside; do
     ask "/api/welcome/$how" '{"repo":"acme/two"}' | contains "the board pair already serves ~/twins/one" &&
         pass "nor started once that one has stopped ($how)" || fail "started a second checkout on a stopped board's state ($how)"
 done
+# The same with a state folder that both configs name.
+for repo in one two; do
+    sed -i.bak 's/"pair"/"shelf"/' "$HOME/twins/$repo/.pullman.toml"
+    printf '[state]\ndir = "~/shelf-state"\n' >>"$HOME/twins/$repo/.pullman.toml"
+done
+(cd "$HOME/twins/one" && exec python3 "$BOARD" --no-open --port 0 </dev/null 2>"$T/shelf") &
+PAIR_PID=$!
+served "$T/shelf" || fail "the first checkout with a state folder of its own did not start: $(cat "$T/shelf")"
+kill "$PAIR_PID"
+wait "$PAIR_PID" 2>/dev/null
+ask /api/welcome/open '{"repo":"acme/two"}' | contains "the board shelf already serves ~/twins/one" &&
+    pass "nor when both keep their state in one folder of their own" || fail "started a second checkout on a state folder of its own"
+# Forgets the second one, so it is set up again.
+setup '{"repos":[{"repo":"acme/one","path":"~/twins/one"}]}' >/dev/null
+setup '{"repos":[{"repo":"acme/two","path":"~/twins/two"}]}' >/dev/null
+until_is '[(s["step"], s["error"]) for s in d["setups"]]' "[('failed', 'the board shelf already serves ~/twins/one')]" &&
+    pass "which setting it up again refuses too"
 kill "$running"
 wait "$running" 2>/dev/null
 make_checkout "$GH_STATE/remotes/rival/mobile" "unused"

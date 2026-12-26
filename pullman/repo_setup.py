@@ -299,7 +299,7 @@ class RepoSetup:
         if held is not None:
             _refuse_large_config(path)
             cfg = config.load(None, path)
-            root = state.last_root(cfg.name)
+            root = state.last_root(cfg.name, cfg.state_dir)
             repos = {repo.lower()}
             remotes = [name.lower() for name in checkouts.repos_of(path)]
             # A personal config is found by the folder's name alone, so until its board ran here
@@ -823,7 +823,7 @@ def await_board(path: Path, seconds: float) -> dict | None:
     """
     cfg = config.load(None, path)
     held = commands.await_board(cfg.state_dir, time.monotonic() + seconds)
-    root = held.get("root") if held else state.last_root(cfg.name)
+    root = held.get("root") if held else state.last_root(cfg.name, cfg.state_dir)
     # A stopped board whose checkout is gone was moved, and keeps its state.
     if root and (held or os.path.isdir(root)) and not _same_folder(root, path):
         raise ActionError(f"the board {cfg.name} already serves {shown(root)}", 409)

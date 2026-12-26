@@ -364,13 +364,19 @@ def last_record(state_dir: Path) -> dict:
     return held if isinstance(held, dict) else {}
 
 
-def last_root(name: str) -> str | None:
-    """Returns the main checkout the board called `name` last ran for, or None when unknown."""
-    try:
-        root = last_record(default_dir(name)).get("root")
-    except (OSError, ValueError):
-        return None
-    return root if isinstance(root, str) else None
+def last_root(name: str, state_dir: Path | None = None) -> str | None:
+    """Returns the main checkout the board called `name` last ran for, or None when unknown.
+
+    Looks in `state_dir` first, for a config that names one, then in the default directory.
+    """
+    for held in filter(None, (state_dir, default_dir(name))):
+        try:
+            root = last_record(held).get("root")
+        except (OSError, ValueError):
+            continue
+        if isinstance(root, str):
+            return root
+    return None
 
 
 def note_url(url: str) -> None:
