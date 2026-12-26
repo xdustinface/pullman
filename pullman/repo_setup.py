@@ -712,11 +712,11 @@ def _placed(repo: str, path: Path) -> tuple[Path, bool]:
             _refuse_other_board(repo, main.resolve())
             return main.resolve(), False
         if not folder.exists():
-            return folder, True
+            return folder.resolve(), True
         if not folder.is_dir():
             raise ActionError(f"{shown(folder)} is not a folder", 409)
         if not any(folder.iterdir()):
-            return folder, True
+            return folder.resolve(), True
     raise ActionError(f"{shown(inside)} already holds something else", 409)
 
 

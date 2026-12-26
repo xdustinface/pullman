@@ -530,6 +530,12 @@ done
     pass "and names the repo of a folder" || fail "$(repos '{"op":"place","path":"~/GIT/handbook"}')"
 repos '{"op":"place","path":"~/empty"}' | contains "is not a checkout of a GitHub repo" &&
     pass "but not of one that holds none" || fail "$(repos '{"op":"place","path":"~/empty"}')"
+mkdir -p "$HOME/spare/target" && ln -s "$HOME/spare/target" "$HOME/spare/link" && ln -s "$HOME/spare/later" "$HOME/spare/dangling"
+for way in link:target dangling:later; do
+    said="$(repos '{"op":"place","repo":"acme/probe","path":"~/spare/'"${way%:*}"'"}')"
+    [ "$said" = '{"ok":true,"path":"~/spare/'"${way#*:}"'","new":true}' ] &&
+        pass "a new checkout behind a link is named after the folder it lands in ($way)" || fail "$way: $said"
+done
 repos '{"op":"place","path":"~/GIT/handbook/typo"}' | contains "~/GIT/handbook/typo is not a folder" &&
     pass "nor of one that is not there, inside a checkout" || fail "$(repos '{"op":"place","path":"~/GIT/handbook/typo"}')"
 repos '{"op":"add","repo":"acme/handbook","path":"~/GIT/handbook"}' | contains "adding acme/handbook" || fail "acme/handbook was not taken"
