@@ -77,8 +77,9 @@ const AGENT_PEER = /<(cross-session-message|teammate-message|agent-message)\b((?
 // The attribute that names the sender, by tag. A cross-session message's `from` is a socket path.
 const AGENT_PEER_NAME = { "cross-session-message": "from-name", "teammate-message": "teammate_id", "agent-message": "from" };
 // How the messages Pullman itself sends a session start, after a turn stopped short, a restart
-// closed a question or a pause ended. The log does not mark them, so their words tell them from the reader's.
-const AGENT_BOARD_LEAD = /^(?:Your last turn (?:stopped on an error|was cut off)\b|The question or approval you last waited on is no longer open\b|Pullman paused this session\b)/;
+// interrupted a question or its answer, or a pause ended. The log does not mark them, so their
+// words tell them from the reader's.
+const AGENT_BOARD_LEAD = /^(?:Your last turn (?:stopped on an error|was cut off)\b|The question or approval you last waited on is no longer open\b|The user answered the question you last waited on\b|Pullman paused this session\b)/;
 // How a report that nothing changed opens, and one on a notice from a watch that is over. Agents say
 // the second without looking at anything, so after a step the same words are about the work.
 const AGENT_SAME = /^(?:no changes?|nothing (?:new|(?:has |have )?changed|to (?:do|report))|no response requested)\b/i;

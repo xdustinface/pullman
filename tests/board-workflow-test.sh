@@ -1109,6 +1109,7 @@ import pullman.actions.common
 from pathlib import Path
 from pullman import account_mover, workflow
 from pullman.actions import pr_sessions
+from pullman.agent_driver import EventLog, log_path
 
 RESTING = '────\\n❯\\n────\\n  ⏵⏵ bypass permissions on'
 MENU = 'Which one?\\n❯ 1. Keep it\\nEnter to select · Esc to cancel'
@@ -1129,7 +1130,7 @@ class Drivers:
 
 sent, nested = [], []
 def opened(root, payload, cwd=None, engine=None, pulls=None, actions=None, drivers=None, prompt=None, restore=None):
-    sent.append((payload['action'], payload['force'], prompt == account_mover.REASK_PROMPT))
+    sent.append((payload['action'], payload['force'], {account_mover.REASK_PROMPT: 'ask again', account_mover.ANSWERED_PROMPT: 'answered'}[prompt]))
     if nested == ['armed']:
         nested[0] = ask(Engine(), Drivers('idle'))
     return pullman.actions.common.ActionResult(ok=True, exit_code=0, message='opened', command=['rocket-pr-80-converge', prompt])
@@ -1139,7 +1140,7 @@ pr_sessions.session_action = opened
 stopped = {'number': 80, 'pr_run': {'stop': 'needs-input', 'at': 150.0}}
 def ask(engine, drivers, pull=stopped, **extra):
     try:
-        return pr_sessions.ask_converge_again(Path('/main'), {'pr': '80', **extra}, account_mover.REASK_PROMPT,
+        return pr_sessions.ask_converge_again(Path('/main'), {'pr': '80', **extra}, account_mover.REASK_PROMPT, account_mover.ANSWERED_PROMPT,
             cwd=Path('$WORK'), engine=engine, pulls=[pull], drivers=drivers).message
     except pullman.actions.common.ActionError as exc:
         return 'refused ' + str(exc.status) + ' ' + str(exc)
@@ -1156,6 +1157,11 @@ nested.append('armed')
 ask(Engine(), Drivers('idle'))
 print('twice', nested[0])
 print('sent', sent)
+name = pr_sessions.sessions.session_name('80', 'converge')
+log = EventLog(log_path(name))
+log.append(name, 'approval.request', {'request': 'q', 'kind': 'question'})
+log.append(name, 'approval.resolved', {'request': 'q', 'decision': 'accept'})
+print('given', ask(Engine(), Drivers('idle')), sent[-1])
 
 # The prompt reaches the session as a typed command would.
 class Terminal:
@@ -1189,8 +1195,10 @@ echo "$out" | contains -x "ended #80's converge asks its question again | #80's 
 	&& pass "an ended session and one resting at its terminal prompt are asked too" || fail "ended: $out"
 echo "$out" | contains -x "twice refused 409 #80's converge is being asked again already" \
 	&& pass "a second click while the first is sent is refused" || fail "twice: $out"
-echo "$out" | contains -x "sent \[('reopen-converge', False, True), ('reopen-converge', False, True), ('reopen-converge', True, True), ('reopen-converge', False, True)\]" \
+echo "$out" | contains -x "sent \[('reopen-converge', False, 'ask again'), ('reopen-converge', False, 'ask again'), ('reopen-converge', True, 'ask again'), ('reopen-converge', False, 'ask again')\]" \
 	&& pass "each ask brings the converge conversation back with the prompt to ask again, forced only when the press was" || fail "sent: $out"
+echo "$out" | contains -x "given #80's converge carries on with your answer ('reopen-converge', False, 'answered')" \
+	&& pass "a click on a question the log shows answered has the session carry on with the answer" || fail "given: $out"
 echo "$out" | contains -x "typed \['ask again'\]" \
 	&& pass "the prompt is typed into the session as a command would be" || fail "typed: $out"
 
@@ -3645,7 +3653,8 @@ def restarted(pr, *asks):
     server.drivers.running = lambda session: object()
     typed.clear()
     sends = workflow_poll.error_retry.send_claimed
-    workflow_poll.error_retry.send_claimed = lambda server, engine, name, *rest, **more: (typed.append(name), account_moves.release(name))
+    words = {account_mover.REASK_PROMPT: 'ask again', account_mover.ANSWERED_PROMPT: 'carry on'}
+    workflow_poll.error_retry.send_claimed = lambda server, engine, name, driven, text, *rest, **more: (typed.append(words[text]), account_moves.release(name))
     started[name] = 150.0
     workflow_poll.reask_lost_questions(server, Engine(), [sess], {}, {pr: run(pr)}, {name: False}, {name: 50.0}, set(), [sess])
     workflow_poll.error_retry.send_claimed = sends
@@ -3655,9 +3664,9 @@ print('answered', restarted('21', ('a', None), ('b', 'accept')))
 print('closed', restarted('22', ('a', 'accept'), ('b', None)))
 print('dismissed', restarted('23', ('a', 'decline')))
 ")
-expect "answered ([], 100.0)" "a question the log shows answered is not asked again after a restart"
-expect "closed (['rocket-pr-22'], 100.0)" "a question closed after an earlier one was answered is asked again"
-expect "dismissed (['rocket-pr-23'], 100.0)" "a declined question is asked again, as before"
+expect "answered (['carry on'], 100.0)" "a question the log shows answered is not asked again after a restart, and the session carries on with the answer"
+expect "closed (['ask again'], 100.0)" "a question closed after an earlier one was answered is asked again"
+expect "dismissed (['ask again'], 100.0)" "a declined question is asked again, as before"
 expect "first ['rocket-pr-1']" "only an idle converge session restarted since its stop on a question, showing none, is asked again"
 expect "guarded [True]" "the prompt is sent off the request thread, with the session claimed"
 expect "cleared ['rocket-pr-10']" "a session with a draft in its input box is asked once the draft is gone"

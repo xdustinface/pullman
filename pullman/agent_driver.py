@@ -842,6 +842,18 @@ def trimmed_history(events: Iterable[dict], logged: int | None = None) -> list[d
     return [event for event in kept if event is not None]
 
 
+def answered_since(session: str, at: float) -> bool:
+    """Whether the last question a driver session asked was answered after `at`."""
+    last, answered = None, False
+    for event in read_events(log_path(session)):
+        kind = event.get("type")
+        if kind == "approval.request" and event.get("kind") == "question":
+            last, answered = event["request"], False
+        elif kind == "approval.resolved" and event["request"] == last:
+            answered = event.get("decision") in ("accept", "accept_session") and event["at"] > at
+    return answered
+
+
 def logged_output(path: Path, seq: int) -> str | None:
     """Returns the whole output the event numbered `seq` holds, or None when there is none."""
     for event in shared_log(path).after(seq - 1) or []:

@@ -67,7 +67,7 @@ from . import (
     workflow,
     workflow_poll,
 )
-from .account_mover import REASK_PROMPT
+from .account_mover import ANSWERED_PROMPT, REASK_PROMPT
 from .actions import categories, claude, claude_levels, merged_worktrees, titles, whats_left
 from .actions.accounts import account_action, take_host_switch
 from .actions.buttons import run_button
@@ -1220,6 +1220,7 @@ in <code>{path}</code>.</p></main>
             board.cfg.repo_root,
             payload,
             REASK_PROMPT,
+            ANSWERED_PROMPT,
             cwd=self._pull_worktree(board, number),
             pulls=snap.get("pulls") or [],
             actions=board.cfg.actions,

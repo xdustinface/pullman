@@ -59,6 +59,11 @@ REASK_PROMPT = (
     "The question or approval you last waited on is no longer open, and the user never"
     " answered it. Ask the question again, or retry the step that needed the approval."
 )
+# Sent in place of `REASK_PROMPT` when the user did answer the question.
+ANSWERED_PROMPT = (
+    "The user answered the question you last waited on, so do not ask it again. Check"
+    " whether you acted on that answer, and carry on with it if you have not."
+)
 # Sent to a session whose turn a pause interrupted.
 RESUMED_PROMPT = (
     "Pullman paused this session and has now resumed it. Check where the interrupted "
@@ -66,7 +71,7 @@ RESUMED_PROMPT = (
     "Keep all existing approval requirements and ask again if a decision is pending."
 )
 # A message holding one of these comes from the board, not from the user.
-BOARD_PROMPTS = (CARRY_ON, REASK_PROMPT, RESUMED_PROMPT)
+BOARD_PROMPTS = (CARRY_ON, REASK_PROMPT, ANSWERED_PROMPT, RESUMED_PROMPT)
 
 
 def advance_account_move(
