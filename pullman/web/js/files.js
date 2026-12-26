@@ -6,6 +6,10 @@
 
 // The open pull request's files, as `/api/pr-files` answered.
 let PR_FILES = null;
+// The last good answer for each of the pull requests viewed last, by number, so going back to
+// one shows its files at once.
+const FILES_HELD = new Map();
+const FILES_HELD_MAX = 5;
 // Counts up as files reads start and Viewed ticks settle, to tell which came first.
 let FILES_CLOCK = 0;
 // The last Viewed tick on each file, by `tickKey`. `settled` is the `FILES_CLOCK` at which
@@ -34,7 +38,7 @@ const FILE_ICONS = {
   search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/>',
 };
 
-/* Resets the tab's choices for pull request `number`. */
+/* Resets the tab's choices for pull request `number`, and brings back the files held for it. */
 function resetFilesUI(number) {
   if (FILES_UI.number === number) return;
   Object.assign(FILES_UI, { number, filter: "", active: null });
@@ -43,7 +47,16 @@ function resetFilesUI(number) {
   FILES_UI.closed = new Set();
   FILES_UI.side = new Map();
   FILES_UI.code = new Set();
-  PR_FILES = null;
+  // Without the board's head nothing tells whether held files are current.
+  PR_FILES = (prByNumber(number)?.head_sha && FILES_HELD.get(number)) || null;
+  for (const f of PR_FILES?.files || []) if (f.viewed) FILES_UI.fold.add(f.path);
+}
+
+/* Holds the files `read` found, in place of the pull request read longest ago. */
+function holdFiles(read) {
+  FILES_HELD.delete(read.number);
+  FILES_HELD.set(read.number, read);
+  if (FILES_HELD.size > FILES_HELD_MAX) FILES_HELD.delete(FILES_HELD.keys().next().value);
 }
 
 /* Reads the files of `pr`, again when its head or base moves. `fresh` reads them for the
@@ -59,9 +72,10 @@ async function refreshPRFiles(pr, fresh = false) {
   const moved = have && ((base && PR_FILES.base && base !== PR_FILES.base)
     || (baseSha && PR_FILES.baseSha && baseSha !== PR_FILES.baseSha));
   const asked = pr?.head_sha;
-  // A diff stays up only while it is read again for the head and base it was asked for.
+  // Whether the diff shown is read again for the head and base it was asked for. Any other
+  // stays up marked `old`, which takes its review controls away until the new one is read.
   // A first read can start before the pull request's details name its head.
-  const same = have && (!asked || asked === PR_FILES.head || asked === PR_FILES.asked
+  const same = have && (!asked || (asked === PR_FILES.head && !PR_FILES.old) || asked === PR_FILES.asked
     || (PR_FILES.loading && !PR_FILES.asked && !PR_FILES.head))
     && (!moved || (base === PR_FILES.base && baseSha === PR_FILES.askedBase));
   if (have && PR_FILES.loading && !moved && same) return;
@@ -74,7 +88,7 @@ async function refreshPRFiles(pr, fresh = false) {
   // A failed read is tried again after a minute, never on every poll.
   if (have && !moved && same && PR_FILES.error && now() - PR_FILES.at < 60) return;
   if (have && !PR_FILES.error && !fresh) {
-    if (!pr?.head_sha || PR_FILES.head === pr.head_sha) {
+    if (!pr?.head_sha || (PR_FILES.head === pr.head_sha && !PR_FILES.old)) {
       if (base) PR_FILES.base = base;
       if (baseSha) PR_FILES.baseSha = baseSha;
       return;
@@ -83,9 +97,15 @@ async function refreshPRFiles(pr, fresh = false) {
     if (PR_FILES.asked === pr.head_sha && now() - PR_FILES.at < 60) return;
   }
   const prev = new Map(((have && PR_FILES.files) || []).map(f => [f.path, f]));
+  // An empty list would claim that the new diff changes no files.
+  const keep = have && PR_FILES.files && (same || PR_FILES.files.length > 0);
   const request = PR_FILES = { number, base, baseSha, askedBase: baseSha, asked, loading: true,
-    files: same ? PR_FILES.files : null, head: same ? PR_FILES.head : null };
+    files: keep ? PR_FILES.files : null, head: keep ? PR_FILES.head : null,
+    // The base the files shown were read for. `baseSha` already names the new one.
+    diffBase: keep ? PR_FILES.diffBase : null, old: !!keep && (!same || !!PR_FILES.old) };
   if (have && !same && String(PRVIEW) === number) {
+    // Reopened on the new diff, the popover would submit a review written for the old one.
+    REVIEW_POP.open = false;
     renderPRFiles(true);
     renderPRTabs(viewPull(PRVIEW));
   }
@@ -102,7 +122,8 @@ async function refreshPRFiles(pr, fresh = false) {
   } catch (err) {
     // Settled even once the view closed, so reopening it does not wait on a read that ended.
     if (PR_FILES !== request) return;
-    PR_FILES = { number, base, baseSha, askedBase: baseSha, asked, error: String(err.message || err), files: PR_FILES.files, head: PR_FILES.head, at: now() };
+    PR_FILES = { number, base, baseSha, askedBase: baseSha, asked, error: String(err.message || err),
+      files: request.files, head: request.head, diffBase: request.diffBase, old: request.old, at: now() };
     if (String(PRVIEW) !== number) return;
     renderPRFiles(true);
     renderPRTabs(viewPull(PRVIEW));
@@ -121,8 +142,14 @@ async function refreshPRFiles(pr, fresh = false) {
     if (f.viewed && !(was && was.viewed)) FILES_UI.fold.add(f.path);
     else if (was && was.viewed && !f.viewed) FILES_UI.fold.delete(f.path);
   }
-  PR_FILES = { number, base, askedBase: baseSha, baseSha: body.base || baseSha, head: body.head || asked, asked, at: now(), files };
+  PR_FILES = { number, base, askedBase: baseSha, baseSha: body.base || baseSha, diffBase: body.base || baseSha,
+    head: body.head || asked, asked, at: now(), files,
+    // GitHub can still answer the old head or base just after a move.
+    old: request.old && !!asked && !!body.head && body.head === request.head
+      && (body.head !== asked || (!!baseSha && !!body.base && body.base === request.diffBase && body.base !== baseSha)) };
+  holdFiles(PR_FILES);
   if (String(PRVIEW) !== number) return;
+  if (request.head && PR_FILES.head !== request.head) REVIEW_POP.open = false;
   renderPRFiles(true);
   renderPRTabs(viewPull(PRVIEW));
 }
@@ -333,7 +360,7 @@ function diffTable(f, split, notes = null, budget = { left: WORD_DIFF_BUDGET }) 
   }
   const after = (...rows) => (notes ? [...new Set(rows.filter(Boolean))].map(r => notes.get(r) || "").join("") : "");
   const mark = { add: "+", del: "-", ctx: " " };
-  const plus = (r, side) => (notes ? `<button class="pvplus" data-pvr="compose" data-path="${esc(f.path)}" data-line="${side === "LEFT" ? r.old : r.new}"
+  const plus = (r, side) => (notes && !PR_FILES?.old ? `<button class="pvplus" data-pvr="compose" data-path="${esc(f.path)}" data-line="${side === "LEFT" ? r.old : r.new}"
     data-side="${side}" title="Comment on this line">+</button>` : "");
   const code = (r, side, cls = "") => `<td class="pvc ${r.type}${cls}">${plus(r, side)}<span class="pvmk">${mark[r.type]}</span>${highlightLine(r.text, f.path, r.marks) || "<br>"}</td>`;
   const hunk = (r, span) => `<tr class="pvhunk"><td class="pvn"></td><td class="pvc" colspan="${span}">`
@@ -476,7 +503,7 @@ function fileCard(f, budget) {
     <header class="pvfh"><button class="pvfold" data-pvf="fold" data-path="${esc(f.path)}" title="${folded ? "Show" : "Hide"} the diff">${pvIcon(FILE_ICONS.chev)}</button>
       ${filePath(f)}
       ${fileStat(f)}<span class="sp"></span>${fileTalk(f, "big")}${folded ? "" : previewTools(f)}
-      <label class="pvviewed"><input type="checkbox" data-pvf="viewed" data-path="${esc(f.path)}"${f.viewed ? " checked" : ""}>Viewed</label></header>
+      <label class="pvviewed"><input type="checkbox" data-pvf="viewed" data-path="${esc(f.path)}"${f.viewed ? " checked" : ""}${PR_FILES.old ? " disabled" : ""}>Viewed</label></header>
     ${body}</section>`;
 }
 
@@ -531,6 +558,7 @@ function filesTopHTML(files) {
   return `<button class="rbtn pvtreebtn${FILES_UI.tree ? " on" : ""}" data-pvf="tree" title="${FILES_UI.tree ? "Hide" : "Show"} the file tree">${pvIcon(FILE_ICONS.tree)}</button>
     <span class="t-mut">Changes from all commits${head ? ` on <span class="pvsha mono">${esc(head)}</span>` : ""}</span>
     ${local ? `<span class="t-faint">${esc(pr.local_head.sha.slice(0, 7))} in the worktree differs from GitHub, so this diff may not match it.</span>` : ""}
+    ${PR_FILES.old ? `<span class="t-warn">This diff is out of date.${PR_FILES.loading ? " Reading the new one…" : ""}</span>` : ""}
     ${PR_FILES.error ? `<span class="t-warn">Could not refresh: ${esc(PR_FILES.error)}</span>` : ""}
     <span class="sp"></span>
     <span class="pvprog" title="Files you marked as viewed on GitHub"><i><b style="width:${files.length ? 100 * seen / files.length : 0}%"></b></i>${seen} of ${files.length} files viewed</span>
@@ -681,6 +709,7 @@ async function setFileViewed(path, viewed) {
       if (VIEWED_TICKS.get(key) === tick) {
         tick.on = held;
         if (PR_FILES && PR_FILES.number === number) apply(held);
+        else for (const f of FILES_HELD.get(number)?.files || []) if (f.path === path) f.viewed = held;
       }
       toast(String(err.message || err), null, true);
       return held;

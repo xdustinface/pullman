@@ -172,7 +172,7 @@ const reviewPopOpen = number => REVIEW_POP.open && REVIEW_POP.number === number;
 
 function reviewButton(number) {
   const count = pendingReview(number).comments.length;
-  return `<button class="rbtn go pvrev" data-pvr="pop" aria-haspopup="dialog">Review changes${
+  return `<button class="rbtn go pvrev" data-pvr="pop" aria-haspopup="dialog"${PR_FILES.old ? " disabled" : ""}>Review changes${
     count ? `<span class="pvpill" title="Pending comments">${count}</span>` : ""}<span class="pvcar">▾</span></button>`;
 }
 

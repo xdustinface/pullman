@@ -44,10 +44,9 @@ async function refreshCommits(pr) {
   const number = String(pr.number);
   const key = [number, (pr.local_head || {}).sha || "", (pr.remote_head || {}).sha || pr.head_sha || "", pr.base || "", pr.base_sha || ""].join(":");
   if (PR_COMMITS?.key === key && (PR_COMMITS.retryAt ?? Infinity) > Date.now()) return;
-  // A previous range no longer describes this pull request.
-  const request = PR_COMMITS = { key, number, retryAt: Infinity, error: null };
-  PR_COMMIT_COUNT = null;
-  renderPRTabs(pr);
+  // What the last read gave stays up while the next one runs.
+  const held = PR_COMMITS?.number === number ? PR_COMMITS : { error: null };
+  const request = PR_COMMITS = { ...held, key, number, retryAt: Infinity };
   drawCommits();
   let body, tooLarge = false;
   try {
@@ -62,6 +61,8 @@ async function refreshCommits(pr) {
     if (PR_COMMITS !== request) return;
     // Retry transient failures on the next poll. A 413 needs a different range.
     PR_COMMITS = { key: tooLarge ? key : null, number, error: String(err.message || err) };
+    PR_COMMIT_COUNT = null;
+    renderPRTabs(viewPull(PRVIEW));
     drawCommits();
     return;
   }

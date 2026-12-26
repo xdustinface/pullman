@@ -241,6 +241,7 @@ const pane = () => text(el("pv-commits").innerHTML);
   commits = [commit("d".repeat(40)), ...commits];
   pr.local_head = pr.remote_head = { sha: "d".repeat(40) };
   renderPRView();
+  console.log("held", COMMITS_UI.built, el("cm-count").textContent, el("pv-count-commits").textContent);
   await settle();
   console.log("head moved", urls.filter(u => u.startsWith("/api/pr-commits?")).length, el("pv-count-commits").textContent, COMMITS_UI.sel === B, asked("pr-commit"));
   // A rebase replaced it: the newest is opened instead.
@@ -261,7 +262,7 @@ const pane = () => text(el("pv-commits").innerHTML);
   await settle();
   console.log("tried again", /src\/f\.rs/.test(el("cm-diffs").innerHTML), /not pushed/.test(el("cm-rows").innerHTML));
 
-  // A changed range drops the old list and count, even if the next read fails.
+  // A failed read takes the old list and count down, so the error shows, also during the retry.
   listDown = true;
   pr.local_head = { sha: "0".repeat(40) };
   let before = urls.length;
@@ -269,6 +270,7 @@ const pane = () => text(el("pv-commits").innerHTML);
   await settle();
   const cleared = !COMMITS_UI.built && !el("pv-count-commits").textContent && pane().includes("(502)");
   renderPRView();
+  console.log("retrying", pane().includes("(502)"));
   await settle();
   console.log("list failed", cleared, urls.slice(before).filter(u => u.startsWith("/api/pr-commits?")).length);
   // Without a list to keep, the failure is said.
@@ -317,6 +319,7 @@ const pane = () => text(el("pv-commits").innerHTML);
   const beforeRetry = Date.now();
   Date.now = () => beforeRetry + 31000;
   renderPRView();
+  console.log("asking again", pane());
   await settle();
   console.log("fetched", el("pv-count-commits").textContent);
   // The newest hundred are all the board lists.
@@ -341,10 +344,12 @@ expect "by author a abc abc" "the filter finds a commit by that login and by the
 expect "link https://github.com/mintkite/rocket/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "the link opens the commit's own page"
 expect "read once a,b" "a commit's files are read once"
 expect "late answer true false 1" "an answer that arrives for a commit the reader left is not drawn over the open one"
+expect "held true 3 3" "the old list and its count stay while the new one is read"
 expect "head moved 2 4 true a,b,c" "a moved head reads the list again and keeps the open commit"
 expect "rebased 3 true 1" "a changed base reads it again too, and a commit that is gone gives way to the newest"
 expect "files failed that commit is not one of this pull request&#39;s Try again The first commit of this branch." "a failed read of the files says why and offers another try"
 expect "tried again true false" "which reads them"
+expect "retrying true" "a failure stays on screen while the list is read again"
 expect "list failed true 2" "a failed read clears the old range, shows the error and retries on the next poll"
 expect "unread the commits could not be read (502)" "with no list to keep, the failure is said"
 expect "board's reason git did not answer" "in the board's own words when it gave any"
@@ -352,6 +357,7 @@ expect "waits 1" "a redraw while the commits are still being read leaves the wai
 expect 'none This branch'"'"'s commits are not in this repository yet. ""' "a head this repository lacks is said, and not counted"
 expect 'none No commits on this branch beyond release. "0"' "a branch without commits of its own says so"
 expect "oversize history too large 1" "a rejected history range is not retried on the next poll"
+expect "asking again This branch's commits are not in this repository yet." "and that is still said while they are read"
 expect "fetched 1" "missing commits are read again after a fetch without reopening the view"
 expect "capped 100+ true" "a list cut at the limit says so in the pill and under the list"
 expect "other true 0 null" "another pull request starts from nothing"
