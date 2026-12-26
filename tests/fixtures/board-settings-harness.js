@@ -96,6 +96,10 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("a key the board cannot keep is refused", conflict("ask", "meta+home") === "fixed", conflict("ask", "meta+home"));
   check("another command's key in the same place is taken",
     conflict("settings", "meta+n") === "taken" && keyConflict("settings", "meta+n").other.id === "new", null);
+  check("the side question shares its view with the queue key and the board tabs",
+    conflict("aside", "mod+enter") === "taken" && conflict("aside", "alt+1") === "taken"
+      && conflict("queue", "mod+;") === "taken" && conflict("board1", "mod+;") === "taken",
+    [conflict("aside", "mod+enter"), conflict("aside", "alt+1"), conflict("queue", "mod+;"), conflict("board1", "mod+;")]);
   check("Chat and Run a PR share ⌘K, since the runner covers the board", conflict("ask", "mod+k") === null, null);
   check("the same keys in places that never meet are free", conflict("queue", "mod+n") === "taken"
     && conflict("start", "meta+j") === null && conflict("queue", "meta+enter") === null, conflict("queue", "meta+enter"));
@@ -136,9 +140,11 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   option(1, { isComposing: true });
   option(1, { shiftKey: true });
   el("compose").hidden = false; option(1); el("compose").hidden = true;
-  el("prview").hidden = false; option(1); el("prview").hidden = true;
   keydown(press("1", { metaKey: true }));
-  check("editing, sheets, a PR and repo shortcuts leave the row alone", !clicked.length, clicked);
+  check("editing, sheets and repo shortcuts leave the row alone", !clicked.length, clicked);
+  for (const view of ["prview", "issueview"]) { el(view).hidden = false; option(1); el(view).hidden = true; }
+  check("over an opened pull request or issue the row stays in sight and answers its keys", clicked.join() === "queue,queue", clicked);
+  clicked.length = 0;
   STATE.settings.keys = { repo1: "alt+1" };
   option(1);
   check("an existing repo shortcut keeps its keys", !clicked.length, clicked);
@@ -476,7 +482,7 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   posted.length = 0;
 
   await savePersonal({ palette: "lagoon", reading_size: 16.5, labels: "flat" });
-  await savePersonal({ palette: "nord", job_review: "codex", job_coordinator: "haiku" }, "all");
+  await savePersonal({ palette: "nord", job_merge: "codex", job_coordinator: "haiku" }, "all");
   check("a repo can keep a theme while my default changes", THEME_PALETTE === "lagoon" &&
     personalValues("all").palette === "nord" && document.documentElement.getAttribute("data-labels") === "flat" &&
     document.documentElement.style["--reading-size"] === "16.5px", personalLayers());
@@ -486,7 +492,7 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("Coordinator links to the one picker and shows the effective model",
     pane().includes('data-job="coordinator"') && pane().includes("Haiku") && !pane().includes("data-job-model="), pane());
   openSettings("agents");
-  check("job models inherit separately", jobDefault("review")[0] === "codex" &&
+  check("job models inherit separately", jobDefault("merge")[0] === "codex" &&
     jobDefault("converge")[0] === "opus" && pane().includes('data-job="chat-question"'), personalLayers());
   const { settings: unconfigured } = STATE;
   STATE.settings = { ...unconfigured, converge_model: "sonnet" };
@@ -500,7 +506,7 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   STATE.settings = { ...unconfigured, models: [...boardModels(),
     { id: "antigravity:neon", label: "Gemini 4 Neon", agent: "antigravity", work_only: true }] };
   const [pickedJob, pickedProvider] = [SETTINGS_JOB, SETTINGS_PROVIDER];
-  for (const [job, offered] of [["work", true], ["converge", true], ["review", false]]) {
+  for (const [job, offered] of [["work", true], ["converge", true], ["merge", false]]) {
     [SETTINGS_JOB, SETTINGS_PROVIDER] = [job, "antigravity"];
     renderSettings();
     check(`${job} ${offered ? "offers" : "does not offer"} Gemini 4 Neon`,
@@ -530,14 +536,12 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     openSettings("agents");
     return [...pane().matchAll(/data-job="([^"]+)"/g)].map(m => m[1]).join();
   };
-  const noActions = { review: false, fix: false, converge: false, merge: false };
+  const noActions = { converge: false, merge: false };
   for (const [board, flags, wanted] of [
-    ["without review, fix, converge or merge commands offers no model but Converge's", noActions,
+    ["without converge or merge commands offers no model but Converge's", noActions,
       "work,chat-question,coordinator,main,converge,trunkred,titles,filing,remaining"],
-    ["with only a fix command offers the Review & fix model", { ...noActions, fix: true },
-      "work,chat-question,coordinator,main,review,converge,trunkred,titles,filing,remaining"],
     ["without a coordinator or trunk repair offers no model for them", { coordinator: false, trunk_red: false },
-      "work,chat-question,main,review,converge,merge,titles,filing,remaining"],
+      "work,chat-question,main,converge,merge,titles,filing,remaining"],
     ["without `[github]` offers no pull request model but Converge's", { github: false },
       "work,chat-question,coordinator,converge,trunkred,titles,filing,remaining"],
   ]) {

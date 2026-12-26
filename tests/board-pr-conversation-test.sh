@@ -451,8 +451,9 @@ theirs = gh.written(node("IssueComment", viewerCanUpdate=False, isMinimized=True
                          viewerCanUnminimize=True), "")
 print("theirs", theirs["can"], theirs["hidden"], "body" in theirs)
 print("hidden", gh.written(node("IssueComment", isMinimized=True), "")["hidden"])
-def group(content, count, mine=False):
-    return {"content": content, "viewerHasReacted": mine, "reactors": {"totalCount": count}}
+def group(content, count, mine=False, who=()):
+    return {"content": content, "viewerHasReacted": mine,
+            "reactors": {"totalCount": count, "nodes": [{"login": login} for login in who]}}
 liked = gh.written(node("IssueComment", viewerCanUpdate=False, viewerCanReact=True,
                         reactionGroups=[group("THUMBS_UP", 2, True), group("LAUGH", 0), group("EYES", 1)]), "")
 print("liked", liked["can"], json.dumps(liked["reactions"]))
@@ -472,7 +473,8 @@ def fake(argv, timeout=None, stdin=None):
     if FAIL:
         raise RuntimeError(FAIL)
     if "content" in ask["variables"]:
-        return json.dumps({"data": {"done": {"reactionGroups": [group(ask["variables"]["content"], 3, True)]}}})
+        named = ["ana", "dev"] if "login" in ask["query"] else []
+        return json.dumps({"data": {"done": {"reactionGroups": [group(ask["variables"]["content"], 3, True, named)]}}})
     body = ask["variables"].get("body", "")
     return json.dumps({"data": {"done": {"node": {"id": "N1", "url": "u", "body": body, "bodyHTML": f"<p>{body}</p>", "viewerCanUpdate": True}}}})
 gh.run = fake
@@ -497,6 +499,16 @@ HELD = node("IssueComment")
 got, names, variables, cached = change("edit", body="new")
 print("edit", got["html"], got["body"], got["can"], names, variables, cached)
 print("edit changed", change("edit", at="0" * 16, body="new"))
+HELD = node("IssueComment")
+def edited(argv, timeout=None, stdin=None):
+    ask = json.loads(stdin)
+    if "ids" in ask["variables"]:
+        return json.dumps({"data": {"nodes": [{"id": "N1", "reactionGroups": [group("EYES", 1, False, ["ana"])]}]}})
+    text = {**HELD, "reactionGroups": [group("EYES", 1)]}
+    return json.dumps({"data": {"done": {"node": text}} if "mutation" in ask["query"] else {"node": text}})
+gh.run = edited
+print("edit reacted", g.set_text("7", "N1", "edit", digest, "new", "")["reactions"][0]["who"])
+gh.run = fake
 HELD = node("PullRequest")
 print("edit description", change("edit", body="new")[1])
 print("delete description", *change("delete"))
@@ -516,6 +528,40 @@ HELD = node("IssueComment")
 FAIL = "gh is down"
 print("down", *change("delete"))
 FAIL = ""
+
+# Who reacted is asked for apart, and only for the texts someone reacted to.
+def reacted(kind, id, *groups, **more):
+    return {"__typename": kind, "id": id, "reactionGroups": list(groups), **more}
+def read(count=0, broken=False):
+    """Reads a conversation with a reaction on each kind of text and on `count` more comments."""
+    asked = []
+    pull = {"author": {"login": "dev"}, **reacted("PullRequest", "PR", group("HEART", 1)),
+            "timelineItems": {"nodes": [
+                reacted("IssueComment", "C", group("EYES", 12), group("LAUGH", 0)), reacted("IssueComment", "PLAIN"),
+                reacted("PullRequestReview", "R", group("ROCKET", 1)), {"__typename": "ClosedEvent"},
+                *(reacted("IssueComment", f"M{n}", group("EYES", 1)) for n in range(count))]},
+            "reviewThreads": {"nodes": [{"id": "T", "comments": {"nodes": [reacted("PullRequestReviewComment", "L", group("EYES", 1))]}}]}}
+    def answer(argv, timeout=None, stdin=None):
+        if stdin is None:
+            return json.dumps({"data": {"repository": {"pullRequest": pull}}})
+        ids = json.loads(stdin)["variables"]["ids"]
+        asked.append(ids)
+        if broken:
+            raise RuntimeError("gh is down")
+        # A text deleted meanwhile comes back as nothing.
+        return json.dumps({"data": {"nodes": [None if i == "R" else {"id": i, "reactionGroups": [
+            group("EYES", 12, False, ["ana"]), {**group("HEART", 1), "reactors": {"totalCount": 1, "nodes": [{"login": None}]}}]} for i in ids]}})
+    gh.run = answer
+    got = gh.GitHubPRProvider(types.SimpleNamespace(repo="o/r")).conversation("7")
+    return got, asked
+got, asked = read()
+who = {t["id"]: [(r["content"], r["count"], r["who"]) for r in t["reactions"]] for t in gh.conversation_texts(got)}
+print("reactors asked", asked)
+print("reactors", who["PR"], who["C"] == who["L"] == who["PR"], who["R"], who["PLAIN"])
+print("reactors pages", [len(ids) for ids in read(count=150)[1]])
+got, asked = read(broken=True)
+print("reactors down", len(asked), got["description"]["reactions"])
+gh.run = fake
 
 class Texts:
     def __init__(self, answer):
@@ -558,11 +604,19 @@ echo "$out" | contains -xF "mine https://github.com/o/r/pull/7#c ['edit', 'delet
 echo "$out" | contains -xF "theirs ['hide'] off-topic False" \
     && pass "a hidden text says why, and one the viewer may not edit keeps its markdown back" || fail "theirs: $out"
 echo "$out" | contains -xF "hidden hidden" && pass "a hidden text with no reason is still hidden" || fail "hidden: $out"
-echo "$out" | contains -xF "liked ['react'] [{\"content\": \"THUMBS_UP\", \"count\": 2, \"mine\": true}, {\"content\": \"EYES\", \"count\": 1, \"mine\": false}]" \
+echo "$out" | contains -xF "liked ['react'] [{\"content\": \"THUMBS_UP\", \"count\": 2, \"mine\": true, \"who\": []}, {\"content\": \"EYES\", \"count\": 1, \"mine\": false, \"who\": []}]" \
     && pass "a text comes with the reactions it has, their counts and the viewer's own" || fail "liked: $out"
 echo "$out" | contains -xF "unliked [] []" && pass "and with none when GitHub names none" || fail "unliked: $out"
 echo "$out" | contains -xF "reaction fields opening=1 timeline=3 threads=1 issue=2 written=5 edits=5" \
     && pass "every read of a text asks for its reactions, and so does an edit's answer" || fail "reaction fields: $out"
+echo "$out" | contains -xF "reactors asked [['PR', 'C', 'R', 'L']]" \
+    && pass "who reacted is asked for once, only for the texts with a reaction" || fail "reactors asked: $out"
+echo "$out" | contains -xF "reactors [('EYES', 12, ['ana']), ('HEART', 1, ['ghost'])] True [('ROCKET', 1, [])] []" \
+    && pass "a description, comment and line comment name who reacted, and a text deleted meanwhile keeps its counts" || fail "reactors: $out"
+echo "$out" | contains -xF "reactors pages [100, 54]" \
+    && pass "a long conversation asks in pages GitHub takes" || fail "reactors pages: $out"
+echo "$out" | contains -xF "reactors down 1 [{'content': 'HEART', 'count': 1, 'mine': False, 'who': []}]" \
+    && pass "a conversation is shown without the names when they cannot be read" || fail "reactors down: $out"
 echo "$out" | contains -xF "fields True" && pass "both conversation reads ask for them" || fail "fields: $out"
 for kind in IssueComment PullRequestReview PullRequestReviewComment; do
     del=$(echo "$out" | grep -E "^delete $kind ")
@@ -580,14 +634,16 @@ for kind in IssueComment PullRequestReview PullRequestReviewComment; do
 done
 for kind in PullRequest IssueComment PullRequestReview PullRequestReviewComment; do
     for act in react:addReaction unreact:removeReaction; do
-        echo "$out" | contains -xF "${act%:*} $kind {'reactions': [{'content': 'EYES', 'count': 3, 'mine': True}]} ['${act#*:}'] {'id': 'N1', 'content': 'EYES'} False" \
-            && pass "$kind takes ${act#*:} and answers with its reactions" || fail "${act%:*} $kind: $out"
+        echo "$out" | contains -xF "${act%:*} $kind {'reactions': [{'content': 'EYES', 'count': 3, 'mine': True, 'who': ['ana', 'dev']}]} ['${act#*:}'] {'id': 'N1', 'content': 'EYES'} False" \
+            && pass "$kind takes ${act#*:} and answers with its reactions and who gave them" || fail "${act%:*} $kind: $out"
     done
 done
 echo "$out" | contains -xF "locked refused: you may not react to it 1" \
     && pass "a text the viewer may not react to is left alone" || fail "locked: $out"
 echo "$out" | contains -xF "edit <p>new</p> new ['edit'] ['updateIssueComment'] {'id': 'N1', 'body': 'new'} False" \
     && pass "an edit rewrites the text and answers with it" || fail "edit: $out"
+echo "$out" | contains -xF "edit reacted ['ana']" \
+    && pass "and still names who reacted to it" || fail "edit reacted: $out"
 echo "$out" | contains -xF "edit changed (None, [], {'id': 'N1'}, False)" \
     && pass "a text that changed since it was drawn is not overwritten" || fail "edit changed: $out"
 echo "$out" | contains -xF "edit description ['updatePullRequest']" \
@@ -734,7 +790,7 @@ if have node "the Conversation tab cannot be drawn"; then
     draw_conversation() {
         page_js - --search '?fixture=1' 2>&1 <<'JS'
 STATE = FIXTURE_STATE = makeFixture(false);
-PRVIEW = 412; el("pv-device").options = [];
+PRVIEW = 412;
 renderPRView();
 (async () => {
   await new Promise(r => setTimeout(r, 0));

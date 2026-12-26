@@ -11,6 +11,8 @@ Pullman takes the first of these that exists:
 3. `.pullman.toml` at the root of the main checkout.
 4. `~/.config/pullman/<repo>.toml`, where `<repo>` is the directory name of the repo's main checkout.
 
+A session that a board started is the exception. There, `pullman context`, `pullman doctor` and `pullman merge-check` read the config that board was started with, even when `PULLMAN_CONFIG` names another file. Pass `--config` to read a different one.
+
 For the first three sources, Pullman then merges in `~/.config/pullman/<name>.toml`, named after the **board**. Set just the keys you want to override there. Only the project file can set `name` and `repo_root` when using overrides.
 
 With no project file, the personal file is the whole config. Its filename comes from the **main checkout directory**. All linked worktrees find the same settings.
@@ -66,7 +68,7 @@ The repository the board reports on, relative to the config file. Default `.`, t
 
 ## `[state]`
 
-Where the board keeps everything it must not lose: saved prompts and their trash, prompt backlogs, each session's conversation id, review verdicts and gate logs.
+Where the board keeps everything it must not lose: saved prompts and their trash, prompt backlogs, each session's conversation id and gate logs.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
@@ -226,7 +228,7 @@ Which worktrees exist, and whether each is dirty. An empty `[worktrees]` turns i
 |-----|---------|---------|
 | `dirty_check` | `"background"` | `"background"` inspects each worktree off the request path. `"off"` skips it, and then no worktree is ever reported as gated |
 | `cache_seconds` | `15` | How long the worktree list is cached |
-| `dirty_cache_seconds` | `60` | How long each worktree's dirty state is cached |
+| `dirty_cache_seconds` | `60` | How long each worktree's dirty state is cached. A clean worktree is read again only after five minutes, unless git, a run record or a gate record was written in it since |
 
 ## `[gate]`
 
@@ -247,15 +249,13 @@ Without `blocked_exit` and `superseded_exit`, every non-zero exit is a failure.
 
 ## `[actions]`
 
-What the pull request view's buttons type into the pull request's session. A button with no command is not drawn, so with no section the view offers only the plain session button.
+What the pull request view's buttons type into the pull request's session. A button with no command is not drawn, so with no section the view only starts a plain session.
 
-`preset = "pullman"` types `/pullman:check {pr}`, `/pullman:fix`, `/pullman:converge`, `/pullman:rebase {base}` and `/pullman:merge {pr}`. These are skills of the Claude Code plugin in the repo's `plugin/`, so [install it first](getting-started.md#pull-request-skills). `pullman init` sets this preset and the work prefix below when the plugin is installed, and `pullman doctor` reports the plugin as broken when the preset is set and the plugin is not installed. The built-in Converge action also runs on [Codex and Antigravity](getting-started.md#converge-with-codex-or-google-antigravity) through the board. Other plugin skills require Claude Code. For new tasks, `[work] prefix = "/pullman:pr "` types each prompt after the plugin's `pr` skill.
+`preset = "pullman"` types `/pullman:converge`, `/pullman:rebase {base}` and `/pullman:merge {pr}`. These are skills of the Claude Code plugin in the repo's `plugin/`, so [install it first](getting-started.md#pull-request-skills). `pullman init` sets this preset and the work prefix below when the plugin is installed, and `pullman doctor` reports the plugin as broken when the preset is set and the plugin is not installed. The built-in Converge action also runs on [Codex and Antigravity](getting-started.md#converge-with-codex-or-google-antigravity) through the board. Other plugin skills require Claude Code. For new tasks, `[work] prefix = "/pullman:pr "` types each prompt after the plugin's `pr` skill.
 
 | Key | Meaning |
 |-----|---------|
-| `preset` | Fills all five buttons at once. `"pullman"` types the skills of Pullman's Claude Code plugin, `"claude-toolbox"` a set of skills of the same names without the `pullman:` prefix. A key set beside it replaces that one |
-| `review` | Review. Starts a fresh conversation, so it judges the current diff |
-| `fix` | Fix. Runs in the review's session, because it acts on what the review found |
+| `preset` | Fills all three buttons at once. `"pullman"` types the skills of Pullman's Claude Code plugin, `"claude-toolbox"` a set of skills of the same names without the `pullman:` prefix. A key set beside it replaces that one |
 | `converge` | Converge. Runs in the branch's worktree, so it needs one |
 | `rebase` | Rebase |
 | `merge` | Merge. Runs in the main checkout, since merging may remove the worktree |
@@ -264,14 +264,14 @@ A command can use `{pr}` (the number), `{base}` (the branch it targets) and `{br
 
 ```toml
 [actions]
-review = "/check {pr}"
-rebase = "/rebase {base}"
-merge  = "/merge {pr}"
+converge = "/converge"
+rebase   = "/rebase {base}"
+merge    = "/merge {pr}"
 ```
 
 ### `[[actions.buttons]]`
 
-Buttons of your own. A button with `command` is drawn after Rebase and starts a fresh session of its own on each press, `<name>-pr-<n>-<id>`, in the main checkout and types the command into it. A button with `run` is drawn beside Merge and starts no session. The board runs the shell command itself in the main checkout, in a login shell, and shows whether it worked.
+Buttons of your own. They stand in a row at the top of the pull request's side panel, in the order of the config. A button with `command` starts a fresh session of its own on each press, `<name>-pr-<n>-<id>`, in the main checkout and types the command into it. A button with `run` starts no session. The board runs the shell command itself in the main checkout, in a login shell, and shows whether it worked.
 
 | Key | Meaning |
 |-----|---------|
@@ -499,7 +499,7 @@ The Coordinator button opens a briefing built from that report, not the session'
 
 ## `[appruns]`
 
-A Run button that builds a pull request onto a device, a runner page with each lane's live log, and a device picker. Leave it out and none of those are drawn.
+A Run button that builds a pull request onto a device, with a menu to pick another one, and a runner page with each lane's live log. Leave it out and none of those are drawn.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
@@ -562,7 +562,7 @@ The editor covers common fields on configured features. Coordinator timing, devi
 
 Open **Settings → Appearance** to choose a palette, mode, fonts, text sizes, card spacing and label colours. **All repos** sets your personal defaults. The repo button changes only your view of the current board. Use **Use my default** to remove an override. Neither choice writes to the checkout.
 
-**Models** lists the jobs that can start a new conversation. A model on a card wins, followed by your choice for that job in this repo, then your choice for that job across repos. Review, Converge and Merge follow PR sessions unless you choose their own model. The coordinator and Converge use their configured model when you have not chosen one for that job, so `[converge] model` wins over your PR sessions choice. Chat, Coordinator, trunk repair and background requests currently support Claude. Google Antigravity is for tasks and Converge in Agent view. Resuming a conversation keeps its provider.
+**Models** lists the jobs that can start a new conversation. A model on a card wins, followed by your choice for that job in this repo, then your choice for that job across repos. Converge and Merge follow PR sessions unless you choose their own model. The coordinator and Converge use their configured model when you have not chosen one for that job, so `[converge] model` wins over your PR sessions choice. Chat, Coordinator, trunk repair and background requests currently support Claude. Google Antigravity is for tasks and Converge in Agent view. Resuming a conversation keeps its provider.
 
 | Setting | Where it applies |
 |---------|------------------|
@@ -678,7 +678,7 @@ It queues by the files a build script's pool holds (see [Build lanes](contract.m
 
 | Variable | Meaning |
 |----------|---------|
-| `PULLMAN_CONFIG` | The config file, when `--config` is not given |
+| `PULLMAN_CONFIG` | The config file, when `--config` is not given. In a board's session, [the config that board was started with](#where-the-file-lives) comes first |
 | `PULLMAN_TOKEN` | A fixed board token of at least 16 characters, so one URL keeps working across restarts |
 | `PULLMAN_STATE_ROOT` | The root every board's state directory sits under. Default `~/.local/state/pullman` |
 | `PULLMAN_TRACE` | `1` records every terminal stream byte for byte under the temp directory, for debugging. Off by default, because it records any secret shown in a terminal |

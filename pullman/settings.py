@@ -415,7 +415,7 @@ OPTIONS = {
     "mode": MODES,
     "keep_drops": tuple(DROP_DAYS),
 }
-JOBS = ("work", "main", "review", "converge", "merge")
+JOBS = ("work", "main", "converge", "merge")
 # Jobs that run without a session. A configured button may still use one of these ids.
 BACKGROUND_JOBS = ("titles", "filing", "remaining")
 CLAUDE_JOBS = ("chat-question", "coordinator", "trunkred", *BACKGROUND_JOBS)
@@ -490,7 +490,7 @@ def job_model(kind: str) -> str | None:
     choices = personal()
     picks = choices["all"] | choices["repo"]
     chosen = picks.get(f"job_{kind}")
-    if chosen is None and kind in ("review", "converge", "merge"):
+    if chosen is None and kind in ("converge", "merge"):
         return picks.get("job_main")
     return chosen
 
@@ -561,6 +561,7 @@ def _patch_layer(scope: str, changes: dict) -> None:
 # their labels and default keys. Only keys moved off their default are stored.
 SHORTCUTS = (
     "ask",
+    "aside",
     "runpr",
     "new",
     "close",

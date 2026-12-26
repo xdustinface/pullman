@@ -19,7 +19,7 @@ function makeFixture(calm) {
     theme: { day: {}, night: {} },
     sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" },
     actions: {
-      review: "/check {pr}", fix: "/fix", converge: "/converge {pr}", rebase: "/rebase {base}", merge: "/merge {pr}",
+      converge: "/converge {pr}", rebase: "/rebase {base}", merge: "/merge {pr}",
       audit: "/pr-audit {pr}",
     },
     buttons: [{ id: "audit", label: "PR Audit", hint: "Read-only audit of the pull request" }],
@@ -28,7 +28,7 @@ function makeFixture(calm) {
   // Every feature is on unless `?features=a,b` names a subset.
   const ALL_FEATURES = ["github", "worktrees", "lanes", "leases", "processes", "providers", "appruns",
     "app_run", "app_pair", "accounts", "trunk_red", "coordinator", "gate", "gate_verdicts", "work_prefix", "machine",
-    "to_review", "review", "fix", "converge", "rebase", "merge"];
+    "to_review", "converge", "rebase", "merge"];
   const only = qs("features");
   const wanted = only === null ? ALL_FEATURES : only.split(",").filter(Boolean);
   const features = Object.fromEntries(ALL_FEATURES.map(f => [f, wanted.includes(f)]));
@@ -823,7 +823,7 @@ function makeFixture(calm) {
             author: "dev", checks: "passed", at: ago(h(5) + m(40)) },
           { kind: "review_requested", author: "dev", bot: false, who: "alice", at: ago(h(5) + m(38)) },
           { kind: "comment", author: "codecov", bot: true, at: ago(h(5) + m(30)),
-            id: "C1", digest: "c1", url: "https://github.com/mintkite/rocket/pull/412#issuecomment-1", can: ["hide", "react"], reactions: [{ content: "THUMBS_UP", count: 2, mine: true }, { content: "EYES", count: 1, mine: false }], html: `<p>Patch coverage is <strong>94.2%</strong>. ⚠️ 3 lines are not covered.</p>
+            id: "C1", digest: "c1", url: "https://github.com/mintkite/rocket/pull/412#issuecomment-1", can: ["hide", "react"], reactions: [{ content: "THUMBS_UP", count: 2, mine: true, who: ["alice", "dev"] }, { content: "EYES", count: 1, mine: false, who: ["ben"] }], html: `<p>Patch coverage is <strong>94.2%</strong>. ⚠️ 3 lines are not covered.</p>
 <table><thead><tr><th>File</th><th align="right">Patch</th></tr></thead><tbody>
 <tr><td><code>src/api/search.rs</code></td><td align="right">88.0%</td></tr>
 <tr><td><code>src/api/cursor.rs</code></td><td align="right">100.0%</td></tr></tbody></table>
@@ -1498,7 +1498,7 @@ function fixtureIssueDetails(ago) {
   return {
     398: {
       // As GitHub renders it, so the task boxes are real ones.
-      description: { id: "fixture-398", digest: "d", can: ["react"], reactions: [{ content: "THUMBS_UP", count: 4, mine: false }, { content: "HEART", count: 1, mine: true }], html: `<p><code>GET /v1/search</code> builds the whole result set before it answers. An account with 40,000 invoices waits eleven seconds, and the phone apps give up after ten.</p>
+      description: { id: "fixture-398", digest: "d", can: ["react"], reactions: [{ content: "THUMBS_UP", count: 4, mine: false, who: ["alice", "ana", "ben", "kim"] }, { content: "HEART", count: 1, mine: true, who: ["dev"] }], html: `<p><code>GET /v1/search</code> builds the whole result set before it answers. An account with 40,000 invoices waits eleven seconds, and the phone apps give up after ten.</p>
 <h2>What to do</h2>
 <ul class="gh-contains-task-list">
 <li class="gh-task-list-item"><input type="checkbox" aria-label="Task" checked data-ghtask="0"> Agree on the shape of the cursor</li>
@@ -1570,6 +1570,12 @@ function agentFixtureReply(view, cmd) {
     ev("queued", { messages: [...m.queued, { item: `queued-${seq + 1}`, text: cmd.text }] });
   } else if (cmd.command === "unqueue") {
     ev("queued", { messages: m.queued.filter(q => q.item !== cmd.item) });
+  } else if (cmd.command === "aside") {
+    const asked = { aside: `aside-${seq + 1}`, thread: cmd.thread };
+    ev("aside", { ...asked, question: cmd.text });
+    ev("aside", { ...asked, answer: /doing|left/i.test(cmd.text)
+      ? "The test fix is done: `header_sync` passes in 0.2s. I still have to push it, and I need your answer on the 20s or 30s stall timeout."
+      : "The test slept 31s on the real clock and expected the retry within 32s. CI's macOS runners are busy, so the retry landed just past that window." });
   }
   return out;
 }

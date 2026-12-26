@@ -12,29 +12,27 @@
 const AGENT_SPECS = {
   claude: {
     name: "Claude", sigil: "/", busySend: "Queue", busyHint: "Sent at Claude's next step",
-    busyNote: "A message now is sent at Claude's next step.",
     modes: [["default", "Ask before acting"], ["acceptEdits", "Accept edits"], ["plan", "Plan only"],
       ["auto", "Auto"], ["dontAsk", "Refuse unless allowed"], ["bypassPermissions", "Never ask"]],
     modeTitle: "Permission mode, from the next turn",
     modeOf: value => ({ permission_mode: value }),
     modeValue: mode => (mode || {}).permission_mode || "default",
-    run: "Allow", stop: "Deny", backgrounds: true,
+    run: "Allow", stop: "Deny", backgrounds: true, asides: true,
   },
   antigravity: {
     name: "Google Antigravity", sigil: "/", busySend: "Send", busyHint: "Use Later to queue a message",
-    busyNote: "Use Later to queue a message.", modes: [], modeTitle: "", modeValue: () => "",
+    modes: [], modeTitle: "", modeValue: () => "",
     run: "Allow", stop: "Deny",
   },
   codex: {
     name: "Codex", sigil: "$", busySend: "Steer", busyHint: "Added to the running turn",
-    busyNote: "A message now is added to the running turn.",
     modes: [["on-request|workspace-write", "On request · write"], ["untrusted|workspace-write", "Every command · write"],
       ["never|workspace-write", "Never ask · write"], ["on-request|read-only", "On request · read only"],
       ["never|danger-full-access", "Never ask · full access"]],
     modeTitle: "Approval policy and sandbox, from the next turn",
     modeOf: value => { const [approval_policy, sandbox] = value.split("|"); return { approval_policy, sandbox }; },
     modeValue: mode => `${(mode || {}).approval_policy || "on-request"}|${(mode || {}).sandbox || "workspace-write"}`,
-    run: "Run", stop: "Decline",
+    run: "Run", stop: "Decline", asides: true,
   },
 };
 
@@ -138,7 +136,7 @@ function shownSession() {
    requests by id in arrival order, and the latest usage. `sent` is a message the reader
    sent that the agent has not echoed yet, as `{text, at, after}`. */
 function agentFold(events, sent) {
-  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [], queued: [] };
+  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [], queued: [], asides: [] };
   const tools = {}, msgs = {};
   // The next live turn takes the notices logged while the process was down or starting. A turn
   // read back from history never does, since nobody started it from here.
@@ -151,8 +149,9 @@ function agentFold(events, sent) {
     let t = m.turns.find(x => x.id === id);
     if (!t) {
       // `before` is the plan's limits as the turn started, so its line can say what it used.
+      // `beat` is when the agent last did something, and `retry` since when it cannot reach its service.
       t = { id, n: m.turns.length + 1, at, end: null, status: "running", prompt: null, items: [],
-        notes: [], cost: null, before: m.limits, limits: null, error: null };
+        notes: [], cost: null, before: m.limits, limits: null, error: null, beat: at, retry: null };
       m.turns.push(t);
     }
     return t;
@@ -160,6 +159,8 @@ function agentFold(events, sent) {
   for (const ev of events) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
     if (m.held.length && ev.turn != null && !ev.backfill) claim(t);
+    // An event read back from history can be dated before one already logged.
+    if (t && agentBeats(ev)) Object.assign(t, { beat: Math.max(t.beat, ev.at), retry: null });
     if (ev.type === "state") {
       // Notices still held when another start begins came from a start that served no turn.
       if (ev.state === "starting" && m.held.length) { (t ? t.items : m.notes).push(...m.held); m.held = []; }
@@ -171,13 +172,17 @@ function agentFold(events, sent) {
         // A process that is gone logs no end for the calls it was on. `lost` marks those.
         for (const tl of Object.values(tools)) if (tl.status === "running") Object.assign(tl, { status: "failed", end: ev.at, lost: true });
         flowsLost(m, ev.at);
+        for (const a of m.asides) if (a.answer == null && !a.error) a.error = "The session ended before it answered.";
         // Claude's background tasks and the messages it queued end with its process. A prompt
         // the start never sent stays, so its words are not lost.
         m.tasks = [];
         m.queued = m.queued.filter(launching);
       }
-    } else if (ev.type === "turn.start" && !ev.backfill && m.queued.some(launching)) {
-      t.prompt = { t: "user", id: "launch", at: ev.at, text: m.queued.find(launching).text };
+    } else if (ev.type === "turn.start" && !ev.backfill) {
+      // The agent echoes a prompt only once it has handled it, so the turn shows the words the
+      // driver sent until then.
+      const said = ev.prompt ? ev : m.queued.find(launching);
+      if (said && !t.prompt) t.prompt = Object.assign({ t: "user", id: "launch", at: ev.at }, agentSent(ev.prompt || said.text));
       m.queued = m.queued.filter(q => !launching(q));
     } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
@@ -238,7 +243,7 @@ function agentFold(events, sent) {
       if (t) t.items.push({ t: "req", id: `req:${ev.request}`, request: ev.request });
     } else if (ev.type === "approval.resolved") {
       const r = m.reqs[ev.request];
-      if (r) r.decision = ev.decision;
+      if (r) Object.assign(r, { decision: ev.decision, settled: ev.at });
     } else if (ev.type === "usage") {
       if (ev.limits) m.limits = ev.limits;
       if (ev.limits && t && t.status === "running") t.limits = ev.limits;
@@ -258,11 +263,16 @@ function agentFold(events, sent) {
       m.tasks = ev.tasks || [];
     } else if (ev.type === "queued") {
       m.queued = ev.messages || [];
+    } else if (ev.type === "aside") {
+      const { aside: id, thread, question, answer, error } = ev;
+      if (question != null) m.asides.push({ id, thread, question });
+      else Object.assign(m.asides.find(a => a.id === id) || {}, { answer, error });
     } else if (ev.type === "notice") {
       // A notice between turns follows the turn before it, so a newer turn never reads as its cause.
       // One logged while the process is down or starting comes from starting it again, so `held`
       // keeps it for the turn that start serves.
       const note = { t: "note", id: `note:${ev.seq}`, at: ev.at, level: ev.level, text: ev.text };
+      if (t && ev.retry) t.retry ??= ev.at;
       (!t ? m.notes : m.state === "exited" || m.state === "starting" ? m.held : t.items).push(note);
     }
   }
@@ -277,6 +287,11 @@ function agentFold(events, sent) {
   }
   return m;
 }
+
+/* Whether `ev` is the agent itself getting on with its turn. A subagent's steps, a message sent to
+   the agent, a notice and a call's output, which a command in the background prints too, are not. */
+const agentBeats = ev => ev.parent == null && (["tool.start", "tool.end", "message.delta", "approval.resolved", "retry.over"].includes(ev.type)
+  || (ev.type === "message" && ev.role !== "user") || (ev.type === "usage" && !!ev.last));
 
 /* What a user message says and, when the reader did not send it, who did: another session by
    its name, or Pullman. Claude wraps another session's message in a tag and follows it with a
@@ -301,6 +316,9 @@ function agentSent(text) {
 const agentSentBy = ev => (ev.origin === "task" ? { text: String(ev.text || ""), from: "Background task", task: true } : agentSent(ev.text));
 
 const agentPending = m => m.order.map(id => m.reqs[id]).filter(r => r.decision === undefined);
+/* Whether a request waits for an answer. A subagent or a Converge run can ask while the agent's
+   own turn is over. The composer is hidden meanwhile. */
+const agentAsking = m => agentPending(m).length > 0;
 const agentCurrent = m => m.turns[m.turns.length - 1] || null;
 
 // ---------------------------------------------------------------------------
@@ -386,24 +404,40 @@ const agentTurnTasks = (t, m) => m.tasks.filter(task => t.items.some(i => i.t ==
 /* Background tasks counted by kind: "2 agents and 1 command". */
 function agentTaskWords(tasks) {
   const kind = task => (task.kind === "agent" || task.kind === "command" ? task.kind : "task");
-  const words = ["agent", "command", "task"].map(k => [tasks.filter(task => kind(task) === k).length, k])
-    .filter(([n]) => n).map(([n, k]) => agentCount(n, `1 ${k}`, `# ${k}s`));
-  return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words.join("");
+  return andList(["agent", "command", "task"].map(k => [tasks.filter(task => kind(task) === k).length, k])
+    .filter(([n]) => n).map(([n, k]) => agentCount(n, `1 ${k}`, `# ${k}s`)));
+}
+
+/* What turn `t` is on: a word, since when, and the newest call it runs, if any. */
+function agentStep(t, m) {
+  if (!t || t.status !== "running") return { word: "thinking", at: null };
+  if (t.retry != null) return { word: "trying again", at: t.retry };
+  // The agent's own entries and the reader's words. A reply cut off mid-stream stays live, so only the newest counts.
+  // The agent works on beside a `detached` subagent from the start, and its call can be logged late.
+  const own = t.items.filter(i => (i.t === "tool" && !i.detached) || i.t === "msg" || (i.t === "user" && !i.task));
+  const last = own.at(-1);
+  if (last && last.t === "msg" && last.live) return { word: "writing", at: last.at };
+  // Codex lists a command as in the background while it still waits on it. Only a later step or
+  // reply shows that it went on.
+  const wentOn = tl => agentInBackground(tl, m) && own.slice(own.indexOf(tl) + 1).some(i => i.t !== "user");
+  const running = own.filter(i => i.t === "tool" && agentToolRunning(i, m) && !wentOn(i));
+  if (!running.length) return { word: "thinking", at: t.beat };
+  // A call that needed approval runs from the answer on.
+  const since = running.map(tl => (tl.asked && m.reqs[tl.asked].settled) || tl.at);
+  return { word: "running", at: Math.min(...since), tool: running.at(-1) };
 }
 
 /* What the agent is doing right now, in a few words. */
 function agentNowDoing(m) {
-  const t = agentCurrent(m);
-  const items = t ? t.items : [];
-  if (items.some(i => i.t === "msg" && i.live)) return "writing";
-  const running = [...items].reverse().find(i => i.t === "tool" && agentToolRunning(i, m));
-  if (running) return `running ${agentVerb(running)[1]}`;
+  const { word, tool } = agentStep(agentCurrent(m), m);
+  if (word === "writing") return word;
+  if (tool) return `${word} ${agentVerb(tool)[1]}`;
   const waiting = agentPending(m).length;
   if (waiting) return `waiting for ${waiting === 1 ? "your answer" : `${waiting} answers`}`;
   if (m.state === "starting") return "starting up. A message waits until it runs";
   if (m.state === "exited") return "not running. A message resumes it";
   if (m.state === "error") return "stopped on an error";
-  return AGENT_BUSY.has(m.state) ? "thinking" : "ready for a message";
+  return AGENT_BUSY.has(m.state) ? word : "ready for a message";
 }
 
 /* Why a turn stopped short, or "" for a turn that ran to its end. */
@@ -757,6 +791,17 @@ function agentAnswerRow(it, spec, full, meta = "", below = "") {
   const more = long ? `<button class="agmore" data-agact="fold" data-key="${esc(key)}" data-open="${all ? 1 : 0}">${all ? "Show less" : "Show all"}</button>` : "";
   return agentRow("rep", spec.name, it.at, `<div class="agrep${all ? "" : " cut"}"><div class="am${it.live ? " live" : ""}">${linkPaths(mdBlocks(text))}</div></div>`
     + (more || meta ? `<div class="agmeta">${more}${meta}</div>` : "") + below);
+}
+
+/* The row that ends the history while a turn runs: what the agent is on and for how long. The agents
+   log nothing while they think or write a command, so without it the history reads as finished. */
+function agentNowRow(m) {
+  const t = agentCurrent(m);
+  // A message just sent stands in for its turn before the agent reports that it works.
+  const sent = m.state === "idle" && !!t && !!t.prompt && t.prompt.id === "sent";
+  if (!t || t.status !== "running" || (m.state !== "working" && !sent) || agentPending(m).length) return "";
+  const { word, at } = agentStep(t, m);
+  return agentRow("sub now", "", null, `<div class="agnow">${checkGlyph("running")}<span>${agentCap(word)}</span>${ageSpan(at, "", true)}</div>`);
 }
 
 /* A silence between two entries, written out. Before a turn's first words the session
@@ -1626,7 +1671,7 @@ function mountAgentView(host, opts) {
     pr: PRVIEW, session: opts.session, agent: opts.agent, spec, host,
     model: opts.model, effort: opts.effort || "", mode: spec.modeValue(opts.mode), models: opts.models || [],
     events: [], m: agentFold([]), open: new Set(), batch: [], tab: null, queued: [], sent: null, asks: {}, answered: {}, skill: 0,
-    recall: null, caretAuto: false, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
+    recall: null, caretAuto: false, keysHeld: 0, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
     // Cut outputs drawn, by `seq`: "wanted", "loading", or `{error}` once the fetch failed.
     outputs: new Map(),
     statusWatch: null, statusChip: null, here: null, over: null, barTimer: null,
@@ -1726,7 +1771,7 @@ window.addEventListener("resize", agentFitComposer);
 /* Puts the caret in the composer, and says whether it went. Refused while a request waits,
    so the request bar's single keys answer it. */
 function focusComposer() {
-  if (agentPending(AGENT_VIEW.m).length) return false;
+  if (agentAsking(AGENT_VIEW.m)) return false;
   el("agv-in").focus({ preventScroll: true });
   AGENT_VIEW.caretAuto = true;
   return true;
@@ -1741,6 +1786,7 @@ function closeAgentView() {
   AGENT_VIEW.host.removeEventListener("input", agentOwnInput);
   AGENT_VIEW.host.removeEventListener("compositionend", agentOwnInput);
   AGENT_VIEW = null;
+  asideDraw();
   labelBacklogToggle();
 }
 
@@ -1841,9 +1887,10 @@ function agentEvents(list, held) {
   // `after` was counted while the view held no turns yet.
   if (held && v.sent) v.sent.after = agentFold(v.events).turns.filter(t => t.at < v.sent.at).length;
   v.m = agentFold(v.events, v.sent);
-  // A caret the view put in the composer, with nothing typed since, gives way to a request,
-  // so the request bar's single keys answer it.
-  if (v.caretAuto && agentPending(v.m).length && document.activeElement === el("agv-in")) {
+  // The composer hides while the agent asks, so its caret goes too and single keys answer the
+  // request. A reader who may be typing there has their next keys held first.
+  if (agentAsking(v.m) && document.activeElement === el("agv-in")) {
+    if (!v.caretAuto) v.keysHeld = Date.now() + AGENT_KEYS_HELD_MS;
     v.caretAuto = false;
     el("agv-in").blur();
   }
@@ -1883,6 +1930,7 @@ function agentRender(hold) {
     back.focus();
     back.setSelectionRange(own.selectionStart, own.selectionEnd);
   }
+  asideDraw();
 }
 
 /* Draws the status line. While the history is held, the session's state is not known yet. */
@@ -1890,13 +1938,11 @@ function agentRenderNote(v) {
   const { m, spec } = v, note = el("agv-note");
   // The view outlives its markup while another pull request view mounts.
   if (!note) return;
-  const asks = agentPending(m).length > 0, flow = flowNote(m, spec);
+  const asks = agentAsking(m), flow = flowNote(m, spec);
   note.innerHTML = (AGENT_HOLD
     ? "<span>Reading the history</span>"
-    : asks && el("agv-cp").hidden
-    ? `<span class="t-warn">Answer ${esc(spec.name)} above to write to it again.</span><span>Or stop the turn with ${agentKeycap("esc")}</span>`
     : asks
-    ? `<span class="t-warn">Answer above to let it go on.</span><span>${esc(spec.busyNote)}</span>`
+    ? `<span class="t-warn">Answer ${esc(spec.name)} above to write to it again.</span>${agentMayRun(v) ? `<span>Or stop the turn with ${agentKeycap("esc")}</span>` : ""}`
     : flow || `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`);
   agentFollowStatus(v, !AGENT_HOLD && !v.rest && !asks && !flow);
 }
@@ -1937,14 +1983,13 @@ function agentDraw(v) {
   if (!yours.length) from = Math.max(0, chunks.length - 1);
   // The notes from before the first turn come first.
   patchHTML(el("agv-pastcol"), m.notes.map(agentNotice).join("") + chunks.slice(0, from).join(""));
-  patchHTML(el("agv-col"), chunks.slice(from).join("") + m.held.map(agentNotice).join(""));
+  patchHTML(el("agv-col"), chunks.slice(from).join("") + m.held.map(agentNotice).join("") + agentNowRow(m));
   const mine = yours.flatMap(agentMine);
   el("agv-jump").hidden = mine.length < 2;
   patchHTML(el("agv-jump"), mine.length < 2 ? "" : agentJumpHTML(mine, v));
   const busy = AGENT_BUSY.has(m.state);
   // While the agent asks, the composer gives way, so the answers are the only way on.
-  // It stays while the reader types in it, so their next keys never pick an answer.
-  const asking = busy && reqs.length > 0 && document.activeElement !== el("agv-in");
+  const asking = agentAsking(m);
   const cp = el("agv-cp");
   const shown = cp.hidden && !asking;
   // The status line sits in the composer, so it steps out while the composer is hidden.
@@ -1966,6 +2011,8 @@ function agentDraw(v) {
   upnextDraw(v);
   if (v.rest) restDraw(v);
   agentLoadOutputs(v);
+  // The side panel says what the agent does now and offers to stop its converge.
+  drawFacts();
 }
 
 const agentJumpArrow = d => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -2061,7 +2108,7 @@ function agentJump(id, by) {
   row.classList.add("landed");
 }
 
-/* Hides the status line's chip and words while the running turn's line, which says the same, is in view. */
+/* Hides the status line's chip and words while the row that ends the history, which says the same, is in view. */
 function agentWatchStatus(v) {
   if (!window.IntersectionObserver) return;
   const note = el("agv-note");
@@ -2071,10 +2118,10 @@ function agentWatchStatus(v) {
   }, { root: el("agv-tx"), threshold: .5 });
 }
 
-/* Watches the chip on the running turn's line as drawn now. Without one, or unless the status
-   line `repeats` it, the status line shows. */
+/* Watches the row that ends the history as drawn now. Without one, or unless the status line
+   `repeats` it, the status line shows. */
 function agentFollowStatus(v, repeats) {
-  const chip = repeats ? el("agv-col").querySelector(".agturn.cur > .trow .got > .chip") : null;
+  const chip = repeats ? el("agv-col").querySelector(".agrow.now") : null;
   if (!v.statusWatch || chip === v.statusChip) return;
   v.statusWatch.disconnect();
   v.statusChip = chip;
@@ -2184,7 +2231,10 @@ function setAgentSessions(found, askedAt) {
   }
   AGENT_SESSIONS = next;
   // The view outlives its markup while another pull request view mounts.
-  if (AGENT_VIEW && el("agv-old")) agentRenderHost(AGENT_VIEW);
+  if (AGENT_VIEW && el("agv-old")) {
+    agentRenderHost(AGENT_VIEW);
+    asideDraw();
+  }
   // Something else started the session, such as another window.
   const rest = AGENT_VIEW && AGENT_VIEW.rest;
   if (rest && !rest.starting && next[AGENT_VIEW.session]) mountAgentSession(AGENT_VIEW.session);
@@ -2311,7 +2361,7 @@ function agentUnfollow() {
   AGENT_HOLD = false;
 }
 
-/* Labels the pull request view's top bar button that moves the shown session to the other view. The
+/* Labels the switch that moves the shown session to its other view. The
    coordinator and the trunk-red lead run only in a terminal, so they get no button. A session
    that is moving already shows as in the view it moves to. */
 function labelViewSwitch() {
@@ -2485,29 +2535,37 @@ async function agentCommand(command) {
   return false;
 }
 
-/* Sends the reader's message, and gives a refused one back. */
+/* Sends the reader's message, and gives a refused one back. Returns whether the session took it. */
 async function agentDeliver(v, command) {
-  if (await agentCommand(command) === false) agentGiveBack(v.session, command.text);
+  const took = await agentCommand(command);
+  if (took === false) agentGiveBack(v.session, command.text);
+  return took;
 }
 
 /* Sends what the composer holds: a new turn when the agent is free, else steered into
    the running turn. Claude takes a steered message between two steps, so it waits in
-   the composer until then. */
+   the composer until then. The promise it returns holds whether the message was taken. */
 function agentSubmit(text) {
   const v = AGENT_VIEW;
   text = String(text || "").trim();
-  if (!v || !text) return;
-  if (v.rest) { restStart(v, text); return; }
+  if (!v || !text) return Promise.resolve(false);
+  if (v.rest && v.rest.starting) {
+    toast(`${v.spec.name} is still starting. Send this once it runs.`, null, true);
+    return Promise.resolve(false);
+  }
+  if (v.rest) return restStart(v, text);
+  let taken;
   // A message sent before the first one's turn starts joins that turn.
   if (AGENT_BUSY.has(v.m.state) || v.sent) {
     if (v.agent !== "codex") v.queued.push(text);
-    agentDeliver(v, { command: "steer", text });
+    taken = agentDeliver(v, { command: "steer", text });
   } else {
     v.sent = { text, at: Date.now() / 1000, after: v.m.turns.length };
     v.m = agentFold(v.events, v.sent);
-    agentDeliver(v, { command: "send", text });
+    taken = agentDeliver(v, { command: "send", text });
   }
   agentRender();
+  return taken;
 }
 
 /* Picks option `k` of question `qi`, or the reader's own words for `AGENT_OWN`. One
@@ -2671,6 +2729,8 @@ function agentClick(ev) {
   // A drag across text outside a button, such as a path or an open turn's prompt, is a
   // selection to copy, not a click.
   if (b && b.tagName !== "BUTTON" && String(window.getSelection() || "")) return;
+  // A busy session refuses the first press on Restart, and a double click must not confirm that.
+  if (b && b.dataset.agact === "restart" && ev.detail > 1) return;
   if (b) agentAct(b.dataset.agact, b.dataset);
 }
 
@@ -2820,6 +2880,20 @@ function agentLeaveField(target) {
   return true;
 }
 
+// How long the reader must pause before a key answers a request that took the composer from them.
+const AGENT_KEYS_HELD_MS = 1000;
+
+/* Drops the keys of a reader still typing as a request hides the composer, so none of them
+   answers it. Each one starts the pause again. Escape still stops the turn. */
+function agentHoldKey(ev) {
+  const v = AGENT_VIEW;
+  if (!agentViewLive() || Date.now() >= v.keysHeld || !agentAsking(v.m)) return;
+  if (ev.key === "Escape" || ev.metaKey || ev.ctrlKey || ev.altKey || isTyping(ev.target)) return;
+  v.keysHeld = Date.now() + AGENT_KEYS_HELD_MS;
+  ev.preventDefault();
+  ev.stopPropagation();
+}
+
 /* The view's single keys, outside any text field. Answers go to the request whose tab
    is open when they fit it, else to the first request they fit. Ctrl+B is taken anywhere in the
    view, as Claude's terminal takes it, but only while something can go to the background.
@@ -2891,6 +2965,7 @@ function agentAskKey(ev, r) {
   return false;
 }
 
+document.addEventListener("keydown", agentHoldKey, true);
 document.addEventListener("keydown", agentKey);
 
 /* Opens the fixture's session of `agent` in the PR view, for screenshots. */

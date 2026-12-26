@@ -54,6 +54,7 @@ from . import (
     efforts,
     error_retry,
     features,
+    labels,
     merge_check,
     pause,
     restart,
@@ -107,7 +108,13 @@ from .actions.queue import reprioritize
 from .actions.review import THREAD_RE, review_write
 from .actions.review import body as comment_body
 from .actions.runs import list_devices, start_run, stop_run
-from .actions.work import BacklogAutosend, backlog_action, backlog_subject, todo_action
+from .actions.work import (
+    BacklogAutosend,
+    backlog_action,
+    backlog_subject,
+    handover,
+    todo_action,
+)
 from .agent_driver import (
     AgentError,
     LiveTail,
@@ -162,6 +169,8 @@ MOVE_ATTACH_WAIT = 15.0
 # How long a key waits for a pty attached on its behalf to print.
 INPUT_ATTACH_WAIT = 1.0
 MAX_BODY_BYTES = 64 * 1024
+# Fits a moved task card: its prompt and a full queue of the longest prompts, sent in one request.
+MAX_CARD_BYTES = 8 * 1024 * 1024
 # How much of an upload refused by the pause is read, so the browser gets to see the refusal.
 MAX_DISCARD_BYTES = 16 * 1024 * 1024
 # Below the body cap, so an oversized paste gets its own refusal message.
@@ -487,7 +496,7 @@ class BoardServer(LocalServer):
             "Claude filing cards into categories": categories.busy(),
             "Claude reviewing the task columns": categories.reviewing(),
             "a queued prompt about to be sent": self.autosend.busy(),
-            "a Converge run of Codex or Antigravity, which cannot be resumed": (
+            "the current step of a Converge run of Codex or Antigravity": (
                 self.drivers.hosts_converge()
             ),
             "an agent that is starting or runs inside the board": self.drivers.cut_by_restart(),
@@ -642,7 +651,7 @@ PAUSE_READS = {
     "/api/term/history",
     "/api/backlog",
     "/api/saved",
-    "/api/review",
+    "/api/resumable",
     "/api/artifacts",
     "/api/artifact",
     "/api/pr-file",  # `_pr_file` drains its GitHub read itself, so an open video holds no pause.
@@ -822,14 +831,14 @@ class BoardHandler(BaseHTTPRequestHandler):
         self.responded = True
         super().end_headers()
 
-    def _body(self) -> dict:
+    def _body(self, limit: int) -> dict:
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError as exc:
             raise ActionError("Content-Length is not a number") from exc
         if length <= 0:
             return {}
-        if length > MAX_BODY_BYTES:
+        if length > limit:
             raise ActionError("the request body is too large")
         try:
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
@@ -947,7 +956,7 @@ class BoardHandler(BaseHTTPRequestHandler):
                 with self._activity(route):
                     raw(self, query)
                 return
-            payload = self._body()
+            payload = self._body(MAX_CARD_BYTES if route == "/api/todo" else MAX_BODY_BYTES)
             handler = self.POST_ROUTES.get(route)
             if handler is None:
                 self._error(HTTPStatus.NOT_FOUND, "no such endpoint")
@@ -1179,6 +1188,7 @@ in <code>{path}</code>.</p></main>
             actions=board.cfg.actions,
             drivers=drivers,
             restore=partial(merged_worktrees.for_reply, board, number, starting=True),
+            github=board.cfg.github,
         )
         try:
             result = start(payload)
@@ -1304,7 +1314,14 @@ in <code>{path}</code>.</p></main>
             extra["removed"] = result.command[0]
         if action == "add" and result.command and not session:
             extra["added"] = result.command[0]
+            # Tells the page that this board is new enough to take a moved card's queue and name.
+            extra["queued"] = len(payload.get("queue") or [])
         self._reply(result, extra)
+
+    def _handover(self, query: dict) -> None:
+        """Returns what a task card takes along when it moves to another repo's board."""
+        card = (query.get("id") or [""])[0]
+        self._json(HTTPStatus.OK, handover(card, self.server.board.cfg))
 
     def _categories(self, payload: dict) -> None:
         """Has Claude file the task cards or suggest how to sort them, or save what was picked."""
@@ -1553,7 +1570,7 @@ in <code>{path}</code>.</p></main>
 
     # Session kind to the action that resumes it. `main`'s open already resumes,
     # and a kind absent here is not reopened on restore.
-    _RESTORE_ACTIONS = {"main": "open", "review": "reopen-review", "converge": "reopen-converge"}
+    _RESTORE_ACTIONS = {"main": "open", "converge": "reopen-converge"}
 
     def _park(self, payload: dict) -> None:
         """Ends a pull request's sessions, keeping its card and conversations.
@@ -1738,10 +1755,9 @@ in <code>{path}</code>.</p></main>
                 content_type = _TEXT
             self._send_file(source, os.fstat(source.fileno()).st_size, content_type)
 
-    def _review(self, query: dict) -> None:
-        """Returns a pull request's saved review, which outlives its session."""
+    def _resumable(self, query: dict) -> None:
+        """Returns the age of each conversation of a pull request that can be brought back."""
         pr = pr_number((query.get("pr") or [""])[0])
-        record = workflow._load(pr)
         # Every resumable kind is listed, since a reclaimed session's conversation is
         # otherwise unreachable. Claude files each one under the directory it ran in.
         pull = self.server.board.pull(pr) or {}
@@ -1753,8 +1769,6 @@ in <code>{path}</code>.</p></main>
             {
                 # The permission mode a new session of each agent starts in.
                 "modes": {agent: driver_mode(agent) for agent in (agents.CLAUDE, agents.CODEX)},
-                "review": record.get("review") or {},
-                "text": workflow.review_text(pr),
                 # Seconds since each conversation was last written.
                 "resumable": {
                     kind: round(age)
@@ -2350,7 +2364,8 @@ in <code>{path}</code>.</p></main>
             view = "agent" if command == "restart" else str(payload.get("view") or "")
             force, restart = bool(payload.get("force")), command == "restart"
             root = board.cfg.repo_root
-            switch_view(root, name, view, engine, drivers, force, restart, restore)
+            tree = self._pull_worktree(board, number) if restore else None
+            switch_view(root, name, view, engine, drivers, force, restart, restore, tree)
             board.forget_sessions()
             self._json(HTTPStatus.OK, {"ok": True, "session": name, **drivers.describe(name)})
             return
@@ -2364,7 +2379,9 @@ in <code>{path}</code>.</p></main>
         if command == "send" and drivers.running(name) is None:
             if engine.exists(name):
                 raise ActionError("that session runs in a terminal now, open it there", 409)
-            switch_view(board.cfg.repo_root, name, "agent", engine, drivers, restore=restore)
+            tree = self._pull_worktree(board, number) if restore else None
+            root = board.cfg.repo_root
+            switch_view(root, name, "agent", engine, drivers, restore=restore, tree=tree)
             board.forget_sessions()
         subject = backlog_subject(name) if command in ("send", "steer") else None
         if subject is not None:
@@ -2618,8 +2635,8 @@ in <code>{path}</code>.</p></main>
     def _settings(self, payload: dict) -> None:
         board = self.server.board
         try:
-            labels = claude.model_labels(board.cache) if "model" in payload else None
-            result = settings_action(payload, board.lane_pool(), labels=labels)
+            names = claude.model_labels(board.cache) if "model" in payload else None
+            result = settings_action(payload, board.lane_pool(), labels=names)
         finally:
             # Before the reply, because the page polls as soon as it has one. Also after a
             # failure, because the lane count is stored before the lanes are changed.
@@ -2661,8 +2678,15 @@ in <code>{path}</code>.</p></main>
         self._reply(reveal_path(payload))
 
     def _open_editor(self, payload: dict) -> None:
-        """Opens a pull request's worktree in the chosen editor, checking its branch out first."""
+        """Opens the worktree of a pull request or a task in the chosen editor.
+
+        A pull request's branch is checked out first. A task card, named by `work`, only opens
+        the worktree its session made.
+        """
         board = self.server.board
+        if card_id := str(payload.get("work") or ""):
+            self._reply(open_in_editor({"path": str(self._work_worktree(board, card_id))}))
+            return
         number = pr_number(payload.get("pr"))
         tree = self._pull_worktree(board, number)
         if tree is None or not tree.is_dir():
@@ -2674,6 +2698,15 @@ in <code>{path}</code>.</p></main>
                 # The rebuilt worktree often has the name the branch's own would get.
                 tree = self._add_pull_worktree(board, number, suffix=f"-{number}")
         self._reply(open_in_editor({"path": str(tree)}))
+
+    def _work_worktree(self, board, card_id: str) -> Path:
+        """Returns the worktree of the branch the task card's session works on."""
+        card = next((c for c in board.work_cards() if str(c.get("id")) == card_id), None)
+        branch = labels.work_branch(card) if card else ""
+        for tree in board.snapshot().get("worktrees") or []:
+            if branch and tree.get("branch") == branch and tree.get("path"):
+                return Path(tree["path"])
+        raise ActionError("that task has no worktree to open", 409)
 
     def _add_pull_worktree(self, board, number: str, **options) -> Path:
         pull = board.pull(number) or {}
@@ -2725,11 +2758,12 @@ in <code>{path}</code>.</p></main>
         "/api/sessions": _sessions_list,
         "/api/coordinator/log": _coordinator_log,
         "/api/workflow": _workflow,
-        "/api/review": _review,
+        "/api/resumable": _resumable,
         "/api/artifacts": _artifacts,
         "/api/artifact": _artifact,
         "/api/saved": _saved,
         "/api/backlog": _backlog,
+        "/api/todo/handover": _handover,
         "/api/pr-commits": _pr_commits,
         "/api/pr-commit": _pr_commit,
         "/api/pr-detail": _pr_detail,

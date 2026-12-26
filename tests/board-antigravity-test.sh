@@ -63,7 +63,11 @@ for name in ("allow", "deny", "cancel", "interrupt", "exit", "invalid", "nested"
         cid = d.open(home)
         assert cid == "antigravity:conv-17"
         receipt = d.send("test")
-        assert receipt == {"turn": next(e["turn"] for e in d.history() if e["type"] == "turn.start")}
+        log = d.history()
+        began = next(i for i, e in enumerate(log) if e["type"] == "turn.start")
+        assert receipt == {"turn": log[began]["turn"]}
+        # The prompt follows at once, so the page never shows the turn without it.
+        assert (log[began + 1]["type"], log[began + 1]["text"]) == ("message", "test"), log[began + 1]
         if case in ("exit", "invalid", "nested"):
             wait(d, "exited")
             end = next(e for e in d.history() if e["type"] == "turn.end")
@@ -296,6 +300,11 @@ try:
 finally:
     d.stop()
 assert AntigravityDriver("unopened").history() == []
+try:
+    AntigravityDriver("unopened").aside("why", "t1")
+    raise AssertionError("took a side question")
+except AgentError as exc:
+    assert str(exc) == "Antigravity takes no side questions", exc
 # A board with no explicitly configured Google account never starts the local CLI.
 pending = Drivers().launch("disabled", "antigravity", home)
 try:
@@ -380,6 +389,9 @@ with patch.object(todos, "main_checkout", return_value=home):
     driver = board.get(name)
     until(lambda: driver.state() == "waiting_approval")
     assert board.describe(name)["agent"] == key
+    # The driver contract names this gap: nothing adds a `pullman` command to the board's PATH.
+    ran_in = (home/"agy-env").read_text().splitlines()
+    assert ran_in == [os.environ["PATH"], str(home/"google")], ran_in
     assert [e["text"] for e in driver.history() if e["type"]=="message"][0] == "test"
     [[brief, asked]] = prompted()
     assert asked == "test" and str(home / "google" / "artifacts" / name) in brief, brief

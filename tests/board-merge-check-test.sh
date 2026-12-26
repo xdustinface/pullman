@@ -153,6 +153,33 @@ assert review_card().approvals_error and not review_card().missing_approvers
 assert "gh api graphql" in blocked()[0]
 assert "gh api graphql" in hold()
 assert github.summarise_checks([dict(ok, status="REQUESTED", conclusion=None), tests], 5, settings.github.required_checks)[0] == "running"
+# The review bot approves through its check on the head commit, whatever its reviews say.
+followed = replace(settings.github, required_approvers=(), review_bot=config.ReviewBotConfig("Reviewer", "build"))
+follower = github.GitHubPRProvider(followed)
+def bot_card():
+    return github.to_pull_request(follower.view("42"), followed)
+for rollup, nodes, approved in [
+    ([ok], [], True), ([dict(ok, conclusion="NEUTRAL")], [bot], False),
+    ([dict(ok, status="IN_PROGRESS", conclusion=None)], [bot], False), ([tests], [bot], False),
+    ([dict(ok, startedAt="2026-01-01T00:00:00Z"),
+      dict(ok, conclusion="NEUTRAL", startedAt="2026-01-01T01:00:00Z")], [bot], False),
+]:
+    write(dict(pr, statusCheckRollup=rollup), [nodes])
+    assert bot_card().bot_approved == approved, rollup
+# Its own check proves no build, and neither does one the CI gate skips.
+followed = replace(followed, required_checks=(), review_bot=config.ReviewBotConfig("Reviewer", "build", ci_skip=("human",)))
+human = {"context": "human", "state": "SUCCESS"}
+skipped = dict(ok, name="lint", conclusion="SKIPPED")
+for rollup, required, passed in [
+    ([ok], (), False), ([ok, human], (), False), ([ok, tests], (), True), ([tests], ("build", "tests"), True),
+    ([ok, dict(tests, state="PENDING")], (), False), ([ok, dict(tests, state="FAILURE")], (), False),
+    ([ok], ("build",), False), ([ok, human], ("tests",), False),
+    ([ok, skipped], (), True), ([ok, skipped], ("tests",), False), ([ok, skipped, dict(tests, state="FAILURE")], (), False),
+    ([ok, skipped, dict(ok, name="slow", status="IN_PROGRESS", conclusion=None)], (), False),
+]:
+    write(dict(pr, statusCheckRollup=rollup), [[]])
+    card = github.to_pull_request(follower.view("42"), replace(followed, required_checks=required))
+    assert card.ci_passed == passed, (rollup, required)
 write(pr, [[]])
 # The board must stop before starting a session or cancelling a pending message.
 board = SimpleNamespace(cfg=settings, github=True, snapshot=lambda: {"pulls": [{"number":42, "head_sha":sha}]})

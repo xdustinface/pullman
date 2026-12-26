@@ -18,8 +18,8 @@ let UPNEXT_LOADING = false;
 let UPNEXT_AGAIN = false;
 
 /* Whether the mounted agent view is the session the open PR view's backlog sends into, as
-   `backlog_session` names it, so the stack stands in for the drawer. A PR view's converge or
-   review session keeps the drawer, since its text would otherwise go to the main session. */
+   `backlog_session` names it, so the stack stands in for the drawer. A PR view's converge
+   session keeps the drawer, since its text would otherwise go to the main session. */
 function upnextShown() {
   if (!AGENT_VIEW || AGENT_VIEW.pr !== PRVIEW || !PRVIEW) return false;
   const view = String(PRVIEW);

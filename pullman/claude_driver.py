@@ -28,6 +28,7 @@ from pathlib import Path
 
 from . import agents, config, conversations, efforts, restart, settings, todos
 from .agent_driver import (
+    ASIDE_TIMEOUT,
     DECISIONS,
     LIMIT_WINDOWS,
     MESSAGE_LIMIT,
@@ -369,6 +370,8 @@ class ClaudeSession(Emitter):
         self._stderr: collections.deque[str] = collections.deque(maxlen=20)
         self._stopping = False
         self._interrupted = False
+        # Whether Claude said it retries a request and has not begun a reply since.
+        self._retrying = False
         self._checked = False
         self._cost = 0.0
         # Each model's context window as Claude's results report it, and the conversation's model.
@@ -400,8 +403,11 @@ class ClaudeSession(Emitter):
         # The messages sent while a turn ran, by uuid, and the uuids of those Claude has queued.
         self._steered: dict[str, str] = {}
         self._turn_lock = threading.Lock()
+        self._aside_lock = threading.Lock()
         # The prompt `send` gave Claude, as `(uuid, text)`, until Claude has taken it.
         self._starting: tuple[str, str] | None = None
+        # The messages Claude has taken for the turn it opens next, by uuid.
+        self._taken: dict[str, str] = {}
         self._queued: list[str] = []
 
     # -- the contract ---------------------------------------------------------
@@ -567,6 +573,19 @@ class ClaudeSession(Emitter):
             raise
         self._emit("approval.resolved", request=request, decision=decision)
 
+    def _answer_aside(self, text: str, before: list[tuple[str, str]]) -> str:
+        request = {"subtype": "side_question", "question": text}
+        if before:
+            request["history"] = [{"question": q, "response": a} for q, a in before]
+        reply = self._control(request, ASIDE_TIMEOUT)
+        answer = reply.get("response")
+        if not isinstance(answer, str) or not answer:
+            raise AgentError("Claude had no answer. Ask again, or ask in the session.")
+        # Claude marks words of its own that stand in for an answer it did not get.
+        if reply.get("synthetic"):
+            raise AgentError(answer)
+        return answer
+
     def set_model(self, model: str | None) -> None:
         check_model(model)
         if self._alive():
@@ -667,11 +686,15 @@ class ClaudeSession(Emitter):
         except OSError as exc:
             raise _NotSent("Claude is gone") from exc
 
+    def _worded(self, text: str) -> str:
+        """Returns `text` as Claude is sent it, with a leading skill call in Claude's own form."""
+        if "--disable-slash-commands" in self.claude:
+            return text
+        return agents.skill_call(text, agents.CLAUDE)
+
     def _say(self, text: str, **fields) -> None:
         """Sends `text` as the person's message."""
-        if "--disable-slash-commands" not in self.claude:
-            text = agents.skill_call(text, agents.CLAUDE)
-        message = {"role": "user", "content": text}
+        message = {"role": "user", "content": self._worded(text)}
         line = {"type": "user", "session_id": "", "message": message, "parent_tool_use_id": None}
         self._send({**line, **fields})
 
@@ -961,6 +984,12 @@ class ClaudeSession(Emitter):
                 self._steered.setdefault(item, starting[1])
             elif state in ("cancelled", "completed"):
                 self._took(item)
+        if state == "started" and self.turn is None:
+            sent = {**dict([starting] if starting else []), **self._steered}
+            if item in sent:
+                self._taken[item] = self._worded(sent[item])
+        elif state in ("cancelled", "completed"):
+            self._taken.pop(item, None)
         if item not in self._steered:
             return
         if state != "queued":
@@ -992,7 +1021,10 @@ class ClaudeSession(Emitter):
             self._begun = False
             self._pick_runs = self._picked
             self._effort_runs = self._effort_picked
-            self._emit("turn.start", turn=self.turn)
+            # Claude replays the prompt only once it has handled it, which waits for a compaction.
+            prompt = "\n".join(self._taken.values())
+            self._taken.clear()
+            self._emit("turn.start", turn=self.turn, **({"prompt": prompt} if prompt else {}))
             self._settle()
 
     def _on_system(self, message: dict) -> None:
@@ -1045,8 +1077,9 @@ class ClaudeSession(Emitter):
         elif subtype == "compact_boundary":
             self._emit("notice", level="info", text="Claude compacted the conversation.")
         elif subtype == "api_retry":
+            self._retrying = True
             error = message.get("error") or "the API failed"
-            self._emit("notice", level="warning", text=f"Claude is retrying: {error}")
+            self._emit("notice", level="warning", text=f"Claude is retrying: {error}", retry=True)
 
     def _list_tasks(self) -> None:
         """Logs the background tasks Claude lists as running, when they changed.
@@ -1139,6 +1172,9 @@ class ClaudeSession(Emitter):
         event = message.get("event") or {}
         if event.get("type") == "message_start":
             self._message = (event.get("message") or {}).get("id")
+            if self._retrying:
+                self._retrying = False
+                self._emit("retry.over", turn=self.turn)
         elif event.get("type") == "content_block_delta":
             delta = event.get("delta") or {}
             if delta.get("type") == "text_delta" and delta.get("text"):
@@ -1723,6 +1759,9 @@ class ClaudeDriver:
 
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         self._call("approve", request=request, decision=decision, answers=answers)
+
+    def aside(self, text: str, thread: str) -> None:
+        self._call("aside", text=text, thread=thread)
 
     def set_model(self, model: str | None) -> None:
         check_model(model)

@@ -71,8 +71,9 @@ expect "merge True" "and on when asked for"
 
 echo "== one line per pull request =="
 OUT=$(py <<'PY'
-import pathlib, re
-from pullman import coordinator
+import os, pathlib, re, sys
+from pullman import coordinator, state, workflow
+state.adopt(pathlib.Path(sys.argv[1]) / "state-lines")
 now = 10_000_000.0
 def pull(n, **kw):
     base = {"number": n, "state": "OPEN", "draft": False, "base": "dev", "worktree": "/wt",
@@ -98,13 +99,47 @@ print("erred", coordinator.classify(pull(1, pr_run={"running": True}), "dev", no
 print("erred-digest", coordinator.digest([pull(1), pull(2)], "dev", now, errors={"2": stopped}))
 print("asks", line(pr_run={"stop": "needs-input", "questions": ["Widen it?"]}))
 for stop in ("needs-input", "needs-approval", "not-converging"):
-    current, stale = (line(pr_run={"stop": stop, "stale": flag}) for flag in (False, True))
+    current, stale = (line(pr_run={"stop": stop, "moved": flag}) for flag in (False, True))
     print("unasked", stop, coordinator.UNASKED in current, stale == current + coordinator.UNASKED)
 print("red", line(pr_run={"stop": "base-broken"}))
 print("blocked", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, verdict="blocked"))
 print("blocked-ci", line(pr_run={"stop": "gate-blocked", "verdict": "READY", "gate_kind": "ci"}, verdict="unverified"))
 print("regated", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green"))
+for checks in ("none", "passed"):
+    print("no-verdict", checks, line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green", verdict="none", checks=checks, ci_passed=checks == "passed"))
+def stopped_short(stop, **kw):
+    return line(pr_run={"stop": stop, "verdict": "READY"}, bucket="green", **kw)
+workflow.directory().mkdir(parents=True, exist_ok=True)
+passed = workflow.directory() / "gate-1.exit"
+passed.write_text("0")
+for sha in ("0" * 13, "abcdef1234567"):
+    workflow.record_gate("1", 0, sha, "log", str(passed))
+    print("hand-gate", sha[:9], stopped_short("gate-blocked", verdict="none", checks="none"))
+for stop in ("bot-held", "bot-silent"):
+    print(stop, stopped_short(stop), "|", stopped_short(stop, bot_approved=True))
+    approved = {"pr_run": {"stop": stop}, "bucket": "green", "bot_approved": True}
+    print(stop, "alone", line(**approved), "|", line(**approved, verdict="none", head_sha="9" * 13))
+for verdict in ("none", "checks_passed"):
+    for stop in ("gate-blocked", "bot-held", "bot-silent"):
+        print("bot-only", verdict, stop, [stopped_short(stop, bot_approved=True, verdict=verdict, checks="passed", ci_passed=ci, head_sha="9" * 13)
+                                          for ci in (False, True)])
+print("unsettled", [stop for stop in coordinator.UNSETTLED_STOPS if stopped_short(stop, bot_approved=True).endswith(coordinator.MERGE_READY)],
+      stopped_short("decision-unapplied"))
 print("ready", line(pr_run={"verdict": "READY"}, bucket="green"))
+print("edited", line(pr_run={"stop": "ready", "verdict": "READY", "stale": True}, bucket="green"))
+for code in ("1", ""):
+    passed.write_text(code) if code else passed.unlink()
+    workflow.record_gate("1", os.getpid(), "abcdef1234567", "log", str(passed))
+    for verdict in ("checks_passed", "none"):
+        print("hand", code, verdict, line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green", verdict=verdict, checks="passed", ci_passed=True))
+    print("hand", code, "artifact", line(pr_run={"stop": "ready", "verdict": "READY"}, bucket="green", verdict="verified"))
+passed.write_text("1")
+hand_failed = line(pr_run={"verdict": "READY"}, bucket="green", verdict="checks_passed")
+passed.write_text("0")
+for cycle in (1, None):
+    print("later", cycle, line(pr_run={"stop": "fix-failed", "cycle": cycle, "stale": True, "moved": True}))
+later = {"stop": "ready", "verdict": "READY", "stale": True, "moved": True}
+print("moved", line(pr_run=later, bucket="green"), coordinator.held_back([pull(1, pr_run=later, hold="it is behind")], {"1": ""}))
 def held(why, **kw):
     return line(pr_run={"verdict": "READY"}, bucket="green", hold=why, **kw)
 held_line = held("too far behind the trunk")
@@ -129,7 +164,8 @@ every = [held_line, waiting, line(mergeable="CONFLICTING"), line(pr_run={"dead":
          line(pr_run={"stop": "gate-blocked", "verdict": "READY"}),
          line(pr_run={"stop": "gate-blocked", "verdict": "READY", "gate_kind": "ci"}),
          line(pr_run={"verdict": "READY"}), line(pr_run={"verdict": "READY"}, bucket="green"),
-         line(pr_run={"verdict": "READY"}, bucket="green", local_head={"sha": "fff"}), line(),
+         line(pr_run={"verdict": "READY"}, bucket="green", local_head={"sha": "fff"}), line(pr_run=later), line(),
+         hand_failed, line(pr_run={"verdict": "READY", "stale": True}),
          coordinator.classify(pull(1), "dev", now, error=stopped),
          *coordinator.changes({"9": "#9 gone"}, {})]
 brief = (pathlib.Path(coordinator.__file__).parent / "prompts" / "coordinator.md").read_text()
@@ -155,15 +191,40 @@ expect "erred-digest {'1': '#1 @abcdef123 not converged yet', '2': \"#2 @abcdef1
 	"and only the pull request whose session it stopped gets that line"
 expect "asks #1 @abcdef123 converge asks: Widen it?" "a converge's question is carried in its line"
 for stop in needs-input needs-approval not-converging; do
-	expect "unasked $stop False True" "a stale $stop stop says the board no longer asks about it"
+	expect "unasked $stop False True" "a $stop stop the branch moved past says the board no longer asks about it"
 done
 expect "red #1 @abcdef123 converge waits on a red dev: the board restarts it once fixed" "a converge waiting on dev is left to the board"
 expect "blocked #1 @abcdef123 converge READY but its gate is blocked (blocked): re-gate it" "a blocked gate asks for a re-gate"
 expect "blocked-ci #1 @abcdef123 converge READY but its CI could not run: re-run its CI" "a blocked CI gate asks for its CI, not a local re-gate"
 expect "regated #1 @abcdef123 merge-ready" "and once the re-gate is green it reads merge-ready over the stale stop"
+expect "no-verdict none #1 @abcdef123 converge READY but its gate is blocked (none): re-gate it" "without a verdict source, green alone does not clear a blocked gate"
+expect "no-verdict passed #1 @abcdef123 merge-ready" "but passed checks do"
+expect "hand-gate 000000000 #1 @abcdef123 converge READY but its gate is blocked (none): re-gate it" "a gate that passed on an older commit does not either"
+expect "hand-gate abcdef123 #1 @abcdef123 merge-ready" "and one that passed on this commit does"
+expect "bot-held #1 @abcdef123 converge stopped bot-held | #1 @abcdef123 merge-ready" "a review bot that has not approved holds it back until it does"
+expect "bot-silent #1 @abcdef123 converge stopped bot-silent | #1 @abcdef123 merge-ready" "and so does one that stayed silent"
+for stop in bot-held bot-silent; do
+	expect "$stop alone #1 @abcdef123 merge-ready | #1 @999999999 converge READY, gate none" "an approval after $stop stands in for the verdict, but not for a gate"
+done
+for verdict in none checks_passed; do
+	for stop in bot-held bot-silent; do
+		expect "bot-only $verdict $stop ['#1 @999999999 converge READY, gate none', '#1 @999999999 merge-ready']" "the review bot's own check proves no gate after $stop ($verdict)"
+	done
+	expect "bot-only $verdict gate-blocked ['#1 @999999999 converge READY but its gate is blocked ($verdict): re-gate it', '#1 @999999999 merge-ready']" "nor after a blocked gate ($verdict)"
+done
+expect "unsettled [] #1 @abcdef123 converge stopped decision-unapplied" "an older READY never clears a run that still waits on something"
 expect "held-line #1 @abcdef123 converge READY but held False False True" "a missing approval cannot trigger a merge heartbeat"
+expect "moved #1 @abcdef123 changed since its converge: start it again []" "commits after a READY are not reviewed, so it is neither ready nor held"
 expect "ready #1 @abcdef123 merge-ready" "READY on a green, pushed head is merge-ready"
-expect "unpushed #1 @abcdef123 converge READY with unpushed commits: have its session push them" "but never with commits only on the disk"
+expect "edited #1 @abcdef123 converge READY but its worktree has other files: look for uncommitted edits" "and never over edits the review did not see"
+for verdict in checks_passed none; do
+	expect "hand 1 $verdict #1 @abcdef123 converge READY but its gate failed: read its log" "a gate started by hand that failed on this head outranks green CI ($verdict)"
+	expect "hand  $verdict #1 @abcdef123 converge READY, gate running" "and one still running is waited for ($verdict)"
+done
+expect "hand 1 artifact #1 @abcdef123 merge-ready" "but a board with gate artifacts goes by those"
+expect "later 1 #1 @abcdef123 changed since its converge: start it again" "commits after a converge that stopped without a verdict ask for another"
+expect "later None #1 @abcdef123 converge stopped fix-failed" "but not after a run that was no converge"
+expect "unpushed #1 @abcdef123 converge READY but differs from GitHub: have its session push or pull" "but never with other commits on the disk"
 expect "fresh #1 @abcdef123 not converged yet" "a pull request with no run asks for one"
 expect "behind True" "falling further behind dev changes nothing, so a merge to dev wakes nobody"
 expect "pushed True" "a push is a change"
@@ -539,7 +600,7 @@ const general = { pr: null, question: "Swap is full. Stop <b>Docker</b>?", optio
 STATE.coordinator = { report: { needs_you: [own, repeat, general] } };
 STATE.todos = [];
 const asks = { converge: { stop: "needs-input", questions: ["Keep the redirect?"] }, choosing: { session: "converge", kind: "question", text: "Keep the redirect?" } };
-const flows = { asks, answered: { ...asks, choosing: null, converge_session: "running" }, reviewing: { review: "running" },
+const flows = { asks, answered: { ...asks, choosing: null, converge_session: "running" },
   "main at work": { working: true }, "hosted converge": { converge: { running: true, stage: "converge" } },
   "ready to merge": { review: "ready", gate: "passed" }, gone: {} };
 for (const [name, flow] of Object.entries(flows)) {
@@ -624,8 +685,7 @@ PAGEJS
 OUT=$(page_js "$JS" 2>&1)
 expect "asks Split #405, Swap is full. Stop <b>Docker</b>" "a question the pull request's session asks itself is not asked twice, while another on the same pull request stays"
 expect "answered Split #405, Swap is full. Stop <b>Docker</b>" "nor while the session works on the answer"
-expect "reviewing Split #405, Swap is full. Stop <b>Docker</b>" "or its review runs"
-expect "main at work Split #405, Swap is full. Stop <b>Docker</b>" "or any other of its sessions works"
+expect "main at work Split #405, Swap is full. Stop <b>Docker</b>" "or while any other of its sessions works"
 expect "hosted converge Split #405, Swap is full. Stop <b>Docker</b>" "or a converge runs quietly in its main session"
 expect "ready to merge Split #405, Keep the redirect, Swap is full. Stop <b>Docker</b>" "a pull request ready to merge asks nothing itself, so its question shows"
 expect "gone Split #405, Keep the redirect, Swap is full. Stop <b>Docker</b>" "and so does one whose session no longer asks"
@@ -650,7 +710,6 @@ JS="$WORK/coord-open.js"
 cat >"$JS" <<'PAGEJS'
 STATE = makeFixture(false);
 FIXTURE_STATE = STATE;
-el("pv-device").options = [];
 const mounted = [];
 mountTerminal = name => mounted.push(name);
 closeTerminal = () => {};
@@ -723,6 +782,7 @@ hand(pr="2", handed=None)
 hand(pr="1", handed=None)
 print("dropped", held(), workflow.handed("1"), workflow.handed("2"))
 handler.server.drivers = drivers.Drivers()
+handler.server.autosend = types.SimpleNamespace(cancel=lambda _subject: None)
 handler._pull_worktree = lambda _board, number: pathlib.Path(f"/w/{number}")
 handler._reply = lambda result, extra: sent.append(result.message)
 def session(pr, action="converge", **fields):
@@ -737,8 +797,8 @@ try:
 except ActionError:
     print("converge refused", held(), workflow.handed("1"))
 server.session_action = lambda _root, payload, **_kw: common.ActionResult(True, 0, payload["action"], ["s"])
-session("1", "review")
-print("reviewed", held())
+session("1", "rebase")
+print("rebased", held())
 session("1", **{"from": "rocket-coordinator"})
 print("converged by the coordinator", held(), workflow.handed("1"))
 session("1")
@@ -786,7 +846,7 @@ expect "default [1]" "a pull request up for review with a worktree starts with t
 expect "moved [2] [{'ok': True, 'handed': True}, {'ok': True, 'handed': False}]" "the operator's choice beats both defaults, and the next poll shows it"
 expect "dropped [1] None None" "a null drops the choice, so the defaults hold again"
 expect "converge refused [] False" "a converge the board refused hands nothing over"
-expect "reviewed []" "and neither does another action"
+expect "rebased []" "and neither does another action"
 expect "converged by the coordinator [] False" "nor does a converge the coordinator starts, so a take back during its pass holds"
 expect "converged [1, 2]" "a converge hands over one that was taken back, and a draft"
 expect "taken back after [2]" "and a take back during it still wins"

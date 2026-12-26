@@ -391,39 +391,31 @@ function selectedCode(sel) {
     && !c.closest(".pvtrow, [hidden]") && (!c.closest(".split") || diffSide(c) === side));
 }
 
-/* One cell's line, its mark first, and which part of it the selection's ranges `parts` hold. */
+/* One cell's code without its mark, and which part of it the selection's ranges `parts` hold. */
 function selectedLine(cell, parts) {
   const upTo = (node, offset) => {
     const part = document.createRange();
     part.setStart(cell, 0);
     part.setEnd(node, offset);
     const copy = part.cloneContents();
-    for (const button of copy.querySelectorAll(".pvplus")) button.remove();
+    for (const extra of copy.querySelectorAll(".pvplus, .pvmk")) extra.remove();
     // The parser turns the `\r` that ends a line of a CRLF file into a `\n`.
     return copy.textContent.replace(/\n$/, "");
   };
   const text = upTo(cell, cell.childNodes.length);
   const own = parts.filter(p => p.intersectsNode(cell)), first = own[0], last = own[own.length - 1];
   return {
-    text, changed: !!cell.closest(".add, .del"),
+    text,
     from: cell.contains(first.startContainer) ? upTo(first.startContainer, first.startOffset).length : 0,
     to: cell.contains(last.endContainer) ? upTo(last.endContainer, last.endOffset).length : text.length,
   };
 }
 
-/* The selected lines as text, each with its mark. Unchanged lines alone go without, so they
-   paste as plain code. */
+/* The code of the selected lines as text. */
 function diffText(reached) {
-  // A selection of whole lines ends at the start of the next one.
-  const lines = reached.length > 1 ? reached.filter(l => l.to > 1 || l.to === l.text.length) : reached;
-  const several = lines.length > 1;
-  // A drag from the end of a changed line takes none of its code.
-  const marked = lines.some(l => l.changed && !(l.from > 1 && l.from === l.text.length));
-  return lines.map(l => {
-    // A drag from the first letter of the code starts behind the mark.
-    const from = several && l.from === 1 ? 0 : l.from;
-    return l.text.slice(marked ? from : Math.max(from, 1), l.to);
-  }).join("\n");
+  // A selection of whole lines ends at the start of the next one, which is not part of it.
+  const lines = reached.filter((l, i) => l.to || (!l.text && i < reached.length - 1));
+  return lines.map(l => l.text.slice(l.from, l.to)).join("\n");
 }
 
 document.addEventListener("copy", ev => {
@@ -534,11 +526,11 @@ function fileTreeRows(shown, { isClosed, filtered, dirAttrs, fileRow }) {
 function filesTopHTML(files) {
   const pr = viewPull(PRVIEW) || {};
   const seen = files.filter(f => f.viewed).length;
-  const local = pr.local_head && pr.remote_head && pr.local_head.sha !== pr.remote_head.sha;
+  const local = headsDiffer(pr);
   const head = PR_FILES.head ? PR_FILES.head.slice(0, 7) : "";
   return `<button class="rbtn pvtreebtn${FILES_UI.tree ? " on" : ""}" data-pvf="tree" title="${FILES_UI.tree ? "Hide" : "Show"} the file tree">${pvIcon(FILE_ICONS.tree)}</button>
     <span class="t-mut">Changes from all commits${head ? ` on <span class="pvsha mono">${esc(head)}</span>` : ""}</span>
-    ${local ? `<span class="t-faint">${esc(pr.local_head.sha.slice(0, 7))} in the worktree is not pushed, so it is not in this diff.</span>` : ""}
+    ${local ? `<span class="t-faint">${esc(pr.local_head.sha.slice(0, 7))} in the worktree differs from GitHub, so this diff may not match it.</span>` : ""}
     ${PR_FILES.error ? `<span class="t-warn">Could not refresh: ${esc(PR_FILES.error)}</span>` : ""}
     <span class="sp"></span>
     <span class="pvprog" title="Files you marked as viewed on GitHub"><i><b style="width:${files.length ? 100 * seen / files.length : 0}%"></b></i>${seen} of ${files.length} files viewed</span>

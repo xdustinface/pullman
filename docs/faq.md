@@ -28,7 +28,7 @@ Review is not the same as ready to merge. A draft, a stacked pull request, a con
 
 ## What happens to my sessions when I stop the board?
 
-Claude and Codex keep running, in the terminal and in the agent view. The next board for the same `name` finds them again and shows the same conversation. Google Antigravity stops with the board. Its conversation is saved, and opening the card continues it. A Converge on Codex or Antigravity stops with the board too, so check the worktree and start it again.
+Claude and Codex keep running, in the terminal and in the agent view. The next board for the same `name` finds them again and shows the same conversation. Google Antigravity stops with the board. Its conversation is saved, and opening the card continues it. A Converge on Codex or Antigravity stops with the board too, and the next board carries on from the step it was in. If that step makes changes, the card waits for you to press **Carry on**. After a crash, check the worktree and start it again.
 
 ## Can I run two boards?
 
@@ -50,7 +50,7 @@ Claude Code deletes conversations that were not used for 30 days. Pullman keeps 
 
 ## How do I start over?
 
-First end the sessions that still run: **Park** is in a task card's menu and at the top of a pull request, and deleting a recent question in **Chat** ends its session. Then stop the board and delete its state directory, `~/.local/state/pullman/<name>`. That drops saved prompts, verdicts and conversation ids. Terminals you left running stay in `zmx list`, named `<name>-...`.
+First end the sessions that still run: **Park** is in a task card's menu and in a pull request's side panel, and deleting a recent question in **Chat** ends its session. Then stop the board and delete its state directory, `~/.local/state/pullman/<name>`. That drops saved prompts, gate results and conversation ids. Terminals you left running stay in `zmx list`, named `<name>-...`.
 
 ## What do the buttons in the pull request view type?
 

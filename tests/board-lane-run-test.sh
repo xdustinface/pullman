@@ -104,6 +104,19 @@ out=$("$LANE" run --pool test -- sh -c 'echo "$PULLMAN_LANE_HELD"; '"$LANE"' run
 "$LANE" run --pool nowhere -- missing-program-xyz 2>/dev/null
 [ $? = 127 ] && pass "a command that does not exist exits 127, as from a shell" ||
     fail "a missing command did not exit 127"
+mkdir "$R/bin"
+printf '#!/bin/sh\ntouch "%s"\n' "$T/planted" | tee "$R/git" >"$R/bin/git"
+chmod +x "$R/git" "$R/bin/git"
+for entry in bin ""; do
+    rm -f "$T/planted"
+    PATH="$entry:$PATH" "$LANE" run --pool test --label "planted '$entry'" --supersede -- true 2>/dev/null
+    rc=$?
+    [ "$rc" = 0 ] && [ ! -e "$T/planted" ] &&
+        grep -qF "label=planted '$entry' branch=main" "$POOL/history.log" &&
+        pass "a run never starts the worktree's own git through the PATH entry '$entry'" ||
+        fail "PATH entry '$entry': exit $rc, planted git ran: $([ -e "$T/planted" ] && echo yes), $(tail -2 "$POOL/history.log")"
+done
+rm -r "${R:?}/bin" "$R/git"
 
 section "the number of lanes"
 out=$("$LANE" run --pool fresh -- true 2>&1)

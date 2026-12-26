@@ -1,7 +1,7 @@
 """Session naming for the board's pull requests, and what a drawn prompt looks like.
 
-A pull request keeps one long-lived session across tabs and board restarts, so a review and the
-fix that follows it share one conversation. zmx holds the sessions (`backends.ZmxBackend`).
+A pull request keeps one long-lived session across tabs and board restarts, so its conversation
+goes on where it stopped. zmx holds the sessions (`backends.ZmxBackend`).
 """
 
 from __future__ import annotations
@@ -86,10 +86,6 @@ class Session:
     pr: str
     kind: str
     touched: float
-
-    @property
-    def is_review(self) -> bool:
-        return self.kind == "review"
 
 
 def scrolled_border(rows: list[str]) -> int | None:

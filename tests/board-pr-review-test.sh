@@ -273,7 +273,6 @@ const under = mark => {
 };
 (async () => {
   PRVIEW = "412";
-  el("pv-device").options = [];
   const pr = prByNumber("412");
   pr.head_sha = head;
   renderPRView();
@@ -513,7 +512,6 @@ const pick = (act, id, more = {}) => click({ textAct: act, id, inMenu: true, ...
 const last = () => JSON.stringify(posts[posts.length - 1]);
 (async () => {
   PRVIEW = "412";
-  el("pv-device").options = [];
   renderPRView();
   showPRTab("conversation");
   await settle();
@@ -581,6 +579,10 @@ const last = () => JSON.stringify(posts[posts.length - 1]);
   TEXT_SHOWN.delete("C2");
   redrawReview("412");
   console.log("reactions", pills(timeline()), smiles(timeline()), smiles(el("pv-desc-body").innerHTML));
+  const says = (count, mine, ...who) => pvReactions({ id: "X", can: [], reactions: [{ content: "THUMBS_UP", count, mine, who }] }).match(/title="([^"]*)"/)[1];
+  console.log("who reacted", [says(1, true, "dev"), says(2, false, "ana", "ben"), says(12, false, "ana", "ben"), says(1, false, "<b>"),
+    says(12, true, "ana", "ben"), says(12, true, "ana", "me")].join(" | "));
+  console.log("nobody named", [says(2, false), says(2, true)].join(" | "));
   await click({ textAct: "show", id: "C2" });
   console.log("cannot react", pills(timeline()).split(",")[0]);
   TEXT_EDITING.add("N1");
@@ -640,6 +642,8 @@ JS
     expect "kept Delete this comment? This cannot be undone. true true" "Delete asks first, and a no deletes nothing"
     expect 'deleted ["/api/pr/text",{"pr":"412","id":"C1","act":"delete","digest":"d9"}] false' "a deleted comment goes at once"
     expect "reactions N1:THUMBS_UP:false:2 N1 PR1" "reactions show under a text, an empty description can get one, and a folded comment shows none"
+    expect "who reacted dev reacted with thumbs up emoji | ana and ben reacted with thumbs up emoji | ana, ben and 10 more reacted with thumbs up emoji | &lt;b&gt; reacted with thumbs up emoji | me, ana, ben and 9 more reacted with thumbs up emoji | ana, me and 10 more reacted with thumbs up emoji" "resting on a reaction names who gave it, always you, and how many more"
+    expect "nobody named Thumbs up | Thumbs up, with yours" "and only the reaction while nobody is named"
     expect "cannot react C2:HEART:false:5 disabled" "reactions on a text you may not react to show, but cannot be pressed"
     expect "while edited false" "a text being edited shows none"
     expect "picker true 8 false" "the smiley lists GitHub's eight reactions"

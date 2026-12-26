@@ -667,7 +667,6 @@ fetch = async (url, opts) => {
 };
 (async () => {
   PRVIEW = "412";
-  el("pv-device").options = [];
   const pr = prByNumber("412");
   pr.head_sha = "h1";
   // Opening the view reads the files, so the count shows before the tab does.
@@ -792,7 +791,7 @@ fetch = async (url, opts) => {
   const pane = el("pv-files");
   const parts = { ".pvdiffs": document.createElement("div"), ".pvftop": document.createElement("div") };
   pane.querySelector = sel => parts[sel] || null;
-  const notice = () => parts[".pvftop"].innerHTML.includes("is not pushed, so it is not in this diff");
+  const notice = () => parts[".pvftop"].innerHTML.includes("differs from GitHub, so this diff may not match it");
   pr.local_head = pr.remote_head = { sha: "h1" };
   renderPRView();
   const quiet = !notice();
@@ -998,22 +997,27 @@ else
     fail "user-select without its -webkit- form: $(echo "$BARE" | head -4 | cut -c1-60 | tr '\n' ' ')"
 fi
 
+if grep -E '^\.pvmk \{.*pointer-events: none;' "$PAGE_SRC" | contains -F 'user-select: none;'; then
+    pass "a line's + or - cannot be selected or start a drag"
+else
+    fail "the + and - beside code can be selected or catch a drag"
+fi
+
 if have node "the copied text cannot be built"; then
     OUT=$(page_js - 2>&1 <<'JS'
-// A line as `selectedLine` gives it: its mark first, selected in full unless told otherwise.
-const line = (text, from = 0, to = text.length) => ({ text, from, to, changed: text[0] !== " " });
+// A line as `selectedLine` gives it, selected in full unless told otherwise.
+const line = (text, from = 0, to = text.length) => ({ text, from, to });
 const tell = (name, ...lines) => console.log(name, JSON.stringify(diffText(lines)));
-tell("mixed", line(" one"), line("-two"), line("+"), line("+  three"));
-tell("context", line(" one"), line("   two"));
-tell("behind the mark", line("+one", 1), line("+two"));
-tell("mid-line", line("+one", 2), line("+two", 0, 3));
-tell("part", line("+one two", 5));
-tell("whole line", line("+one", 1));
-tell("ends before a mark", line("-one", 1), line("+two", 0, 0));
-tell("ends before code", line("-one", 1), line("+two", 0, 1));
-tell("empty line last", line("-one", 1), line("+"));
-tell("ends before a line between", line("-one"), line(" two", 0, 0), line(" three", 0, 1), line("+four"));
-tell("starts after a line", line("+one", 4), line(" two"), line(" three"));
+tell("lines", line("one"), line(""), line("  three"));
+tell("code like a mark", line("+i;"), line("-x"), line(" y"));
+tell("mid-line", line("one", 1), line("two", 0, 2));
+tell("part", line("one two", 4));
+tell("ends before code", line("one"), line("two", 0, 0));
+tell("ends at a blank line", line("one"), line(""));
+tell("only a blank line", line(""));
+tell("starts at a blank line", line(""), line("two"));
+tell("ends before a line between", line("one"), line("two", 0, 0), line("three", 0, 0), line("four"));
+tell("starts after a line", line("one", 3), line("two"), line("three"));
 const part = (from, to) => ({ startContainer: from, startOffset: 0, endContainer: to, endOffset: 1,
   cloneRange() { return { ...this }; }, setEnd(node, offset) { this.endContainer = node; this.endOffset = offset; } });
 const [a, b, c, d] = ["a", "b", "c", "d"].map(name => ({ name, nodeType: 1 }));
@@ -1049,8 +1053,13 @@ console.log("selection started by a press", selectsAfter(), "a shift press", sel
 // Browsers fire no `selectstart` for a right click on text that cannot be selected.
 console.log("right click outside code", sideAfter(up, right(note)), "on the clicked code", sideAfter(up, right(quote)),
   "on code after Select All", sideAfter(up, all, right(quote)));
-document.createRange = () => ({ setStart() {}, setEnd() {}, cloneContents: () => ({ querySelectorAll: () => [], textContent: "+one\n" }) });
-console.log("crlf", JSON.stringify(selectedLine({ childNodes: [], closest: () => null, contains: () => false }, [{ intersectsNode: () => true }])));
+const extras = [[".pvplus", "+"], [".pvmk", "+"]];
+document.createRange = () => ({ setStart() {}, setEnd() {}, cloneContents() {
+  const left = new Set(extras);
+  return { querySelectorAll: s => extras.filter(([name]) => s.split(", ").includes(name)).map(e => ({ remove: () => left.delete(e) })),
+    get textContent() { return [...left].map(([, text]) => text).join("") + "+one\n"; } };
+} });
+console.log("crlf", JSON.stringify(selectedLine({ childNodes: [], contains: () => false }, [{ intersectsNode: () => true }])));
 const rows = parsePatch("@@ -1,2 +1,3 @@\n one\n-two\n+TWO\n+");
 const cells = html => [...html.matchAll(/<td class=\x22pvc[^>]*>(?:<button[^]*?<\/button>)?(<span class=\x22pvmk\x22>[^]*?)<\/td>/g)].map(m => m[1].replace(/<[^>]*>/g, ""));
 console.log("cells", JSON.stringify(cells(diffTable({ path: "a.txt", rows }, false, new Map()))));
@@ -1058,27 +1067,26 @@ const excerpt = pvExcerpt([{ kind: "ctx", text: "one" }, { kind: "add", text: "T
 console.log("excerpt", JSON.stringify(cells(excerpt)), "blank line held open", excerpt.includes("</span><br></td>"));
 JS
 )
-    WANT='mixed " one\n-two\n+\n+  three"
-context "one\n  two"
-behind the mark "+one\n+two"
-mid-line "ne\n+tw"
+    WANT='lines "one\n\n  three"
+code like a mark "+i;\n-x\n y"
+mid-line "ne\ntw"
 part "two"
-whole line "one"
-ends before a mark "one"
 ends before code "one"
-empty line last "-one\n+"
-ends before a line between "-one\n+four"
+ends at a blank line "one"
+only a blank line ""
+starts at a blank line "\ntwo"
+ends before a line between "one\nfour"
 starts after a line "\ntwo\nthree"
 split selection a-d from a and a-d from d
 quoted lines into a comment 1 and back 0
 lines apart a,c
 selection started by a press quote a shift press quote after a click all a cancelled press all
 right click outside code all on the clicked code quote on code after Select All all
-crlf {"text":"+one","changed":false,"from":0,"to":4}
+crlf {"text":"+one","from":0,"to":4}
 cells [" one","-two","+TWO","+"]
 excerpt [" one","+TWO","+"] blank line held open true'
     if [ "$OUT" = "$WANT" ]; then
-        pass "copied diff lines are their marks and code"
+        pass "copied diff lines are their code alone"
     else
         fail "copied diff lines: $(diff <(echo "$WANT") <(echo "$OUT") | tr '\n' ' ')"
     fi

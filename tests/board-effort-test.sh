@@ -352,9 +352,9 @@ def pick(scope, **values):
     settings_action({"personal": values, "scope": scope})
 
 pick("all", palette="lagoon", reading_size=16.5, job_main="codex", job_coordinator="haiku")
-pick("repo", palette="pullman", job_review="opus", job_work="sonnet", labels="github")
-same((settings.palette(),settings.job_model("review"),settings.job_model("converge")), ("pullman","opus","codex"), "overrides")
-same(launching.next_agent("12","review",None), "claude", "specialised agent")
+pick("repo", palette="pullman", job_merge="opus", job_work="sonnet", labels="github")
+same((settings.palette(),settings.job_model("merge"),settings.job_model("converge")), ("pullman","opus","codex"), "overrides")
+same(launching.next_agent("12","merge",None), "claude", "specialised agent")
 same(launching.next_agent("12","main",None), "codex", "PR agent")
 same(launching.next_agent("12","main","opus"), "claude", "explicit model")
 settings.set_model("opus")
@@ -378,7 +378,7 @@ button = launching.plan_launch("14", "titles", tree, False)
 same((settings.job_model("titles"), launching._claude_model(button.model)), ("haiku", "opus"), "a button named like a background job")
 pick("repo", job_titles=None)
 settings.set_model(None)
-for bad in ({"job_coordinator":"codex"},{"job_review":agents.NEON},{"job_work":"$(bad)"},{"ui_size":14.1},{"labels":"red"},{"prompts":"off"}):
+for bad in ({"job_coordinator":"codex"},{"job_merge":agents.NEON},{"job_review":"opus"},{"job_work":"$(bad)"},{"ui_size":14.1},{"labels":"red"},{"prompts":"off"}):
     try:
         pick("repo", **bad)
     except ActionError:
@@ -388,8 +388,8 @@ for job in ("work", "converge"):
     pick("repo", **{f"job_{job}": agents.NEON})
     same(settings.job_model(job), agents.NEON, "Neon for " + job)
 pick("repo", job_work="sonnet", job_converge=None)
-pick("repo",palette=None,job_review=None)
-same((settings.palette(),settings.job_model("review")),("lagoon","codex"),"reset")
+pick("repo",palette=None,job_merge=None)
+same((settings.palette(),settings.job_model("merge")),("lagoon","codex"),"reset")
 state.adopt(home / "other")
 same((settings.palette(),settings.preference("reading_size"),settings.job_model("work")),("lagoon",16.5,None),"other repo")
 pick("all", palette=None, reading_size=None, job_main=None, job_coordinator=None)

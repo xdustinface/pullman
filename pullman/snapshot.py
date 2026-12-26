@@ -917,10 +917,13 @@ class Board:
         # not landed, and caching it would blank every card until `dirty_ttl`.
         if not wanted:
             return {}
+        # A Refresh expires the answer, and then every worktree is read again.
+        last = self.cache.peek("worktrees.clean")
+        known = last.value if last and last.ts is not None else None
         entry = self.cache.get(
             "worktrees.clean",
             cfg.dirty_ttl,
-            lambda: self.worktrees.cleanliness(wanted),
+            lambda: self.worktrees.cleanliness(wanted, known),
             background=True,
             blocking=blocking,
         )
@@ -1088,7 +1091,13 @@ class Board:
             )
             pull = attach_worktree(pull, worktree, cfg, now)
             if worktree is not None and pull.branch:
-                run = prruns.load(worktree.path, pull.branch, worktree.tree_hash, worktree.head)
+                run = prruns.load(
+                    worktree.path,
+                    pull.branch,
+                    worktree.tree_hash,
+                    worktree.head,
+                    worktree.dirty or worktree.untracked,
+                )
                 if run is not None:
                     pull = dataclasses.replace(pull, pr_run=run)
             local = getattr(worktree, "head", None) if worktree is not None else None

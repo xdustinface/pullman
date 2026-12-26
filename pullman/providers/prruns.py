@@ -64,13 +64,17 @@ def record_paths(worktree_path: str | Path, branch: str) -> list[Path]:
 
 
 def load(
-    worktree_path: str, branch: str, worktree_tree_hash: str | None, head: str | None = None
+    worktree_path: str,
+    branch: str,
+    worktree_tree_hash: str | None,
+    head: str | None = None,
+    dirty: bool | None = None,
 ) -> dict | None:
     """Returns the normalised run view for one branch, or None when it has no artifact.
 
     `worktree_tree_hash` is None when the worktree has not been hashed, and `head` is the
-    worktree's HEAD when known. `.converge-runs` is read as a fallback directory name for
-    the same artifact.
+    worktree's HEAD when known. `dirty` is whether it has uncommitted edits or new files.
+    `.converge-runs` is read as a fallback directory name for the same artifact.
     """
     raw = None
     for path in record_paths(worktree_path, branch):
@@ -100,16 +104,20 @@ def load(
     moved = False
     if stop is not None or dead:
         recorded = str(raw.get("tree_hash") or "")
+        # A record without its head, or a caller without one, falls back to the tree.
+        recorded_head = str(raw.get("head_sha") or "")
+        same_head = recorded_head == head if recorded_head and head else None
         settled = "died" if dead else "finished"
         if recorded and worktree_tree_hash and recorded != worktree_tree_hash:
             stale = True
             stale_reason = f"the tree has moved since this run {settled}"
-            # A record without its head, or a caller without one, falls back to the tree.
-            recorded_head = str(raw.get("head_sha") or "")
-            moved = recorded_head != head if recorded_head and head else True
-        elif recorded and worktree_tree_hash is None:
+            # A run that died between two fixes committed the first one itself.
+            moved = not same_head and not (dead and dirty)
+        elif recorded and worktree_tree_hash is None and (dirty or not same_head):
             stale = True
             stale_reason = "the worktree's tree has not been read, so it cannot be compared"
+            # Whether a dead run left edits behind is unknown here.
+            moved = same_head is False and not dead
 
     blockers = [
         {

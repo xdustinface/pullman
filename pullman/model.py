@@ -155,7 +155,9 @@ class Worktree:
     detached: bool = False
     ahead: int | None = None
     behind: int | None = None
+    # `dirty` is about the files git tracks only.
     dirty: bool | None = None
+    untracked: bool | None = None
     tree_hash: str | None = None
     gates: tuple[GateRun, ...] = ()
     verdict: str = "unverified"
@@ -212,6 +214,10 @@ class PullRequest:
     review: str | None = None
     missing_approvers: tuple[str, ...] = ()
     approvals_error: str | None = None
+    # Whether the `[github.review_bot]` check passed on `head_sha`, which is the bot's approval.
+    bot_approved: bool = False
+    # Whether CI passed, leaving out the checks Converge's CI gate leaves out as well.
+    ci_passed: bool = False
     merge_blockers: tuple[str, ...] = ()
     # A fork's head branch is not the local branch of the same name.
     fork: bool = False

@@ -25,11 +25,6 @@ run("a finished work run with no verdict raises nothing",
   { converge: { stage: "publish", stop: "done", stale: true, verdict: null } },
   null);
 
-run("and it does not hide a stale review verdict underneath it",
-  { converge: { stage: "publish", stop: "done", stale: true, verdict: null },
-    review: "address", review_stale: true },
-  "review is from an older commit — re-review?");
-
 run("a stale verdict warns, and names its own stage",
   { converge: { stage: "converge", stop: "ready", stale: true, verdict: "ready",
                 stale_reason: "3 commits since" } },

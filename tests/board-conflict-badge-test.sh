@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Guard that a branch which no longer merges into its base says so as a badge,
-# drawn by one helper on both the deck card and the pull-request view. Also
+# on the deck card and in the pull-request view's header. Also
 # covers the deck's order hold. Takes an optional path to a copy of the page.
 set -uo pipefail
 # shellcheck source=lib.sh
@@ -13,22 +13,36 @@ HTML="${1:-$PAGE_SRC}"
 grep -qF 'function conflictChip(pr)' "$HTML" ||
   fail "conflictChip is gone, so nothing draws a conflict as a badge"
 
-uses=$(grep -cF 'conflictChip(pr)' "$HTML" || true)
-if [[ $uses -ge 3 ]]; then
-  pass "the badge is drawn from one helper by both renderers"
-else
-  fail "conflictChip appears $uses times (its definition plus each renderer, so 3 or more) — a pull-request surface is not drawing it"
-fi
-
 awk '/function prCard\(/,/^}/' "$HTML" | contains -F 'conflictChip(pr)' ||
   fail "the deck card does not badge a conflicting pull request"
 
-# The view refills the badge on every poll, since the trunk moves under an open view.
-grep -qF 'id="pv-conflict"' "$HTML" ||
-  fail "the pull-request view has no element for the conflict badge"
-
-grep -qF 'el("pv-conflict").innerHTML' "$HTML" ||
-  fail "the pull-request view never fills its conflict badge in, so it stays empty"
+# The header of the view redraws on every poll, since the trunk moves under an open view.
+if have node "the header of the view cannot be drawn"; then
+  OUT=$(page_js - --search '?fixture=1' 2>&1 <<'JS'
+STATE = makeFixture(false);
+PRVIEW = 412;
+const pr = STATE.pulls.find(p => p.number === 412);
+const words = html => html.replace(/<svg[^]*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const filled = html => [...html.matchAll(/class="(?:pvsplit go|rbtn go)">?(?:<button)?[^>]*>(?:<span>)?([A-Za-z]+)/g)].map(m => m[1]).join(" ") || "nothing";
+const shown = fields => {
+  Object.assign(pr, fields);
+  renderPRView();
+  return `${words(el("pv-acts").innerHTML)} | filled ${filled(el("pv-acts").innerHTML + el("pv-facts").innerHTML)}`;
+};
+console.log("ready:", shown({}));
+console.log("conflict:", shown({ mergeable: "CONFLICTING" }));
+console.log("menu:", words(viewMenuHTML("next")));
+console.log("stacked:", shown({ base: "feat/lower" }));
+console.log("merged:", shown({ state: "MERGED" }));
+JS
+)
+  expect() { printf '%s\n' "$OUT" | contains -xF "$1" && pass "$2" || fail "$2: wanted '$1' in: $OUT"; }
+  expect "ready: Ready to merge Run Merge | filled Merge" "a pull request that is ready says so, and only Merge is filled"
+  expect "conflict: Conflicts with main Run Rebase | filled Rebase" "one that conflicts names its base and puts Rebase first"
+  expect "menu: Merge" "Merge stays behind the arrow"
+  expect "stacked: Conflicts with its base Run Rebase | filled Rebase" "a stacked one conflicts with its base, not with the trunk"
+  expect "merged: Run | filled nothing" "a merged one warns of nothing"
+fi
 
 if grep -qF '"conflicts" :' "$HTML"; then
   fail "a status line still spells out 'conflicts' beside the badge that says it"

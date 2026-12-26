@@ -22,7 +22,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import agents, stamp, workflow
+from . import agents, stamp, todos, workflow
 from .agent_driver import (
     BUSY_STATES,
     AgentError,
@@ -49,10 +49,17 @@ HERE = Path(__file__).resolve().parent
 PLUGIN = HERE / "plugin" if (HERE / "plugin").is_dir() else HERE.parent / "plugin"
 SKILL = PLUGIN / "skills/converge/SKILL.md"
 RUNNER = HERE / "converge.mjs"
-RESTARTED = "Board restarted during Converge. Check the worktree and start a fresh run."
+RESTARTED = "Board stopped during Converge. Check the worktree and start a fresh run."
+HALF_DONE = (
+    "The board restarted, and carrying on can repeat a step that makes changes. "
+    "Check the worktree. Carry on if you leave it as it is, or start a fresh Converge if you "
+    "change it."
+)
 MISSED = "The board restarted before the run began. Check the worktree and start Converge again."
 MOVED = "The worktree changed before the result was reported. Start a fresh Converge."
 MARK = "PULLMAN_CONVERGE "
+# The steps that commit or post to GitHub, which must not be repeated without asking.
+CHANGING_STEPS = ("fix:", "bot:request:", "bot:reply:")
 # How long the check for conflicts with the base may take, which fetches the base.
 CONFLICT_WAIT = 60
 REPORTED = "Pullman's Converge workflow returned."
@@ -206,11 +213,20 @@ class Host:
         self.thread = None
         self.last = ""
         self.turn = None
+        # Whether the board resumed the run by itself, without the user asking.
+        self.unasked = False
         self.path = record_path(parent.session)
         self.saved = {}
 
     def attach(self, conversation, fresh=False, seen=None):
-        """Binds the host to `conversation`. `seen` is the last event logged before a reattach."""
+        """Binds the host to `conversation`. `seen` is the last event logged before a reattach.
+
+        Only a reattach resumes a run the last board cut off, and not while the board is paused.
+        Otherwise the user decides with Carry on.
+        """
+        # `pause` imports the drivers, which import this module.
+        from . import pause
+
         if not fresh:
             try:
                 self.saved = hosted(self.parent.session, conversation)
@@ -225,7 +241,7 @@ class Host:
             self.saved = {"conversation": conversation, "run": uuid.uuid4().hex, "roles": roles}
             save_record(self.path, self.saved)
         if self.saved.get("stop") == "running":
-            # A board restart loses the JS process. Never rerun a fixer on reconnect.
+            # A board that died loses the JS process. Never rerun a fixer on reconnect.
             roles = self.stop_roles(self.saved.get("roles") or [])
             # If the board stops before the disk has space, the next attach stops the roles and
             # posts the notice again. The run stays closed.
@@ -248,6 +264,15 @@ class Host:
             self.catch_up(seen)
             if self.saved.get("report"):
                 self.thread = threading.Thread(target=self._report_saved, daemon=True)
+                self.thread.start()
+            elif turn := self.saved.get("resume"):
+                self.save(resume=None)
+                if seen is None or pause.requested(todos.state_dir()):
+                    return
+                self.unasked = True
+                self.thread = threading.Thread(
+                    target=self._start, args=(MARK + "{}", turn), daemon=True
+                )
                 self.thread.start()
 
     def stop_roles(self, roles):
@@ -360,6 +385,12 @@ class Host:
             if request.startswith("flow-"):
                 self.parent._emit("approval.resolved", request=request, decision=None)
 
+    def gate(self):
+        """Returns `ci` with a review bot, else the `[gate] run` command, else `none`."""
+        if self.cfg.github and self.cfg.github.review_bot:
+            return "ci"
+        return (self.cfg.gate and self.cfg.gate.run) or "none"
+
     def launch(self, base=None):
         """Sends the prologue. `base` is the PR's base branch as the board read it, when it has."""
         if base:
@@ -367,9 +398,14 @@ class Host:
             save_record(self.path, saved)
             self.saved = saved
         example = json.dumps({"base": self.saved.get("base", "origin/main")})
+        gate = self.gate()
+        # A review bot reads only what is pushed, so its runs never hold a push back.
+        push = "each-fix" if gate == "ci" else self.cfg.converge.push
         self.parent.send(f"""Run Pullman Converge for PR #{self.pr} in this worktree.
 Read {SKILL}. This is the board's dedicated converge session. Follow the prologue through
-step 6. Respect the repository instructions. Never merge. Stop and ask if blocked.
+step 6, but skip step 2, since the board has read the settings. The push mode is `{push}`. The
+gate is `{gate}`: `ci` is the pull request's CI, and `none` means the branch will not be gated.
+Respect the repository instructions. Never merge. Stop and ask if blocked.
 The model names in the skill describe Claude tiers. Each role here runs on {self.label}.
 Do not follow the Claude-specific launch, resume or reporting protocol.
 Pullman hosts the actual loop, including all roles, gates, stamps and the closing result.
@@ -397,6 +433,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             if self.thread and self.thread.is_alive():
                 return
             self.turn = None
+            self.unasked = False
             self.cancel.clear()
             self.model = getattr(self.parent, "model", None) or self.model
             self.mode = getattr(self.parent, "mode", {})
@@ -469,11 +506,10 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             "cycleCap": CONVERGE_BUDGET,
             "push": self.cfg.converge.push,
             "territories": list(self.cfg.converge.territories),
-            "gate": (self.cfg.gate and self.cfg.gate.run) or "none",
+            "gate": self.gate(),
         }
         if bot:
             args.update(
-                gate="ci",
                 reviewBot={
                     "repo": self.cfg.github.repo,
                     "pr": int(self.pr),
@@ -540,8 +576,8 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
     def stop(self, outcome):
         """Ends the run with `outcome`, unless it is ending already.
 
-        `INTERRUPTED` is a board shutdown, after which the run cannot resume. None is a provider
-        that exited by itself.
+        `INTERRUPTED` is a board shutdown, after which the next board resumes the run. None is a
+        provider that exited by itself.
         """
         if not self.cancel.is_set():
             self.ending = outcome
@@ -635,27 +671,34 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             if self.cancel.is_set():
                 status = "stopped"
             self.flow.finish(status, time.time())
-            interrupted = status == "stopped" and self.ending == INTERRUPTED
+            resume = status == "stopped" and self.ending == INTERRUPTED
             if result:
                 self.flow.outcome = result["stop"]
-            elif status == "stopped":
+            elif status == "stopped" and not resume:
                 self.flow.outcome = self.ending
             self.draw()
-            if interrupted:
-                self.notice(RESTARTED)
+            if resume and any(
+                "answer" not in entry and entry["label"].startswith(CHANGING_STEPS)
+                for entry in self.current
+            ):
+                resume = False
+                self.notice(HALF_DONE)
         if self.saved:
+            # A run that ends while it still replays keeps the finished steps it did not reach.
+            cache = self.current + self.cache[len(self.current) :]
             # A blocked gate is retried on resume, never replayed as another failure.
             if result and result["stop"] == "gate-blocked":
-                while self.current and self.current[-1]["label"].startswith("gate:"):
-                    self.current.pop()
+                while cache and cache[-1]["label"].startswith("gate:"):
+                    cache.pop()
             # If the board stops before the disk has space, the next one reads the finished run as
             # interrupted.
             self.save(
                 elapsed=self.flow.earlier + self.flow.ended - self.flow.started,
                 args=args,
-                cache=self.current,
+                cache=cache,
                 tree=tree_hash(self.root),
-                stop=result["stop"] if result else "interrupted" if interrupted else status,
+                stop=result["stop"] if result else status,
+                resume=turn if resume else None,
                 questions=(result or {}).get("needsInput", []),
                 # Kept until the agent has it, so a board restart does not lose the result.
                 report=result if status == "completed" else None,
@@ -699,11 +742,17 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         return "Gemini 4 Neon" if self.model == agents.NEON else self.model.removeprefix("codex:")
 
     def schedule(self, pool, msg):
-        """Resume the longest identical prompt prefix, never a matching later role."""
+        """Resume the longest identical prompt prefix, never a matching later role.
+
+        Raises `AgentError` when a run the board resumed by itself would repeat a changing step.
+        """
         key = hashlib.sha256(json.dumps(msg, sort_keys=True).encode()).hexdigest()
         i = len(self.current)
         cached = self.cache[i] if i < len(self.cache) else None
         if not cached or cached["key"] != key or "answer" not in cached:
+            # Every step from here on runs again, also one that had finished.
+            if self.unasked and any(e["label"].startswith(CHANGING_STEPS) for e in self.cache[i:]):
+                raise AgentError(HALF_DONE)
             self.cache = []
             cached = None
         entry = {"key": key, "label": msg["label"]}

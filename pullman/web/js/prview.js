@@ -1,9 +1,7 @@
 "use strict";
 
 /* --- one pull request ----------------------------------------------------
-   Every session button reaches the PR's own Claude session. Review replaces
-   its session so a second review judges the current diff, and Fix then runs in
-   that review session because it acts on what the review found. */
+   Every session button reaches the PR's own agent session. */
 let PRVIEW = null;
 // The pull request the markup was built for. A poll then updates only the text,
 // so the element the terminal lives in survives.
@@ -187,58 +185,31 @@ function laneTarget(lane) {
 }
 
 /* Where a pull request likely wants to run: the one lane whose `pr_labels`
-   match, else the default lane, else the first. */
+   match, else the default lane, else the first. Null when neither offers a device. */
 function defaultRunTarget(labels) {
   const lanes = appRunLanes();
-  if (!lanes.length) return "";
+  if (!lanes.length) return null;
   const hits = lanes.filter(l => (l.pr_labels || []).some(x => (labels || []).includes(x)));
   const fallback = lanes.find(l => l.default) || lanes[0];
-  const lane = hits.length === 1 ? hits[0] : fallback;
-  const target = laneTarget(lane.id) || laneTarget(fallback.id);
-  return target ? target.id : "";
+  const lane = [hits.length === 1 ? hits[0] : fallback, fallback].find(l => laneTarget(l.id));
+  return lane ? { lane: lane.id, id: laneTarget(lane.id).id } : null;
 }
 
-function deviceOptions(lane, markSelected = true) {
-  // `selected` may appear only once in a select, and the grouped picker joins every
-  // lane's options, so it sets its value itself.
+function deviceOptions(lane) {
   return (DEVICES[lane] || []).map(d =>
-    `<option value="${esc(d.id)}"${markSelected && RUN_DEVICE[lane] === d.id ? " selected" : ""}>${esc(d.name)}</option>`
+    `<option value="${esc(d.id)}"${RUN_DEVICE[lane] === d.id ? " selected" : ""}>${esc(d.name)}</option>`
   ).join("");
-}
-
-/* Which lane owns a target. A wrong answer sends the run to another lane's
-   worktree and status. */
-function deviceLane(id) {
-  return deviceLanes().find(lane => (DEVICES[lane] || []).some(d => d.id === id))
-    || deviceLanes()[0] || "";
-}
-
-/* The live run of the open pull request on the picked device's lane, or null. */
-function prViewRun() {
-  const picked = (el("pv-device") || {}).value;
-  if (!picked || !PRVIEW) return null;
-  const lane = deviceLane(picked);
-  return appRuns().find(r => r.live && r.platform === lane && String(r.pr) === String(PRVIEW)) || null;
-}
-
-/* The pull request's Run button stops its own live run, which only the runner could. */
-function paintPRViewRun() {
-  const button = el("pv-devrun");
-  if (!button) return;
-  const run = prViewRun();
-  button.textContent = run ? "Stop" : "Run";
-  button.classList.toggle("stop", !!run);
-  button.title = run ? `${run.step || run.phase}. Stops the run on ${runLabel(run.platform)}` : "";
 }
 
 /* Merges the open pull request on one click. The session running the merge comes
    to the front, so a merge started by accident can be interrupted there. A second
-   click within a few seconds is dropped, or a double click would merge twice. */
+   click within a few seconds is dropped, or a double click would merge twice. A refused
+   merge asks for the second click, so that one counts at once. */
 let MERGE_FIRED = null;
 
 function startMerge() {
   const pr = String(PRVIEW);
-  if (MERGE_FIRED && MERGE_FIRED.pr === pr && Date.now() - MERGE_FIRED.at < 3000) return;
+  if (!PR_ACTION_ARMED.has(`${pr}:merge`) && MERGE_FIRED && MERGE_FIRED.pr === pr && Date.now() - MERGE_FIRED.at < 3000) return;
   MERGE_FIRED = { pr, at: Date.now() };
   prAction("merge");
 }
@@ -383,11 +354,71 @@ const CONVERGE_FAILED = {
   "fix-failed": "converge stopped: fixer died, check the worktree",
   "gate-failed": "converge stopped: gate agent died, check the worktree",
   "verdict-failed": "converge stopped: verdict agent died, check the worktree",
+  "decision-unapplied": "converge stopped: an answer was not applied, check its session",
 };
 // The same stops for a run whose gate is the pull request's CI.
 const CONVERGE_FAILED_CI = {
   "gate-failed": "converge stopped: CI agent died, check the worktree",
 };
+
+// The stops that end a run cleanly or ask the reader, each drawn in its own way.
+const CONVERGE_KNOWN = ["ready", "needs-input", "needs-approval", "not-converging", "base-broken"];
+// Stops short of ready, whatever the verdict says. Its gate or the review bot can still clear one.
+const CONVERGE_SHORT = {
+  "gate-blocked": "converge stopped: its gate could not run, check its session",
+  "bot-held": "converge stopped: the review bot has not approved, check its session",
+  "bot-silent": "converge stopped: no review from the bot, check its session",
+};
+// The same stops for a run whose gate is the pull request's CI.
+const CONVERGE_SHORT_CI = {
+  "gate-blocked": "converge stopped: its CI could not run, run it again",
+};
+
+// The stops that wait on the review bot, which come before the gate.
+const BOT_STOPS = ["bot-held", "bot-silent"];
+
+/* Whether what a run stopped short of has come since. */
+function convergeCleared(wf, pr) {
+  if (wf.converge.stop !== "gate-blocked") return !!pr.bot_approved && !headsDiffer(pr);
+  return (wf.gate === "running" && !wf.gate_stale) || gateProven(wf, pr);
+}
+
+/* Whether a gate passed on this head. The review bot's own check is part of the checks, so green
+   checks alone do not prove one. */
+function gateProven(wf, pr) {
+  if (handGateFailed(wf)) return false;
+  if (wf.gate === "passed" && !wf.gate_stale) return true;
+  if (feature("gate_verdicts")) return pr.bucket === "green";
+  return !!pr.ci_passed && (pr.verdict === "none" ? checksStep(pr).tone === "ok" : pr.bucket === "green");
+}
+
+// Whether a gate started on the board failed on this head, where no gate artifact decides that.
+function handGateFailed(wf) {
+  return !feature("gate_verdicts") && wf.gate === "failed" && !wf.gate_stale;
+}
+
+/* Whether the branch has other files than its converge left behind. Only a converge counts cycles.
+   One that died short of a stop can have committed a fix nothing reviewed. */
+function convergeOutdated(cv) {
+  if (cv.dead) return !!cv.moved && cv.stage === "converge";
+  return !!(cv.stale && cv.stop && (cv.verdict || cv.cycle != null));
+}
+
+/* Why the converge of a pull request stopped before it was ready, or "". Uncommitted edits also read
+   as stale, so only a commit past the run clears the stop. */
+function convergeFailure(number) {
+  const wf = WFLOW[String(number)] || {}, cv = wf.converge;
+  if (!cv || !cv.stop || cv.moved) return "";
+  const failed = (cv.gate_kind === "ci" && CONVERGE_FAILED_CI[cv.stop]) || CONVERGE_FAILED[cv.stop];
+  if (failed) return failed;
+  const short = (cv.gate_kind === "ci" && CONVERGE_SHORT_CI[cv.stop]) || CONVERGE_SHORT[cv.stop];
+  if (short) {
+    if (convergeCleared(wf, prByNumber(number) || {})) return "";
+    return cv.stop === "gate-blocked" && wf.gate === "failed" && !wf.gate_stale ? "converge stopped: its gate failed, see its log" : short;
+  }
+  // Without a verdict, a stop the page does not know is no clean end. Only a converge counts cycles.
+  return cv.cycle == null || cv.verdict || CONVERGE_KNOWN.includes(cv.stop) ? "" : `converge stopped: it ended with ${cv.stop}, check its session`;
+}
 
 /* The phase a run record names. A gate on the pull request's CI reads as CI, since
    "gate" reads as a local build. */
@@ -420,6 +451,13 @@ function apiRetryWhen(err) {
   return (err.retry_at ? `retrying in ${fmtShort(err.retry_at - now())}` : "told to carry on") + tried;
 }
 
+/* Whether the newest commit of a pull request's worktree is not the one on GitHub. Either side
+   can be the newer one. */
+function headsDiffer(pr) {
+  const [local, remote] = [pr.local_head, pr.remote_head].map(head => head && head.sha);
+  return !!local && !!remote && local !== remote;
+}
+
 // The `label` is plain text, so whatever draws it escapes it.
 function wfDisplay(number) {
   const wf = WFLOW[String(number)];
@@ -427,7 +465,7 @@ function wfDisplay(number) {
   const ticks = [];
   // A converge review covers only the areas it classified, so the tick shows the
   // share: READY across two areas is a weaker claim than READY across six.
-  if (wf.review === "ready" && !wf.review_stale) ticks.push(`review ✓${reviewScopeSuffix(wf)}`);
+  if (wf.review === "ready") ticks.push(`review ✓${reviewScopeSuffix(wf)}`);
   if (wf.gate === "passed" && !wf.gate_stale) ticks.push("gate ✓");
   // Converge state from two sources: the session (live, but only running or ended)
   // and the artifact (the detail, and the only source for why a run stopped).
@@ -439,7 +477,7 @@ function wfDisplay(number) {
   // `ended` means its Claude exited. A live process is the one thing that can
   // contradict an artifact claiming the run died.
   const workAlive = ws === "running" || ws === "idle";
-  const parked = cv && !cv.stale ? cv.stop : null;
+  const parked = cv && !cv.moved ? cv.stop : null;
   // The trunk-red lead fixes the trunk and the board restarts this converge, so it
   // is never drawn as waiting on the reader.
   if (cv && cv.stop === "base-broken" && !cv.running) {
@@ -470,10 +508,8 @@ function wfDisplay(number) {
     return { tone: "bad", label: `stopped on an API error: ${err.text}`, ticks, rank: 2 };
   if (err)
     return { tone: "warn", label: `stopped on an API error, ${apiRetryWhen(err)}`, ticks, rank: 2, word: "retrying" };
-  // A dead agent leaves a dirty tree, which reads as stale, so only a commit past the run clears it.
-  const failed = cv && !cv.moved
-    && ((cv.gate_kind === "ci" && CONVERGE_FAILED_CI[cv.stop]) || CONVERGE_FAILED[cv.stop]);
-  if (failed) return { tone: "bad", label: failed, ticks, rank: 2 };
+  const failed = convergeFailure(number);
+  if (failed) return { tone: CONVERGE_FAILED[cv.stop] ? "bad" : "warn", label: failed, ticks, rank: 2 };
   // A settled artifact outranks a live session, which stays open and printing long
   // after the verdict. Liveness can contradict a run that claims it died
   // (`workAlive` below), never one that finished.
@@ -513,6 +549,9 @@ function wfDisplay(number) {
     return { tone: "warn", label: `converge at ${where} has stopped moving${wfStampAge(cv)}`, ticks, rank: 2,
       word: "stalled" };
   }
+  // A converge that died leaves a dirty tree, so only a commit past it clears the warning.
+  if (cv && cv.dead && cv.stage === "converge" && !cv.moved)
+    return { tone: "bad", label: "converge died mid-run: look at the worktree before you run it again", ticks, rank: 2 };
   if (cs === "idle")
     return { tone: "idle", label: "converge session open, not running", ticks, rank: 4 };
   // Named from the artifact's stage, since most task sessions never converge. Only
@@ -524,18 +563,16 @@ function wfDisplay(number) {
   // nothing has a verdict yet.
   if (ws === "idle" && !ticks.length && !wf.review && !wf.gate)
     return { tone: "idle", label: "task open, not running", ticks, rank: 4 };
-  // A stale verdict only. A finished work run may never have converged and have no
-  // verdict, and then the review and gate state below is what counts.
-  if (cv && cv.stale && cv.stop && cv.verdict)
-    return { tone: "warn", label: `${cv.stage || "a run"} judged an older tree — ${cv.stale_reason || "re-run it"}`, ticks, rank: 4 };
+  // A finished work run may never have converged, and then the review and gate state below is
+  // what counts.
+  if (cv && convergeOutdated(cv))
+    return cv.dead ? { tone: "warn", label: "converge died, and the branch has changed since: run it again", ticks, rank: 4 }
+      : { tone: "warn", label: `${cv.stage || "a run"} judged an older tree — ${cv.stale_reason || "re-run it"}`, ticks, rank: 4 };
   if (cs === "ended" && !cv)
     return { tone: "idle", label: "converge session ended — nothing recorded", ticks, rank: 4 };
-  if (wf.review === "running") return { tone: "warn", label: "review running…", ticks, rank: 3 };
-  if (wf.review === "idle")
-    return { tone: "idle", label: "review session open, not running", ticks, rank: 4 };
   if (wf.gate === "running")
     return { tone: "warn", label: [...ticks, "gate running…"].join(" · "), ticks, rank: 3 };
-  if (wf.review === "address" && !wf.review_stale)
+  if (wf.review === "address")
     return { tone: "bad", label: "review: address findings first", ticks, rank: 2, claim: "Findings to address" };
   if (wf.gate === "stopped" && !wf.gate_stale)
     return { tone: "warn", label: [...ticks, "gate stopped by pause — re-run it"].join(" · "), ticks, rank: 4 };
@@ -550,10 +587,11 @@ function wfDisplay(number) {
       : wf.gate === "blocked" ? "gate could not run, see its log" : "gate replaced by a newer run";
     return { tone: "warn", label: [...ticks, why].join(" · "), ticks, rank: 4 };
   }
-  if (wf.review_stale)
-    return { tone: "warn", label: "review is from an older commit — re-review?", ticks, rank: 4 };
+  const pr = prByNumber(number) || {};
+  if (wf.review === "ready" && headsDiffer(pr))
+    return { tone: "warn", label: "the reviewed commit is not the one on GitHub", ticks, rank: 1 };
   // A local gate and review cannot stand in for the project's named reviewers.
-  const { missing_approvers: missing, approvals_error: error, merge_blockers: blockers } = prByNumber(number) || {};
+  const { missing_approvers: missing, approvals_error: error, merge_blockers: blockers } = pr;
   if (ticks.length === 2 && error) return { tone: "warn", label: error, ticks, rank: 1 };
   if (ticks.length === 2 && missing && missing.length)
     return { tone: "warn", label: `waiting for approval from ${missing.join(", ")}`, ticks, rank: 1 };
@@ -648,8 +686,6 @@ function foldedRows(number) {
 // drawn on a board whose config gives it none.
 const PR_ACTIONS = [
   { id: "open", label: "Claude", hint: "Open this PR's session" },
-  { id: "review", label: "Review", hint: "Fresh review session" },
-  { id: "fix", label: "Fix", hint: "Fix the review's findings, in the review session" },
   { id: "converge", label: "Converge", hint: "Review-and-fix loop until the verdict is ready, in the branch's worktree" },
   { id: "rebase", label: "Rebase", hint: "Rebase onto the base branch" },
 ];
@@ -658,12 +694,6 @@ const PR_ACTIONS = [
 function prActions() {
   const custom = (((STATE && STATE.project) || {}).buttons || []).map(b => ({ ...b, custom: true }));
   return PR_ACTIONS.concat(custom);
-}
-
-/* A PR button. One that starts a session sits with the others after Rebase. One that runs a
-   command sits beside Merge. */
-function prActionButton(a, pr) {
-  return `<button class="rbtn" id="pv-act-${a.id}" data-pv-act="${a.id}" title="${esc(prActionHint(a, pr))}">${esc(a.label)}</button>`;
 }
 
 function prActionHint(spec, pr) {
@@ -793,6 +823,7 @@ function enterView(hash) {
   // A reload opens the view its hash already names, with nothing shown yet.
   const reloads = !from && viewId(location.hash.slice(1)) === id;
   navigate(hash, replaces || reloads ? viewsUnder() : from ? [...viewsUnder(), from] : []);
+  closeViewMenu();
   if (id === "settings") return;
   hideSettings();
   if (id === "runner") hidePRView();
@@ -1018,6 +1049,7 @@ function hidePRView() {
   if (!PRVIEW) return;
   el("prview").hidden = true;
   RELATED = null;
+  closeViewMenu();
   closeArtifactMenu();
   hidePeek();
   if (el("picview").open) closePicture();
@@ -1246,7 +1278,7 @@ function renderPRTabs(pr) {
   const counts = {
     conversation: conv ? String(convCount(conv)) : "",
     commits: PR_COMMIT_COUNT == null ? "" : String(PR_COMMIT_COUNT),
-    checks: list.length ? `${list.filter(checkDone).length}/${list.length}` : "",
+    checks: list.length ? checksPassed(list) : "",
     files: PR_FILES && PR_FILES.files && PR_FILES.number === String(PRVIEW) ? String(PR_FILES.files.length) : "",
   };
   document.querySelectorAll("#pv-tabs [data-pv-tab]").forEach(b => {
@@ -1256,6 +1288,13 @@ function renderPRTabs(pr) {
     const c = el(`pv-count-${id}`);
     if (c) c.textContent = text;
   }
+  const state = list.length ? checksState(list) : "", count = el("pv-count-checks");
+  if (count) {
+    count.className = `pvcount${state ? ` ck-${state}` : ""}`;
+    count.title = checkSummary(list);
+    issueWrite(el("pv-icon-checks"), state ? checkGlyph(state) : pvIcon(PR_TABS.find(t => t[0] === "checks")[2]));
+  }
+  if (el("pv-tab-session")) el("pv-tab-session").hidden = PR_TAB !== "session";
 }
 
 /* GitHub's five blocks beside a diffstat: green and red in proportion to the lines
@@ -1761,11 +1800,11 @@ function renderConversation(number) {
   drawPullSide(number);
 }
 
-/* The PR view's check strip, and the Checks tab's list grouped by workflow. Written
-   only when the checks or the tab change, so a poll keeps the list's scroll. */
+/* The Checks tab's list grouped by workflow. Written only when the checks or the tab
+   change, so a poll keeps the list's scroll. */
 function renderPRChecks(list) {
-  const strip = el("pv-checks"), pane = el("pv-checks-list");
-  if (!strip || !pane) return;
+  const pane = el("pv-checks-list");
+  if (!pane) return;
   const key = checksKey(PRVIEW, true);
   const flows = [...new Set(list.map(c => c.workflow || "Checks"))];
   const shown = PR_TAB === "checks";
@@ -1774,20 +1813,17 @@ function renderPRChecks(list) {
   const missing = viewPull(PRVIEW)?.checks_known === false ? `<div class="empty">Checks unavailable.</div>`
     : !list.length && viewFieldsMissing() ? viewMissing() : "";
   const sig = JSON.stringify([key, list, shown, pending, missing, [...busy], flows.map(w => CHECKS_ALL.has(`${key}:${w}`))]);
-  if (strip.dataset.sig === sig) return;
-  strip.dataset.sig = sig;
-  strip.innerHTML = checksStrip(list, key);
+  if (pane.dataset.sig === sig) return;
+  pane.dataset.sig = sig;
   if (!shown) return;
   if (!list.length) {
     pane.innerHTML = `<div class="pvnarrow">${pending ? waitBlock("Reading the checks from GitHub")
       : missing || `<div class="empty">No checks have reported on this pull request.</div>`}</div>`;
     return;
   }
-  const counts = checkCounts(list);
-  const done = list.filter(checkDone).length;
-  const [word, glyph] = counts.failed ? ["Some checks were not successful", "failed"]
-    : done < list.length ? ["Some checks haven't completed yet", "running"]
-    : ["All checks have passed", "passed"];
+  const glyph = checksState(list);
+  const word = { failed: "Some checks were not successful", running: "Some checks haven't completed yet",
+    passed: "All checks have passed" }[glyph];
   pane.innerHTML = `<div class="pvnarrow">
     <div class="pvbox pvcksum">${checkGlyph(glyph)}<div><b>${word}</b><div class="t-mut">${esc(checkSummary(list))}</div></div></div>
     ${flows.map(w => {
@@ -2077,25 +2113,25 @@ async function backlogAction(what, id) {
   }
 }
 
-/* The conversations a fresh Review or Converge replaced, so the reader can get
-   back to one. Hidden behind a toggle while there are none. Only kinds with a
-   reopen action are listed, so a configured button's replaced conversations are not. */
-function renderPastSessions() {
-  const toggle = el("pv-past-toggle");
-  const pane = el("pv-past");
-  if (!toggle || !pane) return;
+// Whether the list of the conversations a fresh Converge replaced is open.
+let PAST_OPEN = false;
+
+/* The replaced conversations of the open pull request that can come back, the last one replaced
+   first. Only kinds with a reopen action, so a configured button's are not among them. */
+function pastSessions() {
   const flow = WFLOW[String(PRVIEW)] || {};
   const replacedAt = flow.superseded_at || {};
   const reopens = kind => REOPENABLE.some(r => r.kind === kind && r.action.startsWith("reopen-"));
-  const rows = Object.entries(flow.superseded || {})
+  return Object.entries(flow.superseded || {})
     .filter(([kind]) => reopens(kind))
     .flatMap(([kind, ids]) => (ids || []).map(cid => ({ kind, cid, at: replacedAt[cid] })));
-  toggle.hidden = !rows.length;
-  if (!rows.length) { pane.hidden = true; return; }
-  toggle.textContent = pane.hidden
-    ? `Show earlier (${rows.length})`
-    : `Hide earlier (${rows.length})`;
-  toggle.title = "Conversations a fresh Review or Converge replaced";
+}
+
+function renderPastSessions() {
+  const pane = el("pv-past");
+  if (!pane) return;
+  const rows = pastSessions();
+  pane.hidden = !PAST_OPEN || !rows.length;
   if (pane.hidden) return;
   pane.innerHTML = `<div class="blhead"><b>Earlier conversations</b></div>
     ${rows.map(r => `<div class="blrow">
@@ -2111,11 +2147,89 @@ function renderPastSessions() {
       moves into this list. A busy session asks first.</div>`;
 }
 
-/* The view's state line, which the bar cuts short, so its title holds all of it. */
+/* Shows or hides that list, which opens over the session. */
+function togglePastSessions() {
+  PAST_OPEN = !PAST_OPEN;
+  if (PAST_OPEN && PR_TAB !== "session") showPRTab("session");
+  else renderPRView();
+}
+
+/* The title, which the header cuts short, so its hint holds all of it. */
+function setPRTitle(text) {
+  const n = el("pv-title");
+  n.textContent = text;
+  n.title = text;
+}
+
+/* The words after the title, which the header cuts short, so its hint holds all of them. */
 function setPRState(text) {
   const n = el("pv-state");
   n.textContent = text;
   n.title = text;
+}
+
+// The switch between the session's two views, and the terminal's prompt backlog beside it.
+const SESSION_SWITCH = `<button class="pvq" id="pv-backlog-toggle"></button>
+  <span class="pvviews" role="group" aria-label="Session view"><span id="pv-current"></span><button id="pv-switch" data-pv-switch hidden></button></span>`;
+
+/* Draws a task's session, the coordinator or the trunk-red lead. `item` is the task's card. */
+function renderWorkView(work, item, coord, lead) {
+  el("pv-num").textContent = "";
+  el("pv-gh").hidden = true;
+  if (PRVIEW_BUILT !== PRVIEW) {
+    // Linked pull requests open their own tabs, leaving this conversation intact.
+    PR_TAB = "session";
+    el("pv-tabs").hidden = true;
+    el("pv-tabs").innerHTML = "";
+    issueWrite(el("pv-acts"), "");
+    el("pv-extra").innerHTML = coord ? `
+      <button class="rbtn" id="pv-coord-term"
+        title="The coordinator's own session, where it works and where you can talk to it directly"></button>
+      <button class="rbtn" id="pv-fresh">Fresh chat</button>`
+      : lead ? "" : `${SESSION_SWITCH}
+      <button class="rbtn" id="pv-park" data-todo="park" title="${PARK_TASK_HINT}">Park</button>`;
+    // The coordinator opens on its briefing each time, whatever the view showed before.
+    COORD_TERM = false;
+    el("prviewbody").innerHTML = `
+    <div class="rmain">
+      <div class="pvdrawers"><div class="prdesc" id="pv-backlog" hidden></div></div>
+      ${coord ? coordViewHTML() : `<div class="rlogwrap term">
+        <div id="pv-term" class="pvterm"></div>
+      </div>`}
+    </div>`;
+    PRVIEW_BUILT = PRVIEW;
+    wireBacklog();
+  }
+  labelViewSwitch();
+  if (coord) {
+    // /resume is the terminal's own command, so the agent view never offers it.
+    el("pv-fresh").title = AGENT_SESSIONS[work] ? "Start an empty conversation here."
+      : "Start an empty conversation here. /resume in it brings back the last one.";
+    issueWrite(el("pv-pill"), "");
+    setPRTitle("Coordinator");
+    const sup = (STATE && STATE.coordinator && STATE.coordinator.supervisor) || {};
+    const alone = Object.values(sup.left_alone || {}).reduce((sum, n) => sum + n, 0);
+    setPRState(`Steers ${sup.in_scope == null ? "your" : sup.in_scope} pull request${sup.in_scope === 1 ? "" : "s"} towards merge${alone ? `, ${alone} left alone` : ""}.`);
+    el("pv-state").title = coordScopeLine(sup);
+    renderCoordView();
+    return;
+  }
+  if (lead) {
+    issueWrite(el("pv-pill"), "");
+    setPRTitle(`${trunkRedName()}-red lead`);
+    setPRState(`The board's own session. It fixes every open claim on ${trunkRedName()} and merges its own fix.`);
+    return;
+  }
+  const title = item ? cardName(item) : work, status = item ? workState(item) : { tone: "idle", word: "Checking…" };
+  setPRTitle(title);
+  setPRState("");
+  issueWrite(el("pv-pill"), `<span class="pvwork s-${status.tone}"${status.why ? ` title="${esc(status.why)}"` : ""}><i></i>${status.word}</span>`);
+  labelBacklogToggle();
+  const park = el("pv-park");
+  // The trunk-red lead's view has none, and stays open when the panel loses its data.
+  if (!park) return;
+  park.hidden = !item || !item.running || !!item.session_unknown;
+  if (item) park.dataset.id = item.id;
 }
 
 function renderPRView() {
@@ -2123,136 +2237,39 @@ function renderPRView() {
   const work = String(PRVIEW).startsWith("work:") ? String(PRVIEW).slice(5) : null;
   const lead = work && work === (panel("trunk_red").data || {}).lead_session;
   const coord = !!work && work === sessionNames().coordinator;
-  const own = lead || coord;
-  const item = work && !own && STATE?.todos?.find(t => t.session === work);
+  const item = work && !lead && !coord && STATE?.todos?.find(t => t.session === work);
   renderRelated(work, item);
   if (isAskSession(work)) return;
-  if (work) {
-    el("pv-num").textContent = lead ? `${trunkRedName()} red` : "";
-    el("pv-num").classList.remove("ref");
-    el("pv-gh").hidden = true;
-    el("pv-editor").hidden = true;
-    // Removing reuses the list row's handler, so the prompt is named and undo is
-    // offered. That handler takes the saved prompt's id, not the session name, so the
-    // card is resolved here. The view closes on confirmation.
-    const rm = el("pv-remove");
-    if (rm) {
-      // The trunk-red lead and the coordinator have no card to remove.
-      rm.hidden = !item;
-      if (!rm.firstChild) rm.innerHTML = BIN_GLYPH;
-      rm.onclick = () => {
-        if (!item) { toast("this session has no saved prompt to remove", null, true); return; }
-        // Left only once the removal is confirmed: a cancel keeps the reader
-        // in the card they were looking at.
-        todoAction("remove", item.id, closePRView);
-      };
-    }
-    if (PRVIEW_BUILT !== PRVIEW) {
-      // Linked pull requests open their own tabs, leaving this conversation intact.
-      PR_TAB = "session";
-      el("pv-tabs").hidden = true;
-      el("pv-tabs").innerHTML = "";
-      el("pv-acts").innerHTML = "";
-      el("pv-meta").innerHTML = coord || !own ? `<span class="pvplain" id="pv-state"></span>` : `
-        <span>the board's own session, no pull request</span>
-        <span id="pv-state"></span>`;
-      el("pv-extra").innerHTML = `
-        <button class="rbtn tiny" id="pv-backlog-toggle"></button>
-        <button class="rbtn tiny" id="pv-fresh" hidden
-          title="Start an empty conversation here. /resume in it brings back the last one.">Fresh chat</button>
-        ${coord ? `<button class="rbtn tiny" id="pv-coord-term"
-          title="The coordinator's own session, where it works and where you can talk to it directly"></button>` : ""}`;
-      // The coordinator opens on its briefing each time, whatever the view showed before.
-      COORD_TERM = false;
-      el("prviewbody").innerHTML = `
-      <div class="rmain">
-        <div class="pvdrawers"><div class="prdesc" id="pv-backlog" hidden></div></div>
-        ${coord ? coordViewHTML() : `<div class="rlogwrap term">
-          <div id="pv-term" class="pvterm"></div>
-        </div>`}
-      </div>`;
-      PRVIEW_BUILT = PRVIEW;
-      wireBacklog();
-    }
-    labelViewSwitch();
-    el("pv-fresh").hidden = !coord;
-    // /resume is the terminal's own command, so the agent view never offers it.
-    el("pv-fresh").title = AGENT_SESSIONS[work] ? "Start an empty conversation here."
-      : "Start an empty conversation here. /resume in it brings back the last one.";
-    if (coord) {
-      el("pv-title").textContent = "Coordinator";
-      el("pv-backlog-toggle").hidden = true;
-      const sup = (STATE && STATE.coordinator && STATE.coordinator.supervisor) || {};
-      const alone = Object.values(sup.left_alone || {}).reduce((sum, n) => sum + n, 0);
-      setPRState(`Steers ${sup.in_scope == null ? "your" : sup.in_scope} pull request${sup.in_scope === 1 ? "" : "s"} towards merge${alone ? `, ${alone} left alone` : ""}.`);
-      el("pv-state").title = coordScopeLine(sup);
-      renderCoordView();
-      return;
-    }
-    if (lead) {
-      el("pv-title").textContent = `${trunkRedName()}-red lead`;
-      el("pv-backlog-toggle").hidden = true;
-      setPRState(`fixes every open claim on ${trunkRedName()} and merges its own fix. It never asks.`);
-      return;
-    }
-    el("pv-title").textContent = item ? cardName(item) : work;
-    labelBacklogToggle();
-    const status = item ? workState(item) : { tone: "idle", word: "Checking…" };
-    el("pv-state").innerHTML = `<span class="sdot ${status.tone}"><i></i>${status.word}</span>`;
-    el("pv-state").title = status.why || "";
-    return;
-  }
+  if (work) { renderWorkView(work, item, coord, lead); return; }
   refreshPRDetail();
-  const listed = prByNumber(PRVIEW);
   const pr = viewPull(PRVIEW);
   const detail = viewDetail(PRVIEW);
   el("pv-num").textContent = `#${PRVIEW}`;
-  el("pv-num").classList.add("ref");
-  // A pull request is not the board's to delete.
-  if (el("pv-remove")) el("pv-remove").hidden = true;
   // A pull request the board has not read links by the configured repo, and
   // a board with no repo draws no link.
   const repo = ((STATE && STATE.project) || {}).repo;
   const gh = pr ? safeHref(pr.url) : repo ? safeHref(`https://github.com/${repo}/pull/${PRVIEW}`) : "";
   el("pv-gh").hidden = !gh;
   el("pv-gh").href = gh || "#";
-  const trunk = ((STATE && STATE.project) || {}).trunk || "trunk";
-  const behind = pr && pr.behind_trunk != null ? `${pr.behind_trunk} behind ${trunk}` : "";
-  const gone = pr && pr.state && pr.state !== "OPEN";
-  let state;
-  if (!pr) state = viewPending() ? "asking GitHub for this pull request" : "this pull request is not in the board's current read";
-  else if (!gone) state = [verdictWord(pr), behind].filter(Boolean).join(" · ");
-  else if (!listed) state = pr.state.toLowerCase();
-  else state = pr.state === "MERGED" ? "merged, the card stays until you remove it"
-    : "closed, the card leaves once its sessions are idle for 10 minutes";
+  const unread = pr ? "" : viewPending() ? "asking GitHub for this pull request" : "this pull request is not in the board's current read";
 
   // Built once per pull request, then only the text is updated. Rebuilding would
   // destroy the terminal mounted inside.
   if (PRVIEW_BUILT !== PRVIEW) {
-    el("pv-meta").innerHTML = `
-      <span id="pv-pill"></span>
-      <span id="pv-branch"></span>
-      <span id="pv-state"></span>
-      <span id="pv-conflict"></span>`;
-    el("pv-extra").innerHTML = `
-      <div id="pv-checks"></div>
-      <span id="pv-heads"></span>`;
-    // These act on the card rather than the session, so they stay in the bar on every tab.
-    el("pv-acts").innerHTML = `
-      <button class="rbtn" id="pv-hand" data-pr-hand="${PRVIEW}" hidden></button>
-      <span id="pv-stage" hidden></span>
-      <button class="rbtn pvtrash" aria-label="Remove pull request from board" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
-        title="Remove this pull request from the board and end its sessions">${BIN_GLYPH}</button>
-      <button class="rbtn" id="pv-park" data-pr-park="${PRVIEW}" hidden
-        title="Close this pull request's sessions and free their memory. Opening the pull request again resumes each conversation where it stopped.">Park</button>`;
     PR_TAB = "session";
     PR_COMMIT_COUNT = null;
+    PAST_OPEN = false;
+    el("pv-extra").innerHTML = "";
     const tabs = el("pv-tabs");
     tabs.hidden = false;
     tabs.innerHTML = PR_TABS.map(([id, label, icon]) =>
-      `<button class="pvtab" role="tab" data-pv-tab="${id}" aria-selected="${id === PR_TAB}">${pvIcon(icon)}${label}`
+      `<button class="pvtab" role="tab" data-pv-tab="${id}" aria-selected="${id === PR_TAB}"><span id="pv-icon-${id}">${pvIcon(icon)}</span>${label}`
       + `<span class="pvcount" id="pv-count-${id}"></span></button>`).join("")
-      + `<span class="pvtabstat" id="pv-diff"></span>`;
+      + `<span class="pvtabstat"><span id="pv-diff"></span>
+        <span class="pvsession" id="pv-tab-session">${SESSION_SWITCH}
+        <span class="pvagent" id="pv-agent" hidden>Agent view
+          <button class="pvq" data-pv-agent="claude">Claude</button>
+          <button class="pvq" data-pv-agent="codex">Codex</button></span></span></span>`;
     tabs.querySelectorAll("[data-pv-tab]").forEach(b => { b.onclick = () => showPRTab(b.dataset.pvTab); });
     el("prviewbody").innerHTML = `
       <div class="rmain">
@@ -2261,28 +2278,8 @@ function renderPRView() {
           <div class="prdesc" id="pv-past" hidden></div>
         </div>
         <div class="rlogwrap term" data-pv-pane="session">
-          <header>
-            <span class="chip mono" id="pv-live"></span>
-            <span class="pvseg">${prActions().filter(a => !a.run).map(a => prActionButton(a, pr)).join("")}</span>
-            <span class="sp"></span>
-            <span class="pvseg">
-              <select class="rbtn" id="pv-device" title="Which device to run this PR on"></select>
-              <button class="rbtn" id="pv-devrun" data-pv-devrun>Run</button>
-              <button class="rbtn" id="pv-gate" data-pv-gate>Run gate</button>
-            </span>
-            ${prActions().filter(a => a.run).map(a => prActionButton(a, pr)).join("")}
-            <button class="rbtn" id="pv-merge" data-pv-merge>Merge</button>
-            <span class="pvagent" id="pv-agent" hidden>Agent view
-              <button class="rbtn" data-pv-agent="claude">Claude</button>
-              <button class="rbtn" data-pv-agent="codex">Codex</button></span>
-            <span class="pvquiet">
-              <button class="rbtn tiny" id="pv-backlog-toggle"></button>
-              <button class="rbtn tiny" id="pv-past-toggle" hidden></button>
-            </span>
-          </header>
-          <!-- What the running app says it is costing, under the controls that
-               started it. Hidden until a run on this pull request reports any,
-               so a pull request nobody has run carries no empty chart. -->
+          <!-- What the running app says it is costing. Hidden until a run on this pull
+               request reports any, so a pull request nobody has run carries no empty chart. -->
           <div id="pv-vitals" class="vitals" hidden></div>
           <div id="pv-term" class="pvterm"></div>
         </div>
@@ -2295,28 +2292,14 @@ function renderPRView() {
     resetCommits();
     resetFilesUI(String(PRVIEW));
     // Wired here because this runs once per pull request.
-    // The strip and the commit chip open their tabs.
-    el("pv-checks").onclick = ev => { ev.stopPropagation(); showPRTab("checks"); };
-    el("pv-heads").onclick = () => showPRTab("commits");
     wireFilesPane(el("pv-files"));
     wireCommitsPane(el("pv-commits"));
     wireBacklog();
-    const pastToggle = el("pv-past-toggle");
-    const past = el("pv-past");
-    if (pastToggle && past) {
-      past.hidden = true;
-      pastToggle.onclick = () => { past.hidden = !past.hidden; renderPastSessions(); };
-    }
   }
-  el("pv-pill").innerHTML = pr ? refChip(pullState(pr)) : "";
-  el("pv-branch").textContent = pr
-    ? `${pr.branch || ""}${pr.base ? "  →  " + pr.base : ""}`
-    : "";
-  el("pv-title").textContent = pr ? pr.title : "";
-  setPRState(detail?.error || state);
-  // Written on every poll, since a branch can start conflicting while it is open.
-  if (el("pv-conflict")) el("pv-conflict").innerHTML = gone ? "" : conflictChip(pr);
-  if (el("pv-diff")) el("pv-diff").innerHTML = gone ? "" : diffStat(pr) + diffBlocks(pr);
+  issueWrite(el("pv-pill"), pr ? refChip(pullState(pr)) : "");
+  setPRTitle(pr ? pr.title : "");
+  setPRState(detail?.error || unread);
+  if (el("pv-diff")) el("pv-diff").innerHTML = pr && !finishedPull(pr) ? diffStat(pr) + diffBlocks(pr) : "";
   // Only the labels and stack, since a full redraw would take the caret out of a comment being typed.
   const drawnAt = el("pv-conv").dataset.pulls;
   if (drawnAt && drawnAt !== pullSideKey(pr)) drawPullSide(String(PRVIEW));
@@ -2326,108 +2309,14 @@ function renderPRView() {
   labelBacklogToggle();
   renderPastSessions();
   renderVitals();
-  renderHeads(pr);
   refreshCommits(pr);
   refreshConversation(String(PRVIEW), pr);
   refreshPRFiles(pr);
   renderPRFiles();
-  // Withheld while a session still prints, like the card's own exit: Remove ends
-  // every session, and a merge run keeps working after the merge.
-  if (el("pv-park")) el("pv-park").hidden = !listed && !PRVIEW_LIVE.length;
-  const pvDismiss = el("pv-dismiss");
-  if (pvDismiss) pvDismiss.hidden = !listed || !gone || exitWithheld(PRVIEW);
-  // A button with no configured command is not drawn. Converge also needs the
-  // branch's worktree, so it is withheld without one. Fix and Rebase change the
-  // branch, so a finished pull request has neither.
-  // A configured button with `when` shows only while the pull request is open in that state.
-  for (const a of prActions()) {
-    const b = el(`pv-act-${a.id}`);
-    if (b && a.custom) b.hidden = !listed || !buttonFits(a, pr);
-    else if (b && a.id !== "open")
-      b.hidden = (!listed && a.id !== "review") || !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree))
-        || (gone && ["fix", "rebase"].includes(a.id));
-  }
   if (el("pv-agent")) el("pv-agent").hidden = !FIXTURE;
   labelViewSwitch();
-  if (el("pv-device")) el("pv-device").hidden = !listed || !feature("app_run");
-  if (el("pv-devrun")) el("pv-devrun").hidden = !listed || !feature("app_run");
-  if (el("pv-gate")) {
-    el("pv-gate").hidden = !listed || !!gone || !feature("gate");
-    el("pv-gate").title = feature("gate") ? `Runs ${STATE.project.gate_run} in the branch's worktree` : "";
-  }
-  if (el("pv-editor")) {
-    const editor = boardEditor();
-    el("pv-editor").hidden = !editor || !listed;
-    el("pv-editor").textContent = editor ? `Open in ${editor.label}` : "";
-    el("pv-editor").title = !pr ? ""
-      : pr.worktree ? `Opens ${pr.worktree} to read its code`
-      : "Checks the branch out into a new worktree, then opens it";
-  }
-  const pvSel = el("pv-device");
-  if (pvSel) {
-    const groups = new Map();
-    for (const pl of deviceLanes()) {
-      const name = runLabel(pl);
-      groups.set(name, (groups.get(name) || "") + deviceOptions(pl, false));
-    }
-    const grouped = [...groups].map(([name, opts]) =>
-      opts ? `<optgroup label="${esc(name)}">${opts}</optgroup>` : "").join("");
-    if (pvSel.dataset.built !== grouped) {
-      const keep = pvSel.value;
-      pvSel.innerHTML = grouped;
-      pvSel.dataset.built = grouped;
-      if (keep) pvSel.value = keep;
-    }
-    // Each pull request opens on the target its labels point at, which can arrive
-    // after the view. The reader's own pick holds until another pull request opens.
-    const offered = id => [...pvSel.options].some(o => o.value === id);
-    if (pvSel.dataset.pr !== String(PRVIEW)) {
-      pvSel.dataset.pr = String(PRVIEW);
-      pvSel.dataset.picked = "";
-    }
-    if (!pvSel.dataset.picked || !offered(pvSel.value)) {
-      const want = defaultRunTarget(pr && pr.labels);
-      if (offered(want)) pvSel.value = want;
-    }
-  }
-  paintPRViewRun();
-  const handB = el("pv-hand");
-  if (handB) {
-    handB.hidden = !canHand(pr);
-    const { label, hint } = handWords({ number: PRVIEW });
-    handB.textContent = label;
-    handB.title = hint;
-  }
-  const stageB = el("pv-stage");
-  if (stageB) {
-    const button = listed ? stageButton(listed, "rbtn") : "";
-    stageB.hidden = !button;
-    issueWrite(stageB, button);
-  }
-  const mergeB = el("pv-merge");
-  if (mergeB) {
-    mergeB.hidden = !listed || !!gone || !feature("merge");
-    mergeB.title = feature("merge") ? `Types ${actionCommand("merge", pr)}` : "";
-  }
-  const live = el("pv-live");
-  if (live) {
-    const d = wfDisplay(PRVIEW);
-    // "open", not "running": this lists sessions that exist. The workflow label
-    // says whether work is in flight.
-    const bits = [PRVIEW_LIVE.length ? `${PRVIEW_LIVE.join(" + ")} open` : "no session"];
-    if (d) bits.push(d.label);
-    const shown = openSessionKind(PRVIEW);
-    const kinds = PRVIEW_LIVE.map(k =>
-      `<span class="pvkind${k === shown ? " on" : ""}" data-view-kind="${esc(k)}">${esc(k)}</span>`);
-    live.innerHTML = (kinds.length ? `${kinds.join(" + ")} open` : "no session")
-      + (d ? ` · ${esc(d.label)}` : "");
-    // The label is what truncates on a tight row, so the title carries it in full.
-    live.title = bits.join(" · ");
-    live.style.color = d ? `var(--${d.tone})` : PRVIEW_LIVE.length ? "var(--ok)" : "var(--faint)";
-  }
-  // Last, so a render that happens while an action is in flight re-disables the
-  // buttons it just rebuilt.
-  applyPrActionBusy();
+  // Last, so a render that happens while an action is in flight disables the buttons it draws.
+  drawViewButtons();
 }
 
 // One session action at a time per pull request: a second press mid-launch would
@@ -2438,24 +2327,6 @@ const prActionRunning = pr => [...PR_ACTION_BUSY].some(k => k.startsWith(`${pr}:
 /* Actions a refusal offered to let through, keyed "<pr>:<action>". The next
    press carries `force`, anything else clears it. */
 const PR_ACTION_ARMED = new Set();
-
-// Derived from the set on every render, since the view rebuilds its buttons
-// while an action is in flight.
-function applyPrActionBusy() {
-  const busy = prActionRunning(PRVIEW);
-  document.querySelectorAll("[data-pv-act]").forEach(b => {
-    b.disabled = busy;
-    const armed = PR_ACTION_ARMED.has(`${PRVIEW}:${b.dataset.pvAct}`);
-    const spec = prActions().find(a => a.id === b.dataset.pvAct);
-    b.classList.toggle("armed", armed);
-    if (spec) {
-      b.textContent = armed ? `${spec.label} anyway?` : spec.label;
-      b.title = armed
-        ? "Press again to go ahead anyway"
-        : prActionHint(spec, viewPull(PRVIEW));
-    }
-  });
-}
 
 /* The kind of session the PR view has attached, or "". Read off the terminal,
    so it cannot disagree with the screen. */
@@ -2480,7 +2351,7 @@ async function prAction(action, cid, front = true, picks = {}) {
     return false;
   }
   PR_ACTION_BUSY.add(key);
-  applyPrActionBusy();
+  drawViewButtons();
   toast(`${action} on #${pr}…`);
   try {
     const res = await fetch(`${API}session`, {
@@ -2510,8 +2381,7 @@ async function prAction(action, cid, front = true, picks = {}) {
     // so never mount this session under it.
     if (PRVIEW !== pr) return !!ok;
     if (ok) PRVIEW_LIVE_AT = performance.now();
-    // Review replaces its session, so the terminal has to follow it to the new
-    // one rather than stay pointed at a session that no longer exists.
+    // Converge can replace its session, so the terminal follows it to the new one.
     // The reader may have changed tabs while it launched, so bring the session's tab
     // forward or the new session would wait for input unseen.
     if (ok && body.session) {
@@ -2536,6 +2406,6 @@ async function prAction(action, cid, front = true, picks = {}) {
   } finally {
     // Released in `finally`, so a failed request re-enables the buttons.
     PR_ACTION_BUSY.delete(key);
-    applyPrActionBusy();
+    drawViewButtons();
   }
 }

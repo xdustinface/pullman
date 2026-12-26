@@ -456,22 +456,18 @@ class CoordinatorConfig:
 
 # The PR buttons that type a command into the pull request's session. A button
 # whose command is unset is not drawn and its action is refused.
-ACTION_KEYS = ("review", "fix", "converge", "rebase", "merge")
+ACTION_KEYS = ("converge", "rebase", "merge")
 
 # Commands named by `[actions] preset`, for a machine that has the matching Claude
 # commands installed. A key set beside the preset overrides it. `pullman` types the
 # skills of the Claude Code plugin in the repo's `plugin/`.
 ACTION_PRESETS = {
     "claude-toolbox": {
-        "review": "/check {pr}",
-        "fix": "/fix",
         "converge": "/converge",
         "rebase": "/rebase {base}",
         "merge": "/merge {pr}",
     },
     "pullman": {
-        "review": "/pullman:check {pr}",
-        "fix": "/pullman:fix",
         "converge": "/pullman:converge",
         "rebase": "/pullman:rebase {base}",
         "merge": "/pullman:merge {pr}",
@@ -719,6 +715,13 @@ def candidate_paths(explicit: str | None, cwd: Path) -> list[tuple[Path, Path | 
     paths.append((main / DEFAULT_FILENAME, None))
     paths.append((Path(_expand(str(USER_CONFIG_DIR))) / f"{main.name}.toml", main))
     return paths
+
+
+def named_path(explicit: str | None) -> Path | None:
+    """Returns the file `--config` or `PULLMAN_CONFIG` names, or None when neither names one."""
+    name = explicit or os.environ.get(CONFIG_ENV)
+    path = Path(_expand(name)).absolute() if name else None
+    return path if path and path.is_file() else None
 
 
 def load(explicit: str | None = None, cwd: Path | None = None) -> BoardConfig:

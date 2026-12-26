@@ -534,6 +534,20 @@ check(
   (picker.match(/<option/g) || []).length === 2 && picker.includes('value="cursor" selected')
     && boardEditor().label === "Cursor",
 );
+const pull = { number: 7, branch: "feat/x", state: "OPEN" };
+PRVIEW = "7";
+STATE.pulls = [pull];
+check("a listed pull request with no worktree offers Open in, and says it checks the branch out first",
+  pullBranchRow(pull).includes('id="pv-editor"') && pullBranchRow(pull).includes("Checks the branch out into a new worktree first"));
+pull.worktree = "/w/x";
+check("one with a worktree names it", pullBranchRow(pull).includes("Opens /w/x to read its code"));
+STATE.pulls = [];
+check("one the board does not list has no button", !pullBranchRow(pull).includes("pv-editor"));
+STATE.worktrees = [{ branch: "feat/task", path: "/w/task" }];
+WORK_CARDS.t1 = { branch: "feat/task" };
+WORK_CARDS.t2 = { branch: "feat/other" };
+check("a task offers the worktree of its branch, and nothing while it has none",
+  taskFacts({ id: "t1" }).includes("Opens /w/task to read its code") && !taskFacts({ id: "t2" }).includes("pv-editor"));
 JS
 )
     while IFS= read -r line; do
@@ -543,14 +557,6 @@ JS
         *) [ -n "$line" ] && fail "unexpected output: $line" ;;
         esac
     done <<<"$OUT"
-    grep -qF 'el("pv-editor").hidden = !editor || !listed;' "$PAGE_SRC" \
-        && grep -qF '"Checks the branch out into a new worktree, then opens it"' "$PAGE_SRC" \
-        && pass "the pull request view offers Open in on every listed pull request, and says when it checks the branch out first" \
-        || fail "the editor button should be available even on a listed pull request with no worktree"
-    [ "$(grep -c 'id="pv-editor" data-pv-editor' "$PAGE_SRC")" -eq 1 ] \
-        && grep -B2 'id="pv-gh"' "$PAGE_SRC" | contains 'id="pv-editor" data-pv-editor' \
-        && pass "the editor button sits once in the top bar, beside the GitHub link" \
-        || fail "the editor button is not in the top bar beside the GitHub link"
 fi
 
 finish

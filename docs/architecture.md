@@ -50,7 +50,7 @@ A provider that is absent, still loading or failing is reported as exactly that.
 
 The snapshot is one JSON document: the board's name and features, every panel's reading with its timestamp, the pull requests with their columns, the worktrees, the task cards and the sessions. `pullman --dump-state` prints it.
 
-The page polls `/api/state` every two seconds. The server sends an `ETag`, so an unchanged board answers `304 Not Modified` and costs almost nothing. Some parts, such as review verdicts and a pull request's detail, have routes of their own.
+The page polls `/api/state` every two seconds. The server sends an `ETag`, so an unchanged board answers `304 Not Modified` and costs almost nothing. Some parts, such as the conversations that can be brought back and a pull request's detail, have routes of their own.
 
 ## The page
 
@@ -67,7 +67,7 @@ Sessions are named after the board:
 | Session | Name |
 |---------|------|
 | A pull request's main session | `<name>-pr-<n>` |
-| A pull request's review, converge or custom button session | `<name>-pr-<n>-<kind>` |
+| A pull request's converge, merge or custom button session | `<name>-pr-<n>-<kind>` |
 | A task started from a prompt | `<name>-work-<id>` |
 | A Chat conversation | `<name>-ask-<12 hex digits>` |
 | Earlier shared Chat history | `<name>-ask` |
@@ -87,11 +87,12 @@ Everything the board must not lose sits in one directory, `~/.local/state/pullma
 | File | What it holds |
 |------|---------------|
 | `board.lock` | The running board: see below |
+| `launch-code` | The folder of the Pullman code the board was launched with and the Python that runs it, one per line, for the plugin's `pullman` command |
 | `pool.lock` | Held while a board owns this name's sessions |
 | `todos.json` | Saved task prompts, with the issues each was made from, the title typed for it, its automatic one, from Claude Haiku or its issue, and its category |
-| `todos-removed.json` | Removed prompts, for undo |
+| `todos-removed.json` | Removed prompts, for undo, and the board each moved one went to |
 | `backlog/` | Prompts queued behind a running session |
-| `workflow/` | Review verdicts, gate runs, conversation ids and who has it (the coordinator or the operator) per pull request, the pull requests each task card opened in `workflow/opened-prs.json`, the last `pullman stamp` of each task card's session in `workflow/stamps/`, and the coordinator's report and state in `workflow/coordinator/` |
+| `workflow/` | Gate runs, conversation ids and who has it (the coordinator or the operator) per pull request, the pull requests each task card opened in `workflow/opened-prs.json`, the last `pullman stamp` of each task card's session in `workflow/stamps/`, and the coordinator's report and state in `workflow/coordinator/` |
 | `launch-prompts/` | The prompt each session was started with |
 | `briefs/` | The briefs sessions start with: one per task or pull request session, which names its artifacts folder and, for a pull request's session, the pull request, and one each for Chat and the coordinator |
 | `artifacts/` | The files each task and pull request session saved, one folder per session. Never removed automatically |
@@ -123,6 +124,7 @@ A running board holds an exclusive lock on `board.lock` for its whole life, and 
 | `home` | The folder of the Pullman code it runs, which `pullman restart --from` changes |
 | `launch_home` | The folder of the Pullman code it was launched with, which the host starts it from again |
 | `repo` | The repo's `org/repo` on GitHub, when the board has `[github]` |
+| `config` | The config file `--config` or `PULLMAN_CONFIG` named when the board started, or null when it found one from the repo |
 
 The kernel releases the lock when the process dies, so a crash never leaves the directory stuck. A second board on the same directory, or for the same name, is refused and told who holds it. The file is readable only by you, because the URL carries the token.
 

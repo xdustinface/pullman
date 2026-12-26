@@ -23,9 +23,9 @@ The board sorts each open pull request into one line (its number, its head and w
 - `report.json` is what the board shows the operator. Rewrite it at the end of every pass: `{"at": <epoch seconds>, "merge_ready": [<pr>...], "merge_order": [<pr>...], "needs_you": [{"pr": <pr>, "question": "...", "options": ["...", "..."], "from_session": false}], "notes": {"<pr>": "..."}, "summary": "..."}`.
   - A question asks what to decide in one short sentence ending in a question mark, then gives the background in the sentences after it. The page shows the first as the headline and the rest under it.
   - Every question has `options`: two to four short answers, the one you recommend first. The operator picks one with a click, or answers in their own words.
-  - Leave out what the board lists for a pull request itself: an open menu or question dialog in one of its sessions, a permission or approval prompt, a converge stopped on a question, a spent cycle budget or a contested blocker, and an API error that stopped its session. The operator deals with those in that session. Put what helps to answer one in the pull request's note. A converge whose `.pr_run.stale` is true is the exception: the board no longer asks for it, so you do. The board never asks about any other converge stop, so put one that needs the operator in `needs_you`.
+  - Leave out what the board lists for a pull request itself: an open menu or question dialog in one of its sessions, a permission or approval prompt, a converge stopped on a question, a spent cycle budget or a contested blocker, and an API error that stopped its session. The operator deals with those in that session. Put what helps to answer one in the pull request's note. A converge whose `.pr_run.moved` is true is the exception: the board no longer asks for it, so you do. The board never asks about any other converge stop, so put one that needs the operator in `needs_you`.
   - The board does not list a question a session wrote in its reply before ending its turn, so that one goes into `needs_you` with `from_session` set to `true`.
-  - Set `from_session` to `true` as well when you have to pass on another question of a session, because the session has ended or no longer asks it or its converge is stale. The board hides it while that session asks or works. A question of your own has `false`, also one about the same pull request.
+  - Set `from_session` to `true` as well when you have to pass on another question of a session, because the session has ended or no longer asks it or the branch has moved past its converge. The board hides it while that session asks or works. A question of your own has `false`, also one about the same pull request.
   - `notes` holds one plain sentence per pull request in scope: for a merge-ready one, why it sits where it does in the merge order, otherwise what it waits on.
   - `summary` is what changed since the last pass: one line per change, a few words each, such as `#409 merged`. Leave out commit hashes and anything the other fields already say.
 
@@ -42,7 +42,7 @@ URL=$(jq -r .url "<your directory>/../board.lock"); BASE=${URL%%/\?*}; TOKEN=${U
 curl -s -H "X-Board-Token: $TOKEN" "$BASE/api/state" | jq '.pulls[] | select(.number == 42)'
 ```
 
-To act on a pull request, POST `{"pr": "<n>", "action": "<action>", "attach": false, "from": "<your session name>"}` to `$BASE/api/session` with the `X-Board-Token` header. Always send `from`: without it, a converge you start undoes the operator's take back. `review`, `fix`, `converge`, `rebase` and `merge` type the board's configured command into that pull request's session. `"force": true` replaces a busy session. Use it only when a commit or a ruling already answers what that session is waiting on. When you message another session, say it is from the coordinator and ask for any reply to your own session name.
+To act on a pull request, POST `{"pr": "<n>", "action": "<action>", "attach": false, "from": "<your session name>"}` to `$BASE/api/session` with the `X-Board-Token` header. Always send `from`: without it, a converge you start undoes the operator's take back. `converge`, `rebase` and `merge` type the board's configured command into that pull request's session. `"force": true` replaces a busy session. Use it only when a commit or a ruling already answers what that session is waiting on. When you message another session, say it is from the coordinator and ask for any reply to your own session name.
 
 ## What each line asks of you
 
@@ -55,13 +55,16 @@ Each line names what its pull request needs. Do that once per head, and record i
 - **not converged yet**: start its converge through the board.
 - **converging**, or **converge waits on a red** trunk: leave it. The board restarts the second one once the trunk is fixed.
 - **converge died mid-run**: start it again through the board. The new run pushes the commits the dead one left before it starts.
-- The board asks the operator about the next three only while `.pr_run.stale` is false. When it is true, the line says the board no longer asks. Put the matter in `needs_you` yourself then, with `from_session` set to `true`.
+- The board asks the operator about the next three only while `.pr_run.moved` is false. When it is true, the line says the board no longer asks. Put the matter in `needs_you` yourself then, with `from_session` set to `true`.
 - **converge asks**: answer when a standing ruling decides it, otherwise leave it to the operator, who answers in its session.
 - **converge spent its cycle budget**: read what it still owes. Tell its session to spend more cycles when that list is shrinking, otherwise put what it owes in its note.
 - **converge is contested**: never start it again. Put the blocker that came back in its note.
 - **converge READY but its CI could not run**: re-run its checks on GitHub. When they cannot run at all, say so once in `needs_you`.
 - **converge READY but its gate is blocked**: find what stopped the gate. When it has passed, such as a build slot that is free again, start the converge again through the board. Otherwise put it in `needs_you`. Never report it as merge-ready.
-- **converge READY with unpushed commits**: message its converge session to push them.
+- **changed since its converge**: start its converge again, because nobody has reviewed the new commits.
+- **converge READY but differs from GitHub**: the worktree and GitHub hold different commits. Message its converge session to push when the worktree is ahead, or to pull when GitHub is.
+- **converge READY but its worktree has other files**: the review does not cover them. Message its converge session to commit what belongs to the branch, or to say what the rest is. Never have edits thrown away.
+- **converge READY but its gate failed**: someone started the gate on the board and it failed on this head. Read its log, and message the converge session to fix what the branch broke. Never report it as merge-ready.
 - **converge READY, gate** and a verdict: reviewed but not verified. Report it with what the gate says, never as merge-ready.
 - **converge stopped** for another reason: read the stop. Act when a line above covers it, otherwise put it in `needs_you`.
 - **converge READY but waiting** means a named review or GitHub update is pending. Leave the PR out of the merge order until it clears.

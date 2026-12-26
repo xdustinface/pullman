@@ -97,6 +97,25 @@ def wait_for(driver, what, test):
 def of(driver, kind, after=0):
     return [e for e in driver.history(after) if e["type"] == kind]
 
+def aside(driver, text, thread="t1"):
+    """Asks `text` on the side and returns its answer, or the error in its place."""
+    before = driver.history()[-1]["seq"]
+    driver.aside(text, thread)
+    asked = wait_for(driver, "the side question", lambda e: e["seq"] > before and e.get("question") == text)
+    told = wait_for(driver, "its answer", lambda e: e["type"] == "aside" and e["aside"] == asked["aside"] and "question" not in e)
+    if asked["thread"] != thread or told["thread"] != thread:
+        raise SystemExit("the thread reads " + repr((asked, told)))
+    return told.get("answer") or {"error": told["error"]}
+
+def refused_aside(driver, text, thread="t1"):
+    try:
+        driver.aside(text, thread)
+    except AgentError as exc:
+        return str(exc)
+    raise SystemExit("took the side question " + repr((text, thread)))
+
+DOING, STILL = "Running the test suite, to see whether the retry holds.", "Yes, 12 tests so far."
+
 def settled(driver, want):
     """Returns the state once it reads `want`, or after 60 s.
 
@@ -173,7 +192,7 @@ for command in (
     {"command": "set_model", "model": "codex"}, {"command": "set_effort", "effort": "high"}, {"command": "set_effort"},
     {"command": "set_mode", "mode": {"sandbox": "read-only"}},
     {"command": "interrupt"}, {"command": "background"}, {"command": "stop_workflow", "item": "toolu_1"},
-    {"command": "stop_task", "item": "toolu_2"}, {"command": "detach"}, {"command": "stop"},
+    {"command": "stop_task", "item": "toolu_2"}, {"command": "aside", "text": "why", "thread": "t1"}, {"command": "detach"}, {"command": "stop"},
 ):
     agent_driver.dispatch(stub, command)
 want = [
@@ -182,11 +201,11 @@ want = [
     ("open", pathlib.Path("/work/rocket"), "codex:x", None, None, ""), ("history", 4), ("set_model", "codex"),
     ("set_effort", "high"), ("set_effort", None),
     ("set_mode", {"sandbox": "read-only"}), ("interrupt",), ("background",), ("stop_workflow", "toolu_1"), ("stop_task", "toolu_2"),
-    ("detach",), ("stop",),
+    ("aside", "why", "t1"), ("detach",), ("stop",),
 ]
 if stub.calls != want:
     raise SystemExit(repr(stub.calls))
-for bad in ({"command": "fly"}, {"command": "send"}, {"command": "unqueue"}, {"command": "stop_workflow"}, {"command": "stop_task"}, {"command": "approve", "request": "0", "decision": "maybe"}, {}):
+for bad in ({"command": "fly"}, {"command": "send"}, {"command": "unqueue"}, {"command": "stop_workflow"}, {"command": "stop_task"}, {"command": "aside", "text": "why"}, {"command": "approve", "request": "0", "decision": "maybe"}, {}):
     try:
         agent_driver.dispatch(stub, bad)
     except AgentError:
@@ -256,6 +275,8 @@ if states != ["idle", "working", "waiting_approval", "working", "idle"]:
 messages = [(e["role"], e["text"]) for e in of(driver, "message")]
 if messages != [("user", "$check 7"), ("assistant", "I'"'"'ll run the test suite first."), ("assistant", "All 12 tests pass.")]:
     raise SystemExit("messages " + repr(messages))
+if [e.get("prompt") for e in of(driver, "turn.start")] != ["$check 7"]:
+    raise SystemExit("started " + repr(of(driver, "turn.start")))
 if "".join(e["text"] for e in of(driver, "message.delta")) != "I'"'"'ll run the test suite first.All 12 tests pass.":
     raise SystemExit("deltas " + repr(of(driver, "message.delta")))
 start, end = of(driver, "tool.start")[0], of(driver, "tool.end")[0]
@@ -290,6 +311,92 @@ if proc.poll() is None or driver.state() == "exited":
 meta = agent_driver.load_meta("rocket-pr-7")
 if abs(meta.pop("opened_at") - time.time()) > 60 or meta.pop("home", "") != str(ACCOUNT) or meta != {"agent": "codex", "conversation": cid, "cwd": str(WORK), "model": "codex:gpt-6-luna", "effort": "high", "mode": {"approval_policy": "on-request", "sandbox": "workspace-write"}, "env": {}, "subagents": {}}:
     raise SystemExit("meta " + repr(meta))
+print("ok")'
+
+probe "a side question to Codex goes to a copy without tools, and the running turn never hears of it" '
+driver = CodexDriver("rocket-as-1", **argvs("aside"))
+driver.open(WORK, model="codex:gpt-6-luna", mode={"approval_policy": "on-request", "sandbox": "workspace-write"}, effort="high")
+driver.send("7", skill="check")
+wait_for(driver, "the first message", lambda e: e["type"] == "message" and e["role"] == "assistant")
+if (first := aside(driver, "What are you doing?")) != DOING or (then := aside(driver, "Still?")) != STILL:
+    raise SystemExit("answered " + repr((first, then)))
+if (failed := aside(driver, "Alone", "t2")) != {"error": "You have hit your usage limit."}:
+    raise SystemExit("a failed answer reads " + repr(failed))
+wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+if [e["state"] for e in of(driver, "state")] != ["idle", "working", "idle"] or of(driver, "notice") or of(driver, "approval.request"):
+    raise SystemExit("the session heard of it: " + repr(driver.history()))
+if [e["text"] for e in of(driver, "message")] != ["$check 7", "I'"'"'ll run the test suite first.", "All 12 tests pass."] or len(of(driver, "turn.start")) != 1:
+    raise SystemExit("the conversation holds " + repr(of(driver, "message")))
+for fork in asked("thread/fork"):
+    if {k: fork.get(k) for k in ("threadId", "ephemeral", "excludeTurns", "sandbox", "approvalPolicy")} != {"threadId": TH, "ephemeral": True, "excludeTurns": True, "sandbox": "read-only", "approvalPolicy": "never"}:
+        raise SystemExit("copied with " + repr(fork))
+    if not codex_driver.SIDE_CONFIG.items() <= fork["config"].items():
+        raise SystemExit("the copy keeps tools: " + repr(fork["config"]))
+    if fork["config"].get("mcp_servers") != {"docs.search": {"enabled": False}}:
+        raise SystemExit("the copy keeps its MCP servers: " + repr(fork["config"]))
+words = [p["input"][0]["text"] for p in asked("turn/start") if p["threadId"] != TH]
+if not words[0].endswith("\n\nSide question: What are you doing?") or "Earlier" in words[0] + words[2]:
+    raise SystemExit("asked " + repr(words))
+if "Earlier side question: What are you doing?\nYour answer: " + DOING not in words[1]:
+    raise SystemExit("the follow-up knows nothing of the first: " + repr(words[1]))
+if "error" not in answer(7) or len(asked("thread/unsubscribe")) != 3:
+    raise SystemExit("the copy was let ask, or was kept: " + repr(sent()))
+driver.stop()
+if "no agent running" not in (why := refused_aside(driver, "Gone?")):
+    raise SystemExit("asked an exited session: " + why)
+print("ok")'
+
+probe "Codex takes one side question at a time, and each one gets an end" '
+lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
+turn = (SCRIPTS / "turn.ndjson").read_text().splitlines()
+limits = next(i for i, line in enumerate(turn) if json.loads(line)["msg"].get("method") == "account/rateLimits/read")
+read = {"dir": "out", "msg": {"id": 89, "method": "config/read", "params": {}}}
+config = {"dir": "in", "msg": {"id": 89, "result": {"config": {}, "origins": {}}}}
+ask = {"dir": "out", "msg": {"id": 90, "method": "thread/fork", "params": {}}}
+def opened(session, *then, then_exit=False):
+    script = home / (session + ".ndjson")
+    script.write_text("\n".join([*turn[: limits + 2], *map(json.dumps, then)]) + "\n")
+    driver = CodexDriver(session, **argvs(script, then_exit=then_exit))
+    driver.open(WORK)
+    return driver
+driver = opened("rocket-as-2", read, config, ask)
+driver.aside("One", "t1")
+if "still being answered" not in (why := refused_aside(driver, "Two")) or "not a thread" not in (bad := refused_aside(driver, "Two", "a b")):
+    raise SystemExit("refused with " + why)
+driver.stop()
+if "error" not in wait_for(driver, "the end of the question", lambda e: e["type"] == "aside" and "question" not in e):
+    raise SystemExit("a question survived its session: " + repr(of(driver, "aside")))
+driver = opened("rocket-as-3", read, config, ask, {"dir": "in", "msg": {"id": 90, "error": {"code": -32600, "message": "no rollout found for thread id " + TH}}})
+if aside(driver, "Early") != {"error": "Codex can be asked here once it has had a message"}:
+    raise SystemExit("a conversation without a message reads " + repr(of(driver, "aside")))
+driver.stop()
+driver = opened("rocket-as-7", read, {"dir": "in", "msg": {"id": 89, "error": {"code": -32600, "message": "bad config"}}})
+if "bad config" not in aside(driver, "Which servers?")["error"] or asked("thread/fork"):
+    raise SystemExit("copied with its MCP servers unknown: " + repr(of(driver, "aside")))
+driver.stop()
+for n, result in enumerate(([], {"thread": {"id": "copy"}})):
+    driver = opened(f"rocket-as-6{n}", read, config, ask, {"dir": "in", "msg": {"id": 90, "result": result}})
+    if "did not name the copy" not in (unnamed := aside(driver, "Which copy?"))["error"]:
+        raise SystemExit("a malformed copy reads " + repr(unnamed))
+    driver.stop()
+copied = {"dir": "in", "msg": {"id": 90, "result": {"thread": {"id": "0b9e6a52-3c1d-7e4f-9a2b-5c8d7e6f1b01"}}}}
+begin = {"dir": "out", "msg": {"id": 91, "method": "turn/start", "params": {}}}
+begun = {"dir": "in", "msg": {"id": 91, "result": {"turn": {"id": T3}}}}
+driver = opened("rocket-as-8", read, config, ask, copied, begin, begun, then_exit=True)
+if "the proxy stopped" not in (lost := aside(driver, "Still there?"))["error"] or driver._aside_lock.locked():
+    raise SystemExit("a lost connection left the question " + repr(lost))
+driver.stop()
+left_by_a_board("rocket-as-4")
+log = agent_driver.EventLog(agent_driver.log_path("rocket-as-4"))
+log.append("rocket-as-4", "aside", {"aside": "a1", "thread": "t1", "question": "Done?"})
+log.append("rocket-as-4", "aside", {"aside": "a1", "thread": "t1", "answer": "Yes"})
+log.append("rocket-as-4", "aside", {"aside": "a2", "thread": "t1", "question": "Cut off?"})
+driver = CodexDriver("rocket-as-4", **argvs("resume"))
+driver.open(WORK, "codex:" + TH)
+ends = [(e["aside"], "error" in e) for e in of(driver, "aside") if "question" not in e]
+if ends != [("a1", False), ("a2", True)]:
+    raise SystemExit("a restarted board left " + repr(of(driver, "aside")))
+driver.stop()
 print("ok")'
 
 probe "a level cleared on Codex becomes the one its config or else the model starts at, sent like any other" '
@@ -711,6 +818,11 @@ driver.steer("and this")
 first.join(5)
 if steered != ["new"]:
     raise SystemExit("steered into " + repr(steered))
+# Only the turn Codex named in its reply starts with the prompt.
+for turn in ("new", "elsewhere"):
+    driver._on_notification("turn/started", {"threadId": TH, "turn": {"id": turn}})
+if [(e["turn"], e.get("prompt")) for e in of(driver, "turn.start")] != [("new", "hello"), ("elsewhere", None)]:
+    raise SystemExit("started " + repr(of(driver, "turn.start")))
 # A prompt from elsewhere, sent while the state still reads idle.
 driver.turn = None
 starting.clear()
@@ -1527,6 +1639,41 @@ driver.send("touch other.txt")
 (home / "rocket-cl-1.json").write_text(json.dumps({"cid": cid, "seen": seen}))
 print("ok")'
 
+probe "a side question to Claude stays out of the turn it runs beside" '
+driver = ClaudeDriver("rocket-as-5", **fake("aside"))
+driver.open(WORK, model="haiku")
+driver.send("7", skill="check")
+wait_for(driver, "the prompt", lambda e: e["type"] == "message")
+if (first := aside(driver, "What are you doing?")) != DOING or (then := aside(driver, "Still?")) != STILL:
+    raise SystemExit("answered " + repr((first, then)))
+if (none := aside(driver, "Alone", "t2")) != {"error": "(API error: usage limit reached)"}:
+    raise SystemExit("words that stand in for an answer read " + repr(none))
+wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+if controls("side_question") != [
+    {"subtype": "side_question", "question": "What are you doing?"},
+    {"subtype": "side_question", "question": "Still?", "history": [{"question": "What are you doing?", "response": DOING}]},
+    {"subtype": "side_question", "question": "Alone"},
+]:
+    raise SystemExit("asked " + repr(controls("side_question")))
+if [e["role"] for e in of(driver, "message")] != ["user", "assistant"] or [e["state"] for e in of(driver, "state")] != ["idle", "working", "idle"] or of(driver, "notice"):
+    raise SystemExit("the session heard of it: " + repr(driver.history()))
+if "the script ended" not in aside(driver, "Late").get("error", ""):
+    raise SystemExit("a refusal of Claude reads " + repr(of(driver, "aside")[-1]))
+if "not a thread" not in (why := refused_aside(driver, "Two", "a b")):
+    raise SystemExit("refused with " + why)
+driver.stop()
+script = home / "aside-waits.ndjson"
+script.write_text("\n".join([*(CLAUDE / "turn.ndjson").read_text().splitlines()[:2],
+    json.dumps({"dir": "out", "msg": {"type": "control_request", "request_id": "r9", "request": {"subtype": "side_question"}}}),
+    json.dumps({"dir": "out", "msg": {"type": "control_request", "request_id": "r8", "request": {"subtype": "side_question"}}})]) + "\n")
+driver = ClaudeDriver("rocket-as-6", **fake(str(script.with_suffix(""))))
+driver.open(WORK)
+driver.aside("One", "t1")
+if "still being answered" not in (why := refused_aside(driver, "Two")):
+    raise SystemExit("refused with " + why)
+driver.stop()
+print("ok")'
+
 probe "Claude lists its commands and skills as it starts, tells them apart from its first turn on, follows a change, and a replayed command reads as typed" '
 driver = ClaudeDriver("rocket-sk-2", **fake("skills"))
 driver.open(WORK, model="haiku")
@@ -1946,6 +2093,8 @@ users = [(e["text"], e["turn"]) for e in of(driver, "message") if e["role"] == "
 prompts = ["Write a 300 word story about a lighthouse.", "Say apple.\nSay cherry.\nSay date."]
 if users != list(zip(prompts, [e["turn"] for e in of(driver, "turn.end")])):
     raise SystemExit("the prompts ran as " + repr(users))
+if of(driver, "turn.start")[1].get("prompt") != prompts[1]:
+    raise SystemExit("the second turn started with " + repr(of(driver, "turn.start")[1]))
 if refused(driver, items["Say date."]) != "that message is no longer queued":
     raise SystemExit("a taken message reads as queued")
 driver.stop()
@@ -2262,17 +2411,17 @@ def steers():
         return False
 if steers():
     raise SystemExit("steered with no turn running or starting")
-first = session.send("first")["message"]
+first = session.send("$first")["message"]
 if not steers():
     raise SystemExit("lost a message sent before the turn started")
 begin("background")
 state(first, "queued")
 result()
-if not busy() or queued() != [["first"]]:
+if not busy() or queued() != [["$first"]]:
     raise SystemExit("a background turn let a second prompt in, with " + repr(queued()))
 state(first, "started")
 begin("own")
-hear({"type": "user", "isReplay": True, "uuid": first, "message": {"role": "user", "content": "first"}})
+hear({"type": "user", "isReplay": True, "uuid": first, "message": {"role": "user", "content": "/first"}})
 if not busy():
     raise SystemExit("took a prompt while the first one ran")
 result()
@@ -2286,8 +2435,41 @@ result()
 session.send("never echoed")
 begin("quiet")
 result()
-if busy() or queued() != [["first"], [], ["recalled"], []]:
+# Taken and then withdrawn, so the turn Claude opens next is not for it.
+withdrawn = session.send("withdrawn")["message"]
+state(withdrawn, "started")
+state(withdrawn, "cancelled")
+begin("background-3")
+result()
+if busy() or queued() != [["$first"], [], ["recalled"], []]:
     raise SystemExit("still held a place after " + repr(queued()))
+starts = [(e["turn"], e.get("prompt")) for e in session.log.read() if e["type"] == "turn.start"]
+if starts != [("background", None), ("own", "/first"), ("background-2", None), ("quiet", None), ("background-3", None)]:
+    raise SystemExit("the turns started with " + repr(starts))
+print("ok")'
+
+probe "Claude and Codex say once that a retry got through" '
+from pullman.claude_driver import ClaudeSession
+told = lambda session: [e["type"] for e in session.log.read()
+                        if e["type"] == "retry.over" or e.get("retry")]
+claude = ClaudeSession("rocket-cl-retry", **fake("turn"))
+begin = {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg_1"}}}
+retry = {"type": "system", "subtype": "api_retry", "error": "overloaded"}
+for message in ({"type": "system", "subtype": "init", "uuid": "t1"}, begin, retry, retry, {**begin, "parent_tool_use_id": "toolu_1"}, begin, begin):
+    claude._on_message(message)
+if told(claude) != ["notice", "notice", "retry.over"]:
+    raise SystemExit("Claude told " + repr(told(claude)))
+codex = CodexDriver("rocket-codex-retry", **argvs("turn"))
+codex.thread, codex._children = TH, {"child": ("call", "t1")}
+def hear(method, thread=TH, **params):
+    codex._on_notification(method, {"threadId": thread, "turnId": "t1", "turn": {"id": "t1"}, **params})
+begun = lambda thread=TH: hear("item/started", thread, item={"type": "reasoning", "id": "r"})
+hear("turn/started"), begun(), hear("error", willRetry=True, error={"message": "Reconnecting... 1/5"}), begun("child")
+if told(codex) != ["notice"]:
+    raise SystemExit("a subagent ended the retry: " + repr(told(codex)))
+begun(), begun(), hear("error", willRetry=False, error={"message": "Reconnecting... failed"})
+if told(codex) != ["notice", "retry.over"]:
+    raise SystemExit("Codex told " + repr(told(codex)))
 print("ok")'
 
 probe "a prompt reaches the agent when a turn starts or ends just before it, and is sent once" '
@@ -3044,7 +3226,7 @@ end = wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
 CALL = "call_rocketsub0001"
 starts, ends = of(driver, "tool.start"), of(driver, "tool.end")
 call = next(e for e in starts if e["item"] == CALL)
-if (call["kind"], call["title"], "parent" in call) != ("agent", "echo_task", False):
+if (call["kind"], call["title"], call.get("detached"), "parent" in call) != ("agent", "echo_task", True, False):
     raise SystemExit("the agent call started as " + repr(call))
 inside = [(e["type"], e["title"], e["turn"], e.get("output")) for e in starts + ends if e.get("parent") == CALL]
 if inside != [("tool.start", "/bin/zsh -lc '"'"'echo hi'"'"'", end["turn"], None), ("tool.end", "/bin/zsh -lc '"'"'echo hi'"'"'", end["turn"], "hi\n")]:
@@ -3811,7 +3993,7 @@ import http.client, threading, types
 from pullman import attention, drivers, server, sessions, work_stage, workflow, workflow_poll
 sessions.adopt("rocket")
 pulls = [{"number": n, "head_sha": "abc", "branch": "b" + str(n), "state": "OPEN"} for n in (2, 3)]
-board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root=WORK), features={}, accounts=None, forget_sessions=lambda: None, forget_snapshot=lambda: None,
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root=WORK), pull=lambda number: {"worktree": str(WORK)}, features={}, accounts=None, forget_sessions=lambda: None, forget_snapshot=lambda: None,
                               opened_prs=lambda: {}, finished_prs=lambda *_: {}, work_facts=lambda: {}, snapshot=lambda: {"pulls": pulls, "todos": [], "worktrees": []})
 httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -4023,7 +4205,8 @@ commands = [
     {"command": "send", "text": "go", "skill": "check"}, {"command": "steer", "text": "faster"}, {"command": "unqueue", "item": "m1"}, {"command": "interrupt"}, {"command": "background"},
     {"command": "stop_workflow", "item": "toolu_1"}, {"command": "stop_task", "item": "toolu_2"},
     {"command": "approve", "request": "r1", "decision": "decline"}, {"command": "set_model", "model": "codex"},
-    {"command": "set_effort", "effort": "high"}, {"command": "set_mode", "mode": {"sandbox": "read-only"}}, {"command": "stop"},
+    {"command": "set_effort", "effort": "high"}, {"command": "set_mode", "mode": {"sandbox": "read-only"}},
+    {"command": "aside", "text": "why", "thread": "t1"}, {"command": "stop"},
 ]
 for command in commands:
     status, answer = post({"session": "rocket-pr-3", **command})
@@ -4057,7 +4240,7 @@ for body in ({"command": "send", "text": "go"}, {"command": "move", "view": "age
 httpd.shutdown()
 print("ok")'
 
-probe "the poll reads a driver review's verdict from its latest turn, the page learns which sessions show in the agent view, and a limit menu opened from outdated usage is closed" '
+probe "the page learns which sessions show in the agent view, and a limit menu opened from outdated usage is closed" '
 import http.client, threading, types
 from pullman import attention, server, sessions, workflow, workflow_poll
 sessions.adopt("rocket")
@@ -4066,37 +4249,21 @@ board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root
                               opened_prs=lambda: {}, finished_prs=lambda *_: {}, work_facts=lambda: {}, snapshot=lambda: {"pulls": pulls, "todos": [], "worktrees": []})
 httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
-name = "rocket-pr-5-review"
+name = "rocket-pr-5"
 agent_driver.save_meta(name, {"agent": "claude", "conversation": SID, "cwd": str(WORK), "model": "haiku", "mode": {}})
-log = agent_driver.EventLog(agent_driver.log_path(name))
-def said(turn, text, role="assistant"):
-    log.append(name, "message", {"turn": turn, "item": text[:8], "role": role, "text": text})
-VERDICT = "**Verdict:** READY TO MERGE\n\n**Verification:** the tests pass."
-log.append(name, "turn.start", {"turn": "t0"})
-said("t0", VERDICT)
-log.append(name, "turn.end", {"turn": "t0", "status": "completed"})
-log.append(name, "turn.start", {"turn": "t1"})
-said("t1", VERDICT, role="user")
-said("t1", "Reading the diff.")
 httpd.drivers.add(name, types.SimpleNamespace(agent="claude", session=name, listener=None, state=lambda: "working"))
 # A shell left under the name of the session, which the poll and the list below leave out.
 from pullman import backends
-backends.ZmxBackend.live = lambda self: [sessions.Session(name=name, pr="5", kind="review", touched=1.0)]
+backends.ZmxBackend.live = lambda self: [sessions.Session(name=name, pr="5", kind="main", touched=1.0)]
 polled = workflow_poll.poll(httpd)
-if polled["workflow"].get("5", {}).get("review") != "running":
-    raise SystemExit("an older turn or a user message gave a verdict: " + repr(polled["workflow"].get("5")))
 if polled["agent_sessions"] != {name: {"view": "agent", "agent": "claude", "model": "haiku", "effort": None, "mode": {}}}:
     raise SystemExit("the page is told " + repr(polled["agent_sessions"]))
-if polled["pr_sessions"] != {"5": ["review"]}:
+if polled["pr_sessions"] != {"5": ["main"]}:
     raise SystemExit("the live sessions by pull request are " + repr(polled["pr_sessions"]))
-said("t1", "Two small fixes.\n\n**Verdict:** ADDRESS FIRST\n\n**Verification:** ran the suite.")
-polled = workflow_poll.poll(httpd)
-if polled["workflow"]["5"].get("review") != "address" or workflow._load("5")["review"]["sha"] != "abc":
-    raise SystemExit("the verdict was not read from the driver: " + repr(polled["workflow"]["5"]))
 conn = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10)
 conn.request("GET", "/api/sessions?pr=5", headers={"X-Board-Token": "tok"})
 listed = json.loads(conn.getresponse().read())["sessions"]
-if [(s["name"], s["kind"], s["view"], s["agent"]) for s in listed] != [(name, "review", "agent", "claude")]:
+if [(s["name"], s["kind"], s["view"], s["agent"]) for s in listed] != [(name, "main", "agent", "claude")]:
     raise SystemExit("the session list holds " + repr(listed))
 # A converge terminal opened the menu after its agent started, and the account was checked since.
 # Its run also stopped on a question before that start, which the poll would ask again.
@@ -4364,21 +4531,11 @@ press("rebase", board=board)
 if said(1) != ["/rebase dev"] or len(started()) != 1:
     raise SystemExit("the rebase sent " + repr(said()) + " to " + str(len(started())) + " processes")
 settings.set_prompts("off")
-# The review runs in a worktree of its own, since main already holds this one.
-other = home / "review-tree"
-other.mkdir(exist_ok=True)
-press("review", board=board, cwd=other)
-review = board.running("rocket-pr-7-review")
-if review is None or flag(started()[-1]["argv"], "--permission-mode") != "bypassPermissions" or said(2)[-1] != "/check 7":
-    raise SystemExit("the review started with " + repr(started()[-1]["argv"]) + " and said " + repr(said()))
-if settled(review, "waiting_approval") != "waiting_approval":
-    raise SystemExit("the review never reached its approval")
-press("fix", board=board, cwd=other)
-if said(3)[-1] != "/fix" or len(started()) != 2:
-    raise SystemExit("the fix sent " + repr(said()) + " or replaced the review")
+if settled(main, "waiting_approval") != "waiting_approval":
+    raise SystemExit("the rebase never reached its approval")
 try:
     press("converge", board=board)
-    raise SystemExit("a converge ended a busy review without asking")
+    raise SystemExit("a converge ended a busy session without asking")
 except ActionError as exc:
     if not exc.retry or "waits for an approval" not in str(exc):
         raise SystemExit("the refusal was " + str(exc))
@@ -4386,8 +4543,10 @@ press("converge", force=True, board=board)
 converge = board.running("rocket-pr-7-converge")
 if board.running("rocket-pr-7") or not released("rocket-pr-7"):
     raise SystemExit("the converge left main running in its worktree")
-if converge is None or said(4)[-1] != "/converge" or converge.conversation in (review.conversation, cid):
+if converge is None or said(2)[-1] != "/converge" or converge.conversation == cid:
     raise SystemExit("the converge said " + repr(said()))
+if flag(started()[-1]["argv"], "--permission-mode") != "bypassPermissions":
+    raise SystemExit("the converge started with " + repr(started()[-1]["argv"]))
 if engine.killed:
     raise SystemExit("terminals were ended: " + repr(engine.killed))
 ran = converge.conversation
@@ -4411,10 +4570,9 @@ except ActionError as exc:
     if "converge session works in that worktree" not in str(exc):
         raise SystemExit("the refusal of main was " + str(exc))
 back.stop()
-board.end("rocket-pr-7-review")
 print("ok")'
 
-probe "a task card and a review on Codex start through the shared daemon, with the prompt, model, mode and the board environment, and the review with its pull request as instructions" "$LAUNCH"'
+probe "a task card and a merge on Codex start through the shared daemon, with the prompt, model, mode and the board environment, and the merge with its pull request as instructions" "$LAUNCH"'
 settings.set_model("codex:gpt-6-luna")
 settings.set_prompts("off")
 board = Drivers({"codex": argvs("turn")})
@@ -4460,12 +4618,12 @@ working.todo_action(WORK, {"action": "remove", "id": item["id"], "end": True}, d
 if board.running(name) is not None or any(i["id"] == item["id"] for i in todos.load()):
     raise SystemExit("remove with end left the session or the card behind")
 board.options = {"codex": argvs("turn")}
-press("review", board=board)
-if board.running("rocket-pr-7-review") is None or request("turn/start")["params"]["input"][0]["text"] != "$check 7":
-    raise SystemExit("the review sent " + repr(request("turn/start")["params"]))
+press("merge", board=board)
+if board.running("rocket-pr-7-merge") is None or request("turn/start")["params"]["input"][0]["text"] != "$merge 7":
+    raise SystemExit("the merge sent " + repr(request("turn/start")["params"]))
 if "they mean #7." not in asked("thread/start")[-1].get("developerInstructions", ""):
-    raise SystemExit("the review was not told its pull request: " + repr(asked("thread/start")[-1]))
-board.end("rocket-pr-7-review")
+    raise SystemExit("the merge was not told its pull request: " + repr(asked("thread/start")[-1]))
+board.end("rocket-pr-7-merge")
 print("ok")'
 
 probe "a queued prompt runs in a driver session, and waits while it is busy unless forced" "$LAUNCH"'
@@ -4634,6 +4792,16 @@ for view, command, want in (("terminal", "claude -- try --model haiku", None), (
     if flag(args, "--model") != want:
         raise SystemExit("a terminal running " + repr(command) + " reopened in " + view + " with " + repr(args))
 settings.set_personal("repo", {"job_main": None})
+# An old review session in the main checkout is a second writer once the branch is checked out there.
+beside = sessions.Session(name="rocket-pr-7-review", pr="7", kind="review", touched=1.0)
+term.live, term.launched = (lambda: [beside]), (lambda name: (WORK, None))
+try:
+    pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, force=True, restart=True, tree=WORK)
+    raise SystemExit("a session restarted beside an old review session on its branch")
+except ActionError as exc:
+    if "review session works in that worktree" not in str(exc):
+        raise SystemExit("the refusal beside a review session was " + str(exc))
+pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, force=True, restart=True)
 board.end("rocket-pr-7")
 print("ok")'
 
@@ -5210,8 +5378,8 @@ running = Live({"rocket-pr-7"})
 if pr_sessions.opens_in_driver("rocket-pr-7", False, running, board) or not pr_sessions.opens_in_driver("rocket-pr-7", True, running, board):
     raise SystemExit("a running terminal did not keep its view, or a replacement ignored Settings")
 settings.set_session_view("terminal")
-board.add("rocket-pr-7-review", types.SimpleNamespace(state=lambda: "idle", agent="claude"))
-if not pr_sessions.opens_in_driver("rocket-pr-7-review", False, Engine(), board) or pr_sessions.opens_in_driver("rocket-pr-7-review", True, Engine(), board):
+board.add("rocket-pr-7-converge", types.SimpleNamespace(state=lambda: "idle", agent="claude"))
+if not pr_sessions.opens_in_driver("rocket-pr-7-converge", False, Engine(), board) or pr_sessions.opens_in_driver("rocket-pr-7-converge", True, Engine(), board):
     raise SystemExit("a running driver session did not keep its view, or a replacement ignored Settings")
 if pr_sessions.opens_in_driver("rocket-pr-7", False, Engine(), None):
     raise SystemExit("a board without drivers chose one")
@@ -5242,7 +5410,7 @@ options = {"claude": fake("turn")}
 agent_driver.save_meta("rocket-pr-7", {"agent": "claude", "conversation": SID, "cwd": str(WORK)})
 board = Drivers(options)
 board.expect_saved()
-for action in ("converge", "review", "merge"):
+for action in ("converge", "rebase", "merge"):
     refused(f"{action} beside a session yet to be rejoined", lambda: press(action, board=board))
 backlog.add("pr-7", "Rename the flag to --fast.")
 refused("park", lambda: pr_sessions.park_sessions(engine, lambda s: s.pr == "7", board))
@@ -5250,13 +5418,13 @@ refused("remove", lambda: pr_sessions.dismiss_sessions(engine, "7", "Feature x",
 refused("a forced queued prompt", lambda: working.backlog_action({"action": "run", "subject": "pr-7", "force": True}, board))
 if engine.typed or len(backlog.load("pr-7")["items"]) != 1 or workflow.recently_dismissed():
     raise SystemExit("a refused press typed, dropped or filed something: " + repr((engine.typed, workflow.recently_dismissed())))
-reviewed = "5e55a0d1-0002-4abc-8def-000000000002"
-workflow.set_claude_id("7", "review", reviewed)
-saved = launching._conversation_path(WORK, reviewed)
+converged = "5e55a0d1-0002-4abc-8def-000000000002"
+workflow.set_claude_id("7", "converge", converged)
+saved = launching._conversation_path(WORK, converged)
 saved.parent.mkdir(parents=True, exist_ok=True)
 saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
-board.add("rocket-pr-7-review", types.SimpleNamespace(state=lambda: "idle", agent="claude"))
-refused("moving a joined session", lambda: pr_sessions.switch_view(WORK, "rocket-pr-7-review", "terminal", engine, board))
+board.add("rocket-pr-7-converge", types.SimpleNamespace(state=lambda: "idle", agent="claude"))
+refused("moving a joined session", lambda: pr_sessions.switch_view(WORK, "rocket-pr-7-converge", "terminal", engine, board))
 
 card = todos.add("Rename the flag to --fast.")
 work = sessions.session_name(card["id"], "work")
@@ -5265,14 +5433,14 @@ earlier = sessions.session_name(begun["id"], "work")
 todos.mark_started(begun["id"], earlier)
 # Its transcript is gone, which must not be reported before the board has tried to rejoin it.
 workflow.set_claude_id(begun["id"], "work", "5e55a0d1-0003-4abc-8def-000000000003")
-names = ("rocket-pr-7", "rocket-pr-7-review", work, earlier)
+names = ("rocket-pr-7", "rocket-pr-7-converge", work, earlier)
 for name in names:
     agent_driver.save_meta(name, {"agent": "claude", "conversation": SID, "cwd": str(WORK)})
 board = Drivers(options)
 board.expect_saved()
 buttons = {
     "open": lambda: press("open", board=board),
-    "review": lambda: press("review", board=board),
+    "converge": lambda: press("converge", board=board),
     "work card": lambda: working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board),
     "work card without a transcript": lambda: working.todo_action(WORK, {"action": "start", "id": begun["id"]}, drivers=board),
     "park card": lambda: working.todo_action(WORK, {"action": "park", "id": begun["id"]}, drivers=board),
@@ -5314,7 +5482,7 @@ def ended(count):
         raise SystemExit(str(len(turns)) + " of " + str(count) + " turns ended")
 board = Listening({"claude": {"timeout": 5}})
 refused(400, action="rebase", text="hello")
-refused(400, action="reopen-review", new=True)
+refused(400, action="reopen-converge", new=True)
 refused(400, model="x; rm -rf /")
 refused(400, mode={"permission_mode": "yolo"})
 refused(400, mode={"sandbox": "read-only"})

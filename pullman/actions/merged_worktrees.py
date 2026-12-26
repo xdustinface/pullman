@@ -146,7 +146,7 @@ def _movable(board, number: str, kind: str, path: Path, engine: object) -> bool:
     """Whether the rebuilt worktree at `path` is outdated and no work or agent is in the way."""
     if not outdated(board, number, path):
         return False
-    if worktree_holders(number, kind, engine, path, board.drivers):
+    if worktree_holders(number, kind, engine, path, path, board.drivers):
         return False
     name = sessions.session_name(number, kind)
     # An exited terminal keeps its last screen, which can read as busy.

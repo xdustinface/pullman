@@ -27,6 +27,7 @@ from . import (
     backends,
     checkouts,
     config,
+    converge,
     conversations,
     desktop,
     features,
@@ -112,7 +113,8 @@ def add_config_args(parser: argparse.ArgumentParser) -> None:
         "--config",
         help="path to a config file (default: $PULLMAN_CONFIG, then .pullman.toml at the repo "
         "root, then ~/.config/pullman/<repo>.toml). A personal ~/.config/pullman/<name>.toml "
-        "is merged over a project file or this one",
+        "is merged over a project file or this one. In a board's session, context, doctor and "
+        "merge-check read that board's config, not $PULLMAN_CONFIG",
     )
     parser.add_argument(
         "--state-dir",
@@ -455,7 +457,7 @@ SHELL_WORDS = frozenset({"cd", "exec", "eval", "source", ".", "if", "for", "whil
 
 def doctor(args: argparse.Namespace) -> int:
     try:
-        cfg = config.load(args.config)
+        cfg = _load_config(args)
     except config.ConfigError as exc:
         if args.json:
             print(json.dumps({"config": None, "ok": False, "error": str(exc)}, indent=2))
@@ -493,6 +495,9 @@ def doctor(args: argparse.Namespace) -> int:
         }
     )
     checks.append(_plugin_check(cfg))
+    # A custom command need not read the gate or the review bot.
+    if cfg.actions.command("converge") in converge.COMMANDS:
+        checks.append(_converge_check(cfg))
     cannot = desktop.build_problem()
     checks.append(
         {"name": "app", "state": "off" if cannot else "on", "detail": cannot or "can be built"}
@@ -588,9 +593,21 @@ def _plugin_check(cfg: config.BoardConfig) -> dict:
     return {"name": "plugin", "state": "off", "detail": "not installed"}
 
 
+def _converge_check(cfg: config.BoardConfig) -> dict:
+    """The doctor's line for what a converge verifies before it calls a branch ready."""
+    if cfg.github and cfg.github.review_bot:
+        verified = "the pull request's CI, beside the review bot"
+    elif cfg.gate and cfg.gate.run:
+        verified = cfg.gate.run
+    else:
+        detail = "no gate, so a branch is called ready on the review alone. Set [gate] run"
+        return {"name": "converge_gate", "state": "off", "detail": detail}
+    return {"name": "converge_gate", "state": "on", "detail": verified}
+
+
 def check_merge(args: argparse.Namespace) -> int:
     try:
-        cfg = config.load(args.config)
+        cfg = _load_config(args)
     except config.ConfigError as exc:
         _say(str(exc))
         return 2
@@ -624,7 +641,7 @@ def check_merge(args: argparse.Namespace) -> int:
 
 def context(args: argparse.Namespace) -> int:
     try:
-        cfg = config.load(args.config)
+        cfg = _load_config(args)
     except config.ConfigError as exc:
         _say(str(exc))
         return 2
@@ -980,6 +997,27 @@ def _session_board(
     if held is None or held.get("root") != str(todos.main_checkout(root).resolve()):
         return None
     return Path(env_dir), held
+
+
+def _load_config(args: argparse.Namespace) -> config.BoardConfig:
+    """Loads the config of the board that started this session, else the one this repo leads to.
+
+    A board can be given its config by path, which the repo does not lead to. The session may
+    outlive that board, so the lock is read whether or not a board holds it.
+    """
+    path = args.config
+    env_dir = os.environ.get(STATE_DIR_ENV)
+    if env_dir and not args.config and not args.state_dir:
+        try:
+            record = state.last_record(Path(env_dir))
+        except (OSError, ValueError) as exc:
+            raise config.ConfigError(f"the board lock could not be read: {exc}") from exc
+        main = todos.main_checkout(config.git_root(Path.cwd())).resolve()
+        if "config" in record and record.get("root") == str(main):
+            path = record["config"]
+            # The board's config decides the gate, not a variable set in the session.
+            os.environ.pop(config.CONFIG_ENV, None)
+    return config.load(path)
 
 
 def _board_url(args: argparse.Namespace, root: Path) -> str | int:

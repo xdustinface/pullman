@@ -118,7 +118,7 @@ Stop the board with `Ctrl+C`. [Claude and Codex sessions keep running](faq.md#wh
 With only `[github]` configured, the board has four parts:
 
 - **The header** names the board, the repo and its trunk, and holds Settings and New task. App runner, Coordinator and Chat share the tab row with Tasks and Issues. Settings holds the default model and effort, permission prompts, the editor, build lanes, the theme and the shortcuts.
-- **The merge queue** sorts every open pull request into **Review** (ready for a look) and **In progress** (still moving). A card shows the checks, how far behind trunk the branch is, conflicts and labels. Click a card for the pull request view, with its checks, its commits and the session terminal. The footer of a card lists the tasks that opened the pull request or work on its branch, and a click on one opens its session. **Cards show** picks what the cards and their footers say. With a [coordinator](configuration.md#coordinator), the columns say who has each pull request instead: **Coordinated** or **WIP**. The **Issues** tab beside it lists the repo's issues, with filters and grouping, and opens each one the same way. **Needs you** lists what waits on you, such as a question, an approval or a pull request ready to merge, and a row opens the session that asks. The coordinator's own questions are listed there too, and open on its page. A converge run that stopped on a question opens on its converge session, where you answer it and the run carries on. When that session no longer asks, because it ended or the question was closed, the click has it ask again first.
+- **The merge queue** sorts every open pull request into **Review** (ready for a look) and **In progress** (still moving). A card shows the checks, how far behind trunk the branch is, conflicts and labels. Click a card for the [pull request view](#the-pull-request-view). The footer of a card lists the tasks that opened the pull request or work on its branch, and a click on one opens its session. **Cards show** picks what the cards and their footers say. With a [coordinator](configuration.md#coordinator), the columns say who has each pull request instead: **Coordinated** or **WIP**. The **Issues** tab beside it lists the repo's issues, with filters and grouping, and opens each one the same way. **Needs you** lists what waits on you, such as a question, an approval or a pull request ready to merge, and a row opens the session that asks. The coordinator's own questions are listed there too, and open on its page. A converge run that stopped on a question opens on its converge session, where you answer it and the run carries on. When that session no longer asks, because it ended or the question was closed, the click has it ask again first.
 - **The Tasks tab** lists the prompts you saved and the sessions they started, in a column per stage: planning, building, in review, merged, questions and research, and not started. **Columns by** sorts them by when you last opened them instead, or into categories of your own. Add a column, click its name to rename it, describe it or move it, and drag cards between the columns. Claude Haiku files new cards into your categories, never adds one and never moves a card you placed. What it is unsure of stays under **Unsorted**, and **Claude files new cards** turns it off. Since work drifts, **Review columns** has Claude Sonnet read what every card turned into and suggest which cards to move and which columns to add, rename, merge or remove, each with its reason. Untick what you disagree with and apply the rest at once, with an Undo. It never suggests a move for a card you placed. A card shows what its session asks or said last, every pull request it opened and the one on the branch it works on, and **Cards show** picks what else is on it. **What's left?** in a card's ⋯ menu has Claude read the session and list what it left unfinished, each with the words that show it. The box above finds a card by its name, its prompt, the last reply, or the number or title of one of its pull requests.
 - **The status bar** along the bottom of the page has a unit for Claude and one for Codex, each with the account in use and the limit nearest its end. Holding the pointer on a unit shows every limit, and a click opens that provider's accounts to switch between. See [Configuration](configuration.md#accounts). With [`[[pools]]`](configuration.md#pools) or [`[processes]`](configuration.md#processes), the machine shows at its left too: busy lanes, waiting builds and how busy the cores are, and a click opens the machine drawer.
 
@@ -134,15 +134,29 @@ Search questions and answers in the sidebar. Select a conversation to continue i
 
 Chat can read project files, inspect attached files and board status, and search the public web. See [Chat permissions](security.md#chat) before sharing sensitive material. **Turn into a task** copies just the selected question and answer into an editable New task dialog. Review it before saving or starting a separate task.
 
+To ask a session something without distracting it, press **⌘;** (Ctrl+; on other platforms) or the speech bubbles in its header. A pane opens beside the conversation with a field of its own. The session keeps working, and the question and its answer stay out of its context. It answers from what it already knows, so it opens no files and runs nothing. Ask follow-ups in the same pane, or press **New** to start over. **Send to session** passes an answer on when the session should know about it. This works for Claude and Codex in Agent view.
+
 In Terminal view, zmx keeps the session alive when you close the board. The terminal opens inside the page. On macOS the board can also open it in an iTerm window. On Linux, name your terminal emulator in `[sessions] terminal` to get the same.
 
 By default a session starts with Claude's normal permission prompts: it asks before it runs a command or changes a file. **Permission prompts** in Settings switches that off or on for the sessions this board starts next. Read [Security](security.md#claude-sessions) before you switch prompts off.
 
-**Session view** in Settings, under Sessions, chooses how the sessions started next show. **Terminal**, the default, shows the agent's own terminal. **Agent view** has the board run the agent through its programmatic interface and draw the conversation on the page, with each approval and question as buttons. A session already running keeps the view it started in, and **Terminal** or **Agent** in the view's top bar moves it to the other one on the same conversation. Chat always uses its own restricted view. The coordinator and the trunk-red lead always run in a terminal.
+**Session view** in Settings, under Sessions, chooses how the sessions started next show. **Terminal**, the default, shows the agent's own terminal. **Agent view** has the board run the agent through its programmatic interface and draw the conversation on the page, with each approval and question as buttons. A session already running keeps the view it started in, and **Terminal** or **Agent** beside the opened session moves it to the other one on the same conversation. Chat always uses its own restricted view. The coordinator and the trunk-red lead always run in a terminal.
+
+### The pull request view
+
+A pull request, a task or an issue opens under the board's tabs, so another tab stays one click or key away. Press the lit tab to go back to its list.
+
+The top row names the pull request and says when it is ready to merge or conflicts with its base. **Run** puts it on the device its labels point to, and the arrow beside it picks another one. **Merge** or, on a conflict, **Rebase** comes next, with the other one behind its arrow. The filled button is what the pull request needs next. When that is Converge, it is the one in the side panel.
+
+The tabs below hold the session, the conversation, the commits, the checks and the changed files. **Checks** counts how many checks passed. The number is green when all did, orange while some still run and red once one failed.
+
+The side panel says how Converge went and has a row for each fact, with the button that changes it: the branch and its editor, the last commit, whether it is a draft, the gate, the coordinator and the session. Your own [buttons](configuration.md#actionsbuttons) stand above the rows. The panel button in the top row folds it to a slim strip that keeps Converge, the gate, your buttons, the editor and Park. On narrow screens it starts folded.
+
+A task has its branch, what the agent does right now and **Remove** in the same panel. An issue shows whether someone works on it, with **Start task** in the top row.
 
 ### Related work and artifacts
 
-Open a task to see the pull requests it opened in the right panel. The first five appear in order. Choose **Show all** to see the rest or **Show less** to return to five. Open a pull request to see the tasks linked to it. Choose **Fold** to keep the PR numbers or short session names in reach while you read. On narrow screens the panel starts folded. Empty sections stay hidden.
+Open a task to see the pull requests it opened in the side panel. The first five appear in order. Choose **Show all** to see the rest or **Show less** to return to five. Open a pull request to see the tasks linked to it. The folded panel keeps the PR numbers or short session names in reach while you read. Empty sections stay hidden.
 
 **Artifacts** collects uploads, local files such as reports and images linked in agent replies, and links to failed checks. Select a picture, video, PDF, web page, Markdown or text file, such as source code, to open it over the whole window, and use the arrows to step through the others. The arrows skip a text file with an unusual name ending, or with none. A web page runs without its scripts and loads nothing else, so only a self-contained one looks as intended. A text over 1 MB shows its start. Any other file, such as an archive or an installer, is shown in its folder. Rest the pointer on a file for a small preview with its full path. The **⋯** menu beside each file shows it in its folder or copies its path.
 
@@ -152,7 +166,7 @@ Pullman asks agents to save each deliverable there as soon as it is worth lookin
 
 When the folder contains files, expand it under **Artifacts** and choose **Reveal folder** on desktop or **Show path** in a browser. The list skips hidden files and symbolic links and shows app bundles and Xcode archives as single items. It checks up to 1,000 entries and 12 folder levels per session. Use the folder itself for larger collections.
 
-The trash button in a task removes the saved card after confirmation. A running session keeps running.
+**Remove** in a task's side panel removes the saved card after confirmation. A running session keeps running.
 
 ## Turn on more
 
@@ -186,11 +200,11 @@ claude plugin marketplace add ~/pullman
 claude plugin install pullman@pullman
 ```
 
-The setup and `pullman init` turn the skills on when the plugin is already installed, and `pullman doctor` says whether it is. For a board you set up before, open **Actions** in Settings, choose `pullman` under **PR commands** and enter `/pullman:pr` and a space as the **Task prefix**. Then save the file and restart the board. You can also write both into its config [as shown above](#turn-on-more), or name your own commands instead, one per button, such as `review = "/check {pr}"`. `{pr}`, `{base}` and `{branch}` are filled in from the pull request.
+The setup and `pullman init` turn the skills on when the plugin is already installed, and `pullman doctor` says whether it is. For a board you set up before, open **Actions** in Settings, choose `pullman` under **PR commands** and enter `/pullman:pr` and a space as the **Task prefix**. Then save the file and restart the board. You can also write both into its config [as shown above](#turn-on-more), or name your own commands instead, one per button, such as `converge = "/converge"`. `{pr}`, `{base}` and `{branch}` are filled in from the pull request.
 
-The skills read the project's trunk and gate with `pullman context --json`, so they need a `pullman` command on your `PATH` (`pipx install ~/pullman` or the [launcher link](#install)).
+The skills read the project's trunk and gate with `pullman context --json`. The plugin brings its own `pullman` command for that. It runs the Pullman of the board that started the session, else a `pullman` on your `PATH`, else the clone you installed the plugin from.
 
-The install is a copy. After you pull a new Pullman, run `claude plugin marketplace update pullman` and `claude plugin update pullman@pullman`.
+A plugin installed from a clone is read from that clone, so a `git pull` updates it for the next session.
 
 ### Codex
 
@@ -198,11 +212,11 @@ In a Pullman checkout, Codex discovers the pull request skill through `.agents/s
 
 Claude and Codex share one `[work] prefix`. Google task cards send plain prompts without this prefix. For Codex, Pullman replaces the leading `/` with `$` and keeps the rest. Use `"/pr "` for a Codex-only board. The Claude plugin uses `"/pullman:pr "`, which becomes `$pullman:pr` in Codex. On a mixed board, leave the prefix unset and choose the skill for each prompt.
 
-To use the skill in other repositories, link the clone's `.agents/skills/pr` directory at `~/.agents/skills/pr`. The skill needs the `pullman` command on your PATH.
+To use the skill in other repositories, link the clone's `.agents/skills/pr` directory at `~/.agents/skills/pr`. It runs the `pullman` on your `PATH`, else the one in the clone's `plugin/bin`.
 
 ### Converge with Codex or Google Antigravity
 
-Link the provider in Settings → Accounts and put Node.js and Pullman on the board's PATH. Both built-in action presets include Converge. To enable just that button and select Google for this repo, use the following configuration.
+Link the provider in Settings → Accounts and put Node.js on the board's PATH. Both built-in action presets include Converge. To enable just that button and select Google for this repo, use the following configuration.
 
 ```toml
 [actions]
@@ -227,6 +241,8 @@ A second board for the same `name` refuses to start, and says which process hold
 ## Every repo on one page
 
 This is a preview of one Pullman for every repo on the machine ([#356](https://github.com/xdustinface/pullman/issues/356)). It puts each board under one address, with the repos as tabs across the top of the page and Settings at their right. A tab shows its repo's org on the open tab, and on any tab whose repo name another repo shares. ⌘1 to ⌘9 show the repos in the tabs' order in the desktop app, where no browser holds those keys. The button beside the tabs opens the one on screen in a window of its own, for another screen. That window keeps the tabs. Each repo on the bar shows how many asks wait in it. A switch at the top of Needs you picks what it lists: the asks of the repo on screen only, or those of all repos, with a section for each repo. The repo on screen comes first, then the others, the one whose oldest ask has waited longest first. It starts on the repo on screen. Once you pick all repos, that stays as you move between tabs, until you close the window. Opening an ask shows its repo on the pull request or session that asks, and has a converge ask its question again there when it no longer does. A click on a link to a pull request or issue of another repo on the bar opens it in that repo's board. Hold ⌘ to open it on GitHub instead. The New task dialog has a tab for each running repo on the bar. Picking one shows the prompt in that repo's colours and sends the card to that repo's board.
+
+**Move to repo…** in a task card's ⋯ menu moves the task to another running repo. It opens the prompt with a tab per repo, and **Save** or **Start** makes the card there, with its model, effort and queued prompts, and removes it here. A task that already started gets a new session, since a running one can't change repos: the old session ends, and the new one is told where to read its conversation, its branch and the files it saved. Those stay where they are, so code on a branch of the old repo has to be built again in the new one. A Google session keeps no conversation Pullman can read, so its task starts without it. A note at the end of a prompt with numbers in it says that issue numbers without a repo belong to the old one, except for those you type in the sheet. A card with a pull request has no such entry, because the pull request belongs to its repo. A moved card stays in Recently deleted, which says where it went.
 
 ```bash
 pullman host

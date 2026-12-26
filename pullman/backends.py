@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -15,7 +16,11 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 from . import sessions, todos
+from .conversations import without_escapes
 from .providers import UnreadableState, write_json
+
+# Text drawn dim, up to where the style ends.
+DIM_RE = re.compile(r"\x1b\[2m.*?(?=\x1b\[(?:0|22)?m|$)", re.MULTILINE)
 
 
 @runtime_checkable
@@ -70,6 +75,12 @@ class SessionBackend(Protocol):
 
     def screen(self, name: str) -> str:
         """Returns just the visible screen, for reading the row the caret is on."""
+
+    def without_hint(self, name: str, screen: str) -> str:
+        """Returns the session's `screen` with the input box emptied when it shows only a hint.
+
+        Claude writes hints of its own into an empty box, which read like a typed prompt.
+        """
 
     def attach_argv(self, name: str) -> list[str]:
         """Returns the command a pty runs to attach to this session."""
@@ -561,6 +572,31 @@ class ZmxBackend(PoolPolicy):
         """Returns the last screenful of history: zmx keeps no separate visible screen."""
         rows = self.text(name).splitlines()
         return "\n".join(rows[-self.preferred_size()[1] :])
+
+    def without_hint(self, name: str, screen: str) -> str:
+        shown = sessions.input_line(screen)
+        if shown in ("", sessions.PROMPT_CARET):
+            return screen
+        try:
+            # Not through `text`, whose batch holds plain dumps.
+            dump = self._run("history", name, "--vt")
+        except sessions.SessionError:
+            return screen
+        styled = "\n".join(dump.splitlines()[-self.preferred_size()[1] :])
+        # Claude draws a hint dim, and never what somebody typed. The text is compared too,
+        # since a prompt can be typed between the two dumps.
+        if (
+            sessions.input_line(without_escapes(styled)) != shown
+            or sessions.input_line(without_escapes(DIM_RE.sub("", styled))) != sessions.PROMPT_CARET
+        ):
+            return screen
+        rows = screen.splitlines()
+        caret = sessions.caret_row(rows)
+        if caret is None or sessions.scrolled_border(rows) is not None:
+            return screen
+        below = range(caret + 1, len(rows))
+        end = next((i for i in below if rows[i].startswith(sessions.BOX_BORDER)), caret + 1)
+        return "\n".join([*rows[:caret], sessions.PROMPT_CARET, *rows[end:]])
 
     def attach_argv(self, name: str) -> list[str]:
         return [self.binary, "attach", name]

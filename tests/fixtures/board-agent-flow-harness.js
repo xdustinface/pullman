@@ -262,6 +262,6 @@ for (const agent of ["codex", "antigravity"]) {
   check(agent + " offers Carry on for a failed run", card(pin()).startsWith("Converge Failed")
     && pin().includes('data-agact="flowagain"'), card(pin()));
   agentEvents([run([step(4, "Gate", "stopped")], [], { status: "stopped", outcome: "interrupted", ended: 1600 })]);
-  check(agent + " offers no Carry on for a run a board restart cut off", card(pin()).includes("Stopped")
+  check(agent + " offers no Carry on for a run whose board died", card(pin()).includes("Stopped")
     && !pin().includes('data-agact="flowagain"'), card(pin()));
 }

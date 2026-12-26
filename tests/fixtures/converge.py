@@ -5,6 +5,7 @@ import shlex
 import time
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 
 from pullman import (
     agent_driver,
@@ -364,7 +365,7 @@ def saved_antigravity(board, cwd, number, name):
         _conversation_homes=lambda _pr: (cwd, cwd),
         _json=lambda _status, body: replies.append(body),
     )
-    server.BoardHandler._review(handler, {"pr": [number]})
+    server.BoardHandler._resumable(handler, {"pr": [number]})
     assert list(replies[-1]["resumable"]) == ["converge"], replies
     logged = trimmed_history(EventLog(log_path(name)).read())
     server.BoardHandler._saved(handler, {"pr": [number], "kind": ["converge"]})
@@ -378,7 +379,7 @@ def saved_antigravity(board, cwd, number, name):
 
     missing = workflow.claude_id(number, "converge")
     save_meta(name, {**load_meta(name), "missing": missing})
-    server.BoardHandler._review(handler, {"pr": [number]})
+    server.BoardHandler._resumable(handler, {"pr": [number]})
     assert replies[-1]["resumable"] == {}, replies[-1]
 
 
@@ -546,6 +547,18 @@ def controls():
         assert 'PULLMAN_CONVERGE {"base": "origin/release/2"}' in parent.sent[-1]
         refused(host, {"base": "origin/main"}, "origin/main, but this PR targets origin/release/2")
         assert host.arguments({"base": "origin/release/2"})["base"] == "origin/release/2"
+        # The board supplies what step 2 reads, so a session without a `pullman` command converges.
+        run = SimpleNamespace(run="make test")
+        for github, gate, push, gated in (
+            (None, None, "ready", "none"),
+            (None, run, "ready", "make test"),
+            (SimpleNamespace(review_bot=object()), run, "each-fix", "ci"),
+        ):
+            cfg.github, cfg.gate, cfg.converge.push = github, gate, "ready"
+            host.launch("main")
+            said = " ".join(parent.sent[-1].split())
+            assert "skip step 2, since the board has read the settings." in said
+            assert f"The push mode is `{push}`. The gate is `{gated}`" in said
 
 
 controls()
@@ -995,6 +1008,43 @@ def stamped_phases():
 stamped_phases()
 
 
+def reordered_replay():
+    """Judges asked in another order than before repeat a finished fix only when the user asks."""
+    from unittest.mock import Mock
+
+    def replay(order, cache, unasked):
+        host = converge.Host(Parent(agents.CODEX), root, "41", None, None)
+        host.flow = WorkflowRun("w1", "t1", {"workflowName": "converge"}, {}, 100.0)
+        host.flow.phases = CONVERGE_PHASES
+        host.answers, host.cache, host.current, host.phase = {}, cache, [], None
+        host.stamp, host.proc, host.unasked = Mock(), Mock(), unasked
+        pool = Mock()
+        for i, label in enumerate(order):
+            phase = "Fix" if label.startswith("fix:") else "Verify"
+            host.schedule(pool, {"id": i, "label": label, "phase": phase})
+        return host.current, pool.submit.call_count
+
+    asked = ["verify:tests", "verify:errors", "fix:review:1"]
+    cache, started = replay(asked, [], False)
+    assert started == 3
+    for entry in cache:
+        entry["answer"] = {}
+    assert replay(asked, cache, True)[1] == 0
+    swapped = [asked[1], asked[0], asked[2]]
+    assert replay(swapped, cache, False)[1] == 3
+    try:
+        replay(swapped, cache, True)
+    except AgentError as error:
+        assert str(error) == converge.HALF_DONE, error
+    else:
+        raise AssertionError("repeated a finished fix unasked")
+    # Without a changing step behind it, a judge is simply asked again.
+    assert replay(swapped[:2], cache[:2], True)[1] == 2
+
+
+reordered_replay()
+
+
 def dead_roles():
     """A role without a usable answer goes to the loop's own fallbacks, except a finder."""
     dead = ("no", "still no")
@@ -1123,25 +1173,25 @@ def merge_host():
     def chosen(*held, wanted="converge"):
         board = drivers.Drivers()
         for kind, parent in held:
-            parent.session = f"rocket-pr-41-{kind}"
+            parent.session = sessions.session_name("41", kind)
             board.add(parent.session, parent)
-        return pr_sessions.merge_host_kind("41", wanted, engine, board)
+        return pr_sessions.merge_host_kind("41", wanted, engine, root, board)
 
     hosted = Parent(agents.CODEX)
     host = hosted.converge = converge.Host(hosted, root, "41", None, None)
     assert chosen(("converge", hosted)) is None
     assert chosen(("converge", hosted), wanted="") is None
-    assert chosen(("converge", hosted), ("review", Parent(agents.CLAUDE))) == "review"
-    assert chosen(("review", Parent(agents.ANTIGRAVITY)), wanted="review") is None
+    assert chosen(("converge", hosted), ("main", Parent(agents.CLAUDE))) == "main"
+    assert chosen(("main", Parent(agents.ANTIGRAVITY)), wanted="main") is None
     assert chosen(("converge", Parent(agents.CLAUDE))) == "converge"
     # An older conversation brought back has no workflow bound to it.
     assert chosen(("converge", Parent(agents.CODEX))) is None
-    assert chosen(("review", Parent(agents.CODEX)), wanted="review") == "review"
+    assert chosen(("main", Parent(agents.CODEX)), wanted="main") == "main"
 
     def refuses(parent=hosted):
-        for wanted in ("converge", "review"):
+        for wanted in ("converge", "main"):
             try:
-                chosen(("converge", parent), ("review", Parent(agents.CLAUDE)), wanted=wanted)
+                chosen(("converge", parent), ("main", Parent(agents.CLAUDE)), wanted=wanted)
             except ActionError as error:
                 assert "Converge is running" in str(error), error
             else:
@@ -1199,8 +1249,35 @@ def merge_host():
 merge_host()
 
 
-def shut_down():
-    """A run cut off by a clean board restart cannot repeat its half-done fixer."""
+def cut_short(hosted, reattach):
+    """A paused board starts nothing, and a run stopped while it replays keeps its steps."""
+    from pullman import pause, todos
+
+    record = converge.record_path("rocket-pr-41-converge")
+    saved = record.read_text()
+    paused = pause.switches(todos.state_dir())[0]
+    paused.touch()
+    parent, host, workers = hosted([])
+    reattach(parent, host)
+    paused.unlink()
+    assert host.thread is None and not workers
+    assert not converge.hosted(parent.session, "c2")["resume"]
+    record.write_text(saved)
+
+    parent, host, workers = hosted([])
+    host._loop = lambda _args: host.stop(INTERRUPTED)
+    reattach(parent, host)
+    host.thread.join(10)
+    assert not host.thread.is_alive() and not workers
+    left = converge.hosted(parent.session, "c2")
+    assert left["resume"] and left["cache"] == json.loads(saved)["cache"], left
+
+
+def shut_down(provider, step):
+    """The next board resumes a run cut off in `step`, unless that would repeat a changing step.
+
+    In `judge` the run is cut off after a finished fix, with a judge before it that failed.
+    """
     import threading
 
     from pullman import drivers
@@ -1212,12 +1289,40 @@ def shut_down():
             assert text
             entered.set()
 
-    parent = Parent(agents.CODEX)
+    small = {"trivial": True, "subtle": False, "paired": False, "why": "tiny"}
+    flaw = {"title": "broken", "severity": "critical", "triage": "clear-bug", "file": "a.py"}
+    flaw.update(category="correctness", rationale="bad")
+    fix = {"addressed": ["broken"], "skipped": [], "commits": [], "needsInput": []}
+    fix["touchedFiles"] = ["a.py"]
+    clean = {"findings": []}
+    ready = {"verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"}
+    found, code = {"findings": [flaw]}, {**small, "trivial": False}
+    before, after = {
+        "review": ([small], [clean, ready]),
+        "fix": ([small, found], [fix, clean, ready]),
+        "judge": ([code, found, ["no", "still no"], fix], [["no", "still no"], fix, clean, ready]),
+    }[step]
+
+    def hosted(answers):
+        parent = Parent(provider)
+        workers = []
+
+        def make(listener):
+            told = answers.pop(0) if answers else None
+            workers.append(Worker(listener, told) if told else Hanging(listener, None))
+            return workers[-1]
+
+        host = converge.Host(parent, root, "41", make, None)
+        host.model = "codex:gpt-5" if provider == agents.CODEX else agents.NEON
+        host.stamp = lambda *_args, **_kwargs: None
+        return parent, host, workers
+
+    def last_run(parent):
+        return [e for e in parent.log.read() if e["type"] == "workflow"][-1]
+
+    parent, host, _ = hosted(before)
     board = drivers.Drivers()
     board.add(parent.session, parent)
-    host = converge.Host(parent, root, "41", lambda listener: Hanging(listener, None), None)
-    host.model = "codex:gpt-5"
-    host.stamp = lambda *_args, **_kwargs: None
     host.attach("c2", fresh=True)
     assert board.describe(parent.session)["hosted"]
     args = {"cwd": str(root), "base": "origin/main", "gate": "none", "cycleCap": 5}
@@ -1225,15 +1330,70 @@ def shut_down():
     host.thread.start()
     assert entered.wait(10)
     board.stop_workflows()
-    events = parent.log.read()
-    last = [e for e in events if e["type"] == "workflow"][-1]
-    assert last["status"] == "stopped" and last["outcome"] == "interrupted", last
-    assert events[-1]["text"].endswith(converge.RESTARTED), events[-1]
-    assert converge.hosted(parent.session, "c2")["stop"] == "interrupted"
-    refused(host, {}, "Start a fresh Converge")
+    assert last_run(parent)["status"] == "stopped" and not last_run(parent)["outcome"]
+    first = last_run(parent)["run"]
+    record = host.path.read_text()
 
-    # A provider that exits by itself was stopped by nobody, and its run can carry on.
-    entered.clear()
+    def reattach(parent, host):
+        seen = rejoined(parent) if provider == agents.ANTIGRAVITY else parent.log.seq
+        host.attach("c2", seen=seen)
+
+    # A user who only opens the conversation later starts nothing.
+    parent, host, workers = hosted([])
+    host.attach("c2")
+    assert host.thread is None and not workers
+    assert not converge.hosted(parent.session, "c2")["resume"]
+    host.path.write_text(record)
+
+    if step == "review":
+        cut_short(hosted, reattach)
+        host.path.write_text(record)
+
+    parent, host, workers = hosted(list(after))
+    reattach(parent, host)
+    if step != "review":
+        if step == "judge":
+            host.thread.join(20)
+            assert last_run(parent)["status"] == "failed", last_run(parent)
+        else:
+            assert host.thread is None
+        notices = [e["text"] for e in parent.log.read() if e["type"] == "notice"]
+        assert notices[-1].endswith(converge.HALF_DONE), notices
+        assert not workers, "repeated a fix unasked"
+        # What Carry on asks the agent for.
+        parent._emit("turn.start", turn="t2")
+        parent._emit("message", turn="t2", role="assistant", text="PULLMAN_CONVERGE {}")
+        parent._emit("turn.end", turn="t2", status="completed")
+    host.thread.join(20)
+    done = last_run(parent)
+    assert (done["run"], done["outcome"]) == (first, "ready"), done
+    # The steps that had finished are not asked again.
+    assert len(workers) == len(after), len(workers)
+    assert len(parent.sent) == 1 and parent.sent[0].startswith(converge.REPORTED)
+    # A later restart has nothing left to resume.
+    parent, host, workers = hosted([])
+    reattach(parent, host)
+    assert host.thread is None and not workers
+
+
+for provider in (agents.CODEX, agents.ANTIGRAVITY):
+    for step in ("review", "fix", "judge"):
+        with patch("pullman.converge.tree_hash", return_value="same"):
+            shut_down(provider, step)
+
+
+def lost_provider():
+    """A provider that exits by itself was stopped by nobody, and its run can carry on."""
+    import threading
+
+    entered = threading.Event()
+
+    class Hanging(Worker):
+        def send(self, text):
+            assert text
+            entered.set()
+
+    args = {"cwd": str(root), "base": "origin/main", "gate": "none", "cycleCap": 5}
     parent = Parent(agents.CODEX)
     host = converge.Host(parent, root, "41", lambda listener: Hanging(listener, None), None)
     host.model = "codex:gpt-5"
@@ -1250,7 +1410,7 @@ def shut_down():
     assert converge.hosted(parent.session, "c4")["stop"] == "stopped"
 
 
-shut_down()
+lost_provider()
 
 
 def paused():
