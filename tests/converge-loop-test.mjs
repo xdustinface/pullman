@@ -74,6 +74,7 @@ const run = async ({ args, answer }) => {
 
 const BASE_ARGS = {
   cwd: '/tmp/fake-worktree',
+  runId: 'test-run',
   pluginRoot: '/tmp/fake-plugin',
   base: 'origin/dev',
   gate: 'make check',
@@ -102,6 +103,7 @@ const fixed = (over = {}) => ({
 })
 
 const READY_VERDICT = {
+  head: 'c0ffee',
   verdict: 'READY',
   summary: 'fine',
   blockers: [],
@@ -146,6 +148,11 @@ console.log('\n1. A gate failure the fixer could not fix in the tree re-gates, i
     },
   })
   const afterFirstGate = labels.slice(labels.indexOf('fix:gate:1') + 1)
+  check(
+    'the result names the run that produced it',
+    JSON.stringify(result.source) === JSON.stringify({ cwd: BASE_ARGS.cwd, ownerPid: BASE_ARGS.ownerPid, runId: BASE_ARGS.runId, head: READY_VERDICT.head }),
+    JSON.stringify(result.source)
+  )
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
   check('ran the gate twice', gateCalls === 2, 'gateCalls=' + gateCalls)
   check('no second review round', !afterFirstGate.some((l) => l.startsWith('scan:')), afterFirstGate.join(','))
@@ -1066,8 +1073,8 @@ console.log('\n31. A gate that could not run is re-gated, never handed to a fixe
 
 console.log('\n32. A gate that could not run twice stops, and does not read as a code failure')
 {
-  const { result, labels } = await run({
-    args: BASE_ARGS,
+  const blocked = (args) => run({
+    args,
     answer: (label) => {
       if (label === 'triage') return { trivial: false, subtle: true, why: 'w', nature: 'n' }
       if (label.startsWith('scan:')) return { findings: [] }
@@ -1077,11 +1084,15 @@ console.log('\n32. A gate that could not run twice stops, and does not read as a
       return undefined
     },
   })
+  const { result, labels } = await blocked(BASE_ARGS)
   check('stopped as blocked, not as a failure', result.stop === 'gate-blocked', 'stop=' + result.stop)
   check('still no fixer', !labels.some((l) => l.startsWith('fix:')), labels.join(','))
   check('the summary does not say FAILED', /COULD NOT RUN HERE/.test(result.summaryBlock), result.summaryBlock)
   check('and does not claim merge-ready', !/merge-ready/.test(result.summaryBlock), result.summaryBlock)
   check('named the blocker', /local\.properties/.test((result.pending || []).join()), String(result.pending))
+
+  const unapplied = await blocked({ ...BASE_ARGS, decisions: { [ESCALATED]: 'Treat it as an error' } })
+  check('an answer that reached no fixer outranks the blocked gate', unapplied.result.stop === 'decision-unapplied', 'stop=' + unapplied.result.stop)
 }
 
 console.log('\n33. A real gate failure still goes to a fixer')
@@ -1132,8 +1143,8 @@ console.log('\n34. A dead gate agent buys a retry, not an error')
 
 console.log('\n35. A gate agent that dies twice still ends the run')
 {
-  const { result } = await run({
-    args: BASE_ARGS,
+  const died = (args) => run({
+    args,
     answer: (label) => {
       if (label === 'triage') return { trivial: false, subtle: true, why: 'w', nature: 'n' }
       if (label.startsWith('scan:')) return { findings: [] }
@@ -1142,8 +1153,13 @@ console.log('\n35. A gate agent that dies twice still ends the run')
       return undefined
     },
   })
+  const { result } = await died(BASE_ARGS)
   check('ended as gate-failed', result.stop === 'gate-failed', 'stop=' + result.stop)
   check('says the tree may hold a partial run', /UNKNOWN/.test(result.summaryBlock), result.summaryBlock)
+
+  const unapplied = await died({ ...BASE_ARGS, decisions: { [ESCALATED]: 'Treat it as an error' } })
+  check('an answer that reached no fixer outranks the dead gate', unapplied.result.stop === 'decision-unapplied', 'stop=' + unapplied.result.stop)
+  check('and still says the tree may hold a partial run', /UNKNOWN/.test(unapplied.result.summaryBlock), unapplied.result.summaryBlock)
 }
 
 console.log('\n36. An ADDRESS_FIRST verdict naming no blocker still hands the fixer something')
@@ -1231,6 +1247,9 @@ console.log('\n37. Both build waits keep the sentinel in the file they poll')
     check(who + ': forbids a trailing ampersand', p.includes('trailing `&`'))
     check(who + ': carries the decoupled-stream branch', p.includes('__CONVERGE_STREAM_DECOUPLED'))
     check(who + ': waits through the wait script', p.includes('scripts/converge-wait "<'))
+    // Without its own timeout the agent gives the background command the wait's ten minutes, which
+    // kills a slow gate with no verdict.
+    check(who + ': gives the background command its own timeout', /run_in_background[^{]*timeout:? 7200000/.test(p))
     // A nine-minute sleep outlived the five-minute prompt cache, so every wake-up rewrote the context.
     check(who + ': says the wait returns inside the cache lifetime', p.includes('about four and a half minutes') && !p.includes('nine minutes'))
 
@@ -1795,8 +1814,8 @@ const BOT_ARGS = {
   depth: undefined,
   reviewBot: { repo: 'o/r', pr: 7, login: 'manki-review', check: 'Manki', also: ['coderabbitai'], ci_skip: ['PR Hygiene'], request: '/manki review' },
 }
-const THREAD_BOT = { key: 'thread:T1', source: 'bot', author: 'manki-review', kind: 'thread' }
-const THREAD_ALSO = { key: 'thread:T2', source: 'also', author: 'coderabbitai', kind: 'thread' }
+const THREAD_BOT = { key: 'thread:T1', source: 'bot', author: 'manki-review', commenter: '', kind: 'thread' }
+const THREAD_ALSO = { key: 'thread:T2', source: 'also', author: 'coderabbitai', commenter: '', kind: 'thread' }
 const REVIEW_MAINT = { key: 'review:99', source: 'maintainer', author: 'zoco', kind: 'review' }
 
 // Each label answered by `table`, the bot wait by the next entry of `waits`.
@@ -1895,6 +1914,19 @@ for (const order of [['fix', 'reject'], ['reject', 'fix'], ['ask', 'fix'], ['fix
   const said = 'one key judged ' + order.join(', then ')
   if (order.includes('ask')) check(said + ' asks', result.stop === 'needs-input' && !labels.includes('fix:review:1'), result.stop + ' ' + labels)
   else check(said + ' is fixed', labels.includes('fix:review:1'), labels.join())
+}
+
+console.log('\n74b. A bot thread somebody else commented in is a question, whatever the judge said')
+for (const verdict of ['fix', 'reject']) {
+  const { result, labels } = await run({
+    args: BOT_ARGS,
+    answer: botAnswer([{ state: 'changes', head: 'abc', draft: false, items: [{ ...THREAD_BOT, commenter: 'passerby' }] }], {
+      'bot:judge:': { items: [{ key: 'thread:T1', verdict, summary: 'drop the lock', rationale: 'r', reply: 'no' }] },
+    }),
+  })
+  const q = result.needsInput[0] || {}
+  check('judged ' + verdict + ', it reaches no fixer', result.stop === 'needs-input' && labels.join() === 'bot:wait:1,bot:judge:1', result.stop + ' ' + labels.join())
+  check('and the question names who else spoke', q.finding === 'manki-review thread T1' && /passerby also commented there/.test(q.question), JSON.stringify(q))
 }
 
 console.log('\n75. An answered maintainer question goes to the fixer, and its review left open is owed a reply, not a repeat')
@@ -2018,6 +2050,45 @@ console.log('\n79. After a fix the run waits for the new review, and a thread ba
   check('waited again after the fix', labels.includes('bot:wait:2'), labels.join(','))
   check('only the first wait stamps', !/--phase review/.test(promptAt(calls, 'bot:wait:2')))
   check('stopped not-converging', result.stop === 'not-converging', 'stop=' + result.stop)
+  check('the first judge is told of no earlier fix', !/already pushed a fix/.test(promptAt(calls, 'bot:judge:1')))
+  check('the second is told which thread came back', /already pushed a fix for these, and each came back: thread:T1\./.test(promptAt(calls, 'bot:judge:2')))
+}
+
+console.log('\n79b. A new case raised in a thread already fixed is fixed too, and the same complaint still stops')
+{
+  const item = (key, summary, newCase) => ({ key, verdict: 'fix', summary, rationale: 'r', file: 'src/a.rs', ...(newCase === undefined ? {} : { newCase }) })
+  const thrice = (second, last, decisions = {}) => {
+    let n = 0
+    return run({
+      args: { ...BOT_ARGS, decisions },
+      answer: botAnswer(
+        [
+          { state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] },
+          { state: 'approved', head: 'a2', draft: false, items: [THREAD_BOT, THREAD_ALSO] },
+          last,
+        ],
+        {
+          'bot:judge:': () => ({ items: n++ ? second : [item('thread:T1', 'tab then pop-out')] }),
+          'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
+          'gate:': GREEN,
+        }
+      ),
+    })
+  }
+  const done = { state: 'approved', head: 'a3', draft: false, items: [] }
+  const fresh = await thrice([item('thread:T1', 'pop-out then tab', true), item('thread:T2', 'wrong comment')], done)
+  check('finished ready', fresh.result.stop === 'ready', 'stop=' + fresh.result.stop)
+  check('the second fixer got the new case', /pop-out then tab/.test(promptAt(fresh.calls, 'fix:review:2')))
+  const same = await thrice([item('thread:T2', 'wrong comment'), item('thread:T1', 'still broken', false)], done)
+  check('the same complaint stops not-converging', same.result.stop === 'not-converging', 'stop=' + same.result.stop)
+  check(
+    'and every open item is outstanding, the repeat first',
+    same.result.pending.length === 2 && /still broken/.test(same.result.pending[0]) && /wrong comment/.test(same.result.pending[1]),
+    JSON.stringify(same.result.pending)
+  )
+  const asks = [{ ...item('thread:T1', 'wants the lock', false), verdict: 'ask' }]
+  const answered = await thrice(asks, done, { 'manki-review thread T1': 'Use the lock' })
+  check('the same complaint with an answer is fixed, not a repeat', answered.result.stop === 'ready' && /=> Use the lock/.test(promptAt(answered.calls, 'fix:review:2')), 'stop=' + answered.result.stop)
 }
 
 console.log('\n80. A fix that was not pushed stops, since the bot cannot review it')

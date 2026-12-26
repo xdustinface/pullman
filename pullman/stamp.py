@@ -322,11 +322,18 @@ def _merge_result(record: dict, path: Path) -> None:
     _apply_result(record, result)
 
 
+# A run still going, and the stops of one that ended at the gate on the commit its verdict covered.
+READY_STOPS = (None, "ready", "gate-blocked", "gate-failed", "base-broken")
+
+
 def _apply_result(record: dict, result: dict) -> None:
     record.update(EMPTY_RESULT)
     record.pop("result_error", None)
     verdict = result.get("verdict") if isinstance(result.get("verdict"), dict) else {}
     record["verdict"] = verdict.get("verdict")
+    # Any other stop can follow a fix nobody reviewed, an open question or an unapplied answer.
+    if record["verdict"] == "READY" and record["stop"] not in READY_STOPS:
+        record["verdict"] = None
     record["summary"] = verdict.get("summary")
     record["what_this_does"] = verdict.get("whatThisDoes")
     record["versions"] = verdict.get("versions")

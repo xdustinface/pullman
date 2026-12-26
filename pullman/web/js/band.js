@@ -97,7 +97,7 @@ const COORD_STATE = {
   asking: "has a menu open", ended: "stopped", absent: "not running", moving: "moving accounts",
 };
 const LEFT_ALONE = { draft: "in draft", "no worktree": "without a worktree", dormant: "dormant",
-  "taken back": "taken back", stacked: "stacked on another branch" };
+  "taken back": "taken back", stacked: "stacked on another branch", fork: "from a fork" };
 /* How many pull requests the coordinator watches and which it leaves alone, as plain text. */
 function coordScopeLine(sup) {
   if (sup.in_scope == null) return "";

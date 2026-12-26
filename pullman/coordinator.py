@@ -130,7 +130,7 @@ def out_of_scope(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] =
 
     The operator's own choice beats the defaults, which leave a draft or a dormant one alone.
     A stacked one stays out even when handed over, because its base keeps moving until it
-    targets the trunk.
+    targets the trunk. So does one from a fork, which is never converged.
     """
     if str(pull.get("state") or "OPEN") != "OPEN":
         return "closed"
@@ -141,6 +141,8 @@ def out_of_scope(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] =
         return "draft"
     if not pull.get("worktree"):
         return "no worktree"
+    if pull.get("fork"):
+        return "fork"
     if not config.on_trunk(pull.get("base") or trunk, trunk, patterns):
         return "stacked"
     updated = pull.get("updated_ts") or 0.0
@@ -181,11 +183,16 @@ def left_alone(
     return counts
 
 
+def _reviewed(run: dict) -> bool:
+    """Whether a converge found the current commit READY. Any commit since is unreviewed."""
+    return not run.get("moved") and str(run.get("verdict") or "").upper() == "READY"
+
+
 def held_back(pulls: list[dict], lines: dict[str, str]) -> list[dict]:
     """The in-scope pull requests a converge found READY that still cannot merge, each with why."""
     out = []
     for pull in pulls:
-        reviewed = str((pull.get("pr_run") or {}).get("verdict") or "").upper() == "READY"
+        reviewed = _reviewed(pull.get("pr_run") or {})
         if reviewed and pull.get("hold") and str(pull.get("number")) in lines:
             out.append({"pr": pull.get("number"), "why": pull["hold"]})
     return out
@@ -217,7 +224,7 @@ def classify(
         return f"{tag} converge died mid-run: restart it"
     if run.get("running"):
         return f"#{pull.get('number')} converging"
-    ready = str(run.get("verdict") or "").upper() == "READY"
+    ready = _reviewed(run)
     pushed = (pull.get("local_head") or {}).get("sha") == (pull.get("remote_head") or {}).get("sha")
     # Ahead of the stops, so a gate re-run by hand that went green reads as
     # ready even while the card still carries the stop it was blocked on.
@@ -233,6 +240,8 @@ def classify(
                 return f"{tag}{WAITING}"
             return f"{tag}{HELD}"
         return f"{tag}{MERGE_READY}"
+    if run.get("moved") and stop in ("ready", "gate-blocked"):
+        return f"{tag} not converged yet"
     if stop == "base-broken":
         return f"{tag} converge waits on a red {trunk}: the board restarts it once fixed"
     unasked = UNASKED if run.get("stale") else ""
@@ -282,7 +291,8 @@ def changes(told: dict[str, str], lines: dict[str, str]) -> list[str]:
     out = [lines[pr] for pr in sorted(lines, key=int, reverse=True) if told.get(pr) != lines[pr]]
     gone = sorted((pr for pr in told if pr not in lines), key=int, reverse=True)
     out += [
-        f"#{pr} left scope: merged, closed, taken back, drafted, stacked or dormant" for pr in gone
+        f"#{pr} left scope: merged, closed, taken back, drafted, stacked, dormant or from a fork"
+        for pr in gone
     ]
     return out
 

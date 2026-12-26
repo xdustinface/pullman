@@ -82,10 +82,10 @@ function takenBack(pr) {
 }
 
 /* Whether the reader can hand this pull request over or take it back. The coordinator works
-   in the branch's worktree and only on what targets the trunk, so it never takes one without
-   a worktree or a stacked one. */
+   in the branch's worktree and only on what targets the trunk, and never on a fork, so it never
+   takes one without a worktree, a stacked one or one from a fork. */
 function canHand(pr) {
-  return feature("coordinator") && !!pr && !!pr.worktree && !isStacked(pr) && (!pr.state || pr.state === "OPEN")
+  return feature("coordinator") && !!pr && !!pr.worktree && !pr.fork && !isStacked(pr) && (!pr.state || pr.state === "OPEN")
     && (STATE.pulls || []).some(p => p.number === pr.number);
 }
 

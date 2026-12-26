@@ -36,7 +36,9 @@ def answer(text):
             assert approval["result"]["outcome"]["optionId"] == "yes"
         return '{"findings":[]}'
     assert "verdict" in schema["required"]
-    return '{"verdict":"READY","summary":"fine","whatThisDoes":"x","whatToTest":"y"}'
+    return (
+        '{"verdict":"READY","summary":"fine","whatThisDoes":"x","whatToTest":"y","head":"c0ffee"}'
+    )
 
 
 for line in sys.stdin:

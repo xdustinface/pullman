@@ -49,7 +49,7 @@ The file is rewritten whole on every update. Write it atomically (to a temporary
 | `review_scope` | string or null | What the run reviews, in words |
 | `areas_reviewed` | list of strings | The review areas the run covered |
 | `classification` | object or null | How the areas were chosen. See below |
-| `verdict` | string or null | The review verdict: `READY` or `ADDRESS_FIRST` |
+| `verdict` | string or null | The review verdict: `READY` or `ADDRESS_FIRST`. A `READY` becomes null when the run stops with anything but `ready`, `gate-blocked`, `gate-failed` or `base-broken`, since it does not cover a later fix, an open question or an unapplied answer |
 | `summary` | string or null | The verdict's summary |
 | `blockers` | list | What stands between the branch and `READY`, each `{"summary", "file", "line"}`. `file` and `line` may be null. The board reads them but does not show them |
 | `needs_input` | list | Questions the run needs a person to answer, each an object with a `title` or `question` |
@@ -516,6 +516,7 @@ pullman request converge --pr <n> [--root <worktree>] [--base <branch>]
 It finds the board through `PULLMAN_STATE_DIR` first, then from the config in `--root`. It reads the pull request with `gh`, and requires `--root` (default: the current directory) to be on the pull request's branch. Then it skips the pull request when:
 
 - it is not open,
+- it comes from a fork (even with `--force`), since the run pushes its commits to this repository,
 - it is a draft (unless `--force`),
 - its base is the branch of another open pull request, so it is stacked (even with `--force`),
 - its diff against `origin/<base>` only moves files, only touches documentation, or changes at most `--max-lines` lines across at most `--max-files` files (unless `--force`).

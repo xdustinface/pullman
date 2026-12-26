@@ -587,8 +587,8 @@ class Converge:
         for item in items.values():
             verdict = item["verdict"]
             origin = raised.get(item.get("key"), {})
-            # Converge leaves a maintainer's item to the person, whatever the judge said.
-            if origin.get("source") == "maintainer":
+            # Converge acts on nobody's word but a review bot's unasked, whatever the judge said.
+            if origin.get("source") == "maintainer" or origin.get("commenter"):
                 verdict = "ask"
             # Converge hands an item the person has decided to the fixer in the same cycle.
             if verdict == "ask" and any(_names(d, _github_id(item)) for d in self.decided):

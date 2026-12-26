@@ -309,6 +309,148 @@ printf 'building\n' >"$H/running.output"
 [ "$(CONVERGE_WAIT_SECS=1 CONVERGE_WAIT_POLL=1 bash "$SCRIPTS/converge-wait" "$H/running.output")" = "__CONVERGE_STILL_RUNNING" ] &&
     pass "and returns still running once its window passes" || fail "wait on a running command"
 
+# The fake `gh` answers with the pull request's threads, and with a check run that asks for changes.
+mkdir -p "$H/bot"
+cat >"$H/bot/gh" <<SH
+#!/bin/sh
+[ "\$2" = graphql ] && exec cat "$H/threads.json"
+echo '{"check_runs": [{"id": 1, "status": "completed", "conclusion": "failure"}]}'
+SH
+chmod +x "$H/bot/gh"
+python3 - "$H/threads.json" <<'PY'
+import json
+import sys
+
+def comment(login, association="NONE", kind="User"):
+    return {"author": {"login": login, "__typename": kind}, "authorAssociation": association, "body": "b"}
+
+bot = comment("manki", kind="Bot")
+rabbit, passerby, me = comment("rabbit", kind="Bot"), comment("passerby"), comment("me")
+replies = {
+    "bot": [bot],
+    "maintainer": [comment("ann", "MEMBER")],
+    "deleted": [{**bot, "author": None}],
+    "answered": [me],
+    "hidden": [passerby, rabbit],
+    "settled": [passerby, me, bot],
+}
+threads = [
+    {"id": name, "isResolved": False, "isOutdated": False, "comments": {"nodes": [bot, *said]}}
+    for name, said in replies.items()
+]
+review = {**bot, "databaseId": 9, "state": "COMMENTED", "commit": {"oid": "h"}}
+pull = {
+    "isDraft": False, "headRefOid": "h", "author": {"login": "author"},
+    "reviewThreads": {"nodes": threads}, "reviews": {"nodes": [review]}, "comments": {"nodes": []},
+}
+with open(sys.argv[1], "w") as out:
+    json.dump({"data": {"viewer": {"login": "me"}, "repository": {"pullRequest": pull}}}, out)
+PY
+OUT=$(PATH="$H/bot:$PATH" python3 "$SCRIPTS/converge-bot-review" --repo o/r --pr 7 --bot manki --check Manki --also rabbit |
+    python3 -c 'import json, sys
+print(*(i["key"] + "=" + i["commenter"] for i in json.load(sys.stdin)["items"]))')
+[ "$OUT" = "thread:bot= thread:maintainer=ann thread:deleted=somebody thread:hidden=passerby thread:settled= review:9=" ] &&
+    pass "each open review item names who else commented since it was last answered" || fail "review items: $OUT"
+
+section "a converge result is stamped and published only for its own run"
+
+# `$H/wt` is on `feat` here. The fake `pullman` keeps what it was given to stamp, and the fake `gh`
+# answers with the pull request in `$H/pull.json`.
+mkdir -p "$H/bin"
+cat >"$H/bin/pullman" <<SH
+#!/bin/sh
+echo "\$*" >"$H/stamped.args"
+while [ "\$1" != --result ]; do shift; done
+cat "\$2" >"$H/stamped.json"
+SH
+printf '#!/bin/sh\ncat "%s"\n' "$H/pull.json" >"$H/bin/gh"
+chmod +x "$H/bin/pullman" "$H/bin/gh"
+WT_HEAD=$(git -C "$H/wt" rev-parse HEAD)
+
+# `result_of <python that changes d>` writes the output file of one launch.
+result_of() {
+    python3 - "$H" "$WT_HEAD" "$1" <<'PY'
+import json
+import sys
+
+h, head, change = sys.argv[1:]
+source = {"cwd": f"{h}/wt", "ownerPid": 12, "runId": "r1", "head": head}
+d = {"stop": "ready", "summaryBlock": "one", "source": source}
+exec(change)
+with open(f"{h}/task.output", "w") as out:
+    json.dump({"result": json.dumps(d)}, out)
+PY
+}
+tied() {
+    rm -f "$H/stamped.json"
+    OUT=$(PATH="$H/bin:$PATH" python3 "$SCRIPTS/converge-result" "$@" --root "$H/wt" 2>&1) && RC=0 || RC=$?
+}
+RUN=(--pid 12 --run-id r1 --output "$H/task.output")
+
+result_of "pass"
+tied stamp "${RUN[@]}"
+[ "$RC" = 0 ] && contains -F -- "--phase done --stop ready --pid 12" <"$H/stamped.args" &&
+    contains -F '"summaryBlock": "one"' <"$H/stamped.json" &&
+    pass "the run's own result is stamped" || fail "stamp: exit $RC, $OUT"
+for change in 'd["source"]["runId"] = "r2"' 'd["source"]["ownerPid"] = 13' \
+    'd["source"]["cwd"] = "/elsewhere"' 'del d["source"]' 'del d["stop"]'; do
+    result_of "$change"
+    tied stamp "${RUN[@]}"
+    [ "$RC" = 1 ] && [ ! -e "$H/stamped.json" ] && pass "refused, and not stamped: $change" ||
+        fail "$change: exit $RC, $OUT"
+done
+
+result_of "pass"
+mkdir -p "$H/failing" "$H/empty"
+printf '#!/bin/sh\nexit 1\n' >"$H/failing/pullman"
+chmod +x "$H/failing/pullman"
+PYTHON=$(python3 -c 'import sys; print(sys.executable)')
+for bin in failing empty; do
+    OUT=$(PATH="$H/$bin" "$PYTHON" "$SCRIPTS/converge-result" stamp "${RUN[@]}" --root "$H/wt" 2>&1) && RC=0 || RC=$?
+    [ "$RC" = 0 ] && printf '%s\n' "$OUT" | contains -F "the board was not stamped" &&
+        pass "a stamp that could not be written is only a warning: $bin pullman" || fail "$bin pullman: exit $RC, $OUT"
+done
+
+pull_of() {
+    printf '{"state":"%s","isCrossRepository":%s,"headRefName":"%s","headRefOid":"%s"}' "$@" >"$H/pull.json"
+}
+result_of "pass"
+pull_of OPEN false feat "$WT_HEAD"
+tied check-pr --pr 4 "${RUN[@]}"
+[ "$RC" = 0 ] && printf '%s\n' "$OUT" | contains -F '"summaryBlock": "one"' &&
+    pass "a pull request at the pushed head passes, and the result is printed" ||
+    fail "check-pr: exit $RC, $OUT"
+tied check-pr --pr 4 --head "$WT_HEAD"
+[ "$RC" = 0 ] && [ -z "$OUT" ] && pass "a run the board hosts checks the pull request alone" ||
+    fail "check-pr without a result: exit $RC, $OUT"
+tied check-pr --pr 4
+[ "$RC" = 2 ] && pass "but not without the commit its verdict covered" || fail "check-pr without a commit: exit $RC, $OUT"
+while read -r state fork branch head; do
+    pull_of "$state" "$fork" "$branch" "$head"
+    tied check-pr --pr 4 "${RUN[@]}"
+    [ "$RC" = 1 ] && pass "refused: $state, fork $fork, on $branch at ${head:0:7}" ||
+        fail "check-pr took $state $fork $branch $head: exit $RC, $OUT"
+done <<PULLS
+MERGED false feat $WT_HEAD
+OPEN true feat $WT_HEAD
+OPEN false other $WT_HEAD
+OPEN false feat 0000000000000000000000000000000000000000
+PULLS
+pull_of OPEN false feat "$WT_HEAD"
+result_of 'd["stop"] = "needs-input"'
+tied check-pr --pr 4 "${RUN[@]}"
+[ "$RC" = 1 ] && pass "a run that did not finish ready publishes nothing" || fail "not ready: exit $RC, $OUT"
+result_of 'del d["source"]["head"]'
+tied check-pr --pr 4 "${RUN[@]}"
+[ "$RC" = 1 ] && pass "refused: a result that names no commit" || fail "no commit: exit $RC, $OUT"
+result_of "pass"
+git -C "$H/wt" commit -q --allow-empty -m late
+pull_of OPEN false feat "$(git -C "$H/wt" rev-parse HEAD)"
+tied check-pr --pr 4 "${RUN[@]}"
+[ "$RC" = 1 ] && pass "refused: a commit made and pushed after the run ended" || fail "late commit: exit $RC, $OUT"
+tied check-pr --pr 4 --head "$WT_HEAD"
+[ "$RC" = 1 ] && pass "refused in a run the board hosts too" || fail "late commit, hosted: exit $RC, $OUT"
+
 section "the converge loop, driven with stubbed agents"
 
 if have node "the converge loop cannot be run"; then

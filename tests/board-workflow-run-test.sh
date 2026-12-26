@@ -217,6 +217,10 @@ same("once decided the fixer has it", (states(e), results(e)[1][2]), ({"Fix this
 asked = [{"title": "Rename it?", "finding": "ann review 3"}]
 same("decided by its question", states(answered(fixed("abcdef1 fix: both"), decisions={"rename  it?": "Fix it"}, escalations=asked))["Rename it"], "fixed")
 same("another item decided", states(answered(None, decisions={"ann review 33": "Fix it"}))["Rename it"], "ask")
+e = run(("bot:wait:1", {"state": "changes", "items": [{"key": "thread:1", "source": "bot", "author": "bot", "commenter": "passerby"}]}),
+        ("bot:judge:1", {"items": [{"key": "thread:1", "verdict": "fix", "summary": "Drop it", "rationale": "Right."}]}),
+        args={"reviewBot": {"login": "bot"}})
+same("a bot thread somebody else commented in is asked", states(e), {"Drop it": "ask"})
 print("ok")'
 
 probe "the budget comes from the arguments, as an object or as JSON text, and another workflow shows its phases alone" '

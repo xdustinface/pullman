@@ -12,8 +12,8 @@ Prints one JSON object:
     draft    whether the pull request is a draft
     check    {"status", "conclusion"} of the bot's check run on the head, or null
     viewer   the login `gh` is authenticated as
-    items    the open review items, each {key, source, author, kind, id, url, path, line,
-             body, replies}
+    items    the open review items, each {key, source, author, commenter, kind, id, url, path,
+             line, body, replies}
 
 The bot's state comes from its check run on the head and nothing else, so no review text is ever
 matched. `waiting` is a check run still going. `missing` is no check run on the head yet. `absent`
@@ -22,7 +22,9 @@ worktree's HEAD is not the head on GitHub.
 
 Items are read whatever the state. `source` is `bot` for the waited-on bot, `also` for a bot read
 when it has spoken but never waited for, and `maintainer` for a person with write access to the
-repository who is neither the pull request's author nor the viewer. A thread counts while it is
+repository who is neither the pull request's author nor the viewer. `commenter` is the latest person
+who is not a review bot to comment in a thread since the viewer or the author last answered it, or
+"" when only review bots did. A thread counts while it is
 unresolved, not outdated, and its last comment is not the viewer's or the author's, so a thread
 already answered drops out. A review body counts when it carries text: the bot's on the head
 (unless it approved), an `also` bot's latest on the head, and each maintainer's latest unless the
@@ -49,6 +51,8 @@ import time
 from urllib.parse import quote
 
 MAINTAINERS = {"OWNER", "MEMBER", "COLLABORATOR"}
+# The `source` values of a review bot.
+REVIEW_BOTS = {"bot", "also"}
 BODY_MAX = 6000
 REPLY_MAX = 1500
 POLL = float(os.environ.get("CONVERGE_BOT_POLL", "30"))
@@ -161,11 +165,19 @@ def items_of(pull, viewer, bot, also, state):
         src = source(first.get("author"), first.get("authorAssociation"))
         if not src or login(comments[-1].get("author")) in answered_by:
             continue
+        commenter = ""
+        for comment in reversed(comments):
+            if login(comment.get("author")) in answered_by:
+                break
+            if source(comment.get("author"), comment.get("authorAssociation")) not in REVIEW_BOTS:
+                commenter = login(comment.get("author")) or "somebody"
+                break
         out.append(
             {
                 "key": "thread:" + thread["id"],
                 "source": src,
                 "author": login(first.get("author")),
+                "commenter": commenter,
                 "kind": "thread",
                 "id": thread["id"],
                 "url": first.get("url"),
@@ -217,6 +229,7 @@ def items_of(pull, viewer, bot, also, state):
                 "key": "review:" + str(review["databaseId"]),
                 "source": src,
                 "author": login(review.get("author")),
+                "commenter": "",
                 "kind": "review",
                 "id": review["databaseId"],
                 "url": review.get("url"),

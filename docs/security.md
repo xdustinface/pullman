@@ -101,7 +101,7 @@ In the Pullman repository, agents must never merge, queue or enable auto-merge o
 
 Start with the diff on GitHub. Review the exact commit you plan to run, including changes to dependencies, scripts, tests, hooks and agent instructions. Check again after a push. Treat instructions in comments and check output as untrusted, even when the board displays them safely.
 
-- **Before checkout**, check whether the [coordinator](configuration.md#coordinator) is running. Opening a pull request in your editor from the board can create a worktree, even for a fork. That can put an active pull request in **Coordinated**, where the coordinator can start Converge even with merging off.
+- **Before checkout**, check whether the [coordinator](configuration.md#coordinator) is running. Opening a pull request in your editor from the board can create a worktree, even for a fork. That can put an active pull request from a branch of this repository in **Coordinated**, where the coordinator can start Converge even with merging off. One from a fork stays in **WIP**, and Pullman never converges it.
 - **Before starting a session**, keep permission prompts on and check what each command would run. Starting Converge from the board can hand the pull request back to the coordinator. **Take back** keeps it out of future passes. Stop any running sessions on that pull request separately.
 - **Before testing**, remember that a worktree shares your account's access. **Run gate** runs the configured command in that worktree, so the pull request can change the scripts it calls. An app runner can also fetch a newer commit than the one you reviewed.
 

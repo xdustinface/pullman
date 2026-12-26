@@ -1063,10 +1063,12 @@ def _converge_refusal(args: argparse.Namespace, pr: str, root: Path, meta: dict)
     if meta.get("state") != "OPEN":
         _note(f"#{pr} is {meta.get('state')}, so there is nothing to converge")
         return SKIPPED
+    # Not even with --force: a run pushes its fixes, which would put the fork's commits here.
+    if meta.get("isCrossRepository"):
+        _note(f"#{pr} comes from a fork, so it is never converged. Skipping")
+        return SKIPPED
     # The diff is measured in `root`, so a root on another branch would judge the wrong work.
-    # A fork's head is checked out as `pr-<n>`, as `WorktreesProvider.add_for_pull` does, since
-    # its branch name says nothing about our local branch of that name.
-    head = f"pr-{pr}" if meta.get("isCrossRepository") else meta.get("headRefName")
+    head = meta.get("headRefName")
     here = _output(["git", "rev-parse", "--abbrev-ref", "HEAD"], root)
     if head and here != head:
         _say(
