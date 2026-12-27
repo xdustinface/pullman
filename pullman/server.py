@@ -171,8 +171,6 @@ INPUT_ATTACH_WAIT = 1.0
 MAX_BODY_BYTES = 64 * 1024
 # Fits a moved task card: its prompt and a full queue of the longest prompts, sent in one request.
 MAX_CARD_BYTES = 8 * 1024 * 1024
-# How much of an upload refused by the pause is read, so the browser gets to see the refusal.
-MAX_DISCARD_BYTES = 16 * 1024 * 1024
 # Below the body cap, so an oversized paste gets its own refusal message.
 MAX_PASTE_CHARS = 32 * 1024
 # How often an agent's event stream rereads its log without being woken, and how long it stays
@@ -662,8 +660,16 @@ PAUSE_READS = {
 }
 
 
-# These start no work, so a paused terminal can still be fitted to the window and copied from.
-PAUSE_WRITES = {"/api/pause", "/api/restart", "/api/term/resize", "/api/clipboard"}
+# These start no work. New task stores attachments on the open board even when the
+# task goes to another repo. A paused board still rejects task submissions and terminal input.
+PAUSE_WRITES = {
+    "/api/pause",
+    "/api/restart",
+    "/api/term/resize",
+    "/api/clipboard",
+    "/api/clipboard/files",
+    "/api/drop",
+}
 
 
 class BoardHandler(BaseHTTPRequestHandler):
@@ -917,21 +923,8 @@ class BoardHandler(BaseHTTPRequestHandler):
             return
         with self.server.pause.activity() as admitted:
             if not admitted:
-                if route in self.RAW_POST_ROUTES:
-                    self._discard_upload()
                 raise ActionError("This repo is paused. Resume it to continue.", 409)
             yield
-
-    def _discard_upload(self) -> None:
-        """Reads and drops an upload, up to `MAX_DISCARD_BYTES`, and closes after the reply.
-
-        Bytes left unread on a kept connection would be parsed as the next request.
-        """
-        self.close_connection = True
-        length = self.headers.get("Content-Length") or ""
-        left = min(int(length), MAX_DISCARD_BYTES) if length.isdecimal() else 0
-        while left and (chunk := self.rfile.read(min(left, MAX_BODY_BYTES))):
-            left -= len(chunk)
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)

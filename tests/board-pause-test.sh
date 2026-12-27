@@ -698,16 +698,25 @@ try:
     with patch.object(httpd,"last_state",{**httpd.last_state,"now":5.0}):
         later = call("state")
     assert abs(later["now"] - time.time()) < 60 and later["panels"] == held["panels"]
-    # One kept connection, so an upload left unread would break the request after it.
+    # New task attaches files on the open board even when another repo will run the task.
+    with patch("pullman.platforms.read_clipboard",return_value=([],(b"picture","png"))):
+        shot, = call("clipboard/files",{"store":False})["paths"]
+    assert state.stored_drop(shot).read_bytes() == b"picture"
+    # A browser upload can be larger than a JSON request. Read it all on the kept connection.
     kept = http.client.HTTPConnection("127.0.0.1",httpd.server_address[1],timeout=5)
     token = {"X-Board-Token":httpd.token}
-    kept.request("POST","/api/drop?name=a.png",b"x"*200000,{**token,"Content-Type":"application/octet-stream"})
+    data = b"x"*200000
+    kept.request("POST","/api/drop?name=a.png",data,{**token,"Content-Type":"application/octet-stream"})
     reply = kept.getresponse()
-    assert (reply.status,reply.getheader("Connection")) == (409,"close"), reply.read()
-    reply.read()
-    kept.request("GET","/api/state",headers=token)
-    assert kept.getresponse().status == 200
+    assert reply.status == 200 and not reply.will_close, reply.read()
+    path = json.load(reply)["path"]
+    kept.request("GET","/api/drop?"+urlencode({"path":path}),headers=token)
+    reply = kept.getresponse()
+    assert (reply.status,reply.read()) == (200,data)
     kept.close()
+    assert call()["phase"] == "paused"
+    call("todo",{"action":"add","prompt":shot},409)
+    call("term/paste",{"text":shot},409)
     name = sessions.session_name(2)
     session = sessions.Session(name=name,pr="2",kind="main",touched=0)
     # The session has no log yet, so the route itself answers that the output is gone.
