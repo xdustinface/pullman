@@ -317,13 +317,15 @@ class WorkflowRun:
         for (cycle, phase), mine in groups.items():
             readers = [a for a in mine if a["label"] not in HELPERS] or mine
             states = [a.get("state") for a in mine]
+            gates = [a.get("state") for a in mine if a["label"].startswith("gate:")]
             if any(s in WORKING for s in states):
                 state = "running" if self.ended is None else "stopped"
             # Stopping a run turns its working agents to `error`, marked apart from a real failure.
             elif any(a.get("endedWithRun") == "stopped" for a in mine):
                 state = "stopped"
             # A gate's agents run one after another, so it has no verdict when the last one died.
-            elif self.name == CONVERGE and phase == "Gate" and states[-1] == "error":
+            # The agent that compares its failures with earlier ones runs after that verdict.
+            elif self.name == CONVERGE and phase == "Gate" and gates[-1:] == ["error"]:
                 state = "failed"
             elif "done" in states:
                 state = "done"

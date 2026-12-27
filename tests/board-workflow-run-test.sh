@@ -17,7 +17,7 @@ import json, os, pathlib, tempfile
 from pullman.workflow_run import WorkflowRun
 
 PHASES = ["Review", "Verify", "Fix", "Verdict", "Gate"]
-PHASE_OF = {"triage": "Review", "scan": "Review", "judge": "Verify", "verify": "Verify", "fix": "Fix", "verdict": "Verdict", "gate": "Gate"}
+PHASE_OF = {"triage": "Review", "scan": "Review", "judge": "Verify", "verify": "Verify", "fix": "Fix", "verdict": "Verdict", "gate": "Gate", "compare": "Gate"}
 BOT = {"bot:wait": "Review", "bot:judge": "Verify"}
 
 def run(*agents, args=None, name="converge", phases=PHASES, status=None):
@@ -206,6 +206,8 @@ same("its failures", why(passed=False, summary="Two broke.", failures=["a.rs:3 f
 same("its summary without any", why(passed=False, summary="The base is broken.", failures=[]), ["The base is broken."])
 same("no reason given", why(passed=False), [])
 same("why it could not run", why(passed=False, environment=True, summary="No simulator was free."), ["No simulator was free."])
+compared = gate(("gate:1", {"passed": False, "failures": ["a.rs:3 fails"]}), ("compare:gate:1", "lost"))
+same("a lost comparison hides nothing", [compared[k] for k in ("state", "result", "hold", "why")], ["done", "Failed", True, ["a.rs:3 fails"]])
 same("a pass needs none", why(passed=True, summary="All green."), [])
 same("a retry clears it", gate(("gate:1", {"passed": False, "summary": "Busy."}), ("gate:1:retry", None))["why"], [])
 print("ok")'
