@@ -1436,7 +1436,8 @@ const pvBot = bot => (bot ? `<span class="pvbot">bot</span>` : "");
 const pvAgo = at => (at == null ? "" : `<span class="pvage">${ageSpan(at, "", true)} ago</span>`);
 const pvWho = e => `<b>${esc(e.author)}</b>${pvBot(e.bot)}`;
 // `/pull/N/commits/` has no page for a merge commit or a replaced head. `/commit/` has one for each.
-const pvSha = (sha, pr) => extLink(sha && pr && pr.url ? `${pr.url.replace(/\/pull\/\d+$/, "")}/commit/${sha}` : "", `class="pvsha mono"`, esc(String(sha || "").slice(0, 7)));
+const pvCommitUrl = (sha, pr) => (sha && pr && pr.url ? `${pr.url.replace(/\/pull\/\d+$/, "")}/commit/${sha}` : "");
+const pvSha = (sha, pr) => extLink(pvCommitUrl(sha, pr), `class="pvsha mono"`, esc(String(sha || "").slice(0, 7)));
 
 // Text as GitHub rendered it, made safe by the server. The sample data and text that is
 // not on GitHub yet hold markdown instead.

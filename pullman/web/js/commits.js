@@ -186,7 +186,7 @@ function commitRows(shown, facts, pr) {
     + (capped ? `<div class="cmend">The newest ${PR_COMMITS.limit} commits are listed.</div>` : "");
 }
 
-const commitPage = (c, pr) => (!c.unpushed && pr && safeHref(pr.url) ? `${pr.url.replace(/\/pull\/\d+$/, "")}/commit/${c.sha}` : "");
+const commitPage = (c, pr) => (c.unpushed ? "" : pvCommitUrl(c.sha, pr));
 
 /* The index under a commit's message: how much it changed, where, and each file as a jump
    to its diff. A merge lists the files settled by hand in it. */
