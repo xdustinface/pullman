@@ -775,7 +775,7 @@ class Converge:
                 fixed.append(matches[0])
                 remaining.remove(matches[0])
         # Leave ambiguous rows open. Never attach a skip reason or commit by guesswork.
-        if len(remaining) == len(unmatched):
+        if len(fixed) == len(addressed) and len(remaining) == len(unmatched):
             for finding in remaining:
                 finding["state"] = "later"
                 if len(unmatched) == 1:

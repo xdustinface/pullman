@@ -189,6 +189,14 @@ same("one commit", [(f["state"], f["commit"]) for f in e["findings"]], [("later"
 e = report(fixed("abcdef1", addressed=["Updated a filter"], skipped=skips[:1]))
 same("known total", results(e)[-1], (1, "Fix", "1 fixed, 1 skipped"))
 same("unknown attribution", [(f["state"], f["commit"]) for f in e["findings"]], [("open", None)] * 2)
+verdict[1]["blockers"].pop()
+e = report(fixed("abcdef1", addressed=["Updated a filter"], skipped=skips[:1]))
+same("one blocker, known total", results(e)[-1], (1, "Fix", "1 fixed, 1 skipped"))
+same("one blocker, unknown attribution", [(f["state"], f["commit"], f["ruled"]) for f in e["findings"]], [("open", None, "")])
+asked = {"title": "Two", "question": "Which one?", "why": "Both work.", "options": []}
+e = run(("scan:all:opus", found(finding("One"), finding("Two", line=9))), ("judge", ruled({}, {})),
+        ("fix:review:1", fixed("abcdef1", addressed=["Updated a filter"], skipped=[{"title": "Two", "reason": "Needs an answer."}], asks=[asked])))
+same("asked and skipped", {f["title"]: (f["state"], f["commit"], f["ruled"]) for f in e["findings"]}, {"One": ("open", None, "Seen."), "Two": ("ask", None, "Which one?")})
 print("ok")'
 
 probe "a verdict blocker becomes a finding, and later cycles fix only what is critical" '
