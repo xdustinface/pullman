@@ -196,7 +196,11 @@ same("one blocker, unknown attribution", [(f["state"], f["commit"], f["ruled"]) 
 asked = {"title": "Two", "question": "Which one?", "why": "Both work.", "options": []}
 e = run(("scan:all:opus", found(finding("One"), finding("Two", line=9))), ("judge", ruled({}, {})),
         ("fix:review:1", fixed("abcdef1", addressed=["Updated a filter"], skipped=[{"title": "Two", "reason": "Needs an answer."}], asks=[asked])))
-same("asked and skipped", {f["title"]: (f["state"], f["commit"], f["ruled"]) for f in e["findings"]}, {"One": ("open", None, "Seen."), "Two": ("ask", None, "Which one?")})
+same("asked and skipped", {f["title"]: (f["state"], f["commit"], f["ruled"]) for f in e["findings"]}, {"One": ("fixed", "abcdef1", "Seen."), "Two": ("ask", None, "Which one?")})
+same("asked and skipped, counted once", results(e)[-1], (1, "Fix", "1 fixed, 1 for you"))
+e = run(("scan:all:opus", found(finding("Left", line=11), finding("Right", line=11))), ("judge", ruled({}, {})),
+        ("fix:review:1", fixed("abcdef1", addressed=["Updated a filter"], skipped=[{"title": "a.rs:11 Right", "reason": "Needs an answer."}], asks=[{**asked, "title": "Right"}])))
+same("asked and skipped beside a neighbour", {f["title"]: (f["state"], f["commit"]) for f in e["findings"]}, {"Left": ("fixed", "abcdef1"), "Right": ("ask", None)})
 print("ok")'
 
 probe "a verdict blocker becomes a finding, and later cycles fix only what is critical" '

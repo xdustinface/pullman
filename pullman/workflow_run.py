@@ -731,7 +731,13 @@ class Converge:
             new = {**ask, "ruled": ask.get("question")}
             state = "settled" if cycle < self.last else "ask"
             self._add(cycle, f"ask|{ask.get('title')}", new, ["the fix"], state)
-        fixed, done = self._fixed_findings(remaining, skipped, addressed)
+        # A skip that names only findings the fixer asked about says nothing new.
+        skipped = [
+            s
+            for s in skipped
+            if not (named := self._about(s, kept)) or any(f in remaining for f in named)
+        ]
+        fixed, done, left = self._fixed_findings(kept, remaining, skipped, addressed)
         for finding in fixed:
             finding["state"] = "fixed"
         shas = [m[0][:7] for m in map(_SHA.match, _strings(answer.get("commits"))) if m]
@@ -742,36 +748,44 @@ class Converge:
             for finding in fixed:
                 finding["commit"] = shas[0]
         waits = len(_dicts(answer.get("needsInput")))
-        parts = [(done, "fixed"), (len(skipped), "skipped"), (waits, "for you")]
+        parts = [(done, "fixed"), (left, "skipped"), (waits, "for you")]
         said = ", ".join(f"{n} {word}" for n, word in parts if n)
         self.said[cycle, "Fix"] = (said or "Nothing changed", False)
 
     def _fixed_findings(
-        self, remaining: list[dict], skipped: list[dict], addressed: list[str]
-    ) -> tuple[list[dict], int]:
-        """Return identifiable fixes and the total, even when only the total is known."""
+        self, kept: list[dict], remaining: list[dict], skipped: list[dict], addressed: list[str]
+    ) -> tuple[list[dict], int, int]:
+        """Return identifiable fixes, the total fixed and the total skipped.
+
+        Entries are matched against all of `kept`. Matching only `remaining` could credit
+        an entry for a settled finding to its neighbour.
+        """
         if not remaining:
             # Gate failures have no finding rows.
-            return [], len(addressed)
+            return [], len(addressed), len(skipped)
         # A fixer can shorten a verdict or omit its location. An unmatched skip means
         # we cannot infer a fix just because nothing named the finding as skipped.
         unmatched = []
+        left = len(skipped)
         for skip in skipped:
-            matches = self._about(skip, remaining)
+            matches = self._about(skip, kept)
             if len(matches) != 1:
                 unmatched.append(skip)
                 continue
             finding = matches[0]
+            if finding not in remaining:
+                left -= 1
+                continue
             remaining.remove(finding)
             finding["state"] = "later"
             finding["ruled"] = _cut(skip.get("reason"), TEXT_MAX)
         if not unmatched:
-            return remaining, len(remaining)
+            return remaining, len(remaining), left
 
         fixed = []
         for title in addressed:
-            matches = self._about({"title": title}, remaining)
-            if len(matches) == 1:
+            matches = self._about({"title": title}, kept)
+            if len(matches) == 1 and matches[0] in remaining:
                 fixed.append(matches[0])
                 remaining.remove(matches[0])
         # Leave ambiguous rows open. Never attach a skip reason or commit by guesswork.
@@ -780,7 +794,7 @@ class Converge:
                 finding["state"] = "later"
                 if len(unmatched) == 1:
                     finding["ruled"] = _cut(unmatched[0].get("reason"), TEXT_MAX)
-        return fixed, len(addressed)
+        return fixed, len(addressed), left
 
     def _about(self, entry: dict, findings: list[dict]) -> list[dict]:
         """Returns the findings `entry` of a fixer names, by GitHub id, else title, else place.
