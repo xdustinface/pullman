@@ -18,7 +18,7 @@ from pullman.workflow_run import WorkflowRun
 
 PHASES = ["Review", "Verify", "Fix", "Verdict", "Gate"]
 PHASE_OF = {"triage": "Review", "scan": "Review", "judge": "Verify", "verify": "Verify", "fix": "Fix", "verdict": "Verdict", "gate": "Gate", "compare": "Gate"}
-BOT = {"bot:wait": "Review", "bot:judge": "Verify"}
+PHASE_OF_PAIR = {"bot:wait": "Review", "bot:judge": "Verify", "compare:review": "Verify", "compare:bot": "Verify", "compare:verdict": "Verdict"}
 
 def run(*agents, args=None, name="converge", phases=PHASES, status=None):
     """Returns the event of a run whose agents are `(label, answer)`.
@@ -30,7 +30,7 @@ def run(*agents, args=None, name="converge", phases=PHASES, status=None):
     progress = [{"type": "workflow_phase", "index": i, "title": p} for i, p in enumerate(phases, 1)]
     rows = []
     for i, (label, answer) in enumerate(agents, 1):
-        phase = BOT.get(":".join(label.split(":")[:2])) or PHASE_OF.get(label.split(":")[0], phases[0])
+        phase = PHASE_OF_PAIR.get(":".join(label.split(":")[:2])) or PHASE_OF.get(label.split(":")[0], phases[0])
         state = "progress" if answer is None else "error" if answer in ("lost", "cut") else "done"
         model = "sonnet" if "sonnet" in label else "claude-haiku-5-5" if label == "triage" else "claude-opus-5-5"
         agent = {"type": "workflow_agent", "index": i, "label": label, "phaseTitle": phase, "agentId": "a%d" % i, "model": model,
@@ -116,6 +116,8 @@ before = run(*first)
 e = run(*first, ("scan:all:opus", found(moved("Go", 8), moved("No", 8), moved("Note", 8, "suggestion"))), ("judge", ruled({}, {"refuted": True})), ("fix:review:2", None))
 same("only the fixed one is listed anew", rows(e), [("Go", 7, "fixed"), ("No", 8, "rejected"), ("Note", 7, "later"), ("Go", 8, "fixing")])
 same("the same ids", [f["id"] for f in e["findings"]][:3], [f["id"] for f in before["findings"]])
+e = run(*first, ("scan:all:opus", found(moved("Go", 8))), ("judge", "lost"), ("compare:review:2", {"cycle": 0, "matches": []}))
+same("an answered comparison hides no lost judge", [e["steps"][-1][k] for k in ("cycle", "phase", "state", "result")], [2, "Verify", "failed", ""])
 e = run(*first, ("scan:all:opus", found(moved("No", 8), finding("No"), moved("No", 9))), ("judge", ruled({"refuted": True}, {"refuted": True}, {"refuted": True})), ("fix:review:2", None))
 same("one row each for one title", rows(e), [("Go", 7, "fixed"), ("No", 7, "rejected"), ("Note", 7, "later"), ("No", 8, "rejected"), ("No", 9, "rejected")])
 print("ok")'
@@ -188,6 +190,8 @@ late = [*early, ("fix:verdict:1", fixed("abcdef1 fix: end it")), ("scan:all:opus
         ("fix:verdict:2", fixed("1234567 fix: both")), ("scan:critical", found(finding("Late"), finding("Worst", "critical", line=1)))]
 e = run(*late, ("fix:review:3", None))
 same("the third cycle", (e["steps"][-1]["cycle"], states(e)), (3, {"The retry never ends": "fixed", "Two things": "fixed", "Late": "later", "Worst": "fixing"}))
+e = run(*late, ("compare:review:3", "lost"))
+same("a lost comparison alone fails nothing", [e["steps"][-1][k] for k in ("cycle", "phase", "state")], [3, "Verify", "done"])
 print("ok")'
 
 probe "a started gate is no result, and a failed or blocked one says so" '
