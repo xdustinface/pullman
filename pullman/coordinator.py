@@ -304,7 +304,7 @@ def classify(
     if stop == "needs-approval":
         return f"{tag} converge spent its cycle budget short of ready{unasked}"
     if stop == "not-converging":
-        return f"{tag} converge is contested: a blocker came back unchanged{unasked}"
+        return f"{tag} converge is contested: the same problems came back after a fix{unasked}"
     # Only a converge counts cycles, so a stop of the `pr` skill asks for nothing here.
     if moved and (run.get("verdict") or run.get("cycle") is not None or stop in BOT_STOPS):
         return f"{tag} changed since its converge: start it again"
