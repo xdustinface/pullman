@@ -17,8 +17,8 @@ import json, os, pathlib, tempfile
 from pullman.workflow_run import WorkflowRun
 
 PHASES = ["Review", "Verify", "Fix", "Verdict", "Gate"]
-PHASE_OF = {"triage": "Review", "scan": "Review", "judge": "Verify", "verify": "Verify", "fix": "Fix", "verdict": "Verdict", "gate": "Gate"}
-BOT = {"bot:wait": "Review", "bot:judge": "Verify"}
+PHASE_OF = {"triage": "Review", "scan": "Review", "judge": "Verify", "verify": "Verify", "fix": "Fix", "verdict": "Verdict", "gate": "Gate", "compare": "Gate"}
+PHASE_OF_PAIR = {"bot:wait": "Review", "bot:judge": "Verify", "compare:review": "Verify", "compare:bot": "Verify", "compare:verdict": "Verdict"}
 
 def run(*agents, args=None, name="converge", phases=PHASES, status=None):
     """Returns the event of a run whose agents are `(label, answer)`.
@@ -30,7 +30,7 @@ def run(*agents, args=None, name="converge", phases=PHASES, status=None):
     progress = [{"type": "workflow_phase", "index": i, "title": p} for i, p in enumerate(phases, 1)]
     rows = []
     for i, (label, answer) in enumerate(agents, 1):
-        phase = BOT.get(":".join(label.split(":")[:2])) or PHASE_OF.get(label.split(":")[0], phases[0])
+        phase = PHASE_OF_PAIR.get(":".join(label.split(":")[:2])) or PHASE_OF.get(label.split(":")[0], phases[0])
         state = "progress" if answer is None else "error" if answer in ("lost", "cut") else "done"
         model = "sonnet" if "sonnet" in label else "claude-haiku-5-5" if label == "triage" else "claude-opus-5-5"
         agent = {"type": "workflow_agent", "index": i, "label": label, "phaseTitle": phase, "agentId": "a%d" % i, "model": model,
@@ -96,6 +96,30 @@ e = run(scans[0], ("scan:all:sonnet", "lost"), ("judge", "cut"), status="stopped
 same("a reviewer lost before the stop", [s["state"] for s in e["steps"]], ["done", "stopped"])
 e = run(*judged, ("fix:review:1", "lost"))
 same("a lost fixer", (states(e)["One"], e["steps"][-1]["state"]), ("open", "failed"))
+print("ok")'
+
+probe "long shared prefixes cannot merge distinct review or verdict findings" '
+prefix = "The same component has two independent defects with a long shared title"
+scan = ("scan:all:opus", found(finding(prefix + " A"), finding(prefix + " B")))
+e = run(scan, ("judge", ruled({"refuted": True}, {})), ("fix:review:1", None))
+same("indexes agree with the judge", states(e), {prefix + " A": "rejected", prefix + " B": "fixing"})
+place = "packages/" + "long/path/" * 12 + "view.ts:20 — "
+e = run(("verdict:1", {"verdict": "ADDRESS_FIRST", "blockers": [place + "A", place + "B"]}))
+same("distinct verdicts", len({f["id"] for f in e["findings"]}), 2)
+print("ok")'
+
+probe "a finding a later cycle raises again with another line and reason keeps its row" '
+moved = lambda title, line, *severity: {**finding(title, *severity, line=line), "rationale": "Now at %d" % line}
+first = [("scan:all:opus", found(finding("Go"), finding("No"), finding("Note", "suggestion"))), ("judge", ruled({}, {"refuted": True}, {})), ("fix:review:1", fixed("abcdef1 fix: go"))]
+rows = lambda e: [(f["title"], f["line"], f["state"]) for f in e["findings"]]
+before = run(*first)
+e = run(*first, ("scan:all:opus", found(moved("Go", 8), moved("No", 8), moved("Note", 8, "suggestion"))), ("judge", ruled({}, {"refuted": True})), ("fix:review:2", None))
+same("only the fixed one is listed anew", rows(e), [("Go", 7, "fixed"), ("No", 8, "rejected"), ("Note", 7, "later"), ("Go", 8, "fixing")])
+same("the same ids", [f["id"] for f in e["findings"]][:3], [f["id"] for f in before["findings"]])
+e = run(*first, ("scan:all:opus", found(moved("Go", 8))), ("judge", "lost"), ("compare:review:2", {"cycle": 0, "matches": []}))
+same("an answered comparison hides no lost judge", [e["steps"][-1][k] for k in ("cycle", "phase", "state", "result")], [2, "Verify", "failed", ""])
+e = run(*first, ("scan:all:opus", found(moved("No", 8), finding("No"), moved("No", 9))), ("judge", ruled({"refuted": True}, {"refuted": True}, {"refuted": True})), ("fix:review:2", None))
+same("one row each for one title", rows(e), [("Go", 7, "fixed"), ("No", 7, "rejected"), ("Note", 7, "later"), ("No", 8, "rejected"), ("No", 9, "rejected")])
 print("ok")'
 
 probe "a judge folds a duplicate into the finding it names, and regrades one below the bar" '
@@ -166,6 +190,8 @@ late = [*early, ("fix:verdict:1", fixed("abcdef1 fix: end it")), ("scan:all:opus
         ("fix:verdict:2", fixed("1234567 fix: both")), ("scan:critical", found(finding("Late"), finding("Worst", "critical", line=1)))]
 e = run(*late, ("fix:review:3", None))
 same("the third cycle", (e["steps"][-1]["cycle"], states(e)), (3, {"The retry never ends": "fixed", "Two things": "fixed", "Late": "later", "Worst": "fixing"}))
+e = run(*late, ("compare:review:3", "lost"))
+same("a lost comparison alone fails nothing", [e["steps"][-1][k] for k in ("cycle", "phase", "state")], [3, "Verify", "done"])
 print("ok")'
 
 probe "a started gate is no result, and a failed or blocked one says so" '
@@ -184,6 +210,8 @@ same("its failures", why(passed=False, summary="Two broke.", failures=["a.rs:3 f
 same("its summary without any", why(passed=False, summary="The base is broken.", failures=[]), ["The base is broken."])
 same("no reason given", why(passed=False), [])
 same("why it could not run", why(passed=False, environment=True, summary="No simulator was free."), ["No simulator was free."])
+compared = gate(("gate:1", {"passed": False, "failures": ["a.rs:3 fails"]}), ("compare:gate:1", "lost"))
+same("a lost comparison hides nothing", [compared[k] for k in ("state", "result", "hold", "why")], ["done", "Failed", True, ["a.rs:3 fails"]])
 same("a pass needs none", why(passed=True, summary="All green."), [])
 same("a retry clears it", gate(("gate:1", {"passed": False, "summary": "Busy."}), ("gate:1:retry", None))["why"], [])
 print("ok")'

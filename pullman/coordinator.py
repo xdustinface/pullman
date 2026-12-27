@@ -83,9 +83,9 @@ REPORT_FIELDS = (
     '`"options": ["...", "..."]`: two to four short answers, the one you recommend first. '
     "Leave out what the board shows itself: a menu, question dialog or permission prompt open in "
     "a pull request's own session, an API error that stopped it, and its converge stopped on a "
-    "question, a spent cycle budget or a contested blocker. Put what helps to answer one in that "
-    "pull request's note. The board does not ask about any other converge stop, so ask here "
-    "when one needs the operator. The board does not show a question a "
+    "question, a spent cycle budget or problems that came back after a fix. Put what helps to "
+    "answer one in that pull request's note. The board does not ask about any other converge stop, "
+    "so ask here when one needs the operator. The board does not show a question a "
     "session wrote in its reply before ending its turn, so pass that one on. "
     "The board stops asking for a converge once `.pr_run.moved` is true, so ask that yourself. "
     'A question you pass on for a session has `"from_session": true`. '
@@ -304,7 +304,7 @@ def classify(
     if stop == "needs-approval":
         return f"{tag} converge spent its cycle budget short of ready{unasked}"
     if stop == "not-converging":
-        return f"{tag} converge is contested: a blocker came back unchanged{unasked}"
+        return f"{tag} converge is contested: the same problems came back after a fix{unasked}"
     # Only a converge counts cycles, so a stop of the `pr` skill asks for nothing here.
     if moved and (run.get("verdict") or run.get("cycle") is not None or stop in BOT_STOPS):
         return f"{tag} changed since its converge: start it again"

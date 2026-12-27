@@ -317,15 +317,21 @@ class WorkflowRun:
         for (cycle, phase), mine in groups.items():
             readers = [a for a in mine if a["label"] not in HELPERS] or mine
             states = [a.get("state") for a in mine]
+            # A comparison never decides a step's outcome: the loop reads a lost one as no match.
+            outcomes = [
+                a.get("state")
+                for a in mine
+                if not (self.name == CONVERGE and a["label"].startswith("compare:"))
+            ]
             if any(s in WORKING for s in states):
                 state = "running" if self.ended is None else "stopped"
             # Stopping a run turns its working agents to `error`, marked apart from a real failure.
             elif any(a.get("endedWithRun") == "stopped" for a in mine):
                 state = "stopped"
             # A gate's agents run one after another, so it has no verdict when the last one died.
-            elif self.name == CONVERGE and phase == "Gate" and states[-1] == "error":
+            elif self.name == CONVERGE and phase == "Gate" and outcomes[-1:] == ["error"]:
                 state = "failed"
-            elif "done" in states:
+            elif "done" in outcomes or not outcomes:
                 state = "done"
             else:
                 state = "failed"
@@ -372,9 +378,24 @@ def _norm(text) -> str:
 
 
 def _finding_key(finding: dict) -> str:
-    """Returns what converge tells two reviewers' findings apart by."""
-    title = _norm(finding.get("title"))[:60]
-    return f"{finding.get('file')}|{finding.get('category')}|{title}"
+    """Returns what converge tells two findings of one cycle apart by."""
+    return json.dumps(
+        [
+            finding.get("file"),
+            finding.get("line"),
+            finding.get("category"),
+            _norm(finding.get("title")),
+            _norm(finding.get("rationale")),
+        ]
+    )
+
+
+def _topic_key(finding: dict) -> str:
+    """Returns what converge recognises a finding by when a later cycle raises it again.
+
+    The line and the rationale can differ by then.
+    """
+    return json.dumps([finding.get("file"), finding.get("category"), _norm(finding.get("title"))])
 
 
 def _blocker(text: str) -> dict:
@@ -422,6 +443,8 @@ class Converge:
         self.said: dict[tuple[int, str], tuple[str, bool]] = {}
         self.why: dict[tuple[int, str], list[str]] = {}
         self._keys: dict[str, dict] = {}
+        # The `_topic_key` of each review finding, by its `_finding_key`.
+        self._topics: dict[str, str] = {}
         # The GitHub id of each review bot's item, which the fixer knows it by, by finding id.
         self._github: dict[str, str] = {}
         self.last = max((a["cycle"] for a in agents), default=1)
@@ -454,6 +477,21 @@ class Converge:
         )
         return held
 
+    def _carry(self, raised: dict[str, dict]) -> None:
+        """Files the rows of earlier cycles under the keys their findings have in `raised`.
+
+        Each row goes to one finding, and never away from a finding raised again word for word.
+        """
+        rows: dict[str, list[str]] = {}
+        for key, held in self._keys.items():
+            closed = held["state"] in ("fixed", "settled")
+            if key in self._topics and key not in raised and not closed:
+                rows.setdefault(self._topics[key], []).append(key)
+        for key, entry in raised.items():
+            topic = self._topics[key] = _topic_key(entry["finding"])
+            if key not in self._keys and rows.get(topic):
+                self._keys[key] = self._keys.pop(rows[topic].pop(0))
+
     def _review(self, cycle: int, agents: list[dict]) -> None:
         scans = [a for a in agents if a["label"].startswith("scan:")]
         if not scans:
@@ -482,6 +520,7 @@ class Converge:
         moved_on = cycle < self.last or any(
             a["phase"] in ("Fix", "Verdict", "Gate") for a in agents
         )
+        self._carry({**ruled, **notes})
         kept = []
         for key, entry in ruled.items():
             finding = entry["finding"]
@@ -628,7 +667,7 @@ class Converge:
         self.said[cycle, "Verdict"] = (f"{len(blockers)} to fix first", True)
         kept = []
         for text in blockers:
-            key = f"verdict|{text[:120].lower()}"
+            key = f"verdict|{text}"
             kept.append(self._add(cycle, key, _blocker(text), ["the verdict"], "open"))
         self._fix(cycle, kept, agents, "fix:verdict:", False)
 

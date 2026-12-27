@@ -101,6 +101,8 @@ const fixed = (over = {}) => ({
   ...over,
 })
 
+const DIFFERENT = { cycle: 0, matches: [] }
+
 const READY_VERDICT = {
   verdict: 'READY',
   summary: 'fine',
@@ -714,6 +716,7 @@ console.log("\n18. Answering a late question leaves the earlier fixer prompts by
   // late answer and one without, must produce the same cycle 1 prompt.
   const twoCycles = (label, prompt, calls) => {
     if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
+    if (label.startsWith('compare:review:')) return DIFFERENT
     if (label === 'judge') return { verdicts: [{ index: 1, refuted: false, reason: 'real' }] }
     const round = calls.filter((c) => c.label.startsWith('fix:review:')).length
     if (label.startsWith('scan:'))
@@ -1001,6 +1004,7 @@ console.log('\n29. Running out of cycles names what is still outstanding')
       if (label === 'triage') return { trivial: false, subtle: true, why: 'w', nature: 'n' }
       if (label.startsWith('scan:'))
         return { findings: [finding({ title: 'defect ' + calls.filter((c) => c.label.startsWith('fix:')).length })] }
+      if (label.startsWith('compare:review:')) return DIFFERENT
       if (label === 'judge') return { verdicts: [{ index: 1, refuted: false, reason: 'real' }] }
       if (label.startsWith('fix:review:'))
         return fixed({ addressed: ['x'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
@@ -1024,6 +1028,7 @@ console.log('\n30. A stale gate failure is not reported as the current outstandi
       if (label === 'triage') return { trivial: false, subtle: true, why: 'w', nature: 'n' }
       if (label.startsWith('scan:'))
         return fixes === 0 ? { findings: [] } : { findings: [finding({ title: 'a later defect ' + fixes })] }
+      if (label.startsWith('compare:review:')) return DIFFERENT
       if (label === 'judge') return { verdicts: [{ index: 1, refuted: false, reason: 'real' }] }
       if (label.startsWith('verdict:')) return READY_VERDICT
       if (label.startsWith('gate:'))
@@ -1388,6 +1393,7 @@ console.log('\n44. From cycle 3 one sonnet agent reviews for criticals, a warnin
     answer: (label, prompt, calls) => {
       if (label === 'triage') return SUBTLE
       if (label.startsWith('scan:')) return { findings: perCycle[fixesSoFar(calls)] || [] }
+      if (label.startsWith('compare:review:')) return DIFFERENT
       if (label === 'judge') return upholdAll(prompt)
       if (label.startsWith('fix:review:')) return fixed({ addressed: ['x'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
       if (label.startsWith('verdict:')) return READY_VERDICT
@@ -1444,6 +1450,26 @@ console.log('\n45. A commit-message finding never blocks, even in cycle 1')
   check('no fixer ran', !labels.some((l) => l.startsWith('fix:')), labels.join())
   check('finished ready in one cycle', result.stop === 'ready' && result.cycles === 1, 'stop=' + result.stop + ' cycles=' + result.cycles)
   check('listed it as a follow-up', /body is hard-wrapped/.test(result.followUps.join()), JSON.stringify(result.followUps))
+
+  const commit = (title, line, rationale) => finding({ severity: 'warning', category: 'commit', title, line, rationale })
+  const perCycle = [
+    [finding(), commit('body is hard-wrapped', 1, 'a'), commit('subject is long', 2, 'b'), commit('subject is long', 3, 'c'), commit('subject is long', 3, 'd')],
+    [commit('body is hard-wrapped', 4, 'e'), commit('subject is long', 5, 'f')],
+  ]
+  const again = await run({
+    args: BASE_ARGS,
+    answer: (label, prompt, calls) => {
+      if (label === 'triage') return SUBTLE
+      if (label.startsWith('scan:')) return { findings: perCycle[fixesSoFar(calls)] }
+      if (label === 'judge') return upholdAll(prompt)
+      if (label.startsWith('fix:')) return fixed({ addressed: ['x'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
+      if (label.startsWith('verdict:')) return READY_VERDICT
+      if (label.startsWith('gate:')) return GREEN
+      return undefined
+    },
+  })
+  const places = again.result.followUps.map((t) => t.split(' — ')[0]).join()
+  check('one raised again is listed once, and two of one cycle that share a title twice', again.result.cycles === 2 && places === 'src/a.ts:1,src/a.ts:2,src/a.ts:3', JSON.stringify(again.result.followUps))
 }
 
 console.log('\n46. The judge re-grades: down to suggestion drops it, up to critical reaches the fixer as critical')
@@ -1473,6 +1499,7 @@ console.log('\n46. The judge re-grades: down to suggestion drops it, up to criti
     answer: (label, prompt, calls) => {
       if (label === 'triage') return SUBTLE
       if (label.startsWith('scan:')) return { findings: perCycle[fixesSoFar(calls)] || [] }
+      if (label.startsWith('compare:review:')) return DIFFERENT
       if (label === 'judge') return upholdAll(prompt, { 'really a crash': 'critical' })
       if (label.startsWith('fix:review:')) return fixed({ addressed: ['x'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
       if (label.startsWith('verdict:')) return READY_VERDICT
@@ -1494,6 +1521,7 @@ console.log('\n47. Past cycle 2 a verdict blocker is fixed whatever its tag, and
       if (label === 'triage') return SUBTLE
       if (label.startsWith('scan:'))
         return fixesSoFar(calls) < 2 ? { findings: [finding({ title: 'early ' + fixesSoFar(calls), line: 10 + fixesSoFar(calls) })] } : { findings: [] }
+      if (label.startsWith('compare:review:')) return DIFFERENT
       if (label === 'judge') return upholdAll(prompt)
       if (label.startsWith('fix:')) return fixed({ addressed: ['x'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
       if (label.startsWith('verdict:')) {
@@ -2200,6 +2228,95 @@ console.log('\n87. A base the shell would read is quoted in every range')
   for (const want of ["diff 'origin/a;b$c...HEAD'", "log --oneline 'origin/a;b$c..HEAD'"])
     check('quoted: ' + want, all.includes(want))
   check('no range is left bare in a command', !/git -C [^\n]* origin\/a/.test(all))
+}
+
+console.log('\n88. A shared path prefix cannot stop fixes for different verdict blockers')
+{
+  const path = '[warning] packages/client/src/features/documents/editor/components/DocumentPicker.tsx:123'
+  const old = path + '54 — A pending write updates the wrong document after a switch.'
+  const fresh = path + '42 — A pending write closes a newly opened picker.'
+  const other = 'Saving a new document loses its title.'
+  const verdictRun = (first, second, comparison) =>
+    run({
+      args: BASE_ARGS,
+      answer: (label, prompt, calls) => {
+        if (label === 'triage') return SUBTLE
+        if (label.startsWith('scan:')) return { findings: [] }
+        if (label.startsWith('verdict:')) {
+          const blockers = [first, second][fixesSoFar(calls)]
+          return blockers ? { ...READY_VERDICT, verdict: 'ADDRESS_FIRST', blockers, summary: 'Fix before publishing' } : READY_VERDICT
+        }
+        if (label === 'compare:verdict:2') return comparison
+        if (label.startsWith('fix:verdict:')) return fixed({ addressed: ['x'], commits: ['abc'] })
+        if (label.startsWith('gate:')) return GREEN
+        return undefined
+      },
+    })
+
+  const grown = await verdictRun([old], [fresh, other])
+  const fix = promptOf(grown.calls, 'fix:verdict:2')
+  check('a larger batch goes straight to the fixer', fix.includes(fresh) && fix.includes(other) && grown.result.stop === 'ready')
+  const shrunk = await verdictRun([old, other], [old])
+  check('a shrinking batch is progress', shrunk.result.stop === 'ready')
+  const vague = await verdictRun([], [], DIFFERENT)
+  check('identical summaries alone need evidence', vague.labels.includes('compare:verdict:2') && vague.result.stop === 'ready')
+  const changed = await verdictRun([old], [fresh], DIFFERENT)
+  const comparison = promptOf(changed.calls, 'compare:verdict:2')
+  check('the judge gets both complete descriptions', comparison.includes(old) && comparison.includes(fresh))
+  check('a different cause gets its own fix', changed.labels.includes('fix:verdict:2') && changed.result.stop === 'ready')
+  check('the verdict still reads cold', promptOf(changed.calls, 'verdict:1') === promptOf(changed.calls, 'verdict:2'))
+
+  const exact = await verdictRun([old], [old])
+  check('identical reports stop without another agent', exact.result.stop === 'not-converging' && !exact.labels.includes('fix:verdict:2'))
+  check('the summary names the earlier cycle', exact.result.summaryBlock.includes('identical to cycle 1'))
+  const cause = 'The queued write uses the active document after the user switches.'
+  const reworded = ['A new file loses its name on save.', 'src/save.ts:5 — After switching, the queued edit reaches the new document.']
+  const a = { previous: 2, reason: 'The first save drops the document title.' }
+  const b = { previous: 1, reason: cause }
+  const same = await verdictRun([old, other], reworded, { cycle: 1, matches: [a, b] })
+  check('a complete reordered match stops', same.result.stop === 'not-converging' && !same.labels.includes('fix:verdict:2'))
+  check('the stop shows the evidence and current reports', same.result.summaryBlock.includes(cause) && same.result.pending.join() === reworded.join())
+
+  for (const [name, reply] of [
+    ['unavailable', null],
+    ['unknown cycle', { cycle: 9, matches: [a, b] }],
+    ['partial', { cycle: 1, matches: [a] }],
+    ['reused item', { cycle: 1, matches: [a, a] }],
+    ['out of range', { cycle: 1, matches: [a, { ...b, previous: 3 }] }],
+    ['unsupported', { cycle: 1, matches: [a, { ...b, reason: ' ' }] }],
+  ]) {
+    const mixed = await verdictRun([old, other], [old, fresh], reply)
+    check(name + ' comparison keeps the new work', mixed.result.stop === 'ready' && promptOf(mixed.calls, 'fix:verdict:2').includes(fresh))
+  }
+}
+
+console.log('\n89. A review title or gate summary alone cannot establish a repeat')
+{
+  const title = 'The editor displays the wrong document after an asynchronous operation'
+  const reports = [
+    [finding({ title, rationale: 'A save replaces the open file.' }), finding({ title: title + ' ends', rationale: 'A fetch loses focus.' })],
+    [finding({ title, rationale: 'Undo overwrites an edit.' }), finding({ title: title + ' ends', rationale: 'Closing a tab drops edits.' })],
+  ]
+  const { calls, result } = await run({
+    args: BASE_ARGS,
+    answer: (label, prompt, calls) => {
+      if (label === 'triage') return SUBTLE
+      if (label.startsWith('scan:')) return { findings: reports[fixesSoFar(calls)] || [] }
+      if (label === 'judge') return upholdAll(prompt)
+      if (label.startsWith('compare:')) return DIFFERENT
+      if (label.startsWith('fix:')) return fixed({ addressed: ['x'], commits: ['abc'] })
+      if (label.startsWith('verdict:')) return READY_VERDICT
+      if (label === 'gate:3') return { passed: false, summary: 'Unit tests failed', failures: ['save failed'] }
+      if (label === 'gate:4') return { passed: false, summary: 'Unit tests failed', failures: ['rename failed'] }
+      if (label === 'gate:5') return GREEN
+      return undefined
+    },
+  })
+  check('both long titles reach each fixer', reports.every((batch, i) => batch.every((f) => promptOf(calls, 'fix:review:' + (i + 1)).includes(f.rationale))))
+  check('the comparison sees both sets of causes', reports.flat().every((f) => promptOf(calls, 'compare:review:2').includes(f.rationale)))
+  const gate = promptOf(calls, 'compare:gate:4')
+  check('both failures reach the judge', gate.includes('save failed') && gate.includes('rename failed'))
+  check('the second gate failure gets a fix', promptOf(calls, 'fix:gate:4').includes('rename failed') && result.stop === 'ready')
 }
 
 console.log(failures === 0 ? '\nALL PASS\n' : '\n' + failures + ' FAILURE(S)\n')
