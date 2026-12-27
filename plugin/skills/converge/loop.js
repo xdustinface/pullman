@@ -1516,9 +1516,9 @@ ${BATCH_TOOLS}
 
 Never build, never run tests, never edit anything.`
 
-const APPLY_RULES = `Follow ${SKILL_DIR}/apply.md exactly. In short: re-read before editing, apply the
-minimal change, self-review each item by READING rather than by building, one commit per item,
-following the repository's commit conventions.
+const APPLY_RULES = `Follow ${SKILL_DIR}/apply.md exactly. In short: re-read before editing, find the
+rule behind the example, apply the smallest change that enforces it, self-review each item by
+READING rather than by building, one commit per item, following the repository's commit conventions.
 
 ${BATCH_TOOLS}
 
@@ -1581,7 +1581,7 @@ ${items
          '), and a judge read the code and agreed they mean the same defect. Treat "I do not see the problem" as a reason to read further, not to skip it.'
        : ''
    }
-   Suggested: ${f.recommendation || '(none given, work out the minimal fix yourself)'}${
+   Suggested: ${f.recommendation || '(none given, work out the smallest fix that enforces the rule yourself)'}${
      f.thread ? '\n   Thread: ' + f.thread + ' (' + f.source + ')' : ''
    }`
   )
@@ -1625,8 +1625,8 @@ ${APPLY_RULES}
 ${decisionBlock([v.summary, ...items])}${scopeBlock()}${ESCALATION_RULES}`
 
 // The verdict no longer sees a gate result, because the gate has not run yet. What it needs to
-// know is that build and test status is not its to establish: without this, an adversarial reader
-// told to find a reason not to merge returns ADDRESS_FIRST for "I cannot confirm this compiles",
+// know is that build and test status is not its to establish: without this, a reader told
+// to look for defects returns ADDRESS_FIRST for "I cannot confirm this compiles",
 // which is a fact about its own tools rather than about the branch.
 // ---------------------------------------------------------------------------
 // Review by a bot on GitHub
