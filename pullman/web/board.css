@@ -3375,7 +3375,8 @@ a.rbtn.go, .pvacts > .rbtn.go { font-weight: 600; }
 .pvbadge.min { width: 24px; height: 24px; margin: 0 8px 0 4px; background: var(--bg); box-shadow: none; color: var(--faint); }
 .pvev.commit { margin: -6px 0 8px; min-height: 30px; }
 .pvev.commit + .pvev.commit { margin-top: -8px; }
-.pvev-subj { color: var(--ink2); font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pvev-subj { color: var(--ink2); font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
+a.pvev-subj:hover { color: var(--accent); text-decoration: underline; }
 .pvev .ckglyph { width: 14px; height: 14px; flex: none; }
 /* Positioned and opaque, so the rail stops at its edge. */
 .pvtlnote { position: relative; background: var(--bg); margin: 0 0 18px; padding: 10px 14px; border: 1px dashed var(--line2); border-radius: 8px; color: var(--mut); font-size: 13px; }

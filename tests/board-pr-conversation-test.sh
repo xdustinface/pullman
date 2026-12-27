@@ -822,6 +822,9 @@ renderPRView();
   const linked = { url: "https://github.com/o/r/pull/7" };
   const hrefs = (e) => (pvTimelineItem(e, linked).match(/href="[^"]+"/g) || []).join(" ");
   console.log("merge link", hrefs({ kind: "merged", author: "dev", commit: "m1", at: 1 }));
+  const made = { kind: "commit", sha: "c0", subject: "fix: a <b>", author: "dev", at: 1 };
+  console.log("commit links", hrefs(made), /<a class="pvev-subj"[^>]*>fix: a &lt;b&gt;<\/a>/.test(pvTimelineItem(made, linked)),
+    /<span class="pvev-subj"/.test(pvTimelineItem(made, null)));
   console.log("push links", hrefs({ kind: "force_pushed", author: "dev", before: "b0", after: "a1", at: 1 }));
   const before = PR_CONV.get("412");
   renderPRView();
@@ -890,6 +893,7 @@ JS
     expect "unfolded 0 true" "Show conversation unfolds a resolved thread"
     expect "merged true" "a merge reads as merged with its commit"
     expect 'merge link href="https://github.com/o/r/commit/m1"' "a merge links to the repository's page for its commit"
+    expect 'commit links href="https://github.com/o/r/commit/c0" href="https://github.com/o/r/commit/c0" true true' "a commit's title links there like its hash, and is plain text without an address"
     expect 'push links href="https://github.com/o/r/commit/b0" href="https://github.com/o/r/commit/a1"' "a force push links both heads there too"
     expect "no re-read true" "a poll with the same head and a fresh read reads nothing"
     expect "re-read after a while true" "a poll on the open tab reads again once the last read is a few seconds old"

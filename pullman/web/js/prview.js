@@ -1732,7 +1732,7 @@ function pvThread(t, inFiles = false) {
 function pvTimelineItem(e, pr) {
   if (e.kind === "commit") {
     return `<div class="pvev commit"><span class="pvbadge min">${pvIcon(PV_GLYPH.commit)}</span>${pvAvatar(e.author, false, "xs")}
-      <span class="pvev-subj" title="${esc(e.subject)}">${esc(e.subject)}</span><span class="sp"></span>
+      ${extLink(pvCommitUrl(e.sha, pr), `class="pvev-subj" title="${esc(e.subject)}"`, esc(e.subject))}<span class="sp"></span>
       ${e.checks ? checkGlyph(e.checks) : ""}${pvAgo(e.at)}${pvSha(e.sha, pr)}</div>`;
   }
   if (e.kind === "review") {
