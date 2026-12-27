@@ -274,11 +274,11 @@ class RepoSetup:
 
     def _prepare(self, one: Setup, path: Path) -> None:
         # No earlier board ran for a checkout that Pullman is about to make.
-        repos = () if one.new else checkouts.repos_of(path)
-        _refuse_running(path, repos)
+        origin = None if one.new else checkouts.origin_of(path)
+        _refuse_running(path, origin)
         if one.new:
             _clone(one.repo, path)
-        _forget_boards(path, repos)
+        _forget_boards(path, origin)
         self._name(one, path)
 
     def _name(self, one: Setup, path: Path) -> None:
@@ -452,21 +452,21 @@ class RepoAdder(RepoSetup):
 
         The page cannot tell by the repo alone, since the config of a fork can name another.
         Only a checkout whose `origin` is the repo counts. The board of a fork does not add the
-        repo it was forked from. Nor does a board that ran for a repo no remote names any more.
+        repo it was forked from. Nor does the board of an earlier checkout of another repo.
         """
-        remotes = {shown(c.path): [name.lower() for name in c.repos] for c in found}
-        boards = [(root, _board_repo(held)) for held, root in _board_roots()]
+        origins = {shown(c.path): c.repos[0].lower() for c in found}
+        boards = _board_roots()
 
         def has_board(at: str) -> bool:
             return any(
-                (repo is None or repo in remotes[at]) and _same_folder(os.path.expanduser(at), root)
-                for root, repo in boards
+                _same_folder(os.path.expanduser(at), root) and _ran_for(held, origins[at])
+                for held, root in boards
             )
 
         return [
             {**row, "added": bool(own) and all(map(has_board, own))}
             for row in super()._rows(listed, found)
-            for own in ([at for at in row["at"] if remotes[at][0] == row["repo"].lower()],)
+            for own in ([at for at in row["at"] if origins[at] == row["repo"].lower()],)
         ]
 
     def _read(self, read: Callable[[], None]) -> None:
@@ -591,7 +591,9 @@ class RepoAdder(RepoSetup):
         None when the repo has no config of its own, or when its board ran from this checkout.
         """
         own = path / config.DEFAULT_FILENAME
-        if not own.is_file() or (not one.new and _ran_from(one, path)):
+        # `_prepare` removed the locks of boards that ran for another repo here.
+        root = state.last_root(one.name)
+        if not own.is_file() or (root and _same_folder(root, path)):
             return None
         return config.settings_in(own)
 
@@ -680,21 +682,6 @@ def _refuse_taken_personal(path: Path) -> None:
         )
 
 
-def _ran_from(one: Setup, path: Path) -> bool:
-    """Whether the board of `one` last ran for this same repo in the folder `path`.
-
-    The folder alone does not tell, since another repo can be checked out there by now.
-    """
-    try:
-        last = state.last_record(state.default_dir(one.name))
-    except (OSError, ValueError):
-        return False
-    root, repo = last.get("root"), last.get("repo")
-    if not isinstance(root, str) or not isinstance(repo, str):
-        return False
-    return repo.lower() == one.repo.lower() and _same_folder(root, path)
-
-
 def _same_folder(one: Path | str, other: Path | str) -> bool:
     """Whether both exist and are one folder, also on a file system that ignores case."""
     try:
@@ -774,21 +761,18 @@ def _board_roots() -> list[tuple[Path, str]]:
     return [(held, root) for held in dirs if (root := state.last_root(held.name))]
 
 
-def _board_repo(state_dir: Path) -> str | None:
-    """Returns the repo the board in `state_dir` last ran for, in lower case, or None if unknown."""
-    try:
-        repo = state.last_record(state_dir).get("repo")
-    except (OSError, ValueError):
-        return None
-    return repo.lower() if isinstance(repo, str) else None
+def _ran_for(state_dir: Path, origin: str | None) -> bool:
+    """Whether the board in `state_dir` last ran in a checkout that was cloned from `origin`.
 
-
-def _ran_for(state_dir: Path, repos: tuple[str, ...]) -> bool:
-    """Whether the board in `state_dir` last ran for one of `repos`, the ones a checkout names.
-
-    A board whose repo is unknown counts too, unless `repos` is empty.
+    The folder alone does not tell, since another repo can be checked out there by now.
     """
-    return bool(repos) and _board_repo(state_dir) in {None, *(repo.lower() for repo in repos)}
+    try:
+        last = state.last_record(state_dir)
+    except (OSError, ValueError):
+        return False
+    # An older Pullman wrote no `origin`. Its config's repo is usually the same.
+    ran = last.get("origin") or last.get("repo")
+    return origin is not None and isinstance(ran, str) and ran.lower() == origin.lower()
 
 
 def _other_board(repo: str, path: Path | str, boards: list[tuple[Path, str]]) -> str | None:
@@ -823,35 +807,35 @@ def _refuse_other_board(repo: str, path: Path | str) -> None:
         raise ActionError(why, 409)
 
 
-def _refuse_running(path: Path, repos: tuple[str, ...]) -> None:
+def _refuse_running(path: Path, origin: str | None) -> None:
     """Raises `RuntimeError` when a board still runs from an earlier checkout at `path`.
 
     Such a board would be taken for the one of the new checkout. `_forget_boards` keeps its lock,
     which would let the new checkout start before the user has read its settings. A board that
-    `_ran_for` one of `repos` is not refused.
+    `_ran_for` the same `origin` is not refused.
     """
     wanted = str(path.resolve()).casefold()
     for state_dir, root in _board_roots():
         # Only the names of folders that are gone can be compared. macOS usually ignores their case.
         gone = not os.path.exists(root) and root.casefold() == wanted
         held = state.holder(state_dir) if gone or _same_folder(root, path) else None
-        if held is not None and not _ran_for(state_dir, repos):
+        if held is not None and not _ran_for(state_dir, origin):
             raise RuntimeError(
                 f"the board {state_dir.name} still runs from {shown(root)}"
                 f" (pid {held.get('pid', 'unknown')}). Stop it and try again"
             )
 
 
-def _forget_boards(path: Path, repos: tuple[str, ...]) -> None:
+def _forget_boards(path: Path, origin: str | None) -> None:
     """Removes the lock of every stopped board that ran for an earlier checkout at `path`.
 
     Such a lock would let the new checkout start before the user has read its settings. A board
-    that `_ran_for` one of `repos` keeps its lock.
+    that `_ran_for` the same `origin` keeps its lock.
     """
     for state_dir, root in _board_roots():
         if (
             _same_folder(root, path)
-            and not _ran_for(state_dir, repos)
+            and not _ran_for(state_dir, origin)
             and state.holder(state_dir) is None
         ):
             (state_dir / state.LOCK_FILE).unlink(missing_ok=True)

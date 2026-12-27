@@ -706,14 +706,21 @@ print(*(rows[repo] for repo in sys.argv[1:]))' "$@"
 agree sam/fork "$(settings_of sam/fork)" >/dev/null
 [ "$(added sam/fork)" = "ready forked False" ] || fail "$(added sam/fork)"
 (cd "$HOME/GIT/fork" && python3 "$BOARD" stop >/dev/null) || fail "no board of the fork ran"
+python3 -c '
+import json, sys
+held = json.load(open(sys.argv[1]))
+assert (held["origin"], held["repo"]) == ("sam/fork", "acme/forked"), held' "$PULLMAN_STATE_ROOT/forked/board.lock" &&
+    pass "its lock names the fork it was cloned from beside the repo it serves" || fail "the lock of a fork"
 [ "$(fork_added)" = "True False" ] && pass "and the list says it is added once its board ran" || fail "the fork is offered again: $(fork_added)"
-git -C "$HOME/GIT/fork" remote set-url origin https://github.com/rival/fork.git
-git -C "$HOME/GIT/fork" remote set-url upstream https://github.com/rival/forked.git
-[ "$(fork_added rival/fork)" = "False" ] && pass "but not another repo that took its folder" || fail "the old board adds another repo: $(fork_added rival/fork)"
-git -C "$HOME/GIT/fork" remote set-url origin https://github.com/sam/fork.git
-git -C "$HOME/GIT/fork" remote set-url upstream https://github.com/acme/forked.git
 make_checkout "$HOME/spare/fork" "https://github.com/sam/fork.git"
 [ "$(fork_added)" = "False False" ] && pass "unless it has another checkout without a board" || fail "a second checkout is hidden: $(fork_added)"
+git -C "$HOME/GIT/fork" remote set-url origin https://github.com/rival/fork.git
+[ "$(fork_added rival/fork)" = "False" ] && pass "but not another fork of that repo that took its folder" || fail "the old board adds another repo: $(fork_added rival/fork)"
+repos '{"op":"add","repo":"rival/fork","path":"~/GIT/fork"}' >/dev/null
+[ "$(added rival/fork)" = "asking forked False" ] && [ ! -e "$PULLMAN_STATE_ROOT/forked/board.lock" ] &&
+    pass "which is asked about, and the old board's tab cannot start it" || fail "$(added rival/fork)"
+repos '{"op":"drop","repo":"rival/fork"}' >/dev/null
+git -C "$HOME/GIT/fork" remote set-url origin https://github.com/sam/fork.git
 make_checkout "$HOME/GIT/sprout" "https://github.com/sam/sprout.git"
 git -C "$HOME/GIT/sprout" remote add upstream https://github.com/acme/sprout.git
 [ "$(FIELD='at' fork_added acme/sprout)" = "['~/GIT/sprout']" ] || fail "the upstream is not offered in a fork without a board: $(FIELD='at' fork_added acme/sprout)"

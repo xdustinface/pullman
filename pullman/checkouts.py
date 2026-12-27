@@ -102,6 +102,11 @@ def repos_of(checkout: Path) -> tuple[str, ...]:
     return tuple(dict.fromkeys(found))
 
 
+def origin_of(checkout: Path) -> str | None:
+    """Returns the first repo of `repos_of`, which the checkout was cloned from, or None."""
+    return next(iter(repos_of(checkout)), None)
+
+
 def scan(extra: tuple[Path, ...] = ()) -> list[Checkout]:
     """Returns the checkouts of GitHub repos on this machine, the most recently used first.
 

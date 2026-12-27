@@ -20,7 +20,18 @@ import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 
-from . import backends, commands, config, repo_setup, restart, server, state, todos, welcome
+from . import (
+    backends,
+    checkouts,
+    commands,
+    config,
+    repo_setup,
+    restart,
+    server,
+    state,
+    todos,
+    welcome,
+)
 from .providers import write_text
 from .snapshot import Board
 
@@ -300,6 +311,7 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
             launch_home=restart.launch_home(),
             repo=board.cfg.github.repo if board.cfg.github else None,
             config=config.named_path(args.config),
+            origin=checkouts.origin_of(checkout),
         )
     except state.AlreadyRunning as exc:
         print(f"pullman: {exc.explain()}", file=sys.stderr)
