@@ -1450,6 +1450,26 @@ console.log('\n45. A commit-message finding never blocks, even in cycle 1')
   check('no fixer ran', !labels.some((l) => l.startsWith('fix:')), labels.join())
   check('finished ready in one cycle', result.stop === 'ready' && result.cycles === 1, 'stop=' + result.stop + ' cycles=' + result.cycles)
   check('listed it as a follow-up', /body is hard-wrapped/.test(result.followUps.join()), JSON.stringify(result.followUps))
+
+  const commit = (title, line, rationale) => finding({ severity: 'warning', category: 'commit', title, line, rationale })
+  const perCycle = [
+    [finding(), commit('body is hard-wrapped', 1, 'a'), commit('subject is long', 2, 'b'), commit('subject is long', 3, 'c'), commit('subject is long', 3, 'd')],
+    [commit('body is hard-wrapped', 4, 'e'), commit('subject is long', 5, 'f')],
+  ]
+  const again = await run({
+    args: BASE_ARGS,
+    answer: (label, prompt, calls) => {
+      if (label === 'triage') return SUBTLE
+      if (label.startsWith('scan:')) return { findings: perCycle[fixesSoFar(calls)] }
+      if (label === 'judge') return upholdAll(prompt)
+      if (label.startsWith('fix:')) return fixed({ addressed: ['x'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
+      if (label.startsWith('verdict:')) return READY_VERDICT
+      if (label.startsWith('gate:')) return GREEN
+      return undefined
+    },
+  })
+  const places = again.result.followUps.map((t) => t.split(' — ')[0]).join()
+  check('one raised again is listed once, and two of one cycle that share a title twice', again.result.cycles === 2 && places === 'src/a.ts:1,src/a.ts:2,src/a.ts:3', JSON.stringify(again.result.followUps))
 }
 
 console.log('\n46. The judge re-grades: down to suggestion drops it, up to critical reaches the fixer as critical')

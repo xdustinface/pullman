@@ -1086,9 +1086,12 @@ const crossingDecision = (t) => {
   return hit ? decisions[hit] : null
 }
 
-// Keep the board's _finding_key in step. Only fold matching reports here. The judge can
-// group different descriptions of one defect, and the repeat check reads the full reports.
+// Folds matching reports within one cycle. The judge can group different descriptions of one
+// defect, and the repeat check reads the full reports. Keep the board's `_finding_key` in step.
 const key = (f) => JSON.stringify([f.file, f.line, f.category, norm(f.title), norm(f.rationale)])
+// Recognises a finding a later cycle raises again, when its line and rationale can differ.
+// Keep the board's `_topic_key` in step.
+const topicKey = (f) => JSON.stringify([f.file, f.category, norm(f.title)])
 const isBlocker = (f) =>
   f.severity === 'critical' || f.severity === 'warning' || (!blockersOnly && f.severity === 'suggestion')
 
@@ -2118,12 +2121,17 @@ const reRaised = [] // answered questions a fixer asked again, so the answer pla
 const history = [] // one line per cycle, so the caller can explain what happened
 
 // Review findings the run chose not to fix: warnings raised after `FULL_BAR_CYCLES`, and commit
-// messages at any cycle. Never a verdict blocker, which is fixed at every cycle. Keyed so a warning every later lap raises again is listed once, as first worded.
-const followUps = new Map()
+// messages at any cycle. Never a verdict blocker, which is fixed at every cycle. A warning every later lap raises again is listed once, as first worded.
+const followUps = new Set()
+const deferred = new Set()
 const defer = (items) => {
+  // Only earlier calls count, so two findings of one cycle that share a title are both listed.
+  const earlier = new Set(deferred)
   for (const f of items) {
-    const k = typeof f === 'string' ? 'verdict|' + norm(f) : key(f)
-    if (!followUps.has(k)) followUps.set(k, typeof f === 'string' ? f : at(f) + ' — [' + f.severity + '] ' + f.title)
+    const k = typeof f === 'string' ? norm(f) : topicKey(f)
+    if (earlier.has(k)) continue
+    deferred.add(k)
+    followUps.add(typeof f === 'string' ? f : at(f) + ' — [' + f.severity + '] ' + f.title)
   }
   if (items.length) log('Cycle ' + cycle + ': ' + items.length + ' left as follow-up(s), not fixed')
 }

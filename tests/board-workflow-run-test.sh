@@ -108,6 +108,18 @@ e = run(("verdict:1", {"verdict": "ADDRESS_FIRST", "blockers": [place + "A", pla
 same("distinct verdicts", len({f["id"] for f in e["findings"]}), 2)
 print("ok")'
 
+probe "a finding a later cycle raises again with another line and reason keeps its row" '
+moved = lambda title, line, *severity: {**finding(title, *severity, line=line), "rationale": "Now at %d" % line}
+first = [("scan:all:opus", found(finding("Go"), finding("No"), finding("Note", "suggestion"))), ("judge", ruled({}, {"refuted": True}, {})), ("fix:review:1", fixed("abcdef1 fix: go"))]
+rows = lambda e: [(f["title"], f["line"], f["state"]) for f in e["findings"]]
+before = run(*first)
+e = run(*first, ("scan:all:opus", found(moved("Go", 8), moved("No", 8), moved("Note", 8, "suggestion"))), ("judge", ruled({}, {"refuted": True})), ("fix:review:2", None))
+same("only the fixed one is listed anew", rows(e), [("Go", 7, "fixed"), ("No", 8, "rejected"), ("Note", 7, "later"), ("Go", 8, "fixing")])
+same("the same ids", [f["id"] for f in e["findings"]][:3], [f["id"] for f in before["findings"]])
+e = run(*first, ("scan:all:opus", found(moved("No", 8), finding("No"), moved("No", 9))), ("judge", ruled({"refuted": True}, {"refuted": True}, {"refuted": True})), ("fix:review:2", None))
+same("one row each for one title", rows(e), [("Go", 7, "fixed"), ("No", 7, "rejected"), ("Note", 7, "later"), ("No", 8, "rejected"), ("No", 9, "rejected")])
+print("ok")'
+
 probe "a judge folds a duplicate into the finding it names, and regrades one below the bar" '
 many = ("scan:all:opus", found(finding("One"), finding("Same as one", file="b.rs"), finding("Small")))
 e = run(many, ("judge", ruled({}, {"duplicateOf": 1}, {"severity": "nitpick"})), ("fix:review:1", None))

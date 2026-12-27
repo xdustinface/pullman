@@ -372,7 +372,7 @@ def _norm(text) -> str:
 
 
 def _finding_key(finding: dict) -> str:
-    """Returns what converge tells two reviewers' findings apart by."""
+    """Returns what converge tells two findings of one cycle apart by."""
     return json.dumps(
         [
             finding.get("file"),
@@ -382,6 +382,14 @@ def _finding_key(finding: dict) -> str:
             _norm(finding.get("rationale")),
         ]
     )
+
+
+def _topic_key(finding: dict) -> str:
+    """Returns what converge recognises a finding by when a later cycle raises it again.
+
+    The line and the rationale can differ by then.
+    """
+    return json.dumps([finding.get("file"), finding.get("category"), _norm(finding.get("title"))])
 
 
 def _blocker(text: str) -> dict:
@@ -429,6 +437,8 @@ class Converge:
         self.said: dict[tuple[int, str], tuple[str, bool]] = {}
         self.why: dict[tuple[int, str], list[str]] = {}
         self._keys: dict[str, dict] = {}
+        # The `_topic_key` of each review finding, by its `_finding_key`.
+        self._topics: dict[str, str] = {}
         # The GitHub id of each review bot's item, which the fixer knows it by, by finding id.
         self._github: dict[str, str] = {}
         self.last = max((a["cycle"] for a in agents), default=1)
@@ -461,6 +471,21 @@ class Converge:
         )
         return held
 
+    def _carry(self, raised: dict[str, dict]) -> None:
+        """Files the rows of earlier cycles under the keys their findings have in `raised`.
+
+        Each row goes to one finding, and never away from a finding raised again word for word.
+        """
+        rows: dict[str, list[str]] = {}
+        for key, held in self._keys.items():
+            closed = held["state"] in ("fixed", "settled")
+            if key in self._topics and key not in raised and not closed:
+                rows.setdefault(self._topics[key], []).append(key)
+        for key, entry in raised.items():
+            topic = self._topics[key] = _topic_key(entry["finding"])
+            if key not in self._keys and rows.get(topic):
+                self._keys[key] = self._keys.pop(rows[topic].pop(0))
+
     def _review(self, cycle: int, agents: list[dict]) -> None:
         scans = [a for a in agents if a["label"].startswith("scan:")]
         if not scans:
@@ -489,6 +514,7 @@ class Converge:
         moved_on = cycle < self.last or any(
             a["phase"] in ("Fix", "Verdict", "Gate") for a in agents
         )
+        self._carry({**ruled, **notes})
         kept = []
         for key, entry in ruled.items():
             finding = entry["finding"]
