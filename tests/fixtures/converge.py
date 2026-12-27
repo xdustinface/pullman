@@ -203,6 +203,52 @@ green = {"passed": True, "summary": "green"}
 assert exercise(agents.CODEX, green, transport="stdio")["outcome"] == "ready"
 
 
+def compare_verdicts(provider):
+    """The hosted loop compares causes before stopping on two reports from the same place."""
+    parent = Parent(provider)
+    clean = {"findings": []}
+    verdict = {
+        "verdict": "ADDRESS_FIRST",
+        "summary": "Fix this",
+        "whatThisDoes": "x",
+        "whatToTest": "y",
+    }
+    place = "src/" + "some/long/path/" * 6 + "file.py:1"
+    first = place + " Missing input crashes the parser."
+    second = place + " An empty field shifts the next column."
+    fix = {
+        "addressed": ["x"],
+        "commits": ["abc"],
+        "skipped": [],
+        "needsInput": [],
+        "touchedFiles": [],
+    }
+    answers = [
+        {"trivial": True, "subtle": False, "paired": False, "why": "tiny"},
+        clean,
+        {**verdict, "blockers": [first]},
+        fix,
+        clean,
+        {**verdict, "blockers": [second]},
+        {"cycle": 0, "matches": []},
+        fix,
+        clean,
+        {**verdict, "verdict": "READY"},
+    ]
+    host = converge.Host(
+        parent, root, "41", lambda listener: Worker(listener, answers.pop(0)), None
+    )
+    host.stamp = lambda *_args, **_kwargs: None
+    host.model = agents.NEON if provider == agents.ANTIGRAVITY else "codex:gpt-5"
+    host.run({"cwd": str(root), "base": "origin/main", "gate": "none"}, "t1")
+    assert not answers and host.flow.outcome == "ready", host.flow.outcome
+    assert [a["label"] for a in host.flow.agents][6:8] == ["compare:verdict:2", "fix:verdict:2"]
+
+
+for provider in (agents.CODEX, agents.ANTIGRAVITY):
+    compare_verdicts(provider)
+
+
 def waiting_launch():
     """A session still waiting for its id never takes the conversation of an ended role."""
     session = sessions.Session(sessions.session_name("41", "main"), "41", "main", 0.0)

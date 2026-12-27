@@ -98,6 +98,16 @@ e = run(*judged, ("fix:review:1", "lost"))
 same("a lost fixer", (states(e)["One"], e["steps"][-1]["state"]), ("open", "failed"))
 print("ok")'
 
+probe "long shared prefixes cannot merge distinct review or verdict findings" '
+prefix = "The same component has two independent defects with a long shared title"
+scan = ("scan:all:opus", found(finding(prefix + " A"), finding(prefix + " B")))
+e = run(scan, ("judge", ruled({"refuted": True}, {})), ("fix:review:1", None))
+same("indexes agree with the judge", states(e), {prefix + " A": "rejected", prefix + " B": "fixing"})
+place = "packages/" + "long/path/" * 12 + "view.ts:20 — "
+e = run(("verdict:1", {"verdict": "ADDRESS_FIRST", "blockers": [place + "A", place + "B"]}))
+same("distinct verdicts", len({f["id"] for f in e["findings"]}), 2)
+print("ok")'
+
 probe "a judge folds a duplicate into the finding it names, and regrades one below the bar" '
 many = ("scan:all:opus", found(finding("One"), finding("Same as one", file="b.rs"), finding("Small")))
 e = run(many, ("judge", ruled({}, {"duplicateOf": 1}, {"severity": "nitpick"})), ("fix:review:1", None))

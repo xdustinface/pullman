@@ -68,7 +68,8 @@ A refuter that is *certain* refutes at any severity. This rule governs doubt, no
 | Fixing | **opus** | A sloppy fix costs more than the reasoning pass that would have prevented it, and the next review round grades the wrong fix as fresh work. |
 | Final verdict | **opus**, high effort | The last chance to catch what every earlier pass missed. |
 | Running a gate and reporting the result | sonnet | Running a command and reading its output. |
-| Aggregating, de-duplicating, sorting | no agent | Plain code. Never spend a model on arithmetic. |
+| Comparing possible repeats across cycles | **opus** | When full reports differ, deciding whether the same defects survived a fix requires reasoning about causes and effects. |
+| Aggregating, folding exact matches, sorting | no agent | Plain code. Never spend a model on arithmetic. |
 
 ## Cost
 

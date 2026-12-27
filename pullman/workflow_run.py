@@ -373,8 +373,15 @@ def _norm(text) -> str:
 
 def _finding_key(finding: dict) -> str:
     """Returns what converge tells two reviewers' findings apart by."""
-    title = _norm(finding.get("title"))[:60]
-    return f"{finding.get('file')}|{finding.get('category')}|{title}"
+    return json.dumps(
+        [
+            finding.get("file"),
+            finding.get("line"),
+            finding.get("category"),
+            _norm(finding.get("title")),
+            _norm(finding.get("rationale")),
+        ]
+    )
 
 
 def _blocker(text: str) -> dict:
@@ -628,7 +635,7 @@ class Converge:
         self.said[cycle, "Verdict"] = (f"{len(blockers)} to fix first", True)
         kept = []
         for text in blockers:
-            key = f"verdict|{text[:120].lower()}"
+            key = f"verdict|{text}"
             kept.append(self._add(cycle, key, _blocker(text), ["the verdict"], "open"))
         self._fix(cycle, kept, agents, "fix:verdict:", False)
 

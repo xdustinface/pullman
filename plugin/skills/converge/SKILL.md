@@ -120,7 +120,7 @@ On a `ready` finish, push and report, and **leave the draft state and the body a
 
 Five cycles run on their own. If the branch is not `READY` by then, the run returns `stop: 'needs-approval'` with what is still outstanding, and you ask whether to spend more. `pending` names the work the last lap was about to do: the review findings, the verdict's blockers, or the gate's failures.
 
-An unspent cycle costs nothing, since the loop exits the moment the verdict is `READY` and the gate is green. A branch that is going nowhere is caught by the identical-repeat check, not by the cap.
+An unspent cycle costs nothing, since the loop exits the moment the verdict is `READY` and the gate is green. The loop stops early when a whole set of review findings, verdict blockers or gate failures returns after a fix attempt. It compares full reports. If the wording differs or only a summary is available, a separate judge must match every item to a distinct defect in one earlier cycle at the same stage and explain the shared cause and effect. A shared path or title proves nothing. A changed count, new work or uncertain match lets fixing continue within the budget.
 
 Approve more with `args.approvedCycles`, which **adds** to the cap rather than replacing it.
 
@@ -294,7 +294,7 @@ Then the action for the stop reason:
 | `ready` | Push, undraft the pull request, then update its body (next section). A review-bot run only pushes, and relays any reply listed in `pending` for you to post. Say the branch is merge-ready. |
 | `needs-approval` | Say what is still outstanding, item by item from `pending`, and ask whether to spend more cycles. Resume with `approvedCycles`. |
 | `needs-input` | Ask **all** the questions in one `AskUserQuestion`, up to four. Resume with `decisions` **and** `escalations`. |
-| `not-converging` | **Do not offer to re-run.** Show what came back unchanged and say plainly that a fix and a rubric disagree, so it needs a person. |
+| `not-converging` | **Do not offer to re-run.** Show which cycle matched, why the problems count as repeats and what needs a person. |
 | `gate-blocked` | Say the branch is verdict-`READY` and only the machine stopped it, then name the obstacle from `pending`. Clear it and resume. **Never report this as merge-ready**, because nothing has verified the branch builds. |
 | `base-conflict` | Name the conflicting files from `pending`. Push the fixer commits first, so nothing is lost. Then rebase without asking (`/pullman:rebase`), push with `--force-with-lease`, and launch **fresh** with a recomputed `branchFiles`. Drop any questions in the block: they were about code the rebase rewrites. |
 | `bot-silent` | Say why from `pending`: the bot never started on the head, its check ended unreviewed, the head on GitHub is not the worktree's, or the fixes were not pushed. Clear that, then launch fresh. Never fall back to a local review. |
@@ -334,7 +334,7 @@ On any other stop reason, leave the body alone, leave a draft as a draft, and re
 | `needs-approval` | The cycle budget ran out. Ask, then resume with `approvedCycles`. |
 | `needs-input` | A decision needs you. Ask, then resume with `decisions` and `escalations`. |
 | `decision-unapplied` | You answered a question and nothing acted on it, or a fixer asked it again. **Not merge-ready**, whatever the verdict and the gate said. |
-| `not-converging` | A finding, a gate failure or a verdict blocker came back unchanged after a fix. **Do not re-run.** |
+| `not-converging` | The same set of problems returned after a fix attempt. **Do not re-run.** |
 | `gate-blocked` | The verdict said `READY` but the gate could not run here, twice. Nothing has verified the branch. |
 | `base-conflict` | The base moved during the run and the branch no longer merges into it. Rebase, then start a fresh run. |
 | `bot-silent` | A review-bot run found no review to act on. Not merge-ready. |
