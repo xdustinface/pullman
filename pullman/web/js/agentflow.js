@@ -14,7 +14,7 @@ const FLOW_OUTCOMES = {
   "base-conflict": ["The branch conflicts with its base", "bad"],
   "fix-failed": ["A fix did not finish", "bad"],
   "verdict-failed": ["The verdict did not finish", "bad"],
-  "not-converging": ["The same problem came back after its fix", "bad"],
+  "not-converging": ["The same problems came back after a fix", "bad"],
   "bot-held": ["The review bot holds its approval", "bad"],
   "bot-silent": ["The review bot did not answer", "bad"],
 };
