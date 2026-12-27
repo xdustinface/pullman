@@ -94,6 +94,10 @@ Do not narrate progress of your own, and do not poll. The run reports itself thr
 
 Triage picks the review shape unless you pinned both depth and strength. A `deep` review starts directly with area classification because its model tiers are fixed. Each cycle runs review (finders, then a judge), a fixer for any blockers, the verdict once review is clean, and the gate once the verdict says `READY`. Cycles 1 and 2 fix every blocker. From cycle 3 the review is one Sonnet agent looking for `critical` defects only, only those are fixed, and a commit message never holds a run. Every reviewer starts on a clean, byte-identical prompt.
 
+The final verdict checks the whole diff on every pass. A blocker needs a reachable trigger, a broken contract and a concrete consequence. A supported input can expose a real defect even if it is missing from the fixtures. Extending the supported inputs or adding coverage alone is a suggestion. Every blocker in an `ADDRESS_FIRST` verdict still goes to the fixer, including warnings after cycle 2.
+
+On Codex and Antigravity, both readers in a paired review use the selected model. The judge checks the evidence for each finding independently and gives agreement between those readers no extra weight.
+
 ## Review by a bot on GitHub
 
 **On a repository whose pull requests a review bot reviews, the run takes that bot's review instead of running its own.** No local triage, classifier, finders, judge or verdict agent runs. Each cycle waits for the bot's check run on the pushed head, then one Opus agent checks every open review item against the code and marks it fix, reject or ask. Fixes go to the usual fixer, whose push asks the bot for its next review. The bot's approval stands in for the verdict, and the gate is the pull request's CI on GitHub.

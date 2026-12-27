@@ -14,7 +14,8 @@ One fixer works at a time. Fixers never run in parallel: their commits all land 
 Address each finding in order. For each one:
 
 - **Before editing**, re-read the cited file and its surroundings. Confirm the finding still applies, since earlier fixes in this run may have moved or already resolved it. Identify callers, tests, and sibling code that could regress.
-- **Apply the minimal change.** Do not refactor beyond the finding's scope. Respect the repository's `CLAUDE.md`, `AGENTS.md` and contributing guide.
+- **Find the rule behind the example.** Use the code, tests and documented contract to establish which inputs should pass and which should fail. Trace another input or caller that can reach the same failure and a nearby valid case that must keep working. For example, if a filter misses one spelling, check how the affected paths normalise input before adding another spelling to a list.
+- **Apply the smallest change that enforces that rule.** Cover the reported case, a related variant and the valid case in focused regression tests where practical. Read those tests against the change during self-review. Stay within the finding and the branch's scope. If the intended boundary requires a product decision, ask through `needsInput`. Respect the repository's `CLAUDE.md`, `AGENTS.md` and contributing guide.
 - **Self-review before moving on, by reading rather than by building.** Re-read the edited region against the finding. Confirm nothing now passes for the wrong reason, that no neighbouring invariant broke, and that the callers and tests you identified above still hold. For control-flow or transactional changes, trace one or two concrete inputs through the new code by hand. This costs nothing and catches most of what a compile would have told you.
 - **Commit.** One commit per finding, or per group the review listed together, following the repository's commit conventions.
 
@@ -52,4 +53,4 @@ If you catch yourself about to run a command whose only purpose is to pass time,
 
 ## Report
 
-Report what your prompt's schema asks for: the findings addressed, the ones skipped with a one-line reason each, the commits, and the files you touched.
+Report each item once. For `addressed` and `skipped[].title`, copy the original title and location or thread identifier verbatim so the board can match the result to the finding. Give each skip a one-line reason. Report the commits and files you touched.

@@ -698,11 +698,11 @@ simple change. Being wrong the other way puts a checklist-grade reader on code t
 reasoning.
 
 
-## Question 3 — \`paired\`: would a SECOND reader, on a different model, be worth its cost here?
+## Question 3 — \`paired\`: would a SECOND reader on ${A.hostModel ? 'the same model' : 'a different model'} be worth its cost here?
 
 This decides how many finders read the diff. It is not a rerun of question 1. Question 1 asks
 whether a defect could hide at all; this one assumes one could, and asks whether a second
-independent model is the thing most likely to catch it — over and above the judge, which reads the
+independent read is the thing most likely to catch it — over and above the judge, which reads the
 real code either way and runs on both answers.
 
 **Decide it on what a defect here could REACH if every reader missed it.** That is the question the
@@ -1268,6 +1268,14 @@ const BATCH_TOOLS = `Batch your tool calls. Every turn rereads your whole contex
 file reads together in a single turn rather than one per turn, and read the diff in a few large calls
 rather than file by file.`
 
+// Apply the same evidence standard to a finding and to the final verdict, which can
+// otherwise send a speculative example directly to the fixer without a judge.
+const BLOCKER_EVIDENCE = `For each proposed blocker, trace a reachable trigger through the changed code. State the
+contract or invariant it breaks and the concrete consequence. Check upstream guards and the
+supported input domain. A constructed example is valid evidence if that path admits it, even
+when no current fixture exhibits it. A hypothetical extension of the supported domain, extra
+hardening or missing coverage alone is a suggestion. Respect documented scope decisions.`
+
 const reviewPrompt = (area) => `Review a code change and report findings in the ${
   area.areas ? area.areas.map((a) => a.key).join(' and ') + ' areas' : area.key + ' area'
 } only.
@@ -1287,6 +1295,8 @@ finding with the area it came from. Covering several is not licence to skim any 
 }
 Read changed source at its post-change state from ${cwd}. Only what the diff adds or modifies is in
 scope. Pre-existing code is never a finding.
+
+${BLOCKER_EVIDENCE}
 ${
   area.criticalOnly
     ? `
@@ -1330,7 +1340,9 @@ table in ${R}/finding-format.md exactly as written, and grade what actually goes
 never how confidently the finding is worded. Reviewers over-grade in two ways that table already
 rules on: a missing or weak test is \`suggestion\`, because the table puts test coverage there, and so
 is duplicated code or a code-quality point. \`critical\` needs one of the consequences the table names
-for it. Omit \`severity\` only when you agree with the reviewer's grade.`
+for it. Omit \`severity\` only when you agree with the reviewer's grade.
+
+${BLOCKER_EVIDENCE}`
 
 const GRADES = FINDINGS.properties.findings.items.properties.severity.enum
 
@@ -1423,7 +1435,9 @@ Diff: git -C ${CWD} diff ${RANGE}
 
 ${
   finderCount > 1
-    ? `Two reviewers read this change independently, on different models, neither seeing the other's work.
+    ? A.hostModel
+      ? `Two reviewers read this change separately using the same model (${A.hostModel}).`
+      : `Two reviewers read this change independently, on different models, neither seeing the other's work.
 Their findings are merged below. \`Raised by\` says which of them reported it.`
     : `One reviewer read this change and reported the findings below. You are the only other agent that
 will read this code before something acts on them, so decide each one against the code itself rather
@@ -1433,7 +1447,7 @@ than against how confidently it is written.`
 ${items
   .map(
     (f, i) => `${i + 1}. [${f.severity}/${f.category}] ${at(f)} — ${f.title}${
-      finderCount > 1 ? `\n   Raised by: ${(f.foundBy || []).join(' and ') || 'one reviewer'}` : ''
+      finderCount > 1 && !A.hostModel ? `\n   Raised by: ${(f.foundBy || []).join(' and ') || 'one reviewer'}` : ''
     }
    Claim: ${f.rationale}${f.recommendation ? '\n   Suggested: ' + f.recommendation : ''}`
   )
@@ -1469,7 +1483,10 @@ Still give a duplicate its own \`refuted\` and \`reason\`, judged on its own mer
 it points at is the one that is wrong.
 
 ${
-  finderCount > 1
+  finderCount > 1 && A.hostModel
+    ? `Both readers can share the same assumptions. Give agreement no extra weight. Check the code
+and the contract independently for each claim.`
+    : finderCount > 1
     ? `**Two reviewers reaching the same defect independently is real evidence that it is genuine** — and
 after your grouping above, that is exactly what a group of two or more is. Weigh it accordingly and
 refute such a finding only when you can say concretely why they are both wrong. It never raises
@@ -1890,7 +1907,10 @@ only pass guaranteed to see all of it, so a file you skip is a file nothing chec
 
 ${BATCH_TOOLS}
 
-Your job is to find a reason this should NOT merge. Be adversarial, and judge the tree cold. Do not
+Judge the tree cold. Look for defects, then try to refute each proposed blocker before reporting it.
+${BLOCKER_EVIDENCE}
+Explain that evidence in each blocker. Group variants of one cause together and include examples
+that exercise distinct paths. Put suggestions in the summary. Do not
 treat the branch's own commit messages as evidence that anything was already checked: a commit
 claiming to handle a case is a claim, never a verification.
 
@@ -2092,7 +2112,7 @@ const runJudged = async () => {
     if (isBlocker(f)) kept.push(f)
   }
   kept.forEach((f) => {
-    if ((f.foundBy || []).length > 1) f.confirmedBy = f.foundBy
+    if (!A.hostModel && (f.foundBy || []).length > 1) f.confirmedBy = f.foundBy
   })
 
   const folded = items.length - groups.size
@@ -2104,7 +2124,7 @@ const runJudged = async () => {
       items.length +
       (folded ? ', ' + folded + ' folded as duplicate(s)' : '') +
       (moved ? ', ' + moved + ' re-graded' : '') +
-      (both ? ', ' + both + ' raised by both models' : '')
+      (both ? ', ' + both + ' raised by both readers' : '')
   )
   return kept
 }
@@ -2245,7 +2265,7 @@ const scopeCrossings = (fixed) => {
   return raised
 }
 
-const record = (fixed) => {
+const record = (fixed, stage) => {
   applied.push(...(fixed.addressed || []))
   skipped.push(...(fixed.skipped || []))
   commits.push(...(fixed.commits || []))
@@ -2258,6 +2278,7 @@ const record = (fixed) => {
   if ((fixed.commits || []).length) parts.push((fixed.commits || []).length + ' commit(s)')
   if ((fixed.skipped || []).length) parts.push((fixed.skipped || []).length + ' skipped')
   if ((fixed.needsInput || []).length) parts.push((fixed.needsInput || []).length + ' needing a decision')
+  history.push('cycle ' + cycle + ': ' + stage + ', ' + parts.join(', '))
   log('  fixed: ' + parts.join(', '))
   if (PUSH_EACH_FIX && (fixed.commits || []).length && fixed.pushed !== true) {
     const why = fixed.pushed === false ? fixed.pushNote || 'no reason given' : 'the fixer did not say'
@@ -2600,8 +2621,7 @@ while (cycle < budget) {
           const note = (fixed.skipped || []).find((x) => titlesMatch(norm(x.title), norm(f.title)))
           botDecided.set(f.title, (note && note.reason) || '')
         })
-      history.push('cycle ' + cycle + ': fixed ' + fixes.length + ' review item(s) from GitHub')
-      const fixStop = record(fixed)
+      const fixStop = record(fixed, 'GitHub review')
       if (conflicted(fixed, 'after the fix')) break
       needsInput.push(...asks)
       if (fixStop || asks.length) {
@@ -2711,8 +2731,7 @@ while (cycle < budget) {
         history.push('cycle ' + cycle + ': the fix agent died on review findings')
         break
       }
-      history.push('cycle ' + cycle + ': fixed ' + blockers.length + ' review blocker(s)')
-      const fixStop = record(fixed)
+      const fixStop = record(fixed, 'review')
       if (conflicted(fixed, 'after the fix')) break
       if (fixStop) {
         stop = fixStop
@@ -2783,8 +2802,7 @@ while (cycle < budget) {
       history.push('cycle ' + cycle + ': the fix agent died on verdict blockers')
       break
     }
-    history.push('cycle ' + cycle + ': verdict ADDRESS_FIRST, fixed ' + vBlockers.length)
-    const verdictFixStop = record(verdictFixed)
+    const verdictFixStop = record(verdictFixed, 'verdict ADDRESS_FIRST')
     if (conflicted(verdictFixed, 'after the fix')) break
     if (verdictFixStop) {
       stop = verdictFixStop
@@ -2893,8 +2911,7 @@ while (cycle < budget) {
     history.push('cycle ' + cycle + ': the fix agent died on gate failures')
     break
   }
-  history.push('cycle ' + cycle + ': gate failed, fixed ' + (gate.failures || []).length + ' failure(s)')
-  const gateFixStop = record(gateFixed)
+  const gateFixStop = record(gateFixed, 'gate failed')
   if (conflicted(gateFixed, 'after the fix')) break
   if (gateFixStop) {
     stop = gateFixStop

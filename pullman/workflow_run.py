@@ -715,26 +715,25 @@ class Converge:
                     finding["state"] = "fixing"
             return
         asks, skipped = _dicts(answer.get("needsInput")), _dicts(answer.get("skipped"))
-        fixed = []
+        addressed = _strings(answer.get("addressed"))
+        remaining = []
         for finding in kept:
             ask = next((a for a in asks if finding in self._about(a, kept)), None)
-            skip = next((s for s in skipped if finding in self._about(s, kept)), None)
             if ask is not None:
                 asks.remove(ask)
                 # The run stops to ask, so a later cycle means the question was answered.
                 finding["state"] = "settled" if cycle < self.last else "ask"
                 finding["ruled"] = _cut(ask.get("question"), TEXT_MAX)
-            elif skip is not None:
-                finding["state"] = "later"
-                finding["ruled"] = _cut(skip.get("reason"), TEXT_MAX)
             else:
-                finding["state"] = "fixed"
-                fixed.append(finding)
+                remaining.append(finding)
         for ask in asks:
             # A fixer can ask about something no reviewer raised.
             new = {**ask, "ruled": ask.get("question")}
             state = "settled" if cycle < self.last else "ask"
             self._add(cycle, f"ask|{ask.get('title')}", new, ["the fix"], state)
+        fixed, done = self._fixed_findings(remaining, skipped, addressed)
+        for finding in fixed:
+            finding["state"] = "fixed"
         shas = [m[0][:7] for m in map(_SHA.match, _strings(answer.get("commits"))) if m]
         if len(shas) == len(fixed):
             for finding, sha in zip(fixed, shas, strict=True):
@@ -742,10 +741,46 @@ class Converge:
         elif len(shas) == 1:
             for finding in fixed:
                 finding["commit"] = shas[0]
-        done = len(fixed) or len(_strings(answer.get("addressed")))
         waits = len(_dicts(answer.get("needsInput")))
-        parts = [f"{done} fixed" if done else "", f"{waits} for you" if waits else ""]
-        self.said[cycle, "Fix"] = (", ".join(p for p in parts if p) or "Nothing changed", False)
+        parts = [(done, "fixed"), (len(skipped), "skipped"), (waits, "for you")]
+        said = ", ".join(f"{n} {word}" for n, word in parts if n)
+        self.said[cycle, "Fix"] = (said or "Nothing changed", False)
+
+    def _fixed_findings(
+        self, remaining: list[dict], skipped: list[dict], addressed: list[str]
+    ) -> tuple[list[dict], int]:
+        """Return identifiable fixes and the total, even when only the total is known."""
+        if not remaining:
+            # Gate failures have no finding rows.
+            return [], len(addressed)
+        # A fixer can shorten a verdict or omit its location. An unmatched skip means
+        # we cannot infer a fix just because nothing named the finding as skipped.
+        unmatched = []
+        for skip in skipped:
+            matches = self._about(skip, remaining)
+            if len(matches) != 1:
+                unmatched.append(skip)
+                continue
+            finding = matches[0]
+            remaining.remove(finding)
+            finding["state"] = "later"
+            finding["ruled"] = _cut(skip.get("reason"), TEXT_MAX)
+        if not unmatched:
+            return remaining, len(remaining)
+
+        fixed = []
+        for title in addressed:
+            matches = self._about({"title": title}, remaining)
+            if len(matches) == 1:
+                fixed.append(matches[0])
+                remaining.remove(matches[0])
+        # Leave ambiguous rows open. Never attach a skip reason or commit by guesswork.
+        if len(remaining) == len(unmatched):
+            for finding in remaining:
+                finding["state"] = "later"
+                if len(unmatched) == 1:
+                    finding["ruled"] = _cut(unmatched[0].get("reason"), TEXT_MAX)
+        return fixed, len(addressed)
 
     def _about(self, entry: dict, findings: list[dict]) -> list[dict]:
         """Returns the findings `entry` of a fixer names, by GitHub id, else title, else place.

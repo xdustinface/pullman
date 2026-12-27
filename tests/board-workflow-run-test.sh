@@ -157,7 +157,7 @@ e = run(scan, ("judge", ruled({}, {}, {})), fixer, status="completed")
 same("asked", states(e), {"One": "fixed", "Two": "ask", "Three": "later", "Rename it?": "ask"})
 same("the question", {f["title"]: f["ruled"] for f in e["findings"]}["Two"], "Which one?")
 same("its own question", {f["title"]: (f["ruled"], f["why"]) for f in e["findings"]}["Rename it?"], ("Is the name right?", "It is locked."))
-same("the fix", results(e)[-1], (1, "Fix", "1 fixed, 2 for you"))
+same("the fix", results(e)[-1], (1, "Fix", "1 fixed, 1 skipped, 2 for you"))
 e = run(scan, ("judge", ruled({}, {}, {})), fixer, ("scan:all:opus", None))
 same("answered", (states(e)["Two"], states(e)["Rename it?"]), ("settled", "settled"))
 ask = lambda title: ("fix:review:1", fixed("abcdef1 fix: it", asks=[{"title": title, "finding": "[warning] a.rs:11", "question": "Which one?", "why": "Both work.", "options": []}]))
@@ -169,6 +169,26 @@ twins = ("scan:all:opus", found(finding("Twin", file="x.rs", line=1), finding("T
 by_file = lambda **answer: {f["file"]: f["state"] for f in run(twins, ("judge", ruled({}, {})), ("fix:review:1", fixed("abcdef1 fix: it", **answer)))["findings"]}
 same("a question on the second of two with one title", by_file(asks=[{"title": "Which way?", "finding": "y.rs:5 — Twin", "question": "Which one?", "why": "Both work.", "options": []}]), {"x.rs": "fixed", "y.rs": "ask"})
 same("a skip of the second", by_file(skipped=[{"title": "y.rs:5 — Twin", "reason": "Out of scope."}]), {"x.rs": "fixed", "y.rs": "later"})
+print("ok")'
+
+probe "a shortened skip title never gives a verdict blocker credit for a fix" '
+verdict = ("verdict:1", {"verdict": "ADDRESS_FIRST", "blockers": [
+    "[warning] src/a.py:12 — A trailing negative applies only to the last item.",
+    "[warning] src/a.py:42 — The filter lets access directions through.",
+]})
+skips = [{"title": "Negated lists", "reason": "Already handled."},
+         {"title": "Private notes", "reason": "Outside scope."}]
+def report(answer):
+    return run(("scan:critical", found()), verdict, ("fix:verdict:1", answer))
+e = report(fixed(skipped=skips))
+same("skipped batch", results(e)[-1], (1, "Fix", "2 skipped"))
+same("neither fixed", [f["state"] for f in e["findings"]], ["later", "later"])
+e = report(fixed("abcdef1", addressed=["src/a.py:42"], skipped=skips[:1]))
+same("mixed", results(e)[-1], (1, "Fix", "1 fixed, 1 skipped"))
+same("one commit", [(f["state"], f["commit"]) for f in e["findings"]], [("later", None), ("fixed", "abcdef1")])
+e = report(fixed("abcdef1", addressed=["Updated a filter"], skipped=skips[:1]))
+same("known total", results(e)[-1], (1, "Fix", "1 fixed, 1 skipped"))
+same("unknown attribution", [(f["state"], f["commit"]) for f in e["findings"]], [("open", None)] * 2)
 print("ok")'
 
 probe "a verdict blocker becomes a finding, and later cycles fix only what is critical" '

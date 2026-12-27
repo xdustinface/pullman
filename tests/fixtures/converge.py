@@ -104,7 +104,7 @@ def exercise(provider, gate, transport="proxy"):
     parent = Parent(provider)
     fix = {
         "addressed": ["broken"],
-        "skipped": [],
+        "skipped": [{"title": "Old issue", "reason": "Already handled."}],
         "commits": ["abcdef12 fix: one"],
         "needsInput": [],
         "touchedFiles": ["a.py"],
@@ -120,7 +120,15 @@ def exercise(provider, gate, transport="proxy"):
                     "category": "correctness",
                     "file": "a.py",
                     "rationale": "bad",
-                }
+                },
+                {
+                    "title": "The fallback loses a field",
+                    "severity": "warning",
+                    "triage": "clear-bug",
+                    "category": "correctness",
+                    "file": "a.py",
+                    "rationale": "missing field",
+                },
             ]
         },
         [f"All done.\n{json.dumps(fix)}", json.dumps(fix)],
@@ -174,11 +182,16 @@ def exercise(provider, gate, transport="proxy"):
     # The fixer that answered in prose corrects itself, and no other role is asked twice.
     assert [len(w.asked) for w in workers[:4]] == [1, 1, 2, 1]
     assert "Do not repeat any work" in workers[2].asked[1]
+    assert "/skills/converge/apply.md" in workers[2].asked[0]
     last = runs[-1]
     assert last["budget"] == 5 and last["steps"][-1]["cycle"] == (
         3 if gate.get("environment") else 2
     ), last
-    assert last["findings"][0]["state"] == "fixed", last
+    assert last["steps"][1]["result"] == "1 fixed, 1 skipped", last
+    assert [(f["state"], f["commit"]) for f in last["findings"]] == [
+        ("fixed", "abcdef1"),
+        ("later", None),
+    ], last
     assert [s["phase"] for s in last["steps"]] == ["Review", "Fix", "Review", "Verdict", "Gate"] + (
         ["Gate"] if gate.get("environment") else []
     )
