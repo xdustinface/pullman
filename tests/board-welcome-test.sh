@@ -712,6 +712,19 @@ held = json.load(open(sys.argv[1]))
 assert (held["origin"], held["repo"]) == ("sam/fork", "acme/forked"), held' "$PULLMAN_STATE_ROOT/forked/board.lock" &&
     pass "its lock names the fork it was cloned from beside the repo it serves" || fail "the lock of a fork"
 [ "$(fork_added)" = "True False" ] && pass "and the list says it is added once its board ran" || fail "the fork is offered again: $(fork_added)"
+# The lock as an older Pullman wrote it.
+cp "$PULLMAN_STATE_ROOT/forked/board.lock" "$T/forked.lock"
+python3 -c '
+import json, sys
+held = json.load(open(sys.argv[1]))
+del held["origin"]
+json.dump(held, open(sys.argv[1], "w"))' "$PULLMAN_STATE_ROOT/forked/board.lock"
+[ "$(fork_added)" = "True False" ] && pass "also when an older Pullman wrote the lock" || fail "an old lock offers the fork again: $(fork_added)"
+repos '{"op":"add","repo":"sam/fork","path":"~/GIT/fork"}' >/dev/null
+[ "$(added sam/fork)" = "asking forked False" ] && [ -e "$PULLMAN_STATE_ROOT/forked/board.lock" ] &&
+    pass "which keeps its tab, and its settings are asked about once more" || fail "an old lock: $(added sam/fork)"
+repos '{"op":"drop","repo":"sam/fork"}' >/dev/null
+cp "$T/forked.lock" "$PULLMAN_STATE_ROOT/forked/board.lock"
 make_checkout "$HOME/spare/fork" "https://github.com/sam/fork.git"
 [ "$(fork_added)" = "False False" ] && pass "unless it has another checkout without a board" || fail "a second checkout is hidden: $(fork_added)"
 git -C "$HOME/GIT/fork" remote set-url origin https://github.com/rival/fork.git
@@ -720,6 +733,13 @@ repos '{"op":"add","repo":"rival/fork","path":"~/GIT/fork"}' >/dev/null
 [ "$(added rival/fork)" = "asking forked False" ] && [ ! -e "$PULLMAN_STATE_ROOT/forked/board.lock" ] &&
     pass "which is asked about, and the old board's tab cannot start it" || fail "$(added rival/fork)"
 repos '{"op":"drop","repo":"rival/fork"}' >/dev/null
+# The repo it was forked from, cloned over the fork.
+mkdir -p "$PULLMAN_STATE_ROOT/forked"
+printf '{"pid": 1, "name": "forked", "root": "%s", "repo": "acme/forked"}' "$HOME/GIT/fork" >"$PULLMAN_STATE_ROOT/forked/board.lock"
+git -C "$HOME/GIT/fork" remote set-url origin https://github.com/acme/forked.git
+repos '{"op":"add","repo":"acme/forked","path":"~/GIT/fork"}' >/dev/null
+[ "$(added acme/forked)" = "asking forked False" ] && pass "and an old lock never starts another repo's settings unread" || fail "$(added acme/forked)"
+repos '{"op":"drop","repo":"acme/forked"}' >/dev/null
 git -C "$HOME/GIT/fork" remote set-url origin https://github.com/sam/fork.git
 make_checkout "$HOME/GIT/sprout" "https://github.com/sam/sprout.git"
 git -C "$HOME/GIT/sprout" remote add upstream https://github.com/acme/sprout.git
