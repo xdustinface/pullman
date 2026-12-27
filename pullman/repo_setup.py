@@ -15,8 +15,9 @@ import tempfile
 import threading
 import time
 import tomllib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, field
+from itertools import chain
 from pathlib import Path
 
 from . import checkouts, commands, config, github_login, hosting, restart, state
@@ -327,16 +328,7 @@ class RepoSetup:
                 f"{shown(path)} cannot be set up, since its config would be the machine's own file,"
                 f" {config.USER_CONFIG_DIR / config.MACHINE_FILE}. Use a folder with another name"
             )
-        # That board's own config gets `<board name>.toml` merged over it, which may not set `name`.
-        root = state.last_root(path.name)
-        if not root or not (Path(root) / config.DEFAULT_FILENAME).is_file():
-            root = self._checkout_named(path)
-        if root:
-            raise RuntimeError(
-                f"{shown(path)} cannot be set up, since its config file would be read as the"
-                f" personal settings of the board {path.name} in {shown(root)}."
-                " Use a folder with another name"
-            )
+        refuse_shared_personal(path, self._own_names())
         target = _personal_config(path.name)
         with self._lock:
             taken = {one.name for one in self._setups.values() if one.name}
@@ -360,26 +352,11 @@ class RepoSetup:
     def _refuse_config(self, cfg: config.BoardConfig, path: Path) -> None:
         """Lets a subclass refuse `cfg` with a `RuntimeError`, before its state folder is read."""
 
-    def _checkout_named(self, path: Path) -> Path | None:
-        """Returns another checkout whose own config names its board like the folder `path`."""
-        for other, name in self._own_names():
-            # Some file systems ignore case, so `Tools.toml` can be read for the board `tools`.
-            if name.casefold() == path.name.casefold() and not _same_folder(other, path):
-                return other
-        return None
-
     def _own_names(self) -> Iterator[tuple[Path, str]]:
-        """Yields each known checkout that has a config of its own, with its board's name.
-
-        Finds boards that never ran, which `state.last_root` does not know.
-        """
         with self._lock:
             known = [Path(one.path) for one in self._setups.values()]
             known += [checkout.path for checkout in self._checkouts or []]
-        for checkout in known:
-            name = _name_in(checkout / config.DEFAULT_FILENAME, checkout.name)
-            if name:
-                yield checkout, name
+        return own_names(known)
 
     def _trunk(self, repo: str, path: Path) -> str:
         with self._lock:
@@ -663,6 +640,36 @@ def _refuse_linked_config(path: Path) -> None:
 
 def _personal_config(name: str) -> Path:
     return Path(os.path.expanduser(config.USER_CONFIG_DIR)) / f"{name}.toml"
+
+
+def own_names(folders: Iterable[Path]) -> Iterator[tuple[Path, str]]:
+    """Yields each checkout in `folders` that has a config of its own, with its board's name.
+
+    Finds boards that never ran, which `state.last_root` does not know.
+    """
+    for checkout in folders:
+        name = _name_in(checkout / config.DEFAULT_FILENAME, checkout.name)
+        if name:
+            yield checkout, name
+
+
+def refuse_shared_personal(path: Path, named: Iterable[tuple[Path, str]]) -> None:
+    """Raises `RuntimeError` when another board would read the personal config of `path`.
+
+    That board's own config gets `<board name>.toml` merged over it, which may not set `name`.
+    `named` holds the checkouts to look at, as `own_names` returns them.
+    """
+    last = state.last_root(path.name)
+    ran = [Path(last)] if last and (Path(last) / config.DEFAULT_FILENAME).is_file() else []
+    # Some file systems ignore case, so `Tools.toml` can be read for the board `tools`.
+    same = (other for other, name in named if name.casefold() == path.name.casefold())
+    root = next((other for other in chain(ran, same) if not _same_folder(other, path)), None)
+    if root is not None:
+        raise RuntimeError(
+            f"{shown(path)} cannot be set up, since its config file would be read as the"
+            f" personal settings of the board {path.name} in {shown(root)}."
+            " Use a folder with another name"
+        )
 
 
 def _refuse_taken_personal(path: Path) -> None:

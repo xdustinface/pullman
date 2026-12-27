@@ -34,6 +34,7 @@ from . import (
     hosting,
     merge_check,
     platforms,
+    repo_setup,
     server,
     sessions,
     settings,
@@ -274,6 +275,12 @@ def init(args: argparse.Namespace) -> int:
         if main.name.casefold() == config.MACHINE_NAME:
             machine = config.USER_CONFIG_DIR / config.MACHINE_FILE
             _say(f"{machine} is the machine's own file. Rename {main}, or leave out --personal.")
+            return 2
+        try:
+            others = repo_setup.own_names(one.path for one in checkouts.scan((main.parent,)))
+            repo_setup.refuse_shared_personal(main, others)
+        except RuntimeError as exc:
+            _say(f"{exc}, or leave out --personal")
             return 2
         target = Path(os.path.expanduser(config.USER_CONFIG_DIR)) / f"{main.name}.toml"
     else:

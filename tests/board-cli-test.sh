@@ -129,6 +129,19 @@ assert json.load(sys.stdin)["state_dir"] == sys.argv[1]
 ' "$T/elsewhere" && pass "and reports the state directory --state-dir names" || fail "doctor --state-dir: $out"
 out="$(cd "$PERSONAL_REPO" && pullman init --yes --personal 2>&1)"
 [ $? = 1 ] && pass "a second --personal refuses too" || fail "second --personal: $out"
+make_repo "$T/apart/tools" "https://github.com/acme/tools.git" ""
+make_repo "$T/kit" "https://github.com/acme/kit.git" ""
+printf 'name = "tools"\n' >"$T/kit/.pullman.toml"
+mkdir -p "$PULLMAN_STATE_ROOT/tools"
+printf '{"pid": 1, "name": "tools", "root": "%s"}' "$T/kit" >"$PULLMAN_STATE_ROOT/tools/board.lock"
+out="$(cd "$T/apart/tools" && pullman init --yes --personal 2>&1)"
+[ $? = 2 ] && contains "personal settings of the board tools in" <<<"$out" && [ ! -e "$HOME/.config/pullman/tools.toml" ] &&
+    pass "and it never writes a file that another board reads as its personal settings" || fail "--personal beside the board tools: $out"
+rm "$PULLMAN_STATE_ROOT/tools/board.lock"
+mv "$T/kit" "$T/apart/kit"
+out="$(cd "$T/apart/tools" && pullman init --yes --personal 2>&1)"
+[ $? = 2 ] && contains "personal settings of the board tools in" <<<"$out" && [ ! -e "$HOME/.config/pullman/tools.toml" ] &&
+    pass "also when that board never ran, but its checkout is beside this one" || fail "--personal beside a checkout for tools: $out"
 make_repo "$T/machine" "https://github.com/acme/gadget.git" ""
 out="$(cd "$T/machine" && pullman init --yes --personal --force 2>&1)"
 [ $? = 2 ] && contains "machine.toml is the machine's own file" <<<"$out" && [ ! -e "$HOME/.config/pullman/machine.toml" ] &&
