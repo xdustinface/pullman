@@ -889,18 +889,17 @@ class Converge:
         When several titles match, the place picks among them.
         """
         text = f"\n{entry.get('title') or ''}\n{entry.get('finding') or ''}"
-        named = [f for f in findings if _names(text, self._github.get(f["id"], ""))]
-        if named:
-            # A continuation names a second question about X as "X (2)".
-            return [
-                f
-                for f in named
-                if not any(
-                    self._github[g["id"]].startswith(self._github[f["id"]] + " (") for g in named
-                )
-            ]
+        # Longest first, so a name or title inside a longer one is not taken as named too.
+        ids, rest = set(), text
+        for name in sorted(
+            {self._github.get(f["id"], "").lower() for f in findings} - {""}, key=len, reverse=True
+        ):
+            if _names(rest, name):
+                ids.add(name)
+                rest = _name_pattern(name).sub("\n", rest)
+        if ids:
+            return [f for f in findings if self._github.get(f["id"], "").lower() in ids]
         titles, rest = set(), text.lower()
-        # Longest first, so a title inside a longer one is not taken as named too.
         for title in sorted({_title(f) for f in findings} - {""}, key=len, reverse=True):
             if title in rest:
                 titles.add(title)
@@ -933,10 +932,11 @@ def _names(text: str, github_id: str) -> bool:
 
     The id alone or the item's `<kind>:<id>` key also counts.
     """
-    return bool(github_id) and (
-        re.search(rf"(?:^|\s|thread:|review:){re.escape(github_id)}(?![\w-])", text, re.I)
-        is not None
-    )
+    return bool(github_id) and _name_pattern(github_id).search(text) is not None
+
+
+def _name_pattern(github_id: str) -> re.Pattern[str]:
+    return re.compile(rf"(?:^|\s|thread:|review:){re.escape(github_id)}(?![\w-])", re.I)
 
 
 def _title(finding: dict) -> str:

@@ -330,6 +330,11 @@ pair = ({**ask, "finding": "a.rs:7 — " + long}, {**other, "finding": long})
 e = run(("scan:all:opus", found(finding(long))), ("fix:review:1", fixed(asks=pair)),
         ("fix:decision:1", fixed("abcdef3 fix: it", addressed=[long], skipped=[{"title": long + " (2)", "reason": "Kept."}])))
 same("two questions that word one finding differently", [f["state"] for f in e["findings"]], ["fixed", "later"])
+short, longer = "Missing test", "Missing test for the parser"
+e = run(("scan:all:opus", found(finding(short), finding(longer))),
+        ("fix:review:1", fixed(asks=({**ask, "finding": short}, {**other, "finding": longer}))),
+        ("fix:decision:1", fixed("abcdef3 fix: it", addressed=[short], skipped=[{"title": longer, "reason": "Kept."}])))
+same("two answers where one title holds the other", [(f["state"], f["ruled"]) for f in e["findings"]], [("fixed", ""), ("later", "Kept.")])
 same("a follow-up that died", asked_of(after(("fix:decision:1", "lost"))), ["fixed", "open", "open"])
 e = after(("fix:decision:1", fixed("abcdef3 fix: 4", skipped=[{"title": "unused flag", "reason": "Kept."}])), ("bot:wait:2", None))
 same("a finished follow-up", (asked_of(e), results(e)[2][2]), (["fixed", "fixed", "later"], "3 fixed, 1 skipped"))
