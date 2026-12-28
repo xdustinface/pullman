@@ -821,13 +821,21 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         self.scope, self.areas = None, None
         self.cache = self.saved.get("cache", [])
         if args.get("reviewBot"):
-            # Refresh the last read-only tail on resume. A new head, comment or hold
-            # invalidates consent and approvals, even when the local tree is unchanged.
+            # Read GitHub again for the last cycle only. A new head, comment or hold invalidates
+            # consent and approvals. Earlier cycles replay, since an answer is keyed to its cycle.
             last = max(
                 (i for i, e in enumerate(self.cache) if e["label"].startswith(CHANGING_STEPS)),
                 default=-1,
             )
-            self.cache = self.cache[: last + 1]
+            wait = max(
+                (
+                    i
+                    for i, e in enumerate(self.cache)
+                    if e["label"].startswith("bot:wait:") and not e["label"].endswith(":requested")
+                ),
+                default=0,
+            )
+            self.cache = self.cache[: max(last + 1, wait)]
         if self.saved:
             # Written first, so a run that could not be saved never blocks the next attempt.
             saved = {**self.saved, "args": args, "stop": "running", "report": None}

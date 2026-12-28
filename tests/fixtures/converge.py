@@ -434,6 +434,38 @@ for provider in (agents.CODEX, agents.ANTIGRAVITY):
     compare_verdicts(provider)
 
 
+def answered_later_cycle():
+    """An answer asked for after a cycle that changed nothing reaches the fixer on a resume."""
+    item = {"key": "review:1", "source": "bot", "author": "bot", "kind": "review"}
+    read = {"head": "h1", "draft": False, "items": [{**item, "version": "v1", "outdated": False}]}
+    judged = {"key": "review:1", "summary": "s", "rationale": "r"}
+    ask = [{**read, "state": "changes"}, {"items": [{**judged, "verdict": "ask"}]}]
+    answers = [{**read, "state": "waiting"}, {"items": [{**judged, "verdict": "reject"}]}, *ask]
+    workers = []
+
+    def worker(listener):
+        workers.append(Worker(listener, answers.pop(0)))
+        return workers[-1]
+
+    host = converge.Host(Parent(agents.CODEX), root, "41", worker, None)
+    host.stamp = lambda *_args, **_kwargs: None
+    host.model = "codex:gpt-5"
+    host.saved = {"conversation": "test", "run": "r"}
+    bot = {"repo": "o/r", "pr": 41, "login": "bot", "check": "Bot"}
+    args = {"cwd": str(root), "base": "origin/main", "gate": "ci", "reviewBot": bot}
+    host.run(args, "t1")
+    key = host.saved["questions"][0]["finding"]
+    assert host.flow.outcome == "needs-input" and key == "bot review 1 @c2", key
+    fix = {"addressed": [], "skipped": [], "needsInput": [], "touchedFiles": ["a.py"]}
+    answers += [*ask, {**fix, "commits": ["abc"], "pushed": False}]
+    host.run({**args, "decisions": {key: "Fix it"}}, "t2")
+    assert not answers and host.flow.agents[-1]["label"] == "fix:review:2", host.flow.agents
+    assert f"{key} => Fix it" in workers[-1].asked[0]
+
+
+answered_later_cycle()
+
+
 def waiting_launch():
     """A session still waiting for its id never takes the conversation of an ended role."""
     session = sessions.Session(sessions.session_name("41", "main"), "41", "main", 0.0)
