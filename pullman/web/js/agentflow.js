@@ -31,6 +31,9 @@ const FLOW_HISTORY = "flow:history";
 const FLOW_RESUME_TEXT = "Resume the stopped Converge after checking for conflicts.";
 const FLOW_RESUME = FLOW_RESUME_TEXT + " End your turn with this exact line:\nPULLMAN_CONVERGE {}";
 const flowPrompt = text => (text === FLOW_RESUME ? FLOW_RESUME_TEXT : text);
+// Claude resumes its own workflow run, so its request names the run and needs no closing instruction.
+const flowResumeRun = run => `Resume the workflow run \`${run}\` from where it stopped, with the same script and arguments.`;
+const flowIsResume = text => text === FLOW_RESUME || text === flowResumeRun(String(text).split("`")[1]);
 
 /* The hosted workflow starts from the last line of the agent's reply (converge.closing_line).
    Once the run confirms the handoff, keep only the words above it in the conversation. */
@@ -349,7 +352,7 @@ function flowAct(act, data, v) {
     v.stopping = data.sure ? null : data.item;
   } else if (act === "flowkeep") v.stopping = null;
   else if (act === "flowagain") {
-    agentSubmit(v.agent !== "claude" ? FLOW_RESUME : `Resume the workflow run \`${data.run}\` from where it stopped, with the same script and arguments.`);
+    agentSubmit(v.agent !== "claude" ? FLOW_RESUME : flowResumeRun(data.run));
     return true;
   } else if (act === "flowpast") {
     for (const key of [FLOW_HISTORY, `${data.run}:run`]) {

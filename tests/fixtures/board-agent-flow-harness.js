@@ -105,9 +105,10 @@ check("a stopped run leaves the line above the message box", note() === "idle Re
 sent.length = 0;
 agentAct("flowagain", { run: "wf_1" });
 check("Carry on asks Claude to resume that run", sent.length === 1 && sent[0].command === "send" && sent[0].text.includes("`wf_1`"), sent);
-agentEvents([...turn("c", "Resume it"), run([review, step(1, "Fix", "running")], [find("1", "fixing")], { turn: "c", item: "w2", earlier: 600 })]);
+agentEvents([...turn("c", sent[0].text), run([review, step(1, "Fix", "running")], [find("1", "fixing")], { turn: "c", item: "w2", earlier: 600 })]);
 check("a resumed run stays pinned and is no earlier run of its own", !past().includes("flowmark") && !open().includes("flowmark")
   && card(pin()).includes("Fixing 1 finding") && !pin().includes("History"), card(pin()));
+check("Up skips the message Carry on sent Claude", agentSentTexts(v).join() === "/converge", agentSentTexts(v));
 agentEvents([E("state", { state: "exited" })]);
 check("a run ends with its session", card(pin()).includes("Stopped when the session ended") && card(pin()).includes("Fix stopped")
   && card(pin()).includes("1 still open") && card(pin()).includes("Carry on"), card(pin()));

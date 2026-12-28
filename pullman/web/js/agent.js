@@ -2795,9 +2795,9 @@ function agentRenderSkills() {
    Carry on's message and one another session or a background task sent in are left out,
    and a repeat follows only a different one. */
 function agentSentTexts(v) {
-  const typed = v.events.filter(ev => ev.type === "message" && ev.role === "user" && ev.text !== FLOW_RESUME)
+  const typed = v.events.filter(ev => ev.type === "message" && ev.role === "user" && !flowIsResume(ev.text))
     .map(agentSentBy).filter(m => !m.from).map(m => m.text);
-  const queued = v.m.queued.map(q => q.text).concat(v.queued).filter(t => t !== FLOW_RESUME);
+  const queued = v.m.queued.map(q => q.text).concat(v.queued).filter(t => !flowIsResume(t));
   return typed.concat(queued).filter((t, i, all) => t !== all[i - 1]);
 }
 
