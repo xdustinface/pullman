@@ -1436,7 +1436,7 @@ Diff: git -C ${CWD} diff ${RANGE}
 ${
   finderCount > 1
     ? A.hostModel
-      ? `Two reviewers read this change separately using the same model (${A.hostModel}).`
+      ? `Two reviewers read this change separately using the same model.`
       : `Two reviewers read this change independently, on different models, neither seeing the other's work.
 Their findings are merged below. \`Raised by\` says which of them reported it.`
     : `One reviewer read this change and reported the findings below. You are the only other agent that

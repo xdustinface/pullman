@@ -1597,7 +1597,7 @@ for (const hostModel of [null, 'gpt-6.3-astra', 'Gemini 4 Neon']) {
   check(name + ' asks the verdict to try to disprove blockers', verdict.includes('try to refute'))
   check(name + ' reclassified suggestion spends no fix cycle', !labels.some(l => l.startsWith('fix:')) && result.cycles === 1 && result.stop === 'ready')
   if (hostModel) {
-    check(name + ' pairing tells the judge the actual model', judge.includes(hostModel) && !/opus|sonnet|different models|real evidence/.test(judge))
+    check(name + ' pairing tells the judge only what a model switch keeps', judge.includes('same model') && !judge.includes(hostModel) && !/opus|sonnet|different models|real evidence/.test(judge))
     check(name + ' triage knows a second reader uses the same model', promptOf(calls, 'triage').includes('same model'))
   }
 }
