@@ -2294,12 +2294,13 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
 
 console.log('\n76. A draft the bot never started on, with nothing open, stops at once when nothing says how to ask')
 {
-  const { result, labels } = await run({
+  const { result, labels, calls } = await run({
     args: { ...BOT_ARGS, reviewBot: { ...BOT_ARGS.reviewBot, request: '/manki review' } },
     answer: botAnswer([{ state: 'missing', head: 'abc', draft: true, items: [] }], {}),
   })
   check('stopped bot-silent', result.stop === 'bot-silent', 'stop=' + result.stop)
   check('nothing ran but the wait', labels.join(',') === 'bot:wait:1', labels.join(','))
+  check('a request the user posts still answers no maintainer', promptAt(calls, 'bot:wait:1').includes(" --request '/manki review'"))
   check('explains why the request was withheld', result.pending.join(' ').includes('Withheld /manki review'))
   check('says the pull request is a draft', /draft/.test(result.pending[0]), result.pending[0])
 }

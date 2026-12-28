@@ -53,15 +53,17 @@ const BOT = (() => {
   if (!b) return null
   const also = Array.isArray(b.also) ? b.also : []
   const ciSkip = Array.isArray(b.ci_skip) ? b.ci_skip : []
-  // A missing Manki check can mean its review budget was spent. A request resets it.
-  const request = /^\s*\/manki\s+review\b/i.test(b.request || '') ? null : b.request || null
+  const request = b.request || null
+  // The request the run may post itself. A missing Manki check can mean its review budget was spent,
+  // and a request resets it, so only the user posts that one.
+  const ask = /^\s*\/manki\s+review\b/i.test(request || '') ? null : request
   const words = [b.repo, b.login, b.check, ...also, ...ciSkip, ...(request ? [request] : [])]
   if (!b.repo || !b.login || !b.check || !(Number(b.pr) > 0) || words.some((w) => !w || /['\n]/.test(String(w)))) {
     throw new Error(
       'converge: reviewBot needs repo, pr, login and check, none holding a quote or a newline, got ' + JSON.stringify(b)
     )
   }
-  return { repo: b.repo, pr: Number(b.pr), login: b.login, check: b.check, also, ciSkip, request }
+  return { repo: b.repo, pr: Number(b.pr), login: b.login, check: b.check, also, ciSkip, request, ask }
 })()
 
 // The CI gate a review-bot run uses when the caller passes `gate: 'ci'`: GitHub's own checks on the
@@ -1855,7 +1857,7 @@ Never resolve a thread, never submit a review, and never comment on the pull req
 const botRequestPrompt = () => `Ask ${BOT.login} to review pull request #${BOT.pr} in ${BOT.repo} by posting
 one comment, with exactly this command:
 
-  gh pr comment ${BOT.pr} --repo ${BOT.repo} --body '${BOT.request}'
+  gh pr comment ${BOT.pr} --repo ${BOT.repo} --body '${BOT.ask}'
 
 Run nothing else. Report the comment as \`addressed\`, or the error in \`skipped\`.`
 
@@ -1912,14 +1914,14 @@ const BOT_SILENT = {
     (BOT ? BOT.login : 'the bot') +
     ' has not started a review of ' +
     h +
-    (BOT && BOT.request ? ', even after ' + BOT.request : '') +
+    (BOT && BOT.ask ? ', even after ' + BOT.ask : '') +
     (draft ? '. The pull request is a draft, and a bot that skips drafts reviews it only when asked to' : ''),
   absent: (h) =>
     (BOT ? BOT.login : 'the bot') +
     "'s check on " +
     h +
     ' ended without a review' +
-    (BOT && BOT.request ? ', even after ' + BOT.request : '. Re-run it on GitHub, then start converge again'),
+    (BOT && BOT.ask ? ', even after ' + BOT.ask : '. Re-run it on GitHub, then start converge again'),
   unpushed: (h) => 'the worktree HEAD is not ' + h + ', the head on GitHub, so the review would be of other code. Push first',
   error: () => 'GitHub could not be read, so the review is unknown',
 }
@@ -2656,8 +2658,8 @@ while (cycle < budget) {
     // bring back the earlier review this run has just fixed.
     const early = cycle === 1 && !!read && BOT_UNREVIEWED.has(read.state) && (read.items || []).some((it) => it && it.key)
     // Do not automatically restart a review that may have hit a bot's round limit.
-    if (!early && read && (read.state === 'missing' || read.state === 'absent') && BOT.request) {
-      log('Cycle ' + cycle + ': ' + BOT.login + ' has not reviewed the head, asking with ' + BOT.request)
+    if (!early && read && (read.state === 'missing' || read.state === 'absent') && BOT.ask) {
+      log('Cycle ' + cycle + ': ' + BOT.login + ' has not reviewed the head, asking with ' + BOT.ask)
       const asked = await agent(botRequestPrompt(), {
         label: 'bot:request:' + cycle,
         phase: 'Review',
@@ -2665,7 +2667,7 @@ while (cycle < budget) {
         model: 'haiku',
       })
       if (asked && (asked.addressed || []).length) {
-        history.push('cycle ' + cycle + ': asked ' + BOT.login + ' to review with ' + BOT.request)
+        history.push('cycle ' + cycle + ': asked ' + BOT.login + ' to review with ' + BOT.ask)
         read = await waitFor(true)
       } else {
         log('Cycle ' + cycle + ': the request could not be posted')
@@ -2676,7 +2678,7 @@ while (cycle < budget) {
     if (!early && BOT_SILENT[state]) {
       stop = 'bot-silent'
       pending = [BOT_SILENT[state](head, !!(read && read.draft))]
-      if (!BOT.request && A.reviewBot.request) pending.push('Withheld /manki review to avoid restarting a paused review budget.')
+      if (BOT.request && !BOT.ask) pending.push('Withheld /manki review to avoid restarting a paused review budget.')
       history.push('cycle ' + cycle + ': no review from ' + BOT.login + ' to act on (' + state + ')')
       log('Cycle ' + cycle + ': ' + pending[0])
       break
