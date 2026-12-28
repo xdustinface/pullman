@@ -46,6 +46,8 @@ for (const [name, body, want] of [
   ["a bare URL is shortened, its full stop left out", `at ${GH}/acme/rocket/pull/7.`, "at [open|rocket#7|acme/rocket#7|opens here]."],
   ["a full stop or comma after a URL is no part of it", `${GH}/acme/rocket/pull/7, ${GH}/acme/rocket/pull/7/files.`,
     "[open|rocket#7|acme/rocket#7|opens here], [open|rocket#7 (files)|acme/rocket#7]."],
+  ["a second URL joined by a comma is its own mention", `${GH}/acme/rocket/pull/7/files,${GH}/acme/rocket/pull/8`,
+    "[open|rocket#7 (files)|acme/rocket#7],[draft|rocket#8|acme/rocket#8|opens here]"],
   ["words right after a dash or a full stop of another script stay visible",
     `${GH}/acme/rocket/pull/7/files—then merge ${GH}/acme/rocket/pull/7/files。请运行test ${GH}/acme/rocket/pull/7#issuecomment-12—then`,
     "[open|rocket#7 (files)|acme/rocket#7]—then merge [open|rocket#7 (files)|acme/rocket#7]。请运行test "

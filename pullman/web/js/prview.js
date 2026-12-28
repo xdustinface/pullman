@@ -1129,8 +1129,8 @@ const MD_LOCAL_LINK = /\[([^\]]+)\]\((?:&lt;((?:\/(?!\/)|~\/|file:).*?)&gt;|((?:
 
 // Punctuation that belongs to the sentence when it ends a web address.
 const URL_TRAILING = "?!.,:;*_~’–〜～";
-// An apostrophe inside a word of a web address. Any other one is a closing quote.
-const URL_APOSTROPHE = String.raw`&#39;(?=[\p{L}\p{N}_])`;
+// An apostrophe inside a word of a web address. Any other one is a closing quote or a possessive.
+const URL_APOSTROPHE = String.raw`&#39;(?!${URL_POSSESSIVE})(?=[\p{L}\p{N}_])`;
 // A pair of brackets inside a web address in `esc`-ed text. It can hold one more level of pairs.
 const URL_PAIR = [["\\(", "\\)"], ["\\[", "\\]"], ["\\{", "\\}"]].map(([open, close]) => {
   const inner = String.raw`(?!${URL_END})[^\s<>&${open}${close}\x60]|&amp;|&#39;`;
@@ -1138,11 +1138,12 @@ const URL_PAIR = [["\\(", "\\)"], ["\\[", "\\]"], ["\\{", "\\}"]].map(([open, cl
 }).join("|");
 // One piece of a web address in `esc`-ed text, with no character of `except`. A closing bracket counts
 // only in a pair, so the last one in "(see https://example.test)" is not part of the address.
-const urlPiece = (except = "") => String.raw`&amp;|${URL_PAIR}|(?!${URL_END})[^\s<>&()[\]{}\x60${except}]`;
+const urlPiece = (except = "") => String.raw`&amp;|${URL_PAIR}|(?!${URL_STOP})[^\s<>&()[\]{}\x60${except}]`;
 // What an address can hold but not end with. An opening bracket is here only when it starts no pair.
-// One whose text runs into punctuation of another script ends the address instead. A `…` there does not,
-// because `BARE_URL` has to reach it to see that the address was cut short.
-const URL_MIDDLE = String.raw`${URL_APOSTROPHE}|(?!${URL_PAIR}|[([{][^\s<>()[\]{}\x60…]*(?!…)${URL_END})[([{]`;
+// One whose text runs into punctuation of another script, or holds a space and closes on the same line,
+// ends the address instead. A `…` there does not, because `BARE_URL` has to reach it to see that the
+// address was cut short.
+const URL_MIDDLE = String.raw`${URL_APOSTROPHE}|(?!${URL_PAIR}|[([{][^\s<>()[\]{}\x60…]*(?:(?!…)${URL_END}|[^\S\n][^<>()[\]{}\n]*[)\]}]))[([{]`;
 // A Chinese, Japanese or Korean letter right after a Latin letter or a digit. These languages put no
 // space after an address, so in a host such a letter starts the words that follow.
 const URL_GLUED = String.raw`(?<=[\p{Script=Latin}\p{N}])[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]`;

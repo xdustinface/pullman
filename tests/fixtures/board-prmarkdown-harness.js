@@ -123,6 +123,10 @@ for (const [name, body, want] of [
     "https://example.com's https://example.com’s https://a.test,https://b.test https://x.test(docs) http://x.test:4173?a=1&b=2",
     `<p>${web("https://example.com")}&#39;s ${web("https://example.com")}’s ${web("https://a.test")},${web("https://b.test")} `
     + `${web("https://x.test")}(docs) ${web("http://x.test:4173?a=1&amp;b=2")}</p>`],
+  ["nor past a path that one of these follows, but with an apostrophe inside its words",
+    "https://x.test/web's https://x.test/web’s https://a.test/x,https://b.test/y https://x.test/a(see section 2) https://x.test/Levi's/a",
+    `<p>${web("https://x.test/web")}&#39;s ${web("https://x.test/web")}’s ${web("https://a.test/x")},${web("https://b.test/y")} `
+    + `${web("https://x.test/a")}(see section 2) ${web("https://x.test/Levi&#39;s/a")}</p>`],
   ["with the full stop of its host only when a path follows", "https://example.com./docs https://x.test. Then",
     `<p>${web("https://example.com./docs")} ${web("https://x.test")}. Then</p>`],
   ["only up to Chinese or Korean words right after a host, but with a host in such a script",
