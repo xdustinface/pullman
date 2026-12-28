@@ -2792,11 +2792,13 @@ function agentRenderSkills() {
 }
 
 /* The messages typed into this session, oldest first, with the ones still queued last.
-   A message another session or a background task sent in is left out, and a repeat follows only a different one. */
+   Carry on's message and one another session or a background task sent in are left out,
+   and a repeat follows only a different one. */
 function agentSentTexts(v) {
-  const typed = v.events.filter(ev => ev.type === "message" && ev.role === "user")
+  const typed = v.events.filter(ev => ev.type === "message" && ev.role === "user" && ev.text !== FLOW_RESUME)
     .map(agentSentBy).filter(m => !m.from).map(m => m.text);
-  return typed.concat(v.m.queued.map(q => q.text), v.queued).filter((t, i, all) => t !== all[i - 1]);
+  const queued = v.m.queued.map(q => q.text).concat(v.queued).filter(t => t !== FLOW_RESUME);
+  return typed.concat(queued).filter((t, i, all) => t !== all[i - 1]);
 }
 
 /* Steps the composer to the previous (`-1`) or next (`1`) message sent in this session,

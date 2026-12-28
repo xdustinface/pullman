@@ -301,6 +301,7 @@ for (const agent of ["codex", "antigravity"]) {
   agentEvents([...turn("b", sent[0].text, "PULLMAN_CONVERGE {}"), run([], [], resumed)]);
   check(agent + " keeps the echoed request readable", text(open()).includes("Resume the stopped Converge") &&
     !open().includes("PULLMAN_CONVERGE"), text(open()));
+  check(agent + " recalls only the message typed here on Up", agentSentTexts(AGENT_VIEW).join() === "Converge", agentSentTexts(AGENT_VIEW));
   agentEvents([run([step(4, "Gate", "failed")], [], { ...resumed, status: "failed", ended: 1600 })]);
   check(agent + " offers Carry on for a failed run", card(pin()).startsWith("Converge Failed")
     && pin().includes('data-agact="flowagain"'), card(pin()));
