@@ -180,9 +180,11 @@ skips = [{"title": "Negated lists", "reason": "Already handled."},
          {"title": "Private notes", "reason": "Outside scope."}]
 def report(answer):
     return run(("scan:critical", found()), verdict, ("fix:verdict:1", answer))
-e = report(fixed(skipped=skips))
-same("skipped batch", results(e)[-1], (1, "Fix", "2 skipped"))
-same("neither fixed", [f["state"] for f in e["findings"]], ["later", "later"])
+reasons = "The fixer skipped several findings without saying which reason belongs to which: Already handled. Outside scope."
+judged = [("scan:all:opus", found(finding("One"), finding("Two", line=9))), ("judge", ruled({}, {}))]
+for e in (report(fixed(skipped=skips)), run(*judged, ("fix:review:1", fixed(skipped=skips)))):
+    same("skipped batch", results(e)[-1], (1, "Fix", "2 skipped"))
+    same("neither fixed", [(f["state"], f["ruled"]) for f in e["findings"]], [("later", reasons)] * 2)
 e = report(fixed("abcdef1", addressed=["src/a.py:42"], skipped=skips[:1]))
 same("mixed", results(e)[-1], (1, "Fix", "1 fixed, 1 skipped"))
 same("one commit", [(f["state"], f["commit"]) for f in e["findings"]], [("later", None), ("fixed", "abcdef1")])

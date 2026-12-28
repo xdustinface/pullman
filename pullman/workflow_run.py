@@ -809,10 +809,15 @@ class Converge:
             remaining = [f for f in remaining if f not in named]
         # Leave ambiguous rows open. Never attach a skip reason or commit by guesswork.
         if not unsure and not unknown and len(remaining) == len(unmatched):
+            why = " ".join(str(s.get("reason") or "") for s in unmatched)
+            if len(unmatched) > 1:
+                why = (
+                    "The fixer skipped several findings without saying which reason "
+                    f"belongs to which: {why}"
+                )
             for finding in remaining:
                 finding["state"] = "later"
-                if len(unmatched) == 1:
-                    finding["ruled"] = _cut(unmatched[0].get("reason"), TEXT_MAX)
+                finding["ruled"] = _cut(why, TEXT_MAX)
         return fixed, len(fixed) + unknown, left
 
     def _about(self, entry: dict, findings: list[dict]) -> list[dict]:
