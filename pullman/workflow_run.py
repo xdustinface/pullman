@@ -742,11 +742,14 @@ class Converge:
         ]
         # A question that names a finding we cannot match may be about any remaining one.
         unsure = any(a.get("finding") and not self._about(a, kept) for a in asks)
-        fixed, done, left = self._fixed_findings(kept, remaining, skipped, addressed, unsure)
+        commits = _strings(answer.get("commits"))
+        fixed, done, left = self._fixed_findings(
+            kept, remaining, skipped, addressed, commits, unsure
+        )
         for finding in fixed:
             finding["state"] = "fixed"
-        shas = [m[0][:7] for m in map(_SHA.match, _strings(answer.get("commits"))) if m]
-        if len(shas) == len(fixed):
+        shas = [m[0][:7] for m in map(_SHA.match, commits) if m]
+        if len(shas) == len(fixed) == done:
             for finding, sha in zip(fixed, shas, strict=True):
                 finding["commit"] = sha
         elif len(shas) == 1:
@@ -763,13 +766,15 @@ class Converge:
         remaining: list[dict],
         skipped: list[dict],
         addressed: list[str],
+        commits: list[str],
         unsure: bool,
     ) -> tuple[list[dict], int, int]:
         """Return identifiable fixes, the total fixed and the total skipped.
 
         Entries are matched against all of `kept`. Matching only `remaining` could credit
-        an entry for a settled finding to its neighbour. When `unsure`, only the findings
-        `addressed` names count as fixed.
+        an entry for a settled finding to its neighbour. All of `remaining` counts as fixed
+        when `addressed` has an entry for each, or is empty beside `commits`. Otherwise, or
+        when `unsure`, only the findings `addressed` names do.
         """
         if not remaining:
             # Gate failures have no finding rows.
@@ -790,22 +795,25 @@ class Converge:
             remaining.remove(finding)
             finding["state"] = "later"
             finding["ruled"] = _cut(skip.get("reason"), TEXT_MAX)
-        if not unmatched and not unsure:
+        covered = len(addressed) >= len(remaining) if addressed else bool(commits)
+        if covered and not unmatched and not unsure:
             return remaining, len(remaining), left
 
-        fixed = []
+        fixed, unknown = [], 0
         for title in addressed:
             matches = self._about({"title": title}, kept)
-            if len(matches) == 1 and matches[0] in remaining:
-                fixed.append(matches[0])
-                remaining.remove(matches[0])
+            clear = self._tells_apart(title, matches)
+            named = [f for f in matches if clear and f in remaining]
+            unknown += not named
+            fixed += named
+            remaining = [f for f in remaining if f not in named]
         # Leave ambiguous rows open. Never attach a skip reason or commit by guesswork.
-        if not unsure and len(fixed) == len(addressed) and len(remaining) == len(unmatched):
+        if not unsure and not unknown and len(remaining) == len(unmatched):
             for finding in remaining:
                 finding["state"] = "later"
                 if len(unmatched) == 1:
                     finding["ruled"] = _cut(unmatched[0].get("reason"), TEXT_MAX)
-        return fixed, len(addressed), left
+        return fixed, len(fixed) + unknown, left
 
     def _about(self, entry: dict, findings: list[dict]) -> list[dict]:
         """Returns the findings `entry` of a fixer names, by GitHub id, else title, else place.
@@ -816,11 +824,16 @@ class Converge:
         named = [f for f in findings if _names(text, self._github.get(f["id"], ""))]
         if named:
             return named
-        # A verdict's blocker is listed with its first letter capitalised.
-        said = text.lower()
-        titled = [f for f in findings if f["title"] and f["title"].rstrip("…").lower() in said]
+        titled = [f for f in findings if _titles(text, f)]
         placed = [f for f in titled or findings if _places(text, f)]
         return placed or titled
+
+    def _tells_apart(self, text: str, matches: list[dict]) -> bool:
+        """Whether `text` names each of `matches` by an id, title or place of its own."""
+        ids = [f for f in matches if _names(text, self._github.get(f["id"], ""))]
+        titles = {f["title"].lower() for f in matches if _titles(text, f)}
+        places = {(f["file"], f["line"]) for f in matches if _places(text, f)}
+        return len(matches) in (1, len(ids), len(titles), len(places))
 
 
 def _github_id(item: dict) -> str:
@@ -837,6 +850,13 @@ def _names(text: str, github_id: str) -> bool:
         re.search(rf"(?:^|\s|thread:|review:){re.escape(github_id)}(?![\w-])", text, re.I)
         is not None
     )
+
+
+def _titles(text: str, finding: dict) -> bool:
+    """Whether `text` holds the finding's title."""
+    # A verdict's blocker is listed with its first letter capitalised.
+    title = finding["title"].rstrip("…").lower()
+    return bool(title) and title in text.lower()
 
 
 def _places(text: str, finding: dict) -> bool:
