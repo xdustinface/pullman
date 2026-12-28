@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from itertools import takewhile
 from pathlib import Path
 
 from .agents import claude_label
@@ -328,8 +329,8 @@ class WorkflowRun:
             # Stopping a run turns its working agents to `error`, marked apart from a real failure.
             elif any(a.get("endedWithRun") == "stopped" for a in mine):
                 state = "stopped"
-            # A gate's agents run one after another, so it has no verdict when the last one died.
-            elif self.name == CONVERGE and phase == "Gate" and outcomes[-1:] == ["error"]:
+            # Fix and Gate run sequentially. A failed last agent fails the step.
+            elif self.name == CONVERGE and phase in ("Fix", "Gate") and outcomes[-1:] == ["error"]:
                 state = "failed"
             elif "done" in outcomes or not outcomes:
                 state = "done"
@@ -701,22 +702,51 @@ class Converge:
     ) -> None:
         """Settles the findings `kept` handed to the fixer whose label starts with `label`.
 
+        A `fix:decision:` agent after it works on what the fixer before it asked about.
         `moved_on` says the run went past them, so without a fixer they were left for later.
         """
-        fixer = next((a for a in agents if a["label"].startswith(label)), None)
-        if fixer is None:
+        fixers = [a for a in agents if a["label"].startswith("fix:")]
+        while fixers and not fixers[0]["label"].startswith(label):
+            fixers.pop(0)
+        if not fixers:
             for finding in kept if moved_on else ():
                 finding["state"] = "later"
             return
+        answered = self._fixer(cycle, kept, fixers[0], (0, 0))
+        for fixer in takewhile(lambda a: a["label"].startswith("fix:decision:"), fixers[1:]):
+            if answered is None:
+                return
+            kept, done = answered
+            for finding in kept:
+                finding.update(state="open", ruled="")
+            answered = self._fixer(cycle, kept, fixer, done)
+
+    def _fixer(
+        self, cycle: int, kept: list[dict], fixer: dict, before: tuple[int, int]
+    ) -> tuple[list[dict], tuple[int, int]] | None:
+        """Settles the findings `kept` by the answer of one `fixer`, or returns None without one.
+
+        Returns the findings it asked about, and how many the step fixed and skipped with the
+        `before` of earlier fixers.
+        """
         answer = fixer["answer"]
         if fixer.get("state") != "done" or not answer:
             if not self.ended and fixer.get("state") != "error":
                 for finding in kept:
                     finding["state"] = "fixing"
-            return
+            return None
         asks, skipped = _dicts(answer.get("needsInput")), _dicts(answer.get("skipped"))
         addressed = _strings(answer.get("addressed"))
-        remaining, used = [], []
+        # Keep the unique answer keys from keyQuestions when one item raises two questions.
+        names = {}
+        for ask in asks:
+            base = str(ask.get("finding") or ask.get("title") or "").strip()
+            name, n = base, 1
+            while name in names.values():
+                n += 1
+                name = f"{base} ({n})"
+            names[id(ask)] = name
+        remaining, used, asked = [], [], []
         for finding in kept:
             about = [a for a in asks if finding in self._about(a, kept)]
             if about:
@@ -726,6 +756,7 @@ class Converge:
                 # The run stops to ask, so a later cycle means the question was answered.
                 finding["state"] = "settled" if cycle < self.last else "ask"
                 finding["ruled"] = _cut(ask.get("question"), TEXT_MAX)
+                asked.append(finding)
             else:
                 remaining.append(finding)
         asks = [a for a in asks if a not in used]
@@ -733,7 +764,8 @@ class Converge:
             # A fixer can ask about something no reviewer raised.
             new = {**ask, "ruled": ask.get("question")}
             state = "settled" if cycle < self.last else "ask"
-            self._add(cycle, f"ask|{ask.get('title')}", new, ["the fix"], state)
+            held = self._add(cycle, f"ask|{ask.get('title')}", new, ["the fix"], state)
+            asked.append(held)
         # A skip that names only findings the fixer asked about says nothing new.
         skipped = [
             s
@@ -755,10 +787,14 @@ class Converge:
         elif len(shas) == 1:
             for finding in fixed:
                 finding["commit"] = shas[0]
+        done, left = before[0] + done, before[1] + left
         waits = len(_dicts(answer.get("needsInput")))
         parts = [(done, "fixed"), (left, "skipped"), (waits, "for you")]
         said = ", ".join(f"{n} {word}" for n, word in parts if n)
         self.said[cycle, "Fix"] = (said or "Nothing changed", False)
+        for row, ask in zip(asked, used + asks, strict=True):
+            self._github[row["id"]] = names[id(ask)]
+        return asked, (done, left)
 
     def _fixed_findings(
         self,
@@ -836,14 +872,21 @@ class Converge:
         return fixed, len(fixed) + unknown, left, True
 
     def _about(self, entry: dict, findings: list[dict]) -> list[dict]:
-        """Returns the findings `entry` of a fixer names, by GitHub id, else title, else place.
+        """Returns the findings `entry` names, by the fixer's name for them, else title, else place.
 
         When several titles match, the place picks among them.
         """
-        text = f"{entry.get('title') or ''}\n{entry.get('finding') or ''}"
+        text = f"\n{entry.get('title') or ''}\n{entry.get('finding') or ''}"
         named = [f for f in findings if _names(text, self._github.get(f["id"], ""))]
         if named:
-            return named
+            # A continuation names a second question about X as "X (2)".
+            return [
+                f
+                for f in named
+                if not any(
+                    self._github[g["id"]].startswith(self._github[f["id"]] + " (") for g in named
+                )
+            ]
         titles, rest = set(), text.lower()
         # Longest first, so a title inside a longer one is not taken as named too.
         for title in sorted({_title(f) for f in findings} - {""}, key=len, reverse=True):
@@ -868,7 +911,7 @@ def _github_id(item: dict) -> str:
 
 
 def _names(text: str, github_id: str) -> bool:
-    """Whether `text` names a bot's item by its title from converge, `<author> <kind> <id>`.
+    """Whether `text` names `github_id`, as converge's title `<author> <kind> <id>` does.
 
     The id alone or the item's `<kind>:<id>` key also counts.
     """

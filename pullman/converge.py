@@ -52,14 +52,13 @@ SKILL = PLUGIN / "skills/converge/SKILL.md"
 RUNNER = HERE / "converge.mjs"
 RESTARTED = "Board stopped during Converge. Check the worktree and start a fresh run."
 HALF_DONE = (
-    "The board restarted, and carrying on can repeat a step that makes changes. "
-    "Check the worktree. Carry on if you leave it as it is, or start a fresh Converge if you "
-    "change it."
+    "Resuming could repeat a review, edit, push or GitHub comment. Check the worktree and GitHub, "
+    "then start a fresh Converge from the PR card."
 )
 MISSED = "The board restarted before the run began. Check the worktree and start Converge again."
 MOVED = "The worktree changed before the result was reported. Start a fresh Converge."
 MARK = "PULLMAN_CONVERGE "
-# The steps that commit or post to GitHub, which must not be repeated without asking.
+# The steps that commit or post to GitHub, which must not be replayed.
 CHANGING_STEPS = ("fix:", "bot:request:", "bot:reply:")
 # How long the check for conflicts with the base may take, which fetches the base.
 CONFLICT_WAIT = 60
@@ -271,8 +270,6 @@ class Host:
         self.thread = None
         self.last = ""
         self.turn = None
-        # Whether the board resumed the run by itself, without the user asking.
-        self.unasked = False
         self.path = record_path(parent.session)
         self.saved = {}
 
@@ -327,7 +324,6 @@ class Host:
                 self.save(resume=None)
                 if seen is None or pause.requested(todos.state_dir()):
                     return
-                self.unasked = True
                 self.thread = threading.Thread(
                     target=self._start, args=(MARK + "{}", turn), daemon=True
                 )
@@ -514,7 +510,6 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             if self.thread and self.thread.is_alive():
                 return
             self.turn = None
-            self.unasked = False
             self.cancel.clear()
             self.model = getattr(self.parent, "model", None) or self.model
             self.mode = getattr(self.parent, "mode", {})
@@ -621,6 +616,39 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         except Exception as exc:  # noqa: BLE001 - surface a failed start on the card
             self.notice(str(exc))
 
+    def apply_decisions(self, args, decisions, done):
+        if not isinstance(decisions, dict) or not decisions:
+            raise AgentError("Converge needs answers before it can resume.")
+        questions = self.saved["questions"]
+        # A fixer can ask and still commit or post. Keep its prompt unchanged.
+        # Only the continuation receives answers to the items it left open.
+        pending = {q["finding"] for q in questions if q.get("fixDispatch") == done}
+        if args.get("reviewBot") or pending:
+            known = {q.get("finding") or q["title"] for q in questions}
+            unknown = [key for key in decisions if not key or key not in known]
+        else:
+            known = {_norm(q.get(field)) for q in questions for field in ("title", "finding")}
+            known.discard("")
+            unknown = [key for key in decisions if _norm(key) not in known]
+        if unknown:
+            raise AgentError(f"Converge never asked about: {', '.join(unknown)}.")
+        if any(not isinstance(v, str) or not v.strip() for v in decisions.values()):
+            raise AgentError("Converge needs an answer to each question.")
+        if pending:
+            if known - decisions.keys():
+                raise AgentError("Answer every pending fixer and scope question before resuming.")
+            args["fixDecisions"] = {
+                **args.get("fixDecisions", {}),
+                str(done): {k: decisions[k] for k in sorted(pending)},
+            }
+            decisions = {k: v for k, v in decisions.items() if k not in pending}
+        if decisions:
+            args["decisions"] = {**args.get("decisions", {}), **decisions}
+            args["escalations"] = [
+                *args.get("escalations", []),
+                *(q for q in questions if q.get("finding") not in pending),
+            ]
+
     def arguments(self, request):
         """The agent identifies the base. The board controls paths, policy and the gate."""
         if not isinstance(request, dict):
@@ -628,6 +656,8 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         if self.saved.get("args"):
             args = self.saved["args"].copy()
             stop = self.saved.get("stop")
+            cache = self.saved.get("cache", [])
+            done = sum(e["label"].startswith("fix:") for e in cache)
             if stop in ("needs-approval", "needs-input") and not self.answered():
                 raise AgentError("Reply to its report in this conversation before it resumes.")
             if stop == "needs-approval":
@@ -638,17 +668,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                     raise AgentError(f"Converge takes at most {CONVERGE_BUDGET} more at a time.")
                 args["approvedCycles"] = args.get("approvedCycles", 0) + more
             elif stop == "needs-input":
-                decisions = request.get("decisions")
-                if not isinstance(decisions, dict) or not decisions:
-                    raise AgentError("Converge needs answers before it can resume.")
-                raised = [*args.get("escalations", []), *self.saved["questions"]]
-                known = {_norm(q.get(field)) for q in raised for field in ("title", "finding")}
-                known.discard("")
-                unknown = [key for key in decisions if _norm(key) not in known]
-                if unknown:
-                    raise AgentError(f"Converge never asked about: {', '.join(unknown)}.")
-                args["decisions"] = {**args.get("decisions", {}), **decisions}
-                args["escalations"] = raised
+                self.apply_decisions(args, request.get("decisions"), done)
             elif stop not in ("stopped", "gate-blocked", "failed"):
                 raise AgentError("Start a fresh Converge from the PR card.")
             # Before the tree is compared, since a role still running may change it.
@@ -845,15 +865,15 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             resume = status == "stopped" and self.ending == INTERRUPTED
             if result:
                 self.flow.outcome = result["stop"]
-            elif status == "stopped" and not resume:
-                self.flow.outcome = self.ending
-            self.draw()
-            if resume and any(
+            elif any(
                 "answer" not in entry and entry["label"].startswith(CHANGING_STEPS)
                 for entry in self.current
             ):
-                resume = False
+                self.flow.outcome = INTERRUPTED
                 self.notice(HALF_DONE)
+            elif status == "stopped" and not resume:
+                self.flow.outcome = self.ending
+            self.draw()
         if self.saved:
             # A run that ends while it still replays keeps the finished steps it did not reach.
             cache = self.current + self.cache[len(self.current) :]
@@ -863,13 +883,14 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                     cache.pop()
             # If the board stops before the disk has space, the next one reads the finished run as
             # interrupted.
+            interrupted = self.flow.outcome == INTERRUPTED
             self.save(
                 elapsed=self.flow.earlier + self.flow.ended - self.flow.started,
                 args=args,
                 cache=cache,
                 tree=tree_hash(self.root),
-                stop=result["stop"] if result else status,
-                resume=turn if resume else None,
+                stop=INTERRUPTED if interrupted else (result or {}).get("stop", status),
+                resume=turn if resume and not interrupted else None,
                 questions=(result or {}).get("needsInput", []),
                 # Kept until the agent has it, so a board restart does not lose the result.
                 report=result if status == "completed" else None,
@@ -902,6 +923,9 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 if "error" in msg:
                     raise AgentError(msg["error"])
                 if "result" in msg:
+                    if len(self.current) < len(self.cache):
+                        self.flow.outcome = INTERRUPTED
+                        raise AgentError(HALF_DONE)
                     return msg["result"]
                 self.schedule(pool, msg)
         if not self.cancel.is_set():
@@ -915,14 +939,17 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
     def schedule(self, pool, msg):
         """Resume the longest identical prompt prefix, never a matching later role.
 
-        Raises `AgentError` when a run the board resumed by itself would repeat a changing step.
+        Raises `AgentError` when resuming would repeat a changing step.
         """
         key = hashlib.sha256(json.dumps(msg, sort_keys=True).encode()).hexdigest()
         i = len(self.current)
         cached = self.cache[i] if i < len(self.cache) else None
         if not cached or cached["key"] != key or "answer" not in cached:
-            # Every step from here on runs again, also one that had finished.
-            if self.unasked and any(e["label"].startswith(CHANGING_STEPS) for e in self.cache[i:]):
+            # A completed prefix is immutable, even for a manual budget extension.
+            if (cached and "answer" in cached) or any(
+                e["label"].startswith(CHANGING_STEPS) for e in self.cache[i:]
+            ):
+                self.flow.outcome = INTERRUPTED
                 raise AgentError(HALF_DONE)
             self.cache = []
             cached = None
@@ -950,6 +977,8 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             entry["seconds"] = cached.get("seconds", 0)
             self.finish(msg, role, entry, cached["answer"])
         else:
+            if self.saved and msg["label"].startswith(CHANGING_STEPS):
+                self.save(cache=self.current)
             pool.submit(self.perform, msg, role, entry)
 
     def perform(self, msg, role, entry):
@@ -973,14 +1002,19 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 self.stop_process(self.proc)
 
     def finish(self, msg, role, entry, answer):
-        """Hands `answer` to the loop. None is a role that failed, which a resume asks again."""
+        """Replay a read-only fallback (None) exactly. Never assume a failed write did nothing."""
         with self.lock:
             role["state"] = "error" if answer is None else "done"
             self.flow.took[role["agentId"]] = entry.setdefault(
                 "seconds", time.time() - role["startedAt"] / 1000
             )
+            changing = msg["label"].startswith(CHANGING_STEPS)
+            if answer is not None or not changing:
+                entry["answer"] = answer
             if answer is not None:
-                self.answers[role["agentId"]] = entry["answer"] = answer
+                self.answers[role["agentId"]] = answer
+                if self.saved and not role["cached"] and changing:
+                    self.save(cache=self.current, tree=tree_hash(self.root))
             self.draw()
             self._send({"id": msg["id"], "answer": answer})
 
@@ -1169,8 +1203,10 @@ Before the user answers a scope question, say that leaving the work out needs a 
 the PR card once it is reverted. A `decision-unapplied` stop cannot resume either. Say that it
 needs a fresh run from the PR card.
 Only after the user answers, resume by ending a turn with PULLMAN_CONVERGE followed by a
-JSON object containing decisions or approvedCycles as appropriate. Key each decision by the exact
-title or finding of the needsInput entry it answers. The board refuses any other key.
+JSON object containing decisions or approvedCycles as appropriate. Answer all pending questions.
+Put every answer in decisions, also for questions with a fixDispatch. Never send fixDecisions or
+escalations, the board fills them in.
+Use each needsInput entry's exact finding as the key, or its title when there is no finding.
 The board refuses to resume before the user replies. It takes at most {CONVERGE_BUDGET} more
 cycles at a time.
 The board keeps the escalations, branchFiles and prior answers.

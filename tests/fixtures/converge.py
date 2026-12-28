@@ -434,6 +434,92 @@ for provider in (agents.CODEX, agents.ANTIGRAVITY):
     compare_verdicts(provider)
 
 
+def extend(provider):
+    """Spend 15 cycles, answering a partial batch, then add five after a prompt edit."""
+    parent = Parent(provider)
+    answers, workers = [], []
+
+    def worker(listener):
+        workers.append(Worker(listener, answers.pop(0)))
+        return workers[-1]
+
+    host = converge.Host(parent, root, "41", worker, None)
+    host.model = agents.NEON if provider == agents.ANTIGRAVITY else "codex:gpt-5"
+    host.stamp = lambda *_args, **_kwargs: None
+    host.saved = {"conversation": "test", "run": provider}
+    args = {"cwd": str(root), "base": "origin/main", "gate": "none", "approvedCycles": 10}
+    question = {
+        "finding": "pending",
+        "title": "Limit?",
+        "question": "How many?",
+        "why": "capacity",
+        "options": [],
+    }
+    fix = {
+        "addressed": ["done"],
+        "commits": ["abc"],
+        "skipped": [],
+        "needsInput": [],
+        "touchedFiles": ["a"],
+        "pushed": True,
+    }
+    verdict = {"verdict": "ADDRESS_FIRST", "summary": "fix", "whatThisDoes": "x", "whatToTest": "y"}
+    clean = {"findings": []}
+    answers.extend(
+        [
+            {"trivial": True, "paired": False, "subtle": False, "why": "small"},
+            clean,
+            {**verdict, "blockers": ["done", "pending"]},
+            {**fix, "needsInput": [question]},
+        ]
+    )
+    host.run(args, "start")
+    assert host.saved["stop"] == "needs-input", host.saved["stop"]
+    args = host.arguments({"decisions": {"pending": "Use 20"}})
+    answers.append({**fix, "addressed": ["pending"]})
+    for cycle in range(2, 16):
+        answers.extend([clean, {**verdict, "blockers": [f"issue {cycle}"]}])
+        if cycle > 2:
+            answers.append({"cycle": 0, "matches": []})
+        answers.append(fix)
+    host.run(args, "answer")
+    assert "Use 20" in workers[4].asked[0] and "1. done" not in workers[4].asked[0]
+    assert not answers and host.saved["stop"] == "needs-approval", host.saved["stop"]
+    earlier = len(workers)
+    saved = host.saved.copy()
+    args = host.arguments({"approvedCycles": 5})
+    original = host.schedule
+
+    def changed(pool, msg):
+        original(pool, {**msg, "prompt": msg["prompt"] + " Updated."})
+
+    with patch.object(host, "schedule", changed):
+        host.run(args, "updated")
+    assert host.saved["stop"] == INTERRUPTED and len(workers) == earlier
+    assert (
+        host.saved["cache"] == saved["cache"]
+        and host.saved["args"]["fixDecisions"] == args["fixDecisions"]
+    )
+
+    host.saved = saved
+    answers.extend([clean, {**verdict, "verdict": "READY"}])
+    host.run(args, "unchanged")
+    assert host.saved["stop"] == "ready" and len(workers) == earlier + 2
+    assert (
+        host.flow.agents[-1]["label"] == "verdict:16"
+        and host.flow.snapshot(host.answers)["budget"] == 20
+    )
+
+
+for provider in (agents.CODEX, agents.ANTIGRAVITY):
+    with (
+        patch("pullman.converge.tree_hash", return_value="same"),
+        patch.object(converge.Host, "answered", return_value=True),
+        patch.object(converge.Host, "refuse_conflict"),
+    ):
+        extend(provider)
+
+
 def waiting_launch():
     """A session still waiting for its id never takes the conversation of an ended role."""
     session = sessions.Session(sessions.session_name("41", "main"), "41", "main", 0.0)
@@ -735,6 +821,28 @@ def controls():
         second = host.arguments({"decisions": {"And this?": "no"}})
         assert second["escalations"] == [asked, {"title": "And this?"}]
         assert second["decisions"] == {"Keep this?": "yes", "And this?": "no"}
+        scope = {"title": "scope: apps/web is outside this branch"}
+        for bot in (False, True):
+            pending = [
+                {**asked, "fixDispatch": 1},
+                {"title": "Delete it?", "finding": "unused flag", "fixDispatch": 1},
+            ]
+            # The loop keys an empty finding by its title, so the raw answer is no source of keys.
+            raw = {"needsInput": [{**q, "finding": ""} for q in pending]}
+            host.saved.update(
+                args={**args, "reviewBot": bot},
+                cache=[{"label": "fix:review:1", "answer": raw}],
+                questions=[*pending, scope],
+            )
+            refused(host, {"decisions": {"Keep this?": "yes"}}, "never asked about")
+            refused(host, {"decisions": {"old flag": "yes"}}, "every pending fixer")
+            choices = {"old flag": "yes", "unused flag": "no"}
+            refused(host, {"decisions": choices}, "scope question")
+            resumed = host.arguments({"decisions": {**choices, scope["title"]: "Keep it"}})
+            assert resumed["fixDecisions"] == {"1": choices}
+            assert resumed["decisions"] == {scope["title"]: "Keep it"}
+            assert resumed["escalations"] == [scope]
+        host.saved.update(args=first, questions=[asked], cache=[])
     refused(host, {"decisions": {"Keep this?": "yes"}}, "tree changed")
     # A stopped run got no report, so the board itself checks for a conflict with the base.
     host.saved = {"args": args, "stop": "stopped", "tree": "same"}
@@ -1246,37 +1354,38 @@ stamped_phases()
 
 
 def reordered_replay():
-    """Judges asked in another order than before repeat a finished fix only when the user asks."""
+    """No resume may repeat an edit or a GitHub write on a changed prefix."""
     from unittest.mock import Mock
 
-    def replay(order, cache, unasked):
+    def replay(order, cache):
         host = converge.Host(Parent(agents.CODEX), root, "41", None, None)
         host.flow = WorkflowRun("w1", "t1", {"workflowName": "converge"}, {}, 100.0)
         host.flow.phases = CONVERGE_PHASES
         host.answers, host.cache, host.current, host.phase = {}, cache, [], None
-        host.stamp, host.proc, host.unasked = Mock(), Mock(), unasked
+        host.stamp, host.proc = Mock(), Mock()
         pool = Mock()
         for i, label in enumerate(order):
             phase = "Fix" if label.startswith("fix:") else "Verify"
             host.schedule(pool, {"id": i, "label": label, "phase": phase})
         return host.current, pool.submit.call_count
 
-    asked = ["verify:tests", "verify:errors", "fix:review:1"]
-    cache, started = replay(asked, [], False)
-    assert started == 3
-    for entry in cache:
-        entry["answer"] = {}
-    assert replay(asked, cache, True)[1] == 0
-    swapped = [asked[1], asked[0], asked[2]]
-    assert replay(swapped, cache, False)[1] == 3
-    try:
-        replay(swapped, cache, True)
-    except AgentError as error:
-        assert str(error) == converge.HALF_DONE, error
-    else:
-        raise AssertionError("repeated a finished fix unasked")
-    # Without a changing step behind it, a judge is simply asked again.
-    assert replay(swapped[:2], cache[:2], True)[1] == 2
+    for label in ("fix:review:1", "bot:reply:1", "bot:request:1"):
+        asked = ["verify:tests", "verify:errors", label]
+        cache, started = replay(asked, [])
+        assert started == 3
+        for entry in cache:
+            entry["answer"] = {}
+        assert replay(asked, cache)[1] == 0
+        swapped = [asked[1], asked[0], asked[2]]
+        for order in (swapped, asked):
+            if order == asked:
+                del cache[-1]["answer"]
+            try:
+                replay(order, cache)
+            except AgentError as error:
+                assert str(error) == converge.HALF_DONE, error
+            else:
+                raise AssertionError(f"repeated {label}")
 
 
 reordered_replay()
@@ -1331,8 +1440,8 @@ def dead_roles():
     states = {s["phase"]: s["state"] for s in last["steps"]}
     assert states["Verify"] == "failed" and states["Gate"] == "done", states
     labels = [a["label"] for a in host.flow.agents]
-    asked_again = [i for i, entry in enumerate(host.current) if "answer" not in entry]
-    assert [labels[i] for i in asked_again] == ["judge", "gate:2"], labels
+    failed = [i for i, entry in enumerate(host.current) if entry["answer"] is None]
+    assert [labels[i] for i in failed] == ["judge", "gate:2"], labels
 
     parent, host, last = drive(triage, list(dead))
     assert last["status"] == "failed" and not parent.sent, last
@@ -1540,7 +1649,7 @@ def shut_down(provider, step):
     before, after = {
         "review": ([small], [clean, ready]),
         "fix": ([small, found], [fix, clean, ready]),
-        "judge": ([code, found, ["no", "still no"], fix], [["no", "still no"], fix, clean, ready]),
+        "judge": ([code, found, ["no", "still no"], fix], [clean, ready]),
     }[step]
 
     def hosted(answers):
@@ -1570,7 +1679,8 @@ def shut_down(provider, step):
     host.thread.start()
     assert entered.wait(10)
     board.stop_workflows()
-    assert last_run(parent)["status"] == "stopped" and not last_run(parent)["outcome"]
+    assert last_run(parent)["status"] == "stopped"
+    assert last_run(parent)["outcome"] == (INTERRUPTED if step == "fix" else None)
     first = last_run(parent)["run"]
     record = host.path.read_text()
 
@@ -1591,19 +1701,13 @@ def shut_down(provider, step):
 
     parent, host, workers = hosted(list(after))
     reattach(parent, host)
-    if step != "review":
-        if step == "judge":
-            host.thread.join(20)
-            assert last_run(parent)["status"] == "failed", last_run(parent)
-        else:
-            assert host.thread is None
+    if step == "fix":
+        assert host.thread is None and not workers
+        assert host.saved["stop"] == INTERRUPTED
         notices = [e["text"] for e in parent.log.read() if e["type"] == "notice"]
         assert notices[-1].endswith(converge.HALF_DONE), notices
-        assert not workers, "repeated a fix unasked"
-        # What Carry on asks the agent for.
-        parent._emit("turn.start", turn="t2")
-        parent._emit("message", turn="t2", role="assistant", text="PULLMAN_CONVERGE {}")
-        parent._emit("turn.end", turn="t2", status="completed")
+        refused(host, {}, "Start a fresh Converge")
+        return
     host.thread.join(20)
     done = last_run(parent)
     assert (done["run"], done["outcome"]) == (first, "ready"), done

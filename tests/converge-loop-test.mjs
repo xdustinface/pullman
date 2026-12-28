@@ -657,55 +657,69 @@ console.log('\n16. An answered decision that reaches no fixer cannot finish READ
   check('it is in the live log too', logs.some((l) => /answered but NOT applied/.test(l)))
 }
 
-console.log('\n17. A fixer re-asking an answered question stops instead of asking the user again')
+console.log('\n17. A fixer gets one follow-up on an answered question, then the run stops')
 {
-  const { result } = await run({
-    args: { ...BASE_ARGS, decisions: { [ESCALATED]: 'Treat it as an error' } },
-    answer: (label) => {
+  const ask = (title) => ({ title, question: 'which way?', why: 'because', options: [{ label: 'a', consequence: 'b' }] })
+  const replay = (fixDecisions, followUp) => run({
+    args: { ...BASE_ARGS, decisions: { [ESCALATED]: 'Treat it as an error' }, fixDecisions },
+    answer: (label, _, calls) => {
       if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
-      if (label.startsWith('scan:')) return { findings: [finding({ title: ESCALATED })] }
+      if (label.startsWith('scan:'))
+        return { findings: calls.some((c) => c.label.startsWith('fix:')) ? [] : [finding({ title: ESCALATED, recommendation: 'Reject an empty list' })] }
       if (label === 'judge') return { verdicts: [{ index: 1, refuted: false, reason: 'real' }] }
-      if (label.startsWith('fix:review:'))
-        return fixed({
-          needsInput: [
-            { title: ESCALATED, question: 'which way?', why: 'because', options: [{ label: 'a', consequence: 'b' }] },
-          ],
-        })
+      if (label.startsWith('fix:review:')) return fixed({ needsInput: [ask(ESCALATED)] })
+      if (label.startsWith('fix:decision:')) return followUp
       if (label.startsWith('verdict:')) return READY_VERDICT
       if (label.startsWith('gate:')) return { passed: true, summary: 'green', failures: [] }
       return undefined
     },
   })
-  check('stopped as unapplied, not as a fresh question', result.stop === 'decision-unapplied', 'stop=' + result.stop)
-  check('did not re-ask the user', (result.needsInput || []).length === 0, String((result.needsInput || []).length))
-  check('named the decision', (result.decisionsUnapplied || []).includes(ESCALATED), String(result.decisionsUnapplied))
+  const { result } = await replay()
+  check('the follow-up reaches the user', result.stop === 'needs-input' && result.needsInput[0]?.fixDispatch === 1, 'stop=' + result.stop)
 
-  // A fixer asking one answered question and one genuinely new one stops on the re-raise, which is
-  // the more serious of the two, without dropping the new question on the floor.
-  const mixed = await run({
-    args: { ...BASE_ARGS, decisions: { [ESCALATED]: 'Treat it as an error' } },
+  const answers = { 1: { [ESCALATED]: 'Use 20' } }
+  const applied = await replay(answers, fixed({ commits: ['h2'] }))
+  const prompt = applied.calls.find((c) => c.label === 'fix:decision:1')?.prompt || ''
+  check('a native continuation stamps the fix and next review',
+    prompt.includes('--phase fix --cycle 1') && prompt.includes('--phase review --cycle 2'))
+  check('its answer is applied', applied.result.stop === 'ready', 'stop=' + applied.result.stop)
+  check('beside the finding and what each option meant',
+    /Suggested: Reject an empty list\n   The answered question: which way\?\n   - a: b\n/.test(prompt))
+  check('with the first answer still in force', /Treat it as an error.*Use 20/.test(prompt))
+
+  const again = (await replay(answers, fixed({ needsInput: [ask(ESCALATED), ask('a wholly separate call')] }))).result
+  check('a second one stops as unapplied', again.stop === 'decision-unapplied', 'stop=' + again.stop)
+  check('named the decision', (again.decisionsUnapplied || []).includes(ESCALATED), String(again.decisionsUnapplied))
+  check(
+    'only the fresh question was kept',
+    (again.needsInput || []).map((q) => q.title).join() === 'a wholly separate call',
+    String((again.needsInput || []).map((q) => q.title))
+  )
+}
+
+// A partial batch keeps its completed work when another five cycles are approved.
+{
+  const ask = { finding: 'pending', title: 'Choose a limit', question: 'How many?', why: 'capacity' }
+  const resume = (extra) => run({
+    args: { ...BASE_ARGS, cycleCap: 1, ...extra },
     answer: (label) => {
-      if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
-      if (label.startsWith('scan:')) return { findings: [finding({ title: ESCALATED })] }
-      if (label === 'judge') return { verdicts: [{ index: 1, refuted: false, reason: 'real' }] }
-      if (label.startsWith('fix:review:'))
-        return fixed({
-          needsInput: [
-            { title: ESCALATED, question: 'which way?', why: 'b', options: [{ label: 'a', consequence: 'b' }] },
-            { title: 'a wholly separate call', question: 'and this?', why: 'b', options: [{ label: 'a', consequence: 'b' }] },
-          ],
-        })
-      if (label.startsWith('verdict:')) return READY_VERDICT
-      if (label.startsWith('gate:')) return { passed: true, summary: 'green', failures: [] }
-      return undefined
+      if (label === 'triage') return { trivial: true, why: 'small' }
+      if (label.startsWith('scan:')) return { findings: [] }
+      if (label === 'verdict:1') return { ...READY_VERDICT, verdict: 'ADDRESS_FIRST', blockers: ['done', 'pending'] }
+      if (label === 'fix:verdict:1') return fixed({ addressed: ['done'], commits: ['abc'], needsInput: [ask] })
+      if (label === 'fix:decision:1') return fixed({ addressed: ['pending'], commits: ['def'] })
+      if (label === 'verdict:2') return READY_VERDICT
+      if (label === 'gate:2') return { passed: true, summary: 'green' }
     },
   })
-  check('a re-raise outranks a fresh question', mixed.result.stop === 'decision-unapplied', 'stop=' + mixed.result.stop)
-  check(
-    'the fresh question was kept',
-    (mixed.result.needsInput || []).map((q) => q.title).join() === 'a wholly separate call',
-    String((mixed.result.needsInput || []).map((q) => q.title))
-  )
+  const start = await resume({})
+  const answers = { fixDecisions: { 1: { pending: 'Use 20' } } }
+  const paused = await resume(answers)
+  const extended = await resume({ ...answers, approvedCycles: 5 })
+  check('every completed prompt survives an answer and an extension', [start, paused].every((run) =>
+    run.calls.every((c, i) => c.prompt === extended.calls[i].prompt)))
+  check('only pending work continues', extended.calls[paused.calls.length - 1].prompt.includes('Use 20') &&
+    extended.result.commits.join() === 'abc,def' && extended.result.stop === 'ready')
 }
 
 console.log("\n18. Answering a late question leaves the earlier fixer prompts byte-identical")
@@ -1937,10 +1951,7 @@ console.log('\n74. A bot run fixes and replies to bot items, and asks before tou
   const fix = promptAt(calls, 'fix:review:1')
   check('stopped for the maintainer question', result.stop === 'needs-input', 'stop=' + result.stop)
   check('the judge saw every item with its source', /thread:T1 \(bot, manki-review, thread\)[\s\S]*review:99 \(maintainer, zoco, review\)/.test(promptAt(calls, 'bot:judge:1')))
-  check('the fixer got the bot item with its thread', /manki-review thread T1[\s\S]*Thread: T1 \(bot\)/.test(fix), fix)
-  check('the fixer did not get the maintainer item', !/zoco/.test(fix))
-  check('the fixer posts the reject reply after its push', /thread T2: "The map is behind `state` already\."/.test(fix) && fix.indexOf('push origin HEAD') < fix.indexOf('thread T2'))
-  check('the fixer never resolves', /Never resolve a thread/.test(fix))
+  check('the mixed batch waits before editing or replying', !fix && !promptAt(calls, 'bot:reply:1') && result.pending.length === 2)
   const q = result.needsInput.find((n) => n.finding === 'zoco review 99')
   check('the maintainer review became a question keyed on its id', !!q, JSON.stringify(result.needsInput))
   check('with fix, answer and leave options', q && q.options.map((o) => o.label).join('|') === 'Fix it|Answer in the thread|Leave it')

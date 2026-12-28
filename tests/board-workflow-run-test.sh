@@ -314,6 +314,22 @@ for name in ("PRRT_b", "thread:PRRT_b"):
     e = run(("bot:wait:1", {"state": "changes", "items": [{"key": i["key"], "source": "bot"} for i in threads]}), ("bot:judge:1", {"items": threads}),
             ("fix:review:1", fixed("abcdef1 fix: a", "1234567 fix: c", skipped=[{"title": name, "reason": "Out of scope."}])), args={"reviewBot": {"login": "bot"}})
     same("a skip named " + name, states(e), {"Do a": "fixed", "Do b": "later", "Do c": "fixed"})
+ask = {"title": "Which way?", "finding": "bot review 4 @c1", "question": "Which one?"}
+other = {"title": "Drop the flag?", "finding": "unused flag", "question": "Drop it?"}
+after = lambda *rest, asks=(ask, other), **kw: run(("bot:wait:1", {"state": "changes", "items": [{"key": i["key"], "source": "bot"} for i in nowhere]}), ("bot:judge:1", {"items": nowhere}),
+                                    ("fix:review:1", fixed("abcdef1 fix: 3", "abcdef2 fix: 13", asks=asks, addressed=["bot review 3", "bot review 13"])), *rest, args={"reviewBot": {"login": "bot"}}, **kw)
+asked_of = lambda e: [states(e)[t] for t in ("Do 3", "Do 4", "Drop the flag?")]
+same("an answered question at work", asked_of(after(("fix:decision:1", None))), ["fixed", "fixing", "fixing"])
+failed = after(("fix:decision:1", "lost"))["steps"][-1]
+same("a failed continuation", (failed["state"], failed["result"]), ("failed", ""))
+pair = (ask, {**other, "finding": ask["finding"]})
+e = after(("fix:decision:1", fixed("abcdef3 fix: 4", addressed=[ask["finding"]], skipped=[{"title": ask["finding"] + " (2)", "reason": "Kept."}])), asks=pair)
+same("two answers on one item", (asked_of(e), results(e)[2][2]), (["fixed", "fixed", "later"], "3 fixed, 1 skipped"))
+same("a follow-up that died", asked_of(after(("fix:decision:1", "lost"))), ["fixed", "open", "open"])
+e = after(("fix:decision:1", fixed("abcdef3 fix: 4", skipped=[{"title": "unused flag", "reason": "Kept."}])), ("bot:wait:2", None))
+same("a finished follow-up", (asked_of(e), results(e)[2][2]), (["fixed", "fixed", "later"], "3 fixed, 1 skipped"))
+same("its commit and reason", [(f["commit"], f["ruled"]) for f in e["findings"] if f["title"] in ("Do 4", "Drop the flag?")], [("abcdef3", ""), (None, "Kept.")])
+same("a new question", asked_of(after(("fix:decision:1", fixed("abcdef3 fix: flag", asks=[ask])))), ["fixed", "ask", "fixed"])
 same("no id in the event", set(e["findings"][0]), {"id", "cycle", "commit", "title", "file", "line", "severity", "by", "why", "ruled", "state"})
 waited = {"state": "changes", "items": [{"key": "thread:1", "source": "bot"}, {"key": "thread:2", "source": "bot"}, {"key": "review:3", "source": "maintainer", "author": "ann"}]}
 items.append({"key": "review:3", "verdict": "fix", "summary": "Rename it", "rationale": "Fair.", "file": "b.rs", "line": 5})
