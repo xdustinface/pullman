@@ -214,8 +214,9 @@ e = run(twins, ("judge", ruled({}, {}, {})),
                                asks=[{**asked, "title": "Which way?", "finding": place + " — Twin"} for place in ("x.rs:1", "y.rs:5")])))
 same("both twins asked, skipped by title", {f["file"]: (f["state"], f["commit"]) for f in e["findings"]}, {"x.rs": ("ask", None), "y.rs": ("ask", None), "a.rs": ("fixed", "abcdef1")})
 same("both twins counted once", results(e)[-1], (1, "Fix", "1 fixed, 2 for you"))
-e = run(("scan:all:opus", found(finding("Two"))), ("judge", ruled({})), ("fix:review:1", fixed(skipped=[{"title": "Two", "reason": "Needs an answer."}], asks=[asked])))
-same("the only finding asked and skipped", (states(e), results(e)[-1]), ({"Two": "ask"}, (1, "Fix", "1 for you")))
+for what, answer in (("skipped", {"skipped": [{"title": "Two", "reason": "Needs an answer."}]}), ("addressed", {"addressed": ["Two"]})):
+    e = run(("scan:all:opus", found(finding("Two"))), ("judge", ruled({})), ("fix:review:1", fixed(**answer, asks=[asked])))
+    same("the only finding asked and " + what, (states(e), results(e)[-1]), ({"Two": "ask"}, (1, "Fix", "1 for you")))
 pair = [finding("One"), finding("Two", line=9)]
 e = run(("scan:all:opus", found(*pair)), ("judge", ruled({}, {})), ("fix:review:1", fixed(skipped=[{"title": "One and Two", "reason": "Out of scope."}])))
 same("one skip for both titles", ([(f["state"], f["ruled"]) for f in e["findings"]], results(e)[-1][2]), ([("later", "Out of scope.")] * 2, "2 skipped"))

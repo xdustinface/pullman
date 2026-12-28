@@ -778,8 +778,9 @@ class Converge:
         does not tell its findings apart.
         """
         if not remaining:
-            # Gate failures have no finding rows.
-            return [], len(addressed), len(skipped)
+            # Gate failures have no finding rows, and a finding the fixer asked about is not fixed.
+            other = [t for t in addressed if not self._about({"title": t}, kept)]
+            return [], len(other), len(skipped)
         # A fixer can shorten a verdict or omit its location. An unmatched skip means
         # we cannot infer a fix just because nothing named the finding as skipped.
         unmatched = []
