@@ -32,6 +32,7 @@ from .agent_driver import (
     deliver,
     dispatch,
     load_record,
+    question_option,
     save_record,
 )
 from .providers import run_bytes
@@ -161,7 +162,7 @@ def decision_questions(stop, items):
             if _norm(label) == wanted:
                 note = f"Recommended. {note}".strip()
                 advice = ""
-            options.append({"label": label, "description": note})
+            options.append(question_option({"label": label, "description": note}))
         if advice:
             # Without the full stop, the page would join it to the question.
             advice = f"Recommended: {advice.rstrip('.')}."

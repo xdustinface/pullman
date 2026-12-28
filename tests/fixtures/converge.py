@@ -285,6 +285,7 @@ def decision_card(provider):
     }
     assert "Recommended" not in first["question"]
     assert second["question"] == "Recommended: Only documented ones.\n\nWhich inputs?"
+    assert second["options"] == [{"label": "All"}]
     assert not host.answered()
     refused(card, {first["id"]: "Keep it"})
     picks = {first["id"]: "Keep it", second["id"]: "Only documented cases"}
