@@ -88,7 +88,19 @@ for selector in [("--pr","3"),("rocket-pr-3-converge",),(b,)]:
     assert c["sessions"][0]["requests"]==4 and c["sessions"][0]["total"]==420
     assert any(row["stage"]=="verify" and row["requests"]==1 for row in c["stages"])
 workflow.record_codex_role("codex:44444444-1111-2222-3333-444444444444")
+assert profile("--pr","3")["unlinked_codex_roles"]==0
+archived=agents.CODEX_HOME/"archived_sessions"/"rollout-2020-44444444-1111-2222-3333-444444444444.jsonl"
+write(archived,ev)
 assert profile("--pr","3")["unlinked_codex_roles"]==1
+assert profile(a)["unlinked_codex_roles"]==0
+assert profile("44444444-1111-2222-3333-444444444444")["sessions"][0]["total"]==105
+write(root/"workflow/opened-prs.json",{"abcd1234":{"prs":{"7":[[12,14]], "8":[[18,20]]}}})
+write(root/"workflow/pr-abcd1234.json",{"claude":{"work":a},"superseded":{"work":["codex:"+b]}})
+for n in ("7","8"):
+    linked=profile("--pr",n)["sessions"]
+    assert len(linked)==2 and all(s["session"]=="rocket-work-abcd1234" and s["candidate_task"] for s in linked)
+profile("--pr","9",code=2)
+(root/"workflow/pr-abcd1234.json").unlink()
 for label in ["bot","compare","verify"]:
     write(worker.with_suffix(".meta.json"),dict(inWorkflowRun=True,description=label+":sensitive"))
     assert profile(a)["sessions"][0]["workers"][1]["stage"]==label

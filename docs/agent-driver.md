@@ -358,8 +358,12 @@ Run `pullman tokens` in a project for a five-hour lookback across accounts. Use
 `--since` and `--until` with ISO timestamps for a specific window, inclusive
 at the start and exclusive at the end. Naive times use the local timezone.
 A session name or conversation ID selects matching records. `--pr NUMBER`
-includes sessions attached to that card, including retained predecessors.
-Unlinked work has no reliable PR attribution. Stage totals stay separate by provider. `--json` includes
+includes direct card sessions and their retained predecessors. It also includes
+candidate task conversations indexed by PR number in `workflow/opened-prs.json`,
+flagged as `candidate_task` in JSON. This local scan cannot verify GitHub creation
+times or infer branch-only links. A task can span several PRs. Totals include
+its whole interval, so do not add overlapping reports together. Unlinked work
+has no reliable PR attribution. Stage totals stay separate by provider. `--json` includes
 worker and stage labels, first, peak and last input size, and the five largest
 Claude text results per worker by character count. It excludes prompt and result
 bodies. The last response time does not establish that a session is still running.

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import math
 import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agent_driver, agents, conversations, sessions, state, workflow
+from . import agent_driver, agents, conversations, opened_prs, sessions, state, workflow
 
 
 def options(parser: argparse.ArgumentParser) -> None:
@@ -46,32 +47,7 @@ def record(path: Path) -> dict:
     return obj if isinstance(obj, dict) else {}
 
 
-def inventory(root: Path, pr: int | None):
-    result = {}
-    for path in (root / agent_driver.AGENTS_SUBDIR).glob("*.json"):
-        cid = record(path).get("conversation")
-        if isinstance(cid, str):
-            result[cid] = path.stem
-    selected = set()
-    folder = root / state.WORKFLOW_SUBDIR
-    for path in folder.glob("pr-*.json" if pr is None else f"pr-{pr}.json"):
-        card = path.stem.removeprefix("pr-")
-        card_state = record(path)
-        for field in ("claude", "superseded"):
-            entries = card_state.get(field)
-            if isinstance(entries, dict):
-                for role, ids in entries.items():
-                    try:
-                        name = sessions.session_name(card, role)
-                    except sessions.SessionError:
-                        name = None
-                    for cid in ids if isinstance(ids, list) else [ids]:
-                        if isinstance(cid, str):
-                            if name:
-                                result[cid] = name
-                            else:
-                                result.setdefault(cid, f"{path.stem}/{role}")
-                            selected.add(cid)
+def index_roles(folder, result):
     roles = {}
     index = folder / workflow.ROLE_INDEX
     if index.is_file():
@@ -97,15 +73,70 @@ def inventory(root: Path, pr: int | None):
             if agents.codex_id(cid) and cid not in roles and cid not in result:
                 orphaned.add(cid)
                 result[cid] = "unassigned-codex-role"
+    return roles, orphaned
+
+
+def inventory(root: Path, pr: int | None):
+    result = {}
+    for path in (root / agent_driver.AGENTS_SUBDIR).glob("*.json"):
+        cid = record(path).get("conversation")
+        if isinstance(cid, str):
+            result[cid] = path.stem
+    selected = set()
+    folder = root / state.WORKFLOW_SUBDIR
+    linked = set()
+    task_ids = set()
+    if pr is not None:
+        # This offline index has creation command spans, but no GitHub creation times.
+        # Keep these candidate task sessions distinguishable from direct PR work.
+        for key, value in record(folder / opened_prs.STATE_FILE).items():
+            spans = value.get("prs") if isinstance(value, dict) else None
+            if (
+                sessions.WORK_ID_RE.fullmatch(key)
+                and isinstance(spans, dict)
+                and spans.get(str(pr))
+            ):
+                linked.add(key)
+        task_ids.update(
+            cid for cid, name in result.items() if any(name.endswith(f"-work-{k}") for k in linked)
+        )
+    for path in folder.glob("pr-*.json"):
+        card = path.stem.removeprefix("pr-")
+        if pr is not None and card != str(pr) and card not in linked:
+            continue
+        card_state = record(path)
+        for field in ("claude", "superseded"):
+            entries = card_state.get(field)
+            if isinstance(entries, dict):
+                for role, ids in entries.items():
+                    if pr is not None and card != str(pr) and role != sessions.WORK_KIND:
+                        continue
+                    try:
+                        name = sessions.session_name(card, role)
+                    except sessions.SessionError:
+                        name = None
+                    for cid in ids if isinstance(ids, list) else [ids]:
+                        if isinstance(cid, str):
+                            if name:
+                                result[cid] = name
+                            else:
+                                result.setdefault(cid, f"{path.stem}/{role}")
+                            selected.add(cid)
+                            if card in linked and role == sessions.WORK_KIND:
+                                task_ids.add(cid)
+    roles, orphaned = index_roles(folder, result)
     if pr is not None:
         result = {
             cid: name
             for cid, name in result.items()
-            if cid in selected or f"-pr-{pr}-" in name or name.endswith(f"-pr-{pr}")
+            if cid in selected
+            or cid in task_ids
+            or f"-pr-{pr}-" in name
+            or name.endswith(f"-pr-{pr}")
         }
         if not result:
             raise ValueError("no retained conversations for this pull request")
-    return result, roles, orphaned
+    return result, roles, orphaned, task_ids
 
 
 def streams(ids: dict, start: float, roles: dict):
@@ -124,7 +155,9 @@ def streams(ids: dict, start: float, roles: dict):
     }
     codex.update(role_threads)
     if codex:
-        for path in (agents.CODEX_HOME / "sessions").glob("*/*/*/rollout-*.jsonl"):
+        active = (agents.CODEX_HOME / "sessions").glob("*/*/*/rollout-*.jsonl")
+        archived = (agents.CODEX_HOME / "archived_sessions").glob("rollout-*.jsonl")
+        for path in itertools.chain(active, archived):
             try:
                 if path.stat().st_mtime < start:
                     continue
@@ -296,14 +329,7 @@ def inspect_stream(path: Path, codex: bool, start: float, end: float, seen: set)
 FIELDS = ("fresh", "writes", "reads", "output")
 
 
-def profile(root: Path, args: argparse.Namespace) -> dict:
-    end = args.until if args.until is not None else time.time()
-    start = args.since if args.since is not None else end - 18000
-    if start >= end:
-        raise ValueError("--since must precede --until")
-    if args.weights and not all(math.isfinite(x) and x >= 0 for x in args.weights):
-        raise ValueError("weights must be finite and nonnegative")
-    ids, roles, orphaned = inventory(root, args.pr)
+def select_sessions(ids, args):
     if args.session:
         ids = {
             cid: name
@@ -323,10 +349,26 @@ def profile(root: Path, args: argparse.Namespace) -> dict:
         ids = {
             cid: name for cid, name in ids.items() if agents.of_conversation(cid) == args.provider
         }
+    return ids
+
+
+def profile(root: Path, args: argparse.Namespace) -> dict:
+    end = args.until if args.until is not None else time.time()
+    start = args.since if args.since is not None else end - 18000
+    if start >= end:
+        raise ValueError("--since must precede --until")
+    if args.weights and not all(math.isfinite(x) and x >= 0 for x in args.weights):
+        raise ValueError("weights must be finite and nonnegative")
+    ids, roles, orphaned, task_ids = inventory(root, args.pr)
+    ids = select_sessions(ids, args)
     reports = {}
     seen = set()
     missing = 0
-    for cid, path, worker in streams(ids, start, roles):
+    scan_ids = ids.copy()
+    if args.provider in (None, agents.CODEX) and any(agents.codex_id(cid) for cid in ids):
+        scan_ids.update(dict.fromkeys(orphaned, "unassigned-codex-role"))
+    unmatched = set()
+    for cid, path, worker in streams(scan_ids, start, roles):
         if cid is None:
             missing += 1
             continue
@@ -340,9 +382,15 @@ def profile(root: Path, args: argparse.Namespace) -> dict:
             continue
         if not row["requests"] and not row["skipped"]:
             continue
+        if cid in orphaned and row["requests"]:
+            unmatched.add(cid)
+        if cid not in ids:
+            continue
         session = reports.setdefault(
             cid, dict(session=ids[cid], conversation=cid, provider=provider, workers=[])
         )
+        if cid in task_ids:
+            session["candidate_task"] = True
         role = roles.get(agents.CODEX_PREFIX + worker) if provider == agents.CODEX else None
         row.update(worker=worker, stage=role[1] if role else stage(path, worker))
         session["workers"].append(row)
@@ -375,7 +423,7 @@ def profile(root: Path, args: argparse.Namespace) -> dict:
         since=start,
         until=end,
         unreadable=missing,
-        unlinked_codex_roles=len(orphaned) if args.provider in (None, agents.CODEX) else 0,
+        unlinked_codex_roles=len(unmatched),
         weights=args.weights,
         unsupported=sorted(
             {
@@ -420,6 +468,11 @@ def run(root: Path, args: argparse.Namespace) -> int:
         print("No matching token records found.")
     for provider in report["unsupported"]:
         print(f"{provider} does not expose token counts.")
+    if any(s.get("candidate_task") for s in report["sessions"]):
+        print(
+            "Includes candidate work sessions from the local PR index. "
+            "Creation times are unverified and tasks may span multiple PRs."
+        )
     if report["unlinked_codex_roles"]:
         print("Some historical Codex roles lack a parent. Session and PR totals can be partial.")
     if report["unreadable"] or any(s["skipped"] for s in report["sessions"]):
