@@ -271,6 +271,8 @@ function agentFold(events, sent) {
       if (question != null) m.asides.push({ id, thread, question });
       else Object.assign(m.asides.find(a => a.id === id) || {}, { answer, error });
     } else if (ev.type === "notice") {
+      // A refused handoff logs this error instead of a workflow (see converge.Host.catch_up).
+      if (t?.status === "completed" && ev.level === "error" && ev.text.startsWith("Converge: ")) flowHandoff(t);
       // A notice between turns follows the turn before it, so a newer turn never reads as its cause.
       // One logged while the process is down or starting comes from starting it again, so `held`
       // keeps it for the turn that start serves.

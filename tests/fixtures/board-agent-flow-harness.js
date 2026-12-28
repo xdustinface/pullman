@@ -259,6 +259,7 @@ for (const agent of Object.keys(AGENT_SPECS)) {
     mountAgentView(el("pv-term"), { session: "s", agent, events });
   };
   show("Explain this protocol", [marker], false);
+  agentEvents([E("notice", { level: "error", text: "Sign in again." })]);
   check(agent + " keeps examples outside Converge", open().includes("PULLMAN_CONVERGE"), open());
   show(prologue, agent === "claude" ? ["Rebased."] : ["Rebased.", marker]);
   check(agent + " shows the update while the workflow runs", text(open()).includes("Rebased.") &&
@@ -271,6 +272,17 @@ for (const agent of Object.keys(AGENT_SPECS)) {
     check("Claude's native workflow leaves a quoted marker alone", open().includes("PULLMAN_CONVERGE"), open());
     continue;
   }
+  const refused = "Converge: The tree changed. Start a fresh Converge from the PR card.";
+  show("My answer to Converge\nApprove 5 more cycles", ["Checking for conflicts.", 'PULLMAN_CONVERGE {"approvedCycles": 5}'], false);
+  agentEvents([E("notice", { level: "error", text: refused })]);
+  check(agent + " shows the refusal and the answer without the handoff", text(open()).includes(refused) &&
+    text(open()).includes("Approve 5 more cycles") && !open().includes("PULLMAN_CONVERGE"), text(open()));
+  agentAct("fold", { key: "a", open: "0" });
+  check(agent + " keeps the explanation in the expanded turn after a refusal", text(open()).includes("Checking for conflicts.") &&
+    text(open()).includes(refused) && !open().includes("PULLMAN_CONVERGE"), text(open()));
+  show(prologue, [marker + "\nPULLMAN_CONVERGE {}"], false);
+  agentEvents([E("notice", { level: "error", text: refused }), E("notice", { level: "error", text: refused })]);
+  check(agent + " strips only the closing line even with two notices", AGENT_VIEW.m.turns[0].items[0].text === marker, text(open()));
   show(prologue, ["Ready.\n`" + marker + "`\n"]);
   check(agent + " keeps the prose above the closing line", text(open()).includes("Ready.") &&
     !open().includes("PULLMAN_CONVERGE"), text(open()));

@@ -36,10 +36,10 @@ const flowResumeRun = run => `Resume the workflow run \`${run}\` from where it s
 const flowIsResume = text => text === FLOW_RESUME || text === flowResumeRun(String(text).split("`")[1]);
 
 /* The hosted workflow starts from the last line of the agent's reply (converge.closing_line).
-   Once the run confirms the handoff, keep only the words above it in the conversation. */
+   Once the host accepts or refuses the handoff, keep only the words above it in the conversation. */
 function flowHandoff(t) {
   const said = t.items.findLast(it => it.t === "msg");
-  if (!said || !said.text.includes("PULLMAN_CONVERGE ")) return;
+  if (!said || said.handoff || !said.text.includes("PULLMAN_CONVERGE ")) return;
   const whole = said.text.trimEnd();
   const lines = whole.replace(/`+$/, "").trimEnd().split("\n");
   const marker = lines.pop().trim();
@@ -47,6 +47,8 @@ function flowHandoff(t) {
   const above = lines.join("\n").trimEnd();
   // A fence closed after the marker was opened above it, unless the marker's own line opens it.
   const fenced = whole.endsWith("```") && !marker.startsWith("```");
+  // Further notices about the run must not strip an example above the closing line.
+  said.handoff = true;
   said.text = fenced ? above.replace(/(^|\n)[ \t]*```.*$/, "").trimEnd() : above;
 }
 
