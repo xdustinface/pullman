@@ -138,6 +138,7 @@ function shownSession() {
 function agentFold(events, sent) {
   const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [], queued: [], asides: [] };
   const tools = {}, msgs = {};
+  let writing = null;
   // The next live turn takes the notices logged while the process was down or starting. A turn
   // read back from history never does, since nobody started it from here.
   const claim = t => { t.notes.push(...m.held); m.held = []; };
@@ -165,6 +166,7 @@ function agentFold(events, sent) {
       // Notices still held when another start begins came from a start that served no turn.
       if (ev.state === "starting" && m.held.length) { (t ? t.items : m.notes).push(...m.held); m.held = []; }
       m.state = ev.state;
+      if (!AGENT_BUSY.has(m.state)) writing = null;
       if (ev.state === "starting") m.queued = [];
       if (ev.state === "exited") {
         // A crashed process logs no resolution, and the process that resumes it never asked.
@@ -197,7 +199,7 @@ function agentFold(events, sent) {
       let it = msgs[ev.item];
       if (!it) { it = msgs[ev.item] = { t: "msg", id: ev.item, text: "", at: ev.at }; t.items.push(it); }
       it.text += ev.text;
-      it.live = true;
+      writing = it;
     } else if (ev.type === "message" && t && ev.role === "user") {
       const it = Object.assign({ t: "user", id: ev.item, at: ev.at }, agentSentBy(ev));
       // The first words of a turn are its prompt. Any later ones steered it. A notice can come
@@ -207,7 +209,8 @@ function agentFold(events, sent) {
     } else if (ev.type === "message" && t) {
       let it = msgs[ev.item];
       if (!it) { it = msgs[ev.item] = { t: "msg", id: ev.item, at: ev.at }; t.items.push(it); }
-      Object.assign(it, { text: ev.text, live: false, phase: ev.phase || null });
+      if (writing === it) writing = null;
+      Object.assign(it, { text: ev.text, phase: ev.phase || null });
     } else if (ev.type.startsWith("tool.") && t) {
       let tl = tools[ev.item];
       // A subagent's own steps name the tool call that started it.
@@ -272,7 +275,10 @@ function agentFold(events, sent) {
       // One logged while the process is down or starting comes from starting it again, so `held`
       // keeps it for the turn that start serves.
       const note = { t: "note", id: `note:${ev.seq}`, at: ev.at, level: ev.level, text: ev.text };
-      if (t && ev.retry) t.retry ??= ev.at;
+      if (t && ev.retry) {
+        t.retry ??= ev.at;
+        writing = null;
+      }
       (!t ? m.notes : m.state === "exited" || m.state === "starting" ? m.held : t.items).push(note);
     }
   }
@@ -285,6 +291,10 @@ function agentFold(events, sent) {
     if (m.held.length) claim(t);
     if (!t.prompt) t.prompt = { t: "user", id: "sent", at: sent.at, text: sent.text };
   }
+  // A reply cut off by a steer or the end of a turn may never get a closing message.
+  // Only the agent's latest step in the current turn can still be streaming.
+  const current = agentCurrent(m);
+  if (writing && current && current.status === "running" && current.items.findLast(agentOwnStep) === writing) writing.live = true;
   return m;
 }
 
@@ -408,13 +418,15 @@ function agentTaskWords(tasks) {
     .filter(([n]) => n).map(([n, k]) => agentCount(n, `1 ${k}`, `# ${k}s`)));
 }
 
+/* The agent's own steps and the reader's words. A detached subagent works beside the
+   agent and its call can be logged late, as can a background task's notice. */
+const agentOwnStep = i => (i.t === "tool" && !i.detached) || i.t === "msg" || (i.t === "user" && !i.task);
+
 /* What turn `t` is on: a word, since when, and the newest call it runs, if any. */
 function agentStep(t, m) {
   if (!t || t.status !== "running") return { word: "thinking", at: null };
   if (t.retry != null) return { word: "trying again", at: t.retry };
-  // The agent's own entries and the reader's words. A reply cut off mid-stream stays live, so only the newest counts.
-  // The agent works on beside a `detached` subagent from the start, and its call can be logged late.
-  const own = t.items.filter(i => (i.t === "tool" && !i.detached) || i.t === "msg" || (i.t === "user" && !i.task));
+  const own = t.items.filter(agentOwnStep);
   const last = own.at(-1);
   if (last && last.t === "msg" && last.live) return { word: "writing", at: last.at };
   // Codex lists a command as in the background while it still waits on it. Only a later step or
