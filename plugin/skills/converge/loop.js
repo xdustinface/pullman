@@ -2615,9 +2615,14 @@ const markDecided = (items, fixed) =>
     .filter((f) => f.receipt)
     .forEach((f) => {
       const about = (x) => x.title === f.title
-      const owed = (fixed.replyOwed || []).find(about)
-      const note = owed || (fixed.skipped || []).find(about)
-      botDecided.set(f.receipt, { title: f.title, draft: note?.reason, owed: !!owed || f.source === 'maintainer' })
+      const reply = (fixed.replyOwed || []).find(about)
+      const note = reply || (fixed.skipped || []).find(about)
+      const owed = !!reply || f.source === 'maintainer'
+      // Several answers can be about one item. Each reply still owed stays owed.
+      const held = botDecided.get(f.receipt)
+      if (held?.owed && !owed) return
+      const draft = [held?.owed && held.draft, note?.reason].filter(Boolean).join('\n\n')
+      botDecided.set(f.receipt, { title: f.title, draft, owed })
     })
 // Whether an item from a read still counts. An outdated one does when the user decided on it, also
 // after a new comment gave it another version.

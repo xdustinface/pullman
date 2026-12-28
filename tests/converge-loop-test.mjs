@@ -2065,6 +2065,24 @@ for (const posted of [true, false]) {
       result.pending.some((x) => x.includes(title) && x.includes('Kept on purpose.')), result.stop + ' ' + result.pending)
 }
 
+// Two answers on one item, where only the first leaves a reply to post.
+{
+  const item = { ...THREAD_BOT, version: 'v1' }
+  const title = 'manki-review thread T1 @c1'
+  const question = { finding: title, why: 'w', question: 'Which?' }
+  const { result } = await run({
+    args: { ...BOT_ARGS, fixDecisions: { 1: { [title]: 'Explain it', [title + ' (2)']: 'Leave it' } } },
+    answer: botAnswer([{ state: 'changes', head: 'h1', items: [item] }, { state: 'approved', head: 'h1', items: [item] }], {
+      'bot:judge:': { items: [{ key: item.key, verdict: 'fix', summary: 's', rationale: 'r' }] },
+      'fix:review:': fixed({ needsInput: [{ ...question, title: 'First' }, { ...question, title: 'Second' }] }),
+      'fix:decision:': fixed({ addressed: [title + ' (2)'], replyOwed: [{ title, reason: 'Kept on purpose.' }] }),
+      'gate:': GREEN,
+    }),
+  })
+  check('a second answer on an item keeps the reply owed for the first', result.stop === 'bot-pending' &&
+    result.pending.some((x) => x.includes('Kept on purpose.')), result.stop + ' ' + result.pending)
+}
+
 // The push that fixes a thread usually makes it outdated.
 for (const decided of [true, false]) {
   const maint = { key: 'thread:T3', source: 'maintainer', author: 'zoco', kind: 'thread', version: 'v3' }
