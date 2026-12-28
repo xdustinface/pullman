@@ -273,9 +273,14 @@ for (const agent of Object.keys(AGENT_SPECS)) {
   show(prologue, ["Ready.\n`" + marker + "`\n"]);
   check(agent + " keeps the prose above the closing line", text(open()).includes("Ready.") &&
     !open().includes("PULLMAN_CONVERGE"), text(open()));
-  show(prologue, ["Ready.\n```\n" + marker + "\n```"]);
-  check(agent + " removes the handoff's code fence too", agentReport(AGENT_VIEW.m.turns[0]) === "Ready." &&
-    !open().includes("PULLMAN_CONVERGE") && !open().includes("<pre"), text(open()));
+  const said = () => AGENT_VIEW.m.turns[0].items.findLast(it => it.t === "msg").text;
+  for (const closing of ["```\n" + marker + "\n```", "```\n" + marker + "\n\n```", "```\n" + marker + "```", "`" + marker + " `"]) {
+    show(prologue, ["Ready.\n" + closing]);
+    check(agent + " removes the backticks around the handoff " + JSON.stringify(closing), said() === "Ready.", said());
+  }
+  const block = "Ready.\n```\ngit status\n```";
+  show(prologue, [block + "\n" + marker]);
+  check(agent + " keeps a code block above the handoff", said() === block, said());
   show(prologue, [marker]);
   check(agent + " needs no answer bubble for just a handoff", !open().includes('class="agrow rep"') &&
     !open().includes("PULLMAN_CONVERGE") && card(pin()).startsWith("Converge Starting"), text(open()));
@@ -308,4 +313,10 @@ for (const agent of ["codex", "antigravity"]) {
   agentEvents([run([step(4, "Gate", "stopped")], [], { ...resumed, status: "stopped", outcome: "interrupted", ended: 1600 })]);
   check(agent + " offers no Carry on for a run whose board died", card(pin()).includes("Stopped")
     && !pin().includes('data-agact="flowagain"'), card(pin()));
+  prAction = () => new Promise(() => {});
+  AGENT_VIEW.rest = { pr: "431", agent, modes: {}, action: "open", picks: {}, age: 60, starting: false };
+  agentAct("flowagain", { run: "wf_1" });
+  const waiting = el("agv-upnext").innerHTML;
+  check(agent + " waits in Up next without the resume instructions", waiting.includes("Resume the stopped Converge") &&
+    !waiting.includes("PULLMAN_CONVERGE"), text(waiting));
 }

@@ -37,12 +37,14 @@ const flowPrompt = text => (text === FLOW_RESUME ? FLOW_RESUME_TEXT : text);
 function flowHandoff(t) {
   const said = t.items.findLast(it => it.t === "msg");
   if (!said || !said.text.includes("PULLMAN_CONVERGE ")) return;
-  const lines = said.text.trimEnd().split("\n");
-  const fenced = lines.at(-1).trim() === "```";
-  if (fenced) lines.pop();
-  if (!/^`*PULLMAN_CONVERGE +\{.*\}`*$/.test(lines.pop().trim())) return;
-  if (fenced && lines.at(-1)?.trim().startsWith("```")) lines.pop();
-  said.text = lines.join("\n").trimEnd();
+  const whole = said.text.trimEnd();
+  const lines = whole.replace(/`+$/, "").trimEnd().split("\n");
+  const marker = lines.pop().trim();
+  if (!/^`*PULLMAN_CONVERGE +\{.*\}`*$/.test(marker)) return;
+  const above = lines.join("\n").trimEnd();
+  // A fence closed after the marker was opened above it, unless the marker's own line opens it.
+  const fenced = whole.endsWith("```") && !marker.startsWith("```");
+  said.text = fenced ? above.replace(/(^|\n)[ \t]*```.*$/, "").trimEnd() : above;
 }
 
 // ---------------------------------------------------------------------------
