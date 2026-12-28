@@ -182,11 +182,11 @@ console.log('\n2. A gate failure the fixer DID commit for still gets a full revi
   check('re-took the verdict', afterFix.some((l) => l.startsWith('verdict:')), afterFix.join(','))
 }
 
-console.log('\n3. The judge folds a duplicate, so the fixer gets one work item and it is corroborated')
-{
+console.log('\n3. The judge folds duplicates and only distinct models corroborate a finding')
+for (const hostModel of [null, 'gpt-6.3-astra', 'Gemini 4 Neon']) {
   let fixPrompt = null
   const { labels } = await run({
-    args: BASE_ARGS,
+    args: { ...BASE_ARGS, hostModel, hostStamps: !!hostModel },
     answer: (label, prompt, calls) => {
       if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
       if (label === 'scan:all:opus')
@@ -214,9 +214,9 @@ console.log('\n3. The judge folds a duplicate, so the fixer gets one work item a
   check('both finders ran', labels.includes('scan:all:opus') && labels.includes('scan:all:sonnet'))
   check('the fixer got ONE item, not two', items === 1, 'items=' + items)
   check(
-    'the survivor is marked corroborated',
-    /opus and sonnet|sonnet and opus/.test(fixPrompt) || /confirmed/i.test(fixPrompt),
-    'fix prompt did not name both reviewers'
+    (hostModel || 'Claude') + ' attributes corroboration correctly',
+    hostModel ? !/Corroborated:|opus and sonnet|sonnet and opus/.test(fixPrompt) : /opus and sonnet|sonnet and opus/.test(fixPrompt),
+    'unexpected corroboration in the fix prompt'
   )
 }
 
@@ -1178,7 +1178,24 @@ console.log('\n36. An ADDRESS_FIRST verdict naming no blocker still hands the fi
   })
   check('the fixer got a numbered item', /^1\. One blocker\./m.test(fixPrompt || ''), fixPrompt || 'no fix ran')
   check('reached ready', result.stop === 'ready', 'stop=' + result.stop)
-  check('counted one blocker, not zero', result.history.some((h) => /ADDRESS_FIRST, fixed 1$/.test(h)), result.history.join(' | '))
+  check('counted one blocker, not zero', result.history.some((h) => /ADDRESS_FIRST, 1 addressed/.test(h)), result.history.join(' | '))
+}
+
+{
+  const { result, calls } = await run({
+    args: BASE_ARGS,
+    answer: (label) => {
+      if (label === 'triage') return { trivial: true, subtle: false, paired: false, why: 'small' }
+      if (label.startsWith('scan:')) return { findings: [] }
+      if (label === 'verdict:1') return { ...READY_VERDICT, verdict: 'ADDRESS_FIRST', blockers: ['a', 'b'] }
+      if (label === 'fix:verdict:1') return fixed({ skipped: ['a', 'b'].map(title => ({ title, reason: 'Already handled.' })) })
+      if (label === 'verdict:2') return READY_VERDICT
+      if (label === 'gate:2') return { passed: true, summary: 'green' }
+    },
+  })
+  check('skips still require a fresh verdict and gate', result.stop === 'ready' && result.cycles === 2)
+  check('history reports the actual outcome', result.history.some(h => /ADDRESS_FIRST, 0 addressed, 2 skipped/.test(h)), result.history.join(' | '))
+  check('verdict fixer uses the shared instructions', calls.find(c => c.label === 'fix:verdict:1')?.prompt.includes('/skills/converge/apply.md'))
 }
 
 const claudeOnly = ['run_in_background', '.output', '__CONVERGE_', 'converge-wait', 'Monitor', 'StructuredOutput']
@@ -1545,6 +1562,30 @@ console.log('\n47. Past cycle 2 a verdict blocker is fixed whatever its tag, and
   check('the verdict is asked to tag its blockers', /\[critical\] . or .\[warning\] /.test(verdictPrompts[0]), verdictPrompts[0].slice(-900))
   check('and told every blocker it names is fixed', /Every blocker\nyou name is fixed before the branch merges/.test(verdictPrompts[0]))
   check('and told a commit message never blocks', /commit message is never a blocker/.test(verdictPrompts[0]))
+}
+
+console.log('\n47b. Classify a hypothetical case before spending a fix cycle on it')
+for (const hostModel of [null, 'gpt-6.3-astra', 'Gemini 4 Neon']) {
+  const name = hostModel || 'Claude'
+  const { result, calls, labels } = await run({
+    args: { ...BASE_ARGS, hostModel, hostStamps: !!hostModel },
+    answer: label => {
+      if (label === 'triage') return SUBTLE
+      if (label.startsWith('scan:')) return { findings: [finding({ severity: 'warning', title: 'Unsupported spelling' })] }
+      if (label === 'judge') return { verdicts: [{ index: 1, refuted: false, severity: 'suggestion', reason: 'Outside the input contract' }] }
+      if (label === 'verdict:1') return READY_VERDICT
+      if (label === 'gate:1') return GREEN
+    },
+  })
+  const judge = promptOf(calls, 'judge')
+  const verdict = promptOf(calls, 'verdict:1')
+  check(name + ' checks reachability before grading', [judge, verdict].every(p => p.includes('reachable trigger') && p.includes('contract')))
+  check(name + ' asks the verdict to try to disprove blockers', verdict.includes('try to refute'))
+  check(name + ' reclassified suggestion spends no fix cycle', !labels.some(l => l.startsWith('fix:')) && result.cycles === 1 && result.stop === 'ready')
+  if (hostModel) {
+    check(name + ' pairing tells the judge the actual model', judge.includes(hostModel) && !/opus|sonnet|different models|real evidence/.test(judge))
+    check(name + ' triage knows a second reader uses the same model', promptOf(calls, 'triage').includes('same model'))
+  }
 }
 
 console.log('\n48. In cycles 1 and 2 a warning-tagged verdict blocker is still fixed')

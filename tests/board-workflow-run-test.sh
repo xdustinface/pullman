@@ -157,7 +157,7 @@ e = run(scan, ("judge", ruled({}, {}, {})), fixer, status="completed")
 same("asked", states(e), {"One": "fixed", "Two": "ask", "Three": "later", "Rename it?": "ask"})
 same("the question", {f["title"]: f["ruled"] for f in e["findings"]}["Two"], "Which one?")
 same("its own question", {f["title"]: (f["ruled"], f["why"]) for f in e["findings"]}["Rename it?"], ("Is the name right?", "It is locked."))
-same("the fix", results(e)[-1], (1, "Fix", "1 fixed, 2 for you"))
+same("the fix", results(e)[-1], (1, "Fix", "1 fixed, 1 skipped, 2 for you"))
 e = run(scan, ("judge", ruled({}, {}, {})), fixer, ("scan:all:opus", None))
 same("answered", (states(e)["Two"], states(e)["Rename it?"]), ("settled", "settled"))
 ask = lambda title: ("fix:review:1", fixed("abcdef1 fix: it", asks=[{"title": title, "finding": "[warning] a.rs:11", "question": "Which one?", "why": "Both work.", "options": []}]))
@@ -169,6 +169,83 @@ twins = ("scan:all:opus", found(finding("Twin", file="x.rs", line=1), finding("T
 by_file = lambda **answer: {f["file"]: f["state"] for f in run(twins, ("judge", ruled({}, {})), ("fix:review:1", fixed("abcdef1 fix: it", **answer)))["findings"]}
 same("a question on the second of two with one title", by_file(asks=[{"title": "Which way?", "finding": "y.rs:5 — Twin", "question": "Which one?", "why": "Both work.", "options": []}]), {"x.rs": "fixed", "y.rs": "ask"})
 same("a skip of the second", by_file(skipped=[{"title": "y.rs:5 — Twin", "reason": "Out of scope."}]), {"x.rs": "fixed", "y.rs": "later"})
+print("ok")'
+
+probe "a shortened skip title never gives a verdict blocker credit for a fix" '
+verdict = ("verdict:1", {"verdict": "ADDRESS_FIRST", "blockers": [
+    "[warning] src/a.py:12 — A trailing negative applies only to the last item.",
+    "[warning] src/a.py:42 — The filter lets access directions through.",
+]})
+skips = [{"title": "Negated lists", "reason": "Already handled."},
+         {"title": "Private notes", "reason": "Outside scope."}]
+def report(answer):
+    return run(("scan:critical", found()), verdict, ("fix:verdict:1", answer))
+reasons = "The fixer skipped several findings without saying which reason belongs to which: Already handled. Outside scope."
+judged = [("scan:all:opus", found(finding("One"), finding("Two", line=9))), ("judge", ruled({}, {}))]
+for e in (report(fixed(skipped=skips)), run(*judged, ("fix:review:1", fixed(skipped=skips)))):
+    same("skipped batch", results(e)[-1], (1, "Fix", "2 skipped"))
+    same("neither fixed", [(f["state"], f["ruled"]) for f in e["findings"]], [("later", reasons)] * 2)
+e = report(fixed("abcdef1", addressed=["src/a.py:42"], skipped=skips[:1]))
+same("mixed", results(e)[-1], (1, "Fix", "1 fixed, 1 skipped"))
+same("one commit", [(f["state"], f["commit"]) for f in e["findings"]], [("later", None), ("fixed", "abcdef1")])
+e = report(fixed("abcdef1", addressed=["Updated a filter"], skipped=skips[:1]))
+same("known total", results(e)[-1], (1, "Fix", "1 fixed, 1 skipped"))
+same("unknown attribution", [(f["state"], f["commit"]) for f in e["findings"]], [("open", None)] * 2)
+asked = {"title": "Two", "question": "Which one?", "why": "Both work.", "options": []}
+e = report(fixed("abcdef1", addressed=["src/a.py:42"], asks=[{**asked, "finding": "Negated lists"}]))
+same("a shortened question", [(f["state"], f["commit"]) for f in e["findings"]], [("open", None), ("fixed", "abcdef1"), ("ask", None)])
+same("a shortened question is no skip", results(e)[-1], (1, "Fix", "1 fixed, 1 for you"))
+e = report(fixed(asks=[{**asked, "finding": " and ".join(verdict[1]["blockers"])}]))
+same("one question on both", [f["state"] for f in e["findings"]], ["ask", "ask"])
+verdict[1]["blockers"].pop()
+e = report(fixed("abcdef1", addressed=["Updated a filter"], skipped=skips[:1]))
+same("one blocker, known total", results(e)[-1], (1, "Fix", "1 fixed, 1 skipped"))
+same("one blocker, unknown attribution", [(f["state"], f["commit"], f["ruled"]) for f in e["findings"]], [("open", None, "")])
+e = run(("scan:all:opus", found(finding("One"), finding("Two", line=9))), ("judge", ruled({}, {})),
+        ("fix:review:1", fixed("abcdef1", addressed=["Updated a filter"], skipped=[{"title": "Two", "reason": "Needs an answer."}], asks=[asked])))
+same("asked and skipped", {f["title"]: (f["state"], f["commit"], f["ruled"]) for f in e["findings"]}, {"One": ("fixed", "abcdef1", "Seen."), "Two": ("ask", None, "Which one?")})
+same("asked and skipped, counted once", results(e)[-1], (1, "Fix", "1 fixed, 1 for you"))
+e = run(("scan:all:opus", found(finding("Left", line=11), finding("Right", line=11))), ("judge", ruled({}, {})),
+        ("fix:review:1", fixed("abcdef1", addressed=["Updated a filter"], skipped=[{"title": "a.rs:11 Right", "reason": "Needs an answer."}], asks=[{**asked, "title": "Right"}])))
+same("asked and skipped beside a neighbour", {f["title"]: (f["state"], f["commit"]) for f in e["findings"]}, {"Left": ("fixed", "abcdef1"), "Right": ("ask", None)})
+twins = ("scan:all:opus", found(finding("Twin", file="x.rs", line=1), finding("Twin", file="y.rs", line=5), finding("Other")))
+e = run(twins, ("judge", ruled({}, {}, {})),
+        ("fix:review:1", fixed("abcdef1", addressed=["Updated a filter"], skipped=[{"title": "Twin", "reason": "Needs an answer."}],
+                               asks=[{**asked, "title": "Which way?", "finding": place + " — Twin"} for place in ("x.rs:1", "y.rs:5")])))
+same("both twins asked, skipped by title", {f["file"]: (f["state"], f["commit"]) for f in e["findings"]}, {"x.rs": ("ask", None), "y.rs": ("ask", None), "a.rs": ("fixed", "abcdef1")})
+same("both twins counted once", results(e)[-1], (1, "Fix", "1 fixed, 2 for you"))
+for what, answer in (("skipped", {"skipped": [{"title": "Two", "reason": "Needs an answer."}]}), ("addressed", {"addressed": ["Two"]})):
+    e = run(("scan:all:opus", found(finding("Two"))), ("judge", ruled({})), ("fix:review:1", fixed(**answer, asks=[asked])))
+    same("the only finding asked and " + what, (states(e), results(e)[-1]), ({"Two": "ask"}, (1, "Fix", "1 for you")))
+pair = [finding("One"), finding("Two", line=9)]
+e = run(("scan:all:opus", found(*pair)), ("judge", ruled({}, {})), ("fix:review:1", fixed(skipped=[{"title": "One and Two", "reason": "Out of scope."}])))
+same("one skip for both titles", ([(f["state"], f["ruled"]) for f in e["findings"]], results(e)[-1][2]), ([("later", "Out of scope.")] * 2, "2 skipped"))
+both, neither = [("fixed", "abcdef1")] * 2, [("open", None)] * 2
+nested = [finding("Missing test"), finding("Missing test for the parser", line=9)]
+in_order = [("fixed", "abcdef1"), ("fixed", "1234567")]
+for what, raised, answer, rows, said in (
+    ("one of two addressed", pair, fixed("abcdef1", addressed=["One"]), [both[0], neither[0]], "1 fixed"),
+    ("an empty answer", pair, fixed(), neither, "Nothing changed"),
+    ("one entry for both titles", pair, fixed("abcdef1", addressed=["One and Two"]), both, "2 fixed"),
+    ("one entry for both places", twins[1]["findings"][:2], fixed("abcdef1", addressed=["Twin at x.rs:1 and y.rs:5"]), both, "2 fixed"),
+    ("one title two findings share", twins[1]["findings"][:2], fixed("abcdef1", addressed=["Twin"]), neither, "1 fixed"),
+    ("one skip of a title two findings share", twins[1]["findings"][:2], fixed(skipped=[{"title": "Twin", "reason": "Out of scope."}]), neither, "1 skipped"),
+    ("every finding addressed", pair, fixed("abcdef1", addressed=["One", "Two"]), both, "2 fixed"),
+    ("a commit each", pair, fixed("abcdef1", "1234567", addressed=["One", "Two"]), in_order, "2 fixed"),
+    ("a commit each, reversed", pair, fixed("abcdef1", "1234567", addressed=["Two", "One"]), in_order[::-1], "2 fixed"),
+    ("a commit each, the first paraphrased", pair, fixed("abcdef1", "1234567", addressed=["Updated a filter", "Two"]), in_order, "2 fixed"),
+    ("a commit each, the last paraphrased", pair, fixed("abcdef1", "1234567", addressed=["Two", "Updated a filter"]), in_order[::-1], "2 fixed"),
+    ("a commit each, both paraphrased", pair, fixed("abcdef1", "1234567", addressed=["Updated a filter", "Closed a gap"]), [("fixed", None)] * 2, "2 fixed"),
+    ("several commits and nothing addressed", pair, fixed("abcdef1", "1234567"), [("fixed", None)] * 2, "2 fixed"),
+    ("a skip whose title holds another", nested, fixed("abcdef1", addressed=["Missing test"], skipped=[{"title": "Missing test for the parser", "reason": "Out of scope."}]), [both[0], ("later", None)], "1 fixed, 1 skipped"),
+    ("an addressed title that holds another", nested, fixed("abcdef1", addressed=["Missing test for the parser"]), [neither[0], both[0]], "1 fixed"),
+    ("every finding paraphrased", pair, fixed("abcdef1", addressed=["Updated a filter", "Closed a gap"]), both, "2 fixed"),
+    ("one finding addressed twice", pair, fixed("abcdef1", "1234567", addressed=["One", "One again"]), [("fixed", None), neither[0]], "1 fixed"),
+    ("only an asked finding addressed", pair, fixed("abcdef1", addressed=["Two"], asks=[asked]), [neither[0], ("ask", None)], "1 for you"),
+    ("a commit beside an unmatched skip", pair, fixed("abcdef1", skipped=skips[:1], asks=[asked]), [neither[0], ("ask", None)], "1 skipped, 1 for you"),
+):
+    e = run(("scan:all:opus", found(*raised)), ("judge", ruled({}, {})), ("fix:review:1", answer))
+    same(what, ([(f["state"], f["commit"]) for f in e["findings"]], results(e)[-1][2], e["findings"][0]["ruled"]), (rows, said, "Seen."))
 print("ok")'
 
 probe "a verdict blocker becomes a finding, and later cycles fix only what is critical" '
@@ -232,6 +309,11 @@ e = run(("bot:wait:1", {"state": "changes", "items": [{"key": i["key"], "source"
                                asks=[{"title": "Which way?", "finding": "bot review 4", "question": "Which one?", "why": "Both work.", "options": []}])),
         args={"reviewBot": {"login": "bot"}}, status="completed")
 same("an item known by its id alone", states(e), {"Do 3": "later", "Do 4": "ask", "Do 13": "fixed"})
+threads = [{"key": "thread:PRRT_%s" % i, "verdict": "fix", "summary": "Do " + i, "rationale": "Right."} for i in "abc"]
+for name in ("PRRT_b", "thread:PRRT_b"):
+    e = run(("bot:wait:1", {"state": "changes", "items": [{"key": i["key"], "source": "bot"} for i in threads]}), ("bot:judge:1", {"items": threads}),
+            ("fix:review:1", fixed("abcdef1 fix: a", "1234567 fix: c", skipped=[{"title": name, "reason": "Out of scope."}])), args={"reviewBot": {"login": "bot"}})
+    same("a skip named " + name, states(e), {"Do a": "fixed", "Do b": "later", "Do c": "fixed"})
 same("no id in the event", set(e["findings"][0]), {"id", "cycle", "commit", "title", "file", "line", "severity", "by", "why", "ruled", "state"})
 waited = {"state": "changes", "items": [{"key": "thread:1", "source": "bot"}, {"key": "thread:2", "source": "bot"}, {"key": "review:3", "source": "maintainer", "author": "ann"}]}
 items.append({"key": "review:3", "verdict": "fix", "summary": "Rename it", "rationale": "Fair.", "file": "b.rs", "line": 5})
