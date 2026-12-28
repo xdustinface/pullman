@@ -1725,6 +1725,9 @@ const BOT_JUDGED = {
   },
 }
 
+const BOT_READ_FAILED = `Exit 1 means GitHub could not be read. Run it again, and after three failures in a row report
+\`state: "error"\`, \`head: ""\`, \`draft: false\` and no items.`
+
 // After the run asked the bot to review, a missing or unreviewed check is one the bot has not
 // replaced yet, so the wait goes on through it, on a draft too. The first wait also ends on any open
 // item.
@@ -1748,8 +1751,7 @@ ${first ? '\n- \`items\` not empty, and \`state\` anything but \`unpushed\`: sto
   again, up to ${BOT_WAIT_REPEATS} calls in all.
 - anything else: stop and report.
 
-Exit 1 means GitHub could not be read. Run it again, and after three failures in a row report
-\`state: "error"\`, \`head: ""\`, \`draft: false\` and no items.
+${BOT_READ_FAILED}
 
 Report \`state\`, \`head\` and \`draft\` from the last call, and for every entry of its \`items\` array its
 \`key\`, \`source\`, \`author\`, \`kind\`, \`version\` and \`outdated\`, copied exactly. Copy nothing else.
@@ -3010,8 +3012,10 @@ never as user questions. A fresh review will reassess them.\n` +
   if (gate.passed) {
     if (BOT) {
       const latest = await agent(
-        `Run only ${BOT_READ} once. Copy state, head, draft and each open item's key, source,
-author, kind, version and outdated. On failure report error. Make no changes.`,
+        `Run only ${BOT_READ}. Once it exits 0, never run it again. Copy state, head, draft and
+each open item's key, source, author, kind, version and outdated. Make no changes.
+
+${BOT_READ_FAILED}`,
         { label: 'bot:confirm:' + cycle, phase: 'Gate', schema: BOT_WAIT, model: 'haiku' }
       )
       if (

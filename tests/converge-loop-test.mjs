@@ -2115,6 +2115,7 @@ console.log('\n73. An approving bot skips every local reviewer, and CI is the ga
   })
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
   check('confirmed the approval after the gate', labels.join(',') === 'bot:wait:1,gate:1,bot:confirm:1', labels.join(','))
+  check('and retries only a failed read', /Once it exits 0, never run it again[\s\S]*after three failures in a row/.test(promptAt(calls, 'bot:confirm:1')))
   check('the first wait carries the opening stamp', /--phase review --cycle 1/.test(promptAt(calls, 'bot:wait:1')))
   check('the wait reads the head with the bot named', /converge-bot-review --repo o\/r --pr 7 --bot manki-review --check 'Manki' --also coderabbitai --root \/tmp\/fake-worktree --wait 270/.test(promptAt(calls, 'bot:wait:1')))
   check('the wait is one foreground Bash call', promptAt(calls, 'bot:wait:1').includes('Run this in ONE Bash call, in the foreground (do NOT use `run_in_background`), with `timeout: 600000`:'))
