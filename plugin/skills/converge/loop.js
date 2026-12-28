@@ -2344,7 +2344,14 @@ const record = async (answer, stage, items) => {
   const questions = keyQuestions(asked)
   const fixed = { ...answer, needsInput: questions }
   if (!answers || !questions.length || fixed.baseConflict) return recordBatch(fixed, stage, items)
-  if (!questions.every((q) => Object.hasOwn(answers, q.finding))) return 'decision-unapplied'
+  const missing = questions.map((q) => q.finding).filter((k) => !Object.hasOwn(answers, k))
+  if (missing.length) {
+    const unknown = Object.keys(answers).filter((k) => !questions.some((q) => q.finding === k))
+    const note = 'no answer for ' + missing.join(', ') + (unknown.length ? '. No question matches ' + unknown.join(', ') : '')
+    log('  decision: ' + note)
+    history.push('cycle ' + cycle + ': ' + note)
+    return recordBatch(fixed, stage, items)
+  }
   const prior = recordBatch({ ...fixed, needsInput: [] }, stage, items)
   if (prior) return prior
   const pendingItems = questions.map((q, i) => ({

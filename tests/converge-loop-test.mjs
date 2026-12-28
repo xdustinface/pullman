@@ -1965,6 +1965,10 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   check('the earlier push stays cached', promptAt(paused.calls, 'fix:review:1') === promptAt(resumed.calls, 'fix:review:1'))
   check('only the remaining work goes to a new fixer', next.includes('Use 20') && !next.includes('Thread: T1'))
   check('and it still sees threads the push made outdated', /Read python3 .*--for-reply first/.test(next))
+  const typo = (await replay({ fixDecisions: { 1: { 'coderabbitai thread T9 @c1': 'Use 20' } } })).result
+  check('a mistyped key asks again and keeps the batch', typo.stop === 'needs-input' && typo.commits.join() === 'h2' &&
+    typo.needsInput[0].finding === ask.finding && typo.needsInput[0].fixDispatch === 1, typo.stop + ' ' + typo.commits)
+  check('and names both the question and the key', typo.history.some((h) => h.includes(ask.finding) && h.includes('thread T9')), typo.history.join())
 }
 {
   const it = { ...THREAD_BOT, version: '123' }
