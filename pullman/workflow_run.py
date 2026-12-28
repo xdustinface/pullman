@@ -716,16 +716,19 @@ class Converge:
             return
         asks, skipped = _dicts(answer.get("needsInput")), _dicts(answer.get("skipped"))
         addressed = _strings(answer.get("addressed"))
-        remaining = []
+        remaining, used = [], []
         for finding in kept:
-            ask = next((a for a in asks if finding in self._about(a, kept)), None)
-            if ask is not None:
-                asks.remove(ask)
+            about = [a for a in asks if finding in self._about(a, kept)]
+            if about:
+                # Two findings can share a title, so each takes a question of its own first.
+                ask = next((a for a in about if a not in used), about[0])
+                used.append(ask)
                 # The run stops to ask, so a later cycle means the question was answered.
                 finding["state"] = "settled" if cycle < self.last else "ask"
                 finding["ruled"] = _cut(ask.get("question"), TEXT_MAX)
             else:
                 remaining.append(finding)
+        asks = [a for a in asks if a not in used]
         for ask in asks:
             # A fixer can ask about something no reviewer raised.
             new = {**ask, "ruled": ask.get("question")}
@@ -737,7 +740,9 @@ class Converge:
             for s in skipped
             if not (named := self._about(s, kept)) or any(f in remaining for f in named)
         ]
-        fixed, done, left = self._fixed_findings(kept, remaining, skipped, addressed)
+        # A question that names a finding we cannot match may be about any remaining one.
+        unsure = any(a.get("finding") and not self._about(a, kept) for a in asks)
+        fixed, done, left = self._fixed_findings(kept, remaining, skipped, addressed, unsure)
         for finding in fixed:
             finding["state"] = "fixed"
         shas = [m[0][:7] for m in map(_SHA.match, _strings(answer.get("commits"))) if m]
@@ -753,12 +758,18 @@ class Converge:
         self.said[cycle, "Fix"] = (said or "Nothing changed", False)
 
     def _fixed_findings(
-        self, kept: list[dict], remaining: list[dict], skipped: list[dict], addressed: list[str]
+        self,
+        kept: list[dict],
+        remaining: list[dict],
+        skipped: list[dict],
+        addressed: list[str],
+        unsure: bool,
     ) -> tuple[list[dict], int, int]:
         """Return identifiable fixes, the total fixed and the total skipped.
 
         Entries are matched against all of `kept`. Matching only `remaining` could credit
-        an entry for a settled finding to its neighbour.
+        an entry for a settled finding to its neighbour. When `unsure`, only the findings
+        `addressed` names count as fixed.
         """
         if not remaining:
             # Gate failures have no finding rows.
@@ -779,7 +790,7 @@ class Converge:
             remaining.remove(finding)
             finding["state"] = "later"
             finding["ruled"] = _cut(skip.get("reason"), TEXT_MAX)
-        if not unmatched:
+        if not unmatched and not unsure:
             return remaining, len(remaining), left
 
         fixed = []
@@ -789,7 +800,7 @@ class Converge:
                 fixed.append(matches[0])
                 remaining.remove(matches[0])
         # Leave ambiguous rows open. Never attach a skip reason or commit by guesswork.
-        if len(fixed) == len(addressed) and len(remaining) == len(unmatched):
+        if not unsure and len(fixed) == len(addressed) and len(remaining) == len(unmatched):
             for finding in remaining:
                 finding["state"] = "later"
                 if len(unmatched) == 1:
