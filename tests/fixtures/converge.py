@@ -738,6 +738,24 @@ def controls():
         second = host.arguments({"decisions": {"And this?": "no"}})
         assert second["escalations"] == [asked, {"title": "And this?"}]
         assert second["decisions"] == {"Keep this?": "yes", "And this?": "no"}
+        scope = {"title": "scope: apps/web is outside this branch"}
+        for bot in (False, True):
+            pending = [asked, {"title": "Delete it?", "finding": "unused flag"}]
+            answer = {"needsInput": pending, "commits": ["abc"] if bot else []}
+            host.saved.update(
+                args={**args, "reviewBot": bot},
+                cache=[{"label": "fix:review:1", "answer": answer}],
+                questions=[*pending, scope],
+            )
+            refused(host, {"decisions": {"Keep this?": "yes"}}, "never asked about")
+            refused(host, {"decisions": {"old flag": "yes"}}, "every pending fixer")
+            choices = {"old flag": "yes", "unused flag": "no"}
+            refused(host, {"decisions": choices}, "scope question")
+            resumed = host.arguments({"decisions": {**choices, scope["title"]: "Keep it"}})
+            assert resumed["fixDecisions"] == {"1": choices}
+            assert resumed["decisions"] == {scope["title"]: "Keep it"}
+            assert resumed["escalations"] == [scope]
+        host.saved.update(args=first, questions=[asked], cache=[])
     refused(host, {"decisions": {"Keep this?": "yes"}}, "tree changed")
     # A stopped run got no report, so the board itself checks for a conflict with the base.
     host.saved = {"args": args, "stop": "stopped", "tree": "same"}
@@ -1264,17 +1282,6 @@ def reordered_replay():
             host.schedule(pool, {"id": i, "label": label, "phase": phase})
         return host.current, pool.submit.call_count
 
-    question = {
-        "label": "fix:review:1",
-        "before": "same",
-        "after": "same",
-        "answer": {"needsInput": ["ask"], "commits": [], "touchedFiles": [], "addressed": []},
-    }
-    assert converge.question_only(question)
-    assert not converge.question_only({**question, "after": "changed"})
-    question["answer"]["commits"].append("abc")
-    assert not converge.question_only(question)
-
     for label in ("fix:review:1", "bot:reply:1", "bot:request:1"):
         asked = ["verify:tests", "verify:errors", label]
         cache, started = replay(asked, [])
@@ -1347,8 +1354,8 @@ def dead_roles():
     states = {s["phase"]: s["state"] for s in last["steps"]}
     assert states["Verify"] == "failed" and states["Gate"] == "done", states
     labels = [a["label"] for a in host.flow.agents]
-    asked_again = [i for i, entry in enumerate(host.current) if "answer" not in entry]
-    assert [labels[i] for i in asked_again] == ["judge", "gate:2"], labels
+    failed = [i for i, entry in enumerate(host.current) if entry["answer"] is None]
+    assert [labels[i] for i in failed] == ["judge", "gate:2"], labels
 
     parent, host, last = drive(triage, list(dead))
     assert last["status"] == "failed" and not parent.sent, last
@@ -1556,7 +1563,7 @@ def shut_down(provider, step):
     before, after = {
         "review": ([small], [clean, ready]),
         "fix": ([small, found], [fix, clean, ready]),
-        "judge": ([code, found, ["no", "still no"], fix], [["no", "still no"], fix, clean, ready]),
+        "judge": ([code, found, ["no", "still no"], fix], [clean, ready]),
     }[step]
 
     def hosted(answers):
@@ -1586,7 +1593,8 @@ def shut_down(provider, step):
     host.thread.start()
     assert entered.wait(10)
     board.stop_workflows()
-    assert last_run(parent)["status"] == "stopped" and not last_run(parent)["outcome"]
+    assert last_run(parent)["status"] == "stopped"
+    assert last_run(parent)["outcome"] == (INTERRUPTED if step == "fix" else None)
     first = last_run(parent)["run"]
     record = host.path.read_text()
 
@@ -1607,25 +1615,12 @@ def shut_down(provider, step):
 
     parent, host, workers = hosted(list(after))
     reattach(parent, host)
-    if step != "review":
-        if step == "judge":
-            host.thread.join(20)
-            assert last_run(parent)["status"] == "failed", last_run(parent)
-        else:
-            assert host.thread is None
+    if step == "fix":
+        assert host.thread is None and not workers
+        assert host.saved["stop"] == INTERRUPTED
         notices = [e["text"] for e in parent.log.read() if e["type"] == "notice"]
         assert notices[-1].endswith(converge.HALF_DONE), notices
-        assert not workers, "repeated a fix unasked"
-        # What Carry on asks the agent for.
-        parent._emit("turn.start", turn="t2")
-        parent._emit("message", turn="t2", role="assistant", text="PULLMAN_CONVERGE {}")
-        parent._emit("turn.end", turn="t2", status="completed")
-        host.thread.join(20)
-        assert last_run(parent)["status"] == "failed"
-        assert not workers, "manual restart repeated a fix"
-        assert [e["text"] for e in parent.log.read() if e["type"] == "notice"][-1].endswith(
-            converge.HALF_DONE
-        )
+        refused(host, {}, "Start a fresh Converge")
         return
     host.thread.join(20)
     done = last_run(parent)

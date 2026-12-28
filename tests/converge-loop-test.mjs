@@ -1921,9 +1921,15 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   })
   check('a failed gate fix push stops before a new review', failedPush.result.stop === 'bot-silent' &&
     failedPush.result.pending[0].includes('offline') && !failedPush.labels.includes('bot:wait:2'))
+  const dismissed = { ...clean, items: [{ ...THREAD_ALSO, version: 'seen' }] }
+  const ignored = await run({
+    args: BOT_ARGS,
+    answer: botAnswer([dismissed], { 'bot:judge:': { items: [{ key: 'thread:T2', verdict: 'reject', summary: 'invalid' }] }, 'gate:': GREEN }),
+  })
+  check('a deliberate rejection is stable through CI', ignored.result.stop === 'ready')
   for (const change of [{ head: 'moved' }, { state: 'held' }, { items: [THREAD_BOT] }]) {
     const end = await run({ args: BOT_ARGS, answer: botAnswer([clean, { ...clean, ...change }], { 'gate:': GREEN }) })
-    check('changed review during CI stays blocked', end.result.stop === 'bot-held')
+    check('changed review during CI stays blocked', end.result.stop === 'bot-pending')
   }
   for (const stale of ['zoco review 99 @sha5.old', 'zoco review 99 @sha5.abc1234', 'zoco review 99 @abc.abc123']) {
     const end = await run({
@@ -1934,6 +1940,40 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
     })
     check('stale decision cannot authorize a maintainer edit', end.result.stop === 'needs-input')
   }
+}
+
+// Resume only the pending part of a fixer that already pushed. The original
+// call must replay byte-for-byte, even if the operator also sends guidance.
+{
+  const first = { state: 'changes', head: 'h1', items: [THREAD_BOT, THREAD_ALSO] }
+  const ask = { title: 'Choose a limit', finding: 'coderabbitai thread T2', why: 'capacity', question: 'Which limit?' }
+  const replay = (extra) => run({
+    args: { ...BOT_ARGS, ...extra },
+    answer: botAnswer([first, { state: 'approved', head: 'h3', items: [] }], {
+      'bot:judge:': { items: first.items.map(({ key }) => ({ key, verdict: 'fix', summary: key })) },
+      'fix:review:': fixed({ commits: ['h2'], pushed: true, needsInput: [ask] }),
+      'fix:decision:': fixed({ commits: ['h3'], pushed: true }),
+      'gate:': GREEN,
+    }),
+  })
+  const paused = await replay({})
+  const resumed = await replay({ fixDecisions: { 1: { [ask.finding]: 'Use 20' } } })
+  const next = promptAt(resumed.calls, 'fix:decision:1')
+  check('a mixed fixer can resume', paused.result.needsInput[0].fixDispatch === 1 && resumed.result.stop === 'ready')
+  check('the earlier push stays cached', promptAt(paused.calls, 'fix:review:1') === promptAt(resumed.calls, 'fix:review:1'))
+  check('only the remaining work goes to a new fixer', next.includes('Use 20') && !next.includes('Thread: T1'))
+}
+{
+  const it = { ...THREAD_BOT, version: '123' }
+  const end = await run({
+    args: { ...BOT_ARGS, decisions: { 'manki-review thread T1': 'Fix it' } },
+    answer: botAnswer([{ state: 'changes', head: 'h', items: [it] }], {
+      'bot:judge:': { items: [{ key: it.key, verdict: 'reject', reply: 'wrong', summary: 'reject' }] },
+      'fix:review:': fixed({ needsInput: [{ title: 'Again?', finding: 'manki-review thread T1' }] }),
+    }),
+  })
+  check('the answer overrides a new rejection and a re-ask is caught', end.result.stop === 'decision-unapplied' &&
+    !end.labels.includes('bot:reply:1'))
 }
 
 console.log('\n73. An approving bot skips every local reviewer, and CI is the gate')
@@ -2023,7 +2063,7 @@ for (const order of [['fix', 'reject'], ['reject', 'fix'], ['ask', 'fix'], ['fix
 console.log('\n75. An answered maintainer question goes to the fixer, and its review left open is owed a reply, not a repeat')
 {
   const { result, calls } = await run({
-    args: { ...BOT_ARGS, decisions: { 'zoco review 99 @abc.abc123': 'Leave it' } },
+    args: { ...BOT_ARGS, decisions: { 'zoco review 99 @abc.old': 'Old', 'zoco review 99 @abc.abc123': 'Leave it' } },
     answer: botAnswer(
       [
         { state: 'approved', head: 'abc', draft: false, items: [REVIEW_MAINT] },
@@ -2051,8 +2091,8 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
         'gate:': GREEN,
       }),
     })
-  const held = await keptOpen({ state: 'held', head: 'abc', draft: false, items: [REVIEW_MAINT] })
-  check('a decided review still open is not a repeat', held.result.stop === 'bot-held', 'stop=' + held.result.stop)
+  const held = await keptOpen({ state: 'held', head: 'pushed', draft: false, items: [REVIEW_MAINT] })
+  check('a decided review still open is not a repeat', held.result.stop === 'bot-pending', 'stop=' + held.result.stop)
   check('and is not judged again', held.labels.join(',') === 'bot:wait:1,bot:judge:1,fix:review:1,bot:wait:2', held.labels.join(','))
   check(
     'the reply it is owed is outstanding, with the fixer draft',
@@ -2060,7 +2100,7 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
     JSON.stringify(held.result.pending)
   )
   const approved = await keptOpen({ state: 'approved', head: 'abc', draft: false, items: [REVIEW_MAINT] })
-  check('a pending maintainer reply keeps approval held', approved.result.stop === 'bot-held', 'stop=' + approved.result.stop)
+  check('a pending maintainer reply keeps approval held', approved.result.stop === 'bot-pending', 'stop=' + approved.result.stop)
   check('with the owed reply outstanding', /Outstanding:[\s\S]*answer zoco review 99 @abc.abc123/.test(approved.result.summaryBlock), approved.result.summaryBlock)
 }
 
@@ -2072,6 +2112,7 @@ console.log('\n76. A draft the bot never started on, with nothing open, stops at
   })
   check('stopped bot-silent', result.stop === 'bot-silent', 'stop=' + result.stop)
   check('nothing ran but the wait', labels.join(',') === 'bot:wait:1', labels.join(','))
+  check('explains why the request was withheld', result.pending.join(' ').includes('Withheld /manki review'))
   check('says the pull request is a draft', /draft/.test(result.pending[0]), result.pending[0])
 }
 
@@ -2104,7 +2145,7 @@ console.log('\n77. A bot holding its approval with only rejects left replies, th
     args: BOT_ARGS,
     answer: botAnswer([{ state: 'held', head: 'abc', draft: false, items: [THREAD_BOT] }], {
       'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'reject', summary: 's', rationale: 'r', reply: 'Covered by `x`.' }] },
-      'bot:reply:': fixed({ addressed: ['manki-review thread T1'] }),
+      'bot:reply:': fixed({ addressed: ['T1'] }),
     }),
   })
   check('stopped bot-held', result.stop === 'bot-held', 'stop=' + result.stop)
@@ -2261,7 +2302,7 @@ console.log('\n85. Open items left with only replies wait for the bot, rather th
       ],
       {
         'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'reject', summary: 's', rationale: 'r', reply: 'Covered by `x`.' }] },
-        'bot:reply:': fixed({ addressed: ['manki-review thread T1'] }),
+        'bot:reply:': fixed({ addressed: ['T1'] }),
         'gate:': GREEN,
       }
     ),

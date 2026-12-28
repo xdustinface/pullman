@@ -296,6 +296,8 @@ for (const agent of ["codex", "antigravity"]) {
   agentEvents([run([step(4, "Gate", "done", "Passed")], [], { ...ended, outcome: "ready" })]);
   check(agent + " settles the same card", card(pin()).includes("Ready to merge") &&
     !pin().includes('data-agact="flowstop"'), card(pin()));
+  agentEvents([run([review], [], { ...ended, bot: true, outcome: "bot-pending" })]);
+  check(agent + " shows outstanding review work", card(pin()).includes("Review items or replies need attention"), card(pin()));
   agentEvents([run([step(4, "Gate", "stopped")], [], { status: "stopped", outcome: "user", ended: 1600 })]);
   sent.length = 0;
   agentAct("flowagain", { run: "wf_1" });
@@ -311,6 +313,8 @@ for (const agent of ["codex", "antigravity"]) {
   agentEvents([run([step(4, "Gate", "failed")], [], { ...resumed, status: "failed", ended: 1600 })]);
   check(agent + " offers Carry on for a failed run", card(pin()).startsWith("Converge Failed")
     && pin().includes('data-agact="flowagain"'), card(pin()));
+  agentEvents([run([step(4, "Fix", "failed")], [], { ...resumed, status: "failed", outcome: "interrupted", ended: 1600 })]);
+  check(agent + " offers no Carry on for an interrupted write", !pin().includes('data-agact="flowagain"'), card(pin()));
   agentEvents([run([step(4, "Gate", "stopped")], [], { ...resumed, status: "stopped", outcome: "interrupted", ended: 1600 })]);
   check(agent + " offers no Carry on for a run whose board died", card(pin()).includes("Stopped")
     && !pin().includes('data-agact="flowagain"'), card(pin()));

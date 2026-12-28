@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Pushes move review lines and can change the head while CI runs.
+set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+if CONVERGE_CI_POLL=0 python3 - "$ROOT/plugin/scripts" <<'PY'
+import io, json, runpy, sys
+from contextlib import redirect_stdout
+from pathlib import Path
+from subprocess import CompletedProcess
+from unittest.mock import patch
+
+scripts = Path(sys.argv[1])
+comment = {"author": {"login": "bot"}, "body": "fix"}
+thread = dict(id="t", line=3, path="a", isResolved=False, isOutdated=False, comments={"nodes": [comment]})
+pull = dict(headRefOid="a", isDraft=False, reviewThreads={"nodes": [thread]},
+            reviews={"nodes": []}, comments={"nodes": []})
+data = {"viewer": {"login": "me"}, "repository": {"pullRequest": pull}}
+
+def run(name, outputs, *extra):
+    argv = [str(scripts / name), "--repo", "o/r", "--pr", "1", "--root", ".", *extra]
+    replies = [CompletedProcess([], int(v is None), v or "", "") for v in outputs]
+    with patch.object(sys, "argv", argv), patch("subprocess.run", side_effect=replies), redirect_stdout(io.StringIO()) as out:
+        rc = runpy.run_path(argv[0])["main"]()
+        return rc, out.getvalue()
+
+def read(*extra):
+    outputs = [json.dumps({"data": data}), '{"check_runs":[]}', local]
+    rc, out = run("converge-bot-review", outputs, "--bot", "bot", "--check", "Bot", *extra)
+    assert rc == 0
+    return json.loads(out)
+
+local = None
+assert read()["state"] == "unpushed"
+local = "a"
+version = read()["items"][0]["version"]
+local = pull["headRefOid"] = "b"
+thread.update(line=7, isOutdated=True)
+assert not read()["items"]
+assert read("--for-reply")["items"][0]["version"] == version
+comment["body"] = "edited"
+assert read("--for-reply")["items"][0]["version"] != version
+thread["comments"]["nodes"].append({"author": {"login": "me"}, "body": "fixed"})
+assert not read("--for-reply")["items"]
+
+# The local head is b. Retry unreadable GitHub heads on either side of CI.
+green = '[{"name":"build","bucket":"pass"}]'
+assert run("converge-ci", [None, "b", "b", green, None, "b", "b"])[0] == 0
+assert run("converge-ci", ["b", "b", green, "c", "b"])[0] == 4
+assert run("converge-ci", ["b", "b", green, None, None, None, "b"])[0] == 2
+PY
+then pass "review replies follow the conversation and CI verifies the same head"
+else fail "converge GitHub helpers"
+fi
+finish

@@ -115,6 +115,7 @@ passed.write_text("0")
 for sha in ("0" * 13, "abcdef1234567"):
     workflow.record_gate("1", 0, sha, "log", str(passed))
     print("hand-gate", sha[:9], stopped_short("gate-blocked", verdict="none", checks="none"))
+print("pending", stopped_short("bot-pending", bot_approved=True, ci_passed=True))
 for stop in ("bot-held", "bot-silent"):
     print(stop, stopped_short(stop), "|", stopped_short(stop, bot_approved=True))
     approved = {"pr_run": {"stop": stop}, "bucket": "green", "bot_approved": True}
@@ -202,6 +203,7 @@ expect "no-verdict passed #1 @abcdef123 merge-ready" "but passed checks do"
 expect "hand-gate 000000000 #1 @abcdef123 converge READY but its gate is blocked (none): re-gate it" "a gate that passed on an older commit does not either"
 expect "hand-gate abcdef123 #1 @abcdef123 merge-ready" "and one that passed on this commit does"
 expect "bot-held #1 @abcdef123 converge stopped bot-held | #1 @abcdef123 merge-ready" "a review bot that has not approved holds it back until it does"
+expect "pending #1 @abcdef123 converge stopped bot-pending" "a green check cannot clear outstanding review work"
 expect "bot-silent #1 @abcdef123 converge stopped bot-silent | #1 @abcdef123 merge-ready" "and so does one that stayed silent"
 for stop in bot-held bot-silent; do
 	expect "$stop alone #1 @abcdef123 merge-ready | #1 @999999999 converge READY, gate none" "an approval after $stop stands in for the verdict, but not for a gate"

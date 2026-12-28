@@ -16,6 +16,7 @@ const FLOW_OUTCOMES = {
   "verdict-failed": ["The verdict did not finish", "bad"],
   "not-converging": ["The same problems came back after a fix", "bad"],
   "bot-held": ["The review bot holds its approval", "bad"],
+  "bot-pending": ["Review items or replies need attention", "bad"],
   "bot-silent": ["The review bot did not answer", "bad"],
 };
 const FLOW_FINDING_WORD = { ask: "needs you", fixing: "being fixed", checking: "being checked", open: "to fix", fixed: "fixed", settled: "settled by you", later: "left for later", rejected: "rejected" };

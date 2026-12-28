@@ -351,6 +351,7 @@ const CONVERGE_FAILED = {
   failed: "converge failed, check its session",
   stopped: "converge stopped, check the worktree",
   "base-conflict": "converge stopped: conflicts with its base, rebase it",
+  "bot-pending": "converge stopped: review items or replies need attention, check its session",
   "fix-failed": "converge stopped: fixer died, check the worktree",
   "gate-failed": "converge stopped: gate agent died, check the worktree",
   "verdict-failed": "converge stopped: verdict agent died, check the worktree",
@@ -379,7 +380,8 @@ const BOT_STOPS = ["bot-held", "bot-silent"];
 
 /* Whether what a run stopped short of has come since. */
 function convergeCleared(wf, pr) {
-  if (wf.converge.stop !== "gate-blocked") return !!pr.bot_approved && !headsDiffer(pr);
+  if (wf.converge.stop !== "gate-blocked")
+    return BOT_STOPS.includes(wf.converge.stop) && !!pr.bot_approved && !headsDiffer(pr);
   return (wf.gate === "running" && !wf.gate_stale) || gateProven(wf, pr);
 }
 

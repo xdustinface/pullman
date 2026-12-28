@@ -438,7 +438,8 @@ class Converge:
         self.blocking = ("critical", "warning") + (("suggestion",) if every else ())
         # What the person has decided, each keyed by its item or by the question asked about it.
         asked = {_norm(e.get("title")): e.get("finding") for e in _dicts(args.get("escalations"))}
-        self.decided = [str(asked.get(_norm(k)) or k) for k in _dict(args.get("decisions"))]
+        self.decisions = _dict(args.get("decisions"))
+        self.legacy_decisions = [str(asked.get(_norm(k)) or k) for k in self.decisions]
         self.findings: list[dict] = []
         self.said: dict[tuple[int, str], tuple[str, bool]] = {}
         self.why: dict[tuple[int, str], list[str]] = {}
@@ -593,6 +594,25 @@ class Converge:
                     if entry is not kept:
                         entry["folded"] = True
 
+    def _bot_verdict(self, origin: dict, head, verdict: str) -> str:
+        """Converge leaves a maintainer's item to the person, whatever the judge said."""
+        github_id = _github_id(origin)
+        maintainer = origin.get("source") == "maintainer"
+        if maintainer:
+            verdict = "ask"
+        if "version" not in origin:
+            # Older journals also accepted a question as a key.
+            if verdict == "ask" and any(_names(d, github_id) for d in self.legacy_decisions):
+                return "fix"
+            return verdict
+        # Match the loop's botTitle exactly, including the head and conversation the person saw.
+        title = f"{origin.get('author')} {origin.get('kind')} {github_id}"
+        if maintainer:
+            title += f" @{head}.{origin['version']}"
+        if title in self.decisions:
+            return "fix" if head and origin["version"] else "ask"
+        return verdict
+
     def _bot(self, cycle: int, agents: list[dict]) -> None:
         """Reads a run whose reviewer is a bot on GitHub."""
         if not any(a["label"].startswith("bot:") for a in agents):
@@ -605,11 +625,8 @@ class Converge:
         judge = next((a for a in agents if a["label"].startswith("bot:judge:")), None)
         if judge is None:
             return
-        raised = (
-            {i.get("key"): i for i in _dicts(wait["answer"].get("items"))}
-            if wait is not None
-            else {}
-        )
+        read = wait["answer"] if wait else {}
+        raised = {i.get("key"): i for i in _dicts(read.get("items"))}
         states = {"fix": "open", "reject": "rejected", "ask": "ask"}
         # Converge keeps one answer per key: a question over a fix, and a fix over a rejection.
         calls = ("ask", "fix", "reject")
@@ -624,14 +641,8 @@ class Converge:
                 items[item.get("key")] = item
         kept, tally = [], dict.fromkeys(states, 0)
         for item in items.values():
-            verdict = item["verdict"]
             origin = raised.get(item.get("key"), {})
-            # Converge leaves a maintainer's item to the person, whatever the judge said.
-            if origin.get("source") == "maintainer":
-                verdict = "ask"
-            # Converge hands an item the person has decided to the fixer in the same cycle.
-            if verdict == "ask" and any(_names(d, _github_id(item)) for d in self.decided):
-                verdict = "fix"
+            verdict = self._bot_verdict(origin, read.get("head"), item["verdict"])
             tally[verdict] += 1
             state = states[verdict]
             if state == "ask" and cycle < self.last:

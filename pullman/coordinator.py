@@ -122,6 +122,7 @@ BOT_STOPS = ("bot-held", "bot-silent")
 UNSETTLED_STOPS = (
     "base-conflict",
     "base-broken",
+    "bot-pending",
     "decision-unapplied",
     "fix-failed",
     "gate-failed",

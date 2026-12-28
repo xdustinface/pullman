@@ -116,7 +116,7 @@ A thread counts while it is unresolved, not outdated, and its last comment is no
 
 What it posts: after its push, the fixer replies "Fixed in `<sha>`" in each thread it fixed. A reject is answered in its thread only when the judge is certain, and anything less certain is asked. Threads are never resolved, and the only comment on the pull request itself is the table's `request`.
 
-**Open items come first.** Check the bot again after the gate. Require approval on the same head and no open items. A neutral check on a draft does not prove why approval is held. A missing check can mean Manki paused, so never automatically send `/manki review`. Other configured requests still run when the check is missing or absent.
+**Open items come first.** Check the bot again after the gate. Require approval on the same head and no new or unresolved items. An unchanged item explicitly rejected without a reply stays dismissed. A neutral check on a draft does not prove why approval is held. A missing check can mean Manki paused, so never automatically send `/manki review`. Other configured requests still run when the check is missing or absent.
 
 On a `ready` finish, push and report, and **leave the draft state and the body alone**. There is no verdict prose to write into the body, and a repository using a bot this way may require that only its author undrafts.
 
@@ -141,12 +141,13 @@ Resuming is cheap: relaunch with `resumeFromRunId` and the unchanged prefix repl
 | `cwd` | The worktree. Resolve it in the prologue, since the workflow cannot. |
 | `base` | The base ref, such as `origin/main`. |
 | `pluginRoot` | `${CLAUDE_PLUGIN_ROOT}`, this plugin's directory. The loop names its rubrics, its fixer brief and its helper scripts from it. Required. |
-| `gate` | The one verification command, run last and only on a `READY` verdict: `gate.run` from `pullman context --json`, read in prologue step 2, so the run gates the way the board's Run gate button does. A review bot makes it `'ci'`. `'none'` skips it, and a `READY` verdict then finishes the run on its own. |
+| `gate` | Use the configured verification command. With a review bot, `ci`, `none` or an omitted value selects GitHub CI. Only local runs can skip verification with `none`. |
 | `cycleCap` | Autonomous cycles. Default 5. |
 | `approvedCycles` | Extra cycles you approved. Added to the cap. |
+| `fixDecisions` | For questions from a fixer, key answers by its `fixDispatches` number and exact finding. Preserve earlier entries. This continues pending work without replaying the completed batch. |
 | `fixGuidance` | Preserve prior entries. Key new operator instructions by the previous result's `fixDispatches` plus one. Report unused guidance. This cannot approve edits or extend scope. |
 | `decisions` | Answers to a previous escalation, keyed by finding title (or by question title when `escalations` is passed alongside). Each is delivered to the fixer holding that finding, and one that reaches no fixer blocks `READY`. |
-| `escalations` | The previous run's `needsInput` array, handed straight back. It lets an answer keyed by the question still reach its fixer. |
+| `escalations` | Questions without a `fixDispatch`. Preserve earlier entries across resumes. |
 | `blockersOnly` | Default true. False also treats suggestions as work. |
 | `depth` | Which apparatus: `standard` (finders and one judge), `quick` (one self-refuting agent), or `deep` (classifier, paired correctness, packed areas, per-area refuters). |
 | `paired` | Whether `standard` runs a second finder on a different model. A boolean pins it. Otherwise triage decides, and it fails towards `true`. Ignored at `quick`, `deep` and `sonnet` strength. |
@@ -214,7 +215,7 @@ These steps can end in a question, so they run here, once, before the workflow.
 
 A fixer never guesses on a genuine judgment call. It records the finding in `needsInput` with a question and concrete options, leaves that code alone, finishes the rest of the cycle, and the workflow returns `stop: 'needs-input'`.
 
-Ask **all of a cycle's questions in one `AskUserQuestion`**, up to four at a time, and resume with `args.decisions` mapping each finding title to the chosen label.
+Ask all questions together, up to four at a time. For a question carrying `fixDispatch`, collect every answer for that dispatch in `args.fixDecisions[fixDispatch]` keyed by the exact `finding`. Never add those answers to `decisions` or `escalations`. Use `args.decisions` for the rest, keyed by the exact finding or the title for a scope question.
 
 ### Search before you ask
 
@@ -226,7 +227,7 @@ Ask **all of a cycle's questions in one `AskUserQuestion`**, up to four at a tim
 
 A hit changes the question. Build on it, or ask by number ("#N already does this. Keep it, or redo it here?"). If you ask anyway, put what the search found into the question.
 
-**Resume with `escalations` as well, set to the `needsInput` array you were handed, verbatim.** A decision has to be keyed on the **finding** title, because that is the only string in a fixer's work, but the string you were shown is the question. Two things close that gap, and passing both costs nothing:
+**Use `escalations` only for questions without a `fixDispatch`.** A decision has to be keyed on the **finding** title, because that is the only string in a fixer's work, but the string you were shown is the question. Two things close that gap, and passing both costs nothing:
 
 - Each `needsInput` entry carries `finding`, the work item it is about. Keying `decisions` on that works directly, and the summary prints it under each question as an `answers:` line.
 - Passing `escalations` back lets the run resolve a question title to its finding itself.
@@ -302,11 +303,12 @@ Then the action for the stop reason:
 |---|---|
 | `ready` | Push, undraft the pull request, then update its body (next section). A review-bot run only pushes, and relays any reply listed in `pending` for you to post. Say the branch is merge-ready. |
 | `needs-approval` | Say what is still outstanding, item by item from `pending`, and ask whether to spend more cycles. Resume with `approvedCycles`. |
-| `needs-input` | Ask **all** the questions in one `AskUserQuestion`, up to four. Resume with `decisions` **and** `escalations`. |
+| `needs-input` | Ask the outstanding questions together. Resume with `fixDecisions` for fixer questions and `decisions` for the rest. |
 | `not-converging` | **Do not offer to re-run.** Show which cycle matched, why the problems count as repeats and what needs a person. |
 | `gate-blocked` | Say the branch is verdict-`READY` and only the machine stopped it, then name the obstacle from `pending`. Clear it and resume. **Never report this as merge-ready**, because nothing has verified the branch builds. |
 | `base-conflict` | Name the conflicting files from `pending`. Push the fixer commits first, so nothing is lost. Then rebase without asking (`/pullman:rebase`), push with `--force-with-lease`, and launch **fresh** with a recomputed `branchFiles`. Drop any questions in the block: they were about code the rebase rewrites. |
 | `bot-silent` | Say why from `pending`: the bot never started on the head, its check ended unreviewed, the head on GitHub is not the worktree's, or the fixes were not pushed. Clear that, then launch fresh. Never fall back to a local review. |
+| `bot-pending` | Recheck pending review items or replies before a fresh run. A green check alone cannot clear this stop. |
 | `bot-held` | The bot has not approved and nothing it raised is left to act on. Name what `pending` says and stop. A launch after the bot has answered picks it up. |
 | `decision-unapplied` | Name each answer that reached nobody, from `decisionsUnapplied`, and check whether the work is already in the branch. **Do not resume with the same set unchanged.** A board-hosted run needs a fresh run from the pull request's card. |
 | `fix-failed` / `gate-failed` / `verdict-failed` | Report which agent died and check `git -C <worktree> status` before proposing anything. |
@@ -341,12 +343,13 @@ On any other stop reason, leave the body alone, leave a draft as a draft, and re
 |---|---|
 | `ready` | Verdict `READY`, gate green. The only clean finish. |
 | `needs-approval` | The cycle budget ran out. Ask, then resume with `approvedCycles`. |
-| `needs-input` | A decision needs you. Ask, then resume with `decisions` and `escalations`. |
+| `needs-input` | Ask the outstanding questions together. Resume with `fixDecisions` for fixer questions and `decisions` for the rest. |
 | `decision-unapplied` | You answered a question and nothing acted on it, or a fixer asked it again. **Not merge-ready**, whatever the verdict and the gate said. |
 | `not-converging` | The same set of problems returned after a fix attempt. **Do not re-run.** |
 | `gate-blocked` | The verdict said `READY` but the gate could not run here, twice. Nothing has verified the branch. |
 | `base-conflict` | The base moved during the run and the branch no longer merges into it. Rebase, then start a fresh run. |
 | `bot-silent` | A review-bot run found no review to act on. Not merge-ready. |
+| `bot-pending` | Recheck pending review items or replies before a fresh run. A green check alone cannot clear this stop. |
 | `bot-held` | The review bot has not approved, and nothing it raised is left to act on. Not merge-ready. |
 | `fix-failed` / `gate-failed` / `verdict-failed` | An agent died. Check the worktree before anything else. A dead gate agent was already retried once. |
 

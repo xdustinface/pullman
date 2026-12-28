@@ -51,8 +51,15 @@ def checks(repo, pr):
 
 
 def head(repo, pr):
-    done = gh("pr", "view", str(pr), "--repo", repo, "--json", "headRefOid", "--jq", ".headRefOid")
-    return done.stdout.strip() if done.returncode == 0 else None
+    for attempt in range(READ_TRIES):
+        if attempt:
+            time.sleep(POLL)
+        done = gh(
+            "pr", "view", str(pr), "--repo", repo, "--json", "headRefOid", "--jq", ".headRefOid"
+        )
+        if done.returncode == 0 and done.stdout.strip():
+            return done.stdout.strip()
+    return None
 
 
 def local_head(root):
@@ -116,9 +123,14 @@ def main():
                 return 3
         time.sleep(POLL)
 
-    if args.root and (head(args.repo, args.pr) != remote or local_head(args.root) != remote):
-        print("converge-ci: head changed or could not be confirmed after checking CI")
-        return 4
+    if args.root:
+        current, local = head(args.repo, args.pr), local_head(args.root)
+        if not current or not local:
+            print("converge-ci: could not confirm the head after checking CI")
+            return 2
+        if current != remote or local != remote:
+            print("converge-ci: head changed while checking CI")
+            return 4
 
     bad = [r for r in rows if r.get("bucket") in ("fail", "cancel")]
     print(f"converge-ci: {len(rows) - len(bad)} of {len(rows)} check(s) passed or skipped")

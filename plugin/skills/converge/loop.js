@@ -165,7 +165,7 @@ const forcedStrength = STRENGTHS.includes(A.strength) ? A.strength : null
 const forcedPairing = typeof A.paired === 'boolean' ? A.paired : null
 
 // Answers the user gave on a previous escalation, keyed by finding title.
-const decisions = A.decisions || {}
+const decisions = { ...A.decisions }
 
 // The pid whose death means this run died. The caller passes its own Claude Code
 // session pid, which outlives every agent here. Without it the board cannot tell a
@@ -1592,6 +1592,7 @@ ${items
    }
    Suggested: ${f.recommendation || '(none given, work out the smallest fix that enforces the rule yourself)'}${
      f.thread ? '\n   Thread: ' + f.thread + ' (' + f.source + ')' : ''
+   }${f.version ? '\n   Conversation version: ' + f.version : ''
    }`
   )
   .join('\n\n')}
@@ -1797,16 +1798,16 @@ const BOT_REPLY = `gh api graphql -f query='mutation($t: ID!, $b: String!) { add
 <reply>
 REPLY`
 
-const refreshThreads = `Immediately before each reply, run ${BOT_READ} again. Only post if
+const refreshThreads = (pushed) => `Immediately before each reply, run ${BOT_READ}${pushed ? ' --for-reply' : ''} again. Only post if
 the intended thread remains open, unchanged and unanswered on the expected pushed head.
-Otherwise skip it with a reason. Report posted thread IDs and URLs in addressed.`
+Otherwise skip it with a reason.`
 
 const botReplyRules = (rejects) => `
 
 ## Replies on GitHub
 
 Do this last, and only when the push above exited 0. With no push, post nothing.
-${refreshThreads}
+${refreshThreads(true)}
 
 ${
   rejects.length
@@ -1843,7 +1844,7 @@ const botReplyPrompt = (rejects, read) => `Post ${rejects.length} reply(ies) on 
   BOT.repo
 }, exactly as written, one Bash call each. Require head ${read.head} and unchanged versions
 ${JSON.stringify(read.items.map(({ key, version }) => [key, version]))}.
-${refreshThreads}
+${refreshThreads(false)}
 
 ${rejects.map((r, i) => `${i + 1}. thread ${r.thread}: ${JSON.stringify(r.reply)}`).join('\n')}
 
@@ -1851,13 +1852,16 @@ Post each with this command, the body between the heredoc markers exactly as wri
 
 ${BOT_REPLY}
 
-Never resolve a thread, never edit or commit anything. Report the titles you posted as \`addressed\`
+Never resolve a thread, never edit or commit anything. Report one thread ID per posted reply in \`addressed\`
 and any that failed in \`skipped\` with the error.`
 
 // A review item's title, made from its GitHub id so it reads the same on every run. A decision is
 // keyed on it, and a title the judge wrote fresh each time would match nothing on a resume.
 const botTitle = (it) => it.author + ' ' + it.kind + ' ' + String(it.key).replace(/^[a-z]+:/, '') +
   (it.source === 'maintainer' ? ' @' + it.head + '.' + it.version : '')
+// Consent binds the reviewed head. A receipt for an unchanged conversation survives our own push.
+const conversation = (it) => it.key + '/' + it.version
+const itemName = (title) => title.split(' @')[0]
 
 // The question an `ask` item puts to the user. The judge's own question when it wrote one, and a
 // plain fix, answer or leave choice otherwise, as for a maintainer's item it was told to assess.
@@ -2303,7 +2307,32 @@ ${JSON.stringify(repairs.slice(-2))}
 `
 }
 
-const record = (fixed, stage, items) => {
+// A mixed batch may have already pushed or replied. Replay its unchanged result,
+// then continue only the questions answered for that dispatch.
+const record = async (fixed, stage, items) => {
+  const answers = A.fixDecisions?.[dispatch]
+  const questions = fixed.needsInput || []
+  if (!answers || !questions.length || fixed.baseConflict) return recordBatch(fixed, stage, items)
+  if (!questions.every((q) => Object.hasOwn(answers, q.finding))) return 'decision-unapplied'
+  const prior = recordBatch({ ...fixed, needsInput: [] }, stage, items)
+  if (prior) return prior
+  const pendingItems = questions.map((q) => ({
+    ...items.find((f) => f.title === q.finding),
+    title: q.finding, severity: 'decision', triage: 'answered', rationale: q.why, recommendation: q.question,
+  }))
+  for (const q of questions) decisions[q.finding] = answers[q.finding]
+  const next = await agent(
+    fixReviewPrompt(pendingItems) +
+      (BOT ? `\nRead ${BOT_READ} first. Skip changed or missing items. Never repeat a reply.\n` : '') +
+      fixerBaseCheck + (BOT ? botReplyRules([]) : ''),
+    { label: 'fix:decision:' + cycle, phase: 'Fix', schema: FIXED, model: 'opus' }
+  )
+  if (!next) return 'fix-failed'
+  if (conflicted(next, 'after the decision')) return 'base-conflict'
+  return record(next, stage, pendingItems)
+}
+
+const recordBatch = (fixed, stage, items) => {
   if (items && changedTheTree(fixed)) {
     repairs.push({
       cycle, commits: fixed.commits, files: (fixed.touchedFiles || []).slice(0, 12),
@@ -2341,16 +2370,20 @@ const record = (fixed, stage, items) => {
   // stops the run instead. The new ones are still recorded, because a stop is not a reason to lose
   // them, and the summary lists both.
   const asked = fixed.needsInput || []
-  const again = asked.filter((q) => answeredDecisionFor(q.title))
+  const answered = (q) => answeredDecisionFor(q.finding) || answeredDecisionFor(q.title)
+  const again = asked.filter(answered)
   again.forEach((q) => {
-    const t = answeredDecisionFor(q.title)
+    const t = answered(q)
     if (!reRaised.includes(t)) reRaised.push(t)
     log('  decision: "' + t + '" was answered, and the fixer asked it again rather than applying it')
   })
 
   // After the line above, so the fixer's own report reads as its own and the guard's findings read
   // as the guard's. `scopeCrossings` logs a line per territory as it goes.
-  const raised = [...asked.filter((q) => !again.includes(q)), ...scopeCrossings(fixed)]
+  const raised = [
+    ...asked.filter((q) => !again.includes(q)).map((q) => ({ ...q, fixDispatch: dispatch })),
+    ...scopeCrossings(fixed),
+  ]
   if (raised.length > 0) needsInput.push(...raised)
 
   // A re-raise outranks a fresh question: both stop the run, and only one of them says the loop is
@@ -2524,6 +2557,7 @@ let entry = 'review'
 // What the bot said on the lap that reached the verdict, in place of a verdict agent's summary.
 let botApproval = null
 let approvedHead = null
+const leftOpen = new Set()
 // Whether the next bot wait carries the review stamp: the first does, and one after a lap with no fixer.
 let botStampWait = true
 // Answered decisions a fixer has carried out, by item title, with its skip note when it left one. Such
@@ -2576,13 +2610,15 @@ while (cycle < budget) {
     if (!early && BOT_SILENT[state]) {
       stop = 'bot-silent'
       pending = [BOT_SILENT[state](head, !!(read && read.draft))]
+      if (!BOT.request && A.reviewBot.request) pending.push('Withheld /manki review to avoid restarting a paused review budget.')
       history.push('cycle ' + cycle + ': no review from ' + BOT.login + ' to act on (' + state + ')')
       log('Cycle ' + cycle + ': ' + pending[0])
       break
     }
     const open = (read.items || []).filter((it) => it && it.key).map((it) => ({ ...it, head: read.head }))
-    botOwed = open.map(botTitle).filter((t) => botDecided.has(t))
-    const items = open.filter((it) => !botDecided.has(botTitle(it)))
+    botOwed = open.map((it) => botDecided.get(conversation(it))).filter(Boolean)
+    const items = open.filter((it) => !botDecided.has(conversation(it)))
+    leftOpen.clear()
     const clean = state === 'approved' && !!read.head && !botOwed.length
     log('Cycle ' + cycle + ': ' + BOT.login + ' ' + state + ' on ' + head + ', ' + items.length + ' open item(s)')
 
@@ -2627,16 +2663,20 @@ while (cycle < budget) {
           rationale: j.summary + (j.rationale ? '. ' + j.rationale : ''),
           recommendation: j.recommendation,
           thread: it.kind === 'thread' ? it.key.replace(/^thread:/, '') : null,
+          version: it.version,
           source: it.source,
         }
         // A maintainer's item is never acted on without the user's answer, whatever the judge said.
-        const asking = it.source === 'maintainer' || j.verdict === 'ask'
+        const asking = it.source === 'maintainer' || j.verdict === 'ask' || answeredDecisionFor(title)
         const call = asking ? (read.head && it.version && answeredDecisionFor(title) ? 'fix' : 'ask') : j.verdict
-        f.decided = asking && call === 'fix'
+        if (asking && call === 'fix') f.receipt = conversation(it)
         if (call === 'fix') fixes.push(f)
         else if (call === 'ask') asks.push(botQuestion(it, j, title))
         else if (f.thread && j.reply) rejects.push({ title, thread: f.thread, reply: j.reply })
-        else log('  left alone: ' + title + ' — ' + j.summary)
+        else {
+          leftOpen.add(conversation(it))
+          log('  left alone: ' + title + ' — ' + j.summary)
+        }
       }
     }
 
@@ -2662,9 +2702,10 @@ while (cycle < budget) {
       const fixed = await agent(
         stampFirst('fix', cycle) +
           fixReviewPrompt(fixes) +
-          `\nBefore editing, run ${BOT_READ}. Require head ${read.head} and unchanged item versions
-${JSON.stringify(items.map(({ key, version }) => [key, version]))}. On mismatch stop without writing
-and report the stale decision in needsInput.\n` +
+          `\nBefore editing, run ${BOT_READ}. Require head ${read.head}. Check each item's version
+individually against ${JSON.stringify(items.map(({ key, version }) => [key, version]))}.
+Skip changed or disappeared items. Continue unaffected items. Report stale items in skipped,
+never as user questions. A fresh review will reassess them.\n` +
           fixerBaseCheck +
           botReplyRules(rejects) +
           stampLast('review', cycle + 1, 'once every item above is done and committed,'),
@@ -2681,12 +2722,12 @@ and report the stale decision in needsInput.\n` +
         break
       }
       fixes
-        .filter((f) => f.decided)
+        .filter((f) => f.receipt)
         .forEach((f) => {
-          const note = (fixed.skipped || []).find((x) => titlesMatch(norm(x.title), norm(f.title)))
-          botDecided.set(f.title, (note && note.reason) || '')
+          const note = (fixed.skipped || []).find((x) => x.title === f.title)
+          botDecided.set(f.receipt, { title: f.title, draft: note?.reason })
         })
-      const fixStop = record(fixed, 'GitHub review', fixes)
+      const fixStop = await record(fixed, 'GitHub review', fixes)
       if (conflicted(fixed, 'after the fix')) break
       if (fixStop) {
         stop = fixStop
@@ -2704,8 +2745,8 @@ and report the stale decision in needsInput.\n` +
         schema: FIXED,
         model: 'haiku',
       })
-      if (!posted || posted.skipped?.length || posted.addressed?.length !== rejects.length) {
-        stop = 'bot-held'
+      if (!posted || posted.skipped?.length || rejects.some((r) => !posted.addressed?.includes(r.thread))) {
+        stop = 'bot-pending'
         pending = rejects.map((r) => 'Verify reply on ' + r.title)
         break
       }
@@ -2718,7 +2759,7 @@ and report the stale decision in needsInput.\n` +
       continue
     }
     if (!clean) {
-      stop = 'bot-held'
+      stop = botOwed.length ? 'bot-pending' : 'bot-held'
       pending = [
         botOwed.length ? 'A maintainer reply is still outstanding on ' + head : BOT.login +
           (state === 'held' ? ' holds its approval of ' : ' asks for changes on ') +
@@ -2787,7 +2828,7 @@ and report the stale decision in needsInput.\n` +
         history.push('cycle ' + cycle + ': the fix agent died on review findings')
         break
       }
-      const fixStop = record(fixed, 'review', blockers)
+      const fixStop = await record(fixed, 'review', blockers)
       if (conflicted(fixed, 'after the fix')) break
       if (fixStop) {
         stop = fixStop
@@ -2858,7 +2899,7 @@ and report the stale decision in needsInput.\n` +
       history.push('cycle ' + cycle + ': the fix agent died on verdict blockers')
       break
     }
-    const verdictFixStop = record(verdictFixed, 'verdict ADDRESS_FIRST', vBlockers)
+    const verdictFixStop = await record(verdictFixed, 'verdict ADDRESS_FIRST', vBlockers)
     if (conflicted(verdictFixed, 'after the fix')) break
     if (verdictFixStop) {
       stop = verdictFixStop
@@ -2919,8 +2960,11 @@ and report the stale decision in needsInput.\n` +
 author, kind and version. On failure report error. Make no changes.`,
         { label: 'bot:confirm:' + cycle, phase: 'Gate', schema: BOT_WAIT, model: 'haiku' }
       )
-      if (!latest || latest.state !== 'approved' || latest.head !== approvedHead || latest.items?.length !== 0) {
-        stop = 'bot-held'
+      if (
+        latest?.state !== 'approved' || latest.head !== approvedHead ||
+        !latest.items?.every((it) => it.version && leftOpen.has(conversation(it)))
+      ) {
+        stop = 'bot-pending'
         pending = ['Recheck the current head, approval and open items after verification.']
         break
       }
@@ -2979,7 +3023,7 @@ author, kind and version. On failure report error. Make no changes.`,
     history.push('cycle ' + cycle + ': the fix agent died on gate failures')
     break
   }
-  const gateFixStop = record(gateFixed, 'gate failed', outstanding)
+  const gateFixStop = await record(gateFixed, 'gate failed', outstanding)
   if (conflicted(gateFixed, 'after the fix')) break
   if (gateFixStop) {
     stop = gateFixStop
@@ -2993,7 +3037,7 @@ author, kind and version. On failure report error. Make no changes.`,
   // answer we already have. Return directly to the gate, the only stage whose answer can change.
   //
   // The repeat check and the cycle budget both apply to these retries.
-  if (!changedTheTree(gateFixed)) {
+  if (!changedTheTree(gateFixed) && repairs.at(-1)?.cycle !== cycle) {
     log('Cycle ' + cycle + ': nothing in the tree to fix, re-running the gate rather than re-reviewing')
     history.push('cycle ' + cycle + ': gate failure was not in the tree, re-gating')
     entry = 'gate'
@@ -3031,7 +3075,8 @@ if (!stop) {
 const unapplied = [
   ...reRaised,
   ...Object.keys(decisions).filter(
-    (t) => !isScopeDecision(t) && !delivered.has(t) && !reRaised.includes(t)
+    (t) => !isScopeDecision(t) && !delivered.has(t) && !reRaised.includes(t) &&
+      !(BOT && t.includes(' @') && [...delivered].some((d) => itemName(d) === itemName(t)))
   ),
 ]
 if (unapplied.length && (stop === 'ready' || stop === 'decision-unapplied')) {
@@ -3043,9 +3088,9 @@ if (botOwed.length) {
   pending = [
     ...(pending || []),
     ...botOwed.map(
-      (t) =>
-        'answer ' + t + ' on GitHub: your decision was applied, and the item stays open until someone replies there' +
-        (botDecided.get(t) ? '. The fixer drafted: ' + botDecided.get(t) : '')
+      ({ title, draft }) =>
+        'answer ' + title + ' on GitHub: your decision was applied, and the item stays open until someone replies there' +
+        (draft ? '. The fixer drafted: ' + draft : '')
     ),
   ]
 }
@@ -3079,7 +3124,8 @@ const OUTCOMES = {
     'you answered a question and nothing acted on it, so the branch is NOT merge-ready',
   ],
   'bot-silent': ['WAITING', 'no review from the review bot to act on, see Outstanding'],
-  'bot-held': ['WAITING', 'review approval or an outstanding reply still needs confirmation'],
+  'bot-held': ['WAITING', 'the review bot has not approved'],
+  'bot-pending': ['WAITING', 'review items or replies still need confirmation'],
   'fix-failed': ['ERROR', 'the fixer agent died — check the worktree before anything else'],
   'gate-failed': ['ERROR', 'the gate agent died — check the worktree before anything else'],
   'verdict-failed': ['ERROR', 'the verdict agent died — check the worktree before anything else'],

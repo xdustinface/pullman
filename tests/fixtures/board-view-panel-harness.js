@@ -80,6 +80,7 @@ for (const [name, more, flow, fields, word, merges] of [
   ["a review bot that stayed silent", { stop: "bot-silent" }, {}, { review: "REVIEW_REQUIRED" }, SHORT, false],
   ["an approval that is not the review bot's for this commit", { stop: "bot-silent" }, {}, { review: "APPROVED" }, SHORT, false],
   ["a review bot that approved since", { stop: "bot-held" }, {}, { bot_approved: true }, DONE, true],
+  ["an outstanding reply despite bot approval and green CI", { stop: "bot-pending" }, { gate: "passed" }, { bot_approved: true, ci_passed: true }, SHORT, false],
   ["a review bot that approved a run without a verdict", { stop: "bot-held", verdict: null }, { review: null }, { bot_approved: true, review: "REVIEW_REQUIRED" }, DONE, true],
   ["a review bot that approved a commit whose CI never ran", { stop: "bot-held", verdict: null }, { review: null }, { verdict: "none", bot_approved: true, ci_passed: false }, DONE, false],
   ["the same on a board that goes by the checks", { stop: "bot-silent", verdict: null }, { review: null }, { verdict: "checks_passed", bot_approved: true, ci_passed: false }, DONE, false],
