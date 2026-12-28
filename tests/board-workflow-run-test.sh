@@ -225,9 +225,13 @@ for what, raised, answer, rows, said in (
     ("one entry for both places", twins[1]["findings"][:2], fixed("abcdef1", addressed=["Twin at x.rs:1 and y.rs:5"]), both, "2 fixed"),
     ("one title two findings share", twins[1]["findings"][:2], fixed("abcdef1", addressed=["Twin"]), neither, "1 fixed"),
     ("every finding addressed", pair, fixed("abcdef1", addressed=["One", "Two"]), both, "2 fixed"),
+    ("every finding paraphrased", pair, fixed("abcdef1", addressed=["Updated a filter", "Closed a gap"]), both, "2 fixed"),
+    ("one finding addressed twice", pair, fixed("abcdef1", "1234567", addressed=["One", "One again"]), [("fixed", None), neither[0]], "1 fixed"),
+    ("only an asked finding addressed", pair, fixed("abcdef1", addressed=["Two"], asks=[asked]), [neither[0], ("ask", None)], "1 for you"),
+    ("a commit beside an unmatched skip", pair, fixed("abcdef1", skipped=skips[:1], asks=[asked]), [neither[0], ("ask", None)], "1 skipped, 1 for you"),
 ):
     e = run(("scan:all:opus", found(*raised)), ("judge", ruled({}, {})), ("fix:review:1", answer))
-    same(what, ([(f["state"], f["commit"]) for f in e["findings"]], results(e)[-1][2]), (rows, said))
+    same(what, ([(f["state"], f["commit"]) for f in e["findings"]], results(e)[-1][2], e["findings"][0]["ruled"]), (rows, said, "Seen."))
 print("ok")'
 
 probe "a verdict blocker becomes a finding, and later cycles fix only what is critical" '

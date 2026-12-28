@@ -772,9 +772,9 @@ class Converge:
         """Return identifiable fixes, the total fixed and the total skipped.
 
         Entries are matched against all of `kept`. Matching only `remaining` could credit
-        an entry for a settled finding to its neighbour. All of `remaining` counts as fixed
-        when `addressed` has an entry for each, or is empty beside `commits`. Otherwise, or
-        when `unsure`, only the findings `addressed` names do.
+        an entry for a settled finding to its neighbour. The findings `addressed` names count
+        as fixed. The rest do too when `addressed` has an unknown entry for each of them, or
+        is empty beside `commits`, unless we are `unsure` or a skip matches no finding.
         """
         if not remaining:
             # Gate failures have no finding rows.
@@ -795,27 +795,30 @@ class Converge:
             remaining.remove(finding)
             finding["state"] = "later"
             finding["ruled"] = _cut(skip.get("reason"), TEXT_MAX)
-        covered = len(addressed) >= len(remaining) if addressed else bool(commits)
-        if covered and not unmatched and not unsure:
-            return remaining, len(remaining), left
 
-        fixed, unknown = [], 0
+        fixed, unknown, leftover = [], 0, remaining
         for title in addressed:
             matches = self._about({"title": title}, kept)
             clear = self._tells_apart(title, matches)
-            named = [f for f in matches if clear and f in remaining]
-            unknown += not named
+            named = [f for f in matches if clear and f in leftover]
             fixed += named
-            remaining = [f for f in remaining if f not in named]
+            leftover = [f for f in leftover if f not in named]
+            # An entry that repeats a credited or settled finding says nothing about the rest.
+            unknown += not matches or any(f in leftover for f in matches)
+        covered = unknown >= len(leftover) if addressed else bool(commits)
+        if covered and not unmatched and not unsure:
+            return remaining, len(remaining), left
         # Leave ambiguous rows open. Never attach a skip reason or commit by guesswork.
-        if not unsure and not unknown and len(remaining) == len(unmatched):
+        # A commit without an `addressed` entry may be the fix of any of them.
+        guessed = unsure or unknown or (commits and not addressed)
+        if not guessed and len(leftover) == len(unmatched):
             why = " ".join(str(s.get("reason") or "") for s in unmatched)
             if len(unmatched) > 1:
                 why = (
                     "The fixer skipped several findings without saying which reason "
                     f"belongs to which: {why}"
                 )
-            for finding in remaining:
+            for finding in leftover:
                 finding["state"] = "later"
                 finding["ruled"] = _cut(why, TEXT_MAX)
         return fixed, len(fixed) + unknown, left
