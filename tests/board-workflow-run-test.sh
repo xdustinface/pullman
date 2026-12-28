@@ -235,6 +235,8 @@ for what, raised, answer, rows, said in (
     ("a commit each, reversed", pair, fixed("abcdef1", "1234567", addressed=["Two", "One"]), in_order[::-1], "2 fixed"),
     ("a commit each, the first paraphrased", pair, fixed("abcdef1", "1234567", addressed=["Updated a filter", "Two"]), in_order, "2 fixed"),
     ("a commit each, the last paraphrased", pair, fixed("abcdef1", "1234567", addressed=["Two", "Updated a filter"]), in_order[::-1], "2 fixed"),
+    ("a commit each, both paraphrased", pair, fixed("abcdef1", "1234567", addressed=["Updated a filter", "Closed a gap"]), [("fixed", None)] * 2, "2 fixed"),
+    ("several commits and nothing addressed", pair, fixed("abcdef1", "1234567"), [("fixed", None)] * 2, "2 fixed"),
     ("a skip whose title holds another", nested, fixed("abcdef1", addressed=["Missing test"], skipped=[{"title": "Missing test for the parser", "reason": "Out of scope."}]), [both[0], ("later", None)], "1 fixed, 1 skipped"),
     ("an addressed title that holds another", nested, fixed("abcdef1", addressed=["Missing test for the parser"]), [neither[0], both[0]], "1 fixed"),
     ("every finding paraphrased", pair, fixed("abcdef1", addressed=["Updated a filter", "Closed a gap"]), both, "2 fixed"),

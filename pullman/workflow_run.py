@@ -743,13 +743,13 @@ class Converge:
         # A question that names a finding we cannot match may be about any remaining one.
         unsure = any(a.get("finding") and not self._about(a, kept) for a in asks)
         commits = _strings(answer.get("commits"))
-        fixed, done, left = self._fixed_findings(
+        fixed, done, left, ordered = self._fixed_findings(
             kept, remaining, skipped, addressed, commits, unsure
         )
         for finding in fixed:
             finding["state"] = "fixed"
         shas = [m[0][:7] for m in map(_SHA.match, commits) if m]
-        if len(shas) == len(fixed) == done:
+        if ordered and len(shas) == len(fixed) == done:
             for finding, sha in zip(fixed, shas, strict=True):
                 finding["commit"] = sha
         elif len(shas) == 1:
@@ -768,8 +768,11 @@ class Converge:
         addressed: list[str],
         commits: list[str],
         unsure: bool,
-    ) -> tuple[list[dict], int, int]:
-        """Return identifiable fixes in `addressed` order, the total fixed and the total skipped.
+    ) -> tuple[list[dict], int, int, bool]:
+        """Return identifiable fixes, the total fixed, the total skipped and whether order is known.
+
+        The fixes are in `addressed` order. That order is unknown when several of them
+        were inferred, because nothing says which entry or commit belongs to which.
 
         Entries are matched against all of `kept`. Matching only `remaining` could credit
         an entry for a settled finding to its neighbour. The findings `addressed` names count
@@ -780,7 +783,7 @@ class Converge:
         if not remaining:
             # Gate failures have no finding rows, and a finding the fixer asked about is not fixed.
             other = [t for t in addressed if not self._about({"title": t}, kept)]
-            return [], len(other), len(skipped)
+            return [], len(other), len(skipped), True
         # A fixer can shorten a verdict or omit its location. An unmatched skip means
         # we cannot infer a fix just because nothing named the finding as skipped.
         unmatched = []
@@ -811,10 +814,11 @@ class Converge:
         unknown = fixed.count(None)
         covered = unknown >= len(leftover) if addressed else bool(commits)
         if covered and not unmatched and not unsure:
+            ordered = unknown <= 1 and len(leftover) <= 1
             rest = iter(leftover)
             fixed = [f or next(rest, None) for f in fixed]
             fixed = [f for f in fixed if f] + list(rest)
-            return fixed, len(fixed), left
+            return fixed, len(fixed), left, ordered
         fixed = [f for f in fixed if f]
         # Leave ambiguous rows open. Never attach a skip reason or commit by guesswork.
         # A commit without an `addressed` entry may be the fix of any of them.
@@ -829,7 +833,7 @@ class Converge:
             for finding in leftover:
                 finding["state"] = "later"
                 finding["ruled"] = _cut(why, TEXT_MAX)
-        return fixed, len(fixed) + unknown, left
+        return fixed, len(fixed) + unknown, left, True
 
     def _about(self, entry: dict, findings: list[dict]) -> list[dict]:
         """Returns the findings `entry` of a fixer names, by GitHub id, else title, else place.
