@@ -1962,6 +1962,7 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   check('a mixed fixer can resume', paused.result.needsInput[0].fixDispatch === 1 && resumed.result.stop === 'ready')
   check('the earlier push stays cached', promptAt(paused.calls, 'fix:review:1') === promptAt(resumed.calls, 'fix:review:1'))
   check('only the remaining work goes to a new fixer', next.includes('Use 20') && !next.includes('Thread: T1'))
+  check('and it still sees threads the push made outdated', /Read python3 .*--for-reply first/.test(next))
 }
 {
   const it = { ...THREAD_BOT, version: '123' }

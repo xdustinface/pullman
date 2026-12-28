@@ -2325,7 +2325,7 @@ const record = async (fixed, stage, items) => {
   for (const q of questions) decisions[q.finding] = answers[q.finding]
   const next = await agent(
     fixReviewPrompt(pendingItems) +
-      (BOT ? `\nRead ${BOT_READ} first. Skip changed or missing items. Never repeat a reply.\n` : '') +
+      (BOT ? `\nRead ${BOT_READ} --for-reply first. Skip changed or missing items. Never repeat a reply.\n` : '') +
       fixerBaseCheck + (BOT ? botReplyRules([]) : ''),
     { label: 'fix:decision:' + cycle, phase: 'Fix', schema: FIXED, model: 'opus' }
   )
