@@ -1934,12 +1934,12 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
 {
   const first = { state: 'changes', head: 'h1', items: [THREAD_BOT, THREAD_ALSO] }
   const ask = { title: 'Choose a limit', finding: 'coderabbitai thread T2 @c1', why: 'capacity', question: 'Which limit?' }
-  const replay = (extra) => run({
+  const replay = (extra, followUp) => run({
     args: { ...BOT_ARGS, ...extra },
     answer: botAnswer([first, { state: 'approved', head: 'h3', items: [] }], {
       'bot:judge:': { items: first.items.map(({ key }) => ({ key, verdict: 'fix', summary: key })) },
       'fix:review:': fixed({ commits: ['h2'], pushed: true, needsInput: [ask] }),
-      'fix:decision:': fixed({ commits: ['h3'], pushed: true }),
+      'fix:decision:': fixed({ commits: ['h3'], pushed: true, ...followUp }),
       'gate:': GREEN,
     }),
   })
@@ -1950,6 +1950,8 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   check('the earlier push stays cached', promptAt(paused.calls, 'fix:review:1') === promptAt(resumed.calls, 'fix:review:1'))
   check('only the remaining work goes to a new fixer', next.includes('Use 20') && !next.includes('Thread: T1'))
   check('and it still sees threads the push made outdated', /Read python3 .*--for-reply first/.test(next))
+  const moved = (await replay({ fixDecisions: { 1: { [ask.finding]: 'Use 20' } } }, { baseConflict: true, conflictFiles: ['a'] })).result
+  check('a base conflict keeps the commits of the follow-up', moved.stop === 'base-conflict' && moved.commits.join() === 'h2,h3', moved.stop + ' ' + moved.commits)
   const typo = (await replay({ fixDecisions: { 1: { 'coderabbitai thread T9 @c1': 'Use 20' } } })).result
   check('a mistyped key asks again and keeps the batch', typo.stop === 'needs-input' && typo.commits.join() === 'h2' &&
     typo.needsInput[0].finding === ask.finding && typo.needsInput[0].fixDispatch === 1, typo.stop + ' ' + typo.commits)

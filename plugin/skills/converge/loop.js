@@ -2378,9 +2378,9 @@ changed there. Work every other item. Never repeat a reply.\n` : '') +
     { label: 'fix:decision:' + cycle, phase: 'Fix', schema: FIXED, model: 'opus' }
   )
   if (!next) return 'fix-failed'
-  if (conflicted(next, 'after the decision')) return 'base-conflict'
   markDecided(pendingItems, next)
-  return record(next, stage, pendingItems)
+  const after = await record(next, stage, pendingItems)
+  return conflicted(next, 'after the decision') ? 'base-conflict' : after
 }
 
 const recordBatch = (fixed, stage, items) => {
