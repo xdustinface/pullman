@@ -2317,6 +2317,8 @@ const record = async (answer, stage, items) => {
   // A new agent works these, so each carries its item's own text and what the options meant.
   const pendingItems = questions.map((q, i) => {
     const item = itemNamed(asked[i].finding || asked[i].title, items)
+    // The answer can leave the item open on GitHub, and a later cycle must not judge it again.
+    if (item?.source && !botDecided.has(item.title)) botDecided.set(item.title, '')
     const options = (q.options || []).map((o) => '\n   - ' + o.label + ': ' + o.consequence).join('')
     return {
       file: '', ...item, title: q.finding, severity: 'decision', triage: 'answered', decided: true,
