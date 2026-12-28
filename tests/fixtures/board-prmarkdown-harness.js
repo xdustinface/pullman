@@ -155,11 +155,17 @@ for (const [name, body, want] of [
     `<p>(<a href="https://x.test/Foo_(bar)" target="_blank" rel="noopener">w</a>)</p>`],
   ["nor one cut short, inside a word or without a host", "https://x.test/lo… https://www.… https://exa-… https://me@… xhttps://x.test https://",
     "<p>https://x.test/lo… https://www.… https://exa-… https://me@… xhttps://x.test https://</p>"],
-  ["nor one with a placeholder in its host or port",
+  ["nor one with a placeholder in it",
     "http://localhost:<port>/ http://localhost:$PORT/health http://localhost:{port}/a https://api.{region}.x.test/a "
-    + "https://api.<region>.x.test/a https://api-{region}.x.test/a https://api-$R.x.test/a http://localhost:[port]/ https://me@<host>/a",
+    + "https://api.<region>.x.test/a https://api-{region}.x.test/a https://api-$R.x.test/a http://localhost:[port]/ https://me@<host>/a "
+    + "https://pr<number>.x.test/ https://pr{n}.x.test/a https://pr$N.x.test/a https://preview-*.x.test/a http://localhost:*/ "
+    + "http://127.0.0.1:8839/?t=<token> https://x.test/<id>/a",
     "<p>http://localhost:&lt;port&gt;/ http://localhost:$PORT/health http://localhost:{port}/a https://api.{region}.x.test/a "
-    + "https://api.&lt;region&gt;.x.test/a https://api-{region}.x.test/a https://api-$R.x.test/a http://localhost:[port]/ https://me@&lt;host&gt;/a</p>"],
+    + "https://api.&lt;region&gt;.x.test/a https://api-{region}.x.test/a https://api-$R.x.test/a http://localhost:[port]/ https://me@&lt;host&gt;/a "
+    + "https://pr&lt;number&gt;.x.test/ https://pr{n}.x.test/a https://pr$N.x.test/a https://preview-*.x.test/a http://localhost:*/ "
+    + "http://127.0.0.1:8839/?t=&lt;token&gt; https://x.test/&lt;id&gt;/a</p>"],
+  ["but one that emphasis or an HTML tag follows is a link", "*See https://x.test.* *https://x.test*. https://x.test/a<br>b",
+    `<p>*See ${web("https://x.test")}.* *${web("https://x.test")}*. ${web("https://x.test/a")}&lt;br&gt;b</p>`],
   ["but one right after Chinese text is a link", "详见https://x.test/a。", `<p>详见${web("https://x.test/a")}。</p>`],
   ["nor one cut short at a bracket or an apostrophe",
     "https://x.test/Foo_(ba… https://x.test/Foo_(… (https://x.test/Foo_(ba…) https://x.test/Rubik'…",
