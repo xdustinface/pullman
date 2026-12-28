@@ -2177,7 +2177,8 @@ const applied = []
 const skipped = []
 const commits = []
 const needsInput = []
-const reRaised = [] // answered questions a fixer asked again, so the answer plainly did not land
+const followedUp = new Set() // answered decisions whose one follow-up question was answered too
+const reRaised = [] // those a fixer still asked about, so the answers plainly did not land
 const history = [] // one line per cycle, so the caller can explain what happened
 
 // Review findings the run chose not to fix: warnings raised after `FULL_BAR_CYCLES`, and commit
@@ -2338,6 +2339,8 @@ const keyQuestions = (asked) => {
   })
 }
 
+const answered = (q) => answeredDecisionFor(q.finding) || answeredDecisionFor(q.title)
+
 // A mixed batch may have already pushed or replied. Replay its unchanged result,
 // then continue only the questions answered for that dispatch.
 const record = async (answer, stage, items) => {
@@ -2360,7 +2363,9 @@ const record = async (answer, stage, items) => {
     file: '', ...items.find((f) => f.title === asked[i].finding),
     title: q.finding, severity: 'decision', triage: 'answered', rationale: q.why, recommendation: q.question,
   }))
-  for (const q of questions) decisions[q.finding] = answers[q.finding]
+  questions.map(answered).filter(Boolean).forEach((t) => followedUp.add(t))
+  for (const { finding: k } of questions)
+    decisions[k] = decisions[k] ? decisions[k] + '. Answer to the follow-up question: ' + answers[k] : answers[k]
   const next = await agent(
     fixReviewPrompt(pendingItems) +
       (BOT ? `\nRead ${BOT_READ} --for-reply first. Skip changed or missing items. Never repeat a reply.\n` : '') +
@@ -2404,15 +2409,11 @@ const recordBatch = (fixed, stage, items) => {
   }
   ;(fixed.skipped || []).forEach((s) => log('    skipped ' + s.title + ' — ' + s.reason))
 
-  // A fixer asking a question the user has ALREADY answered is not a question, it is a report that
-  // the answer did not reach it. Re-asking would put the same choice to the user a second time and
-  // hand it back to a fixer that has just demonstrated it will not act on it, which is a loop with
-  // the user inside it. So a re-raise is split off from the fixer's genuinely new questions and
-  // stops the run instead. The new ones are still recorded, because a stop is not a reason to lose
-  // them, and the summary lists both.
+  // A question about an answered item can be a new one or a repeat, and nothing here can tell them
+  // apart. So the user gets one follow-up per item. Another after that stops the run, or it would
+  // loop with the user inside it. The other questions are still recorded, and the summary lists both.
   const asked = fixed.needsInput || []
-  const answered = (q) => answeredDecisionFor(q.finding) || answeredDecisionFor(q.title)
-  const again = asked.filter(answered)
+  const again = asked.filter((q) => followedUp.has(answered(q)))
   again.forEach((q) => {
     const t = answered(q)
     if (!reRaised.includes(t)) reRaised.push(t)

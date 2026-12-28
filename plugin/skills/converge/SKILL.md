@@ -238,7 +238,7 @@ The bar for asking lives in `ESCALATION_RULES` in the loop and is deliberately h
 
 **An answer renders only into the one batch holding its work item**, matched on the finding title, and each delivery is recorded. A decision block shown to every fixer would change the first cycle's prompt with every answer and turn a resume into a full re-run.
 
-**An answer that reached no fixer blocks `READY`**, with `stop: 'decision-unapplied'`. A fixer that **asks an answered question again** stops the same way. An answer to a review item that is no longer open on GitHub does not block, and a `history` line names it. The result carries `decisionsApplied` and `decisionsUnapplied` either way.
+**An answer that reached no fixer blocks `READY`**, with `stop: 'decision-unapplied'`. A fixer may ask **one follow-up question** about an item you answered, which reaches you like any other. Another one about that item stops the run the same way. An answer to a review item that is no longer open on GitHub does not block, and a `history` line names it. The result carries `decisionsApplied` and `decisionsUnapplied` either way.
 
 When it fires, check whether the work is already in the branch: `git -C <worktree> log` settles it. If it is, drop that decision and resume. If it is not, it needs the person who answered. A run the board hosts (Codex or Antigravity) cannot resume from this stop. Say so, and that it needs a fresh run from the pull request's card.
 
@@ -344,7 +344,7 @@ On any other stop reason, leave the body alone, leave a draft as a draft, and re
 | `ready` | Verdict `READY`, gate green. The only clean finish. |
 | `needs-approval` | The cycle budget ran out. Ask, then resume with `approvedCycles`. |
 | `needs-input` | Ask the outstanding questions together. Resume with `fixDecisions` for fixer questions and `decisions` for the rest. A board-hosted run takes every answer in `decisions`. |
-| `decision-unapplied` | You answered a question and nothing acted on it, or a fixer asked it again. **Not merge-ready**, whatever the verdict and the gate said. |
+| `decision-unapplied` | You answered a question and nothing acted on it, or a fixer kept asking about it. **Not merge-ready**, whatever the verdict and the gate said. |
 | `not-converging` | The same set of problems returned after a fix attempt. **Do not re-run.** |
 | `gate-blocked` | The verdict said `READY` but the gate could not run here, twice. Nothing has verified the branch. |
 | `base-conflict` | The base moved during the run and the branch no longer merges into it. Rebase, then start a fresh run. |
