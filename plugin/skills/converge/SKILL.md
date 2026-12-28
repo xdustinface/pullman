@@ -110,13 +110,13 @@ What counts as a review item:
 - **An `also` bot's.** Read whenever it has spoken, never waited for. Held to the same standard.
 - **A maintainer's.** A person with write access who is neither the author nor you. The judge reads it more critically than a bot's, and the run never acts on it without your answer: it always becomes a question.
 
-A thread counts while it is unresolved, not outdated, and its last comment is not yours or the author's. The bot's state is read from its check run alone, never from review text.
+A thread counts while it is unresolved and its last comment is not yours or the author's. Once a push makes it outdated, a maintainer's thread still counts in every run, and a bot's thread or review only in the run where you decided on it, so a reply it is owed is not lost. The bot's state is read from its check run alone, never from review text.
 
-**An answered maintainer item is handed to the fixer once.** It stays open on GitHub until someone replies there, and the run never comments on the pull request itself, so it would come back on the next read. The run leaves it out of the review and lists it in `pending` as a reply for you to post, with the fixer's draft when it wrote one.
+**Use the exact `finding` field to answer a bot or maintainer question.** Each key binds the answer to the repository, PR, revision and original item. Preserve it verbatim. If an item changes, ask again. Resolve questions before editing a mixed batch. An outstanding reply to a maintainer, one your answer asked for, or one to a thread rejected beside a fix keeps readiness on hold.
 
-What it posts: after its push, the fixer replies "Fixed in `<sha>`" in each thread it fixed. A reject is answered in its thread only when the judge is certain, and anything less certain is asked. Threads are never resolved, and the only comment on the pull request itself is the table's `request`.
+What it posts: after its push, the fixer replies "Fixed in `<sha>`" in each thread it fixed. It also posts any reply your answer asks for, even when it changed no code. A reject is answered in its thread only when the judge is certain, and anything less certain is asked. Threads are never resolved, and the only comment on the pull request itself is the table's `request`.
 
-**What is already open when the run starts is acted on first.** Only a run with nothing open waits for the bot before acting, and every later cycle waits for the bot's review of the pushed head. When the bot has not reviewed the head on its own, as on a draft, the run posts the table's `request` once per cycle and waits again. Without a `request`, it stops `bot-silent` instead.
+**Open items come first.** Check the bot again after the gate. Require approval on the same head and no new or unresolved items. An unchanged item explicitly rejected without a reply stays dismissed. A neutral check on a draft does not prove why approval is held. A missing check can mean Manki paused, so never automatically send `/manki review`. Other configured requests still run when the check is missing or absent.
 
 On a `ready` finish, push and report, and **leave the draft state and the body alone**. There is no verdict prose to write into the body, and a repository using a bot this way may require that only its author undrafts.
 
@@ -130,7 +130,7 @@ After two batches changed the tree, each new fixer receives evidence from the la
 
 Approve more with `args.approvedCycles`, which **adds** to the cap rather than replacing it.
 
-Before the first native Workflow launch, save the output of `git hash-object "${CLAUDE_PLUGIN_ROOT}/skills/converge/loop.js"` with the launch arguments. At each stop record the worktree HEAD, pending decisions and any pushes, replies or review requests. Before every resume, including Carry on, verify those writes, the same clean tree, the script hash and the original prompt inputs (including ownerPid). If anything changed or the record is missing, stop and explain what needs reconciling. Never resume a different script or silently restart at cycle one. Keep all earlier answers unchanged. A run hosted by the board checks its own cache.
+Before the first native Workflow launch, save the output of `git hash-object "${CLAUDE_PLUGIN_ROOT}/skills/converge/loop.js"` with the launch arguments. At each stop record the worktree HEAD, pending decisions and any pushes, replies or review requests. Before every resume, including Carry on, verify those writes, the same clean tree, the script hash and the original prompt inputs (including ownerPid). If anything changed or the record is missing, stop and explain what needs reconciling. Never resume a different script or silently restart at cycle one. Keep all earlier answers unchanged. On a bot run check GitHub again before acting on a cached decision. An edited conversation requires a new decision. A run hosted by the board checks its own cache.
 
 Resuming is cheap: relaunch with `resumeFromRunId` and the unchanged prefix replays from cache. **That holds only while nothing volatile reaches a prompt.** The cache keys on the prompt text and replays the longest unchanged prefix, so one changed character in the first agent's prompt re-runs the whole run. That is why the budget is stamped once by you, in prologue step 7, and never passed to an agent.
 
@@ -141,7 +141,7 @@ Resuming is cheap: relaunch with `resumeFromRunId` and the unchanged prefix repl
 | `cwd` | The worktree. Resolve it in the prologue, since the workflow cannot. |
 | `base` | The base ref, such as `origin/main`. |
 | `pluginRoot` | `${CLAUDE_PLUGIN_ROOT}`, this plugin's directory. The loop names its rubrics, its fixer brief and its helper scripts from it. Required. |
-| `gate` | The one verification command, run last and only on a `READY` verdict: `gate.run` from `pullman context --json`, read in prologue step 2, so the run gates the way the board's Run gate button does. A review bot makes it `'ci'`. `'none'` skips it, and a `READY` verdict then finishes the run on its own. |
+| `gate` | Use the configured verification command. With a review bot, `ci`, `none` or an omitted value selects GitHub CI. Only local runs can skip verification with `none`. |
 | `cycleCap` | Autonomous cycles. Default 5. |
 | `approvedCycles` | Extra cycles you approved. Added to the cap. |
 | `fixGuidance` | Preserve prior entries. Key new operator instructions by the previous result's `fixDispatches` plus one. Report unused guidance. This cannot approve edits or extend scope. |
@@ -301,13 +301,14 @@ Then the action for the stop reason:
 
 | `stop` | What to do after printing |
 |---|---|
-| `ready` | Push, undraft the pull request, then update its body (next section). A review-bot run only pushes, and relays any reply listed in `pending` for you to post. Say the branch is merge-ready. |
+| `ready` | Push, undraft the pull request, then update its body (next section). A review-bot run only pushes. Say the branch is merge-ready. |
 | `needs-approval` | Say what is still outstanding, item by item from `pending`, and ask whether to spend more cycles. Resume with `approvedCycles`. |
 | `needs-input` | Ask the outstanding questions together. Resume with `fixDecisions` for fixer questions and `decisions` for the rest. A board-hosted run takes every answer in `decisions`. |
 | `not-converging` | **Do not offer to re-run.** Show which cycle matched, why the problems count as repeats and what needs a person. |
 | `gate-blocked` | Say the branch is verdict-`READY` and only the machine stopped it, then name the obstacle from `pending`. Clear it and resume. **Never report this as merge-ready**, because nothing has verified the branch builds. |
 | `base-conflict` | Name the conflicting files from `pending`. Push the fixer commits first, so nothing is lost. Then rebase without asking (`/pullman:rebase`), push with `--force-with-lease`, and launch **fresh** with a recomputed `branchFiles`. Drop any questions in the block: they were about code the rebase rewrites. |
 | `bot-silent` | Say why from `pending`: the bot never started on the head, its check ended unreviewed, the head on GitHub is not the worktree's, or the fixes were not pushed. Clear that, then launch fresh. Never fall back to a local review. |
+| `bot-pending` | Verify the current head, unresolved items and replies in `pending` before starting fresh. Approval alone cannot clear this stop. |
 | `bot-held` | The bot has not approved and nothing it raised is left to act on. Name what `pending` says and stop. A launch after the bot has answered picks it up. |
 | `decision-unapplied` | Name each answer that reached nobody, from `decisionsUnapplied`, and check whether the work is already in the branch. **Do not resume with the same set unchanged.** A board-hosted run needs a fresh run from the pull request's card. |
 | `fix-failed` / `gate-failed` / `verdict-failed` | Report which agent died and check `git -C <worktree> status` before proposing anything. |
@@ -348,6 +349,7 @@ On any other stop reason, leave the body alone, leave a draft as a draft, and re
 | `gate-blocked` | The verdict said `READY` but the gate could not run here, twice. Nothing has verified the branch. |
 | `base-conflict` | The base moved during the run and the branch no longer merges into it. Rebase, then start a fresh run. |
 | `bot-silent` | A review-bot run found no review to act on. Not merge-ready. |
+| `bot-pending` | Verify the current head, unresolved items and replies in `pending` before starting fresh. Approval alone cannot clear this stop. |
 | `bot-held` | The review bot has not approved, and nothing it raised is left to act on. Not merge-ready. |
 | `fix-failed` / `gate-failed` / `verdict-failed` | An agent died. Check the worktree before anything else. A dead gate agent was already retried once. |
 

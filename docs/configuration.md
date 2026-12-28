@@ -167,7 +167,7 @@ A bot that reviews every pull request on GitHub, such as Kestrel. Converge follo
 | `check` | required | The check run the bot gives its verdict through, such as `"Kestrel"` |
 | `also` | `[]` | Bots whose comments are read when they have spoken, but never waited for, such as `["coderabbitai"]` |
 | `ci_skip` | `[]` | Checks the CI gate leaves out besides `check`, such as one that stays pending until a human reviews |
-| `request` | none | The comment that asks the bot to review, posted when it has not reviewed the head on its own, as on a draft |
+| `request` | none | The comment that asks the bot to review, posted when it has not reviewed the head on its own, as on a draft. Converge withholds `/manki review` because it restarts paused reviews. |
 
 Converge puts these values in shell commands, so none of them may hold a single quote or a newline.
 

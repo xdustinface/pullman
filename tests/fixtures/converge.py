@@ -530,7 +530,7 @@ for provider in (agents.CODEX, agents.ANTIGRAVITY):
 
 
 def failed_reply(provider):
-    """A resume replays a thread reply that failed, and never posts it again."""
+    """A failed reply holds the run and is recorded without another post."""
     parent = Parent(provider)
     workers = []
     final = {}
@@ -549,25 +549,21 @@ def failed_reply(provider):
     bot["request"] = "/review"
     asked = {"addressed": ["/review"], "skipped": [], "commits": [], "needsInput": []}
     asked["touchedFiles"] = []
-    thread = {"key": "thread:T1", "source": "bot", "author": "bot", "kind": "thread"}
+    thread = dict(
+        key="thread:T1", source="bot", author="bot", kind="thread", version="v1", outdated=False
+    )
     wrong = {"key": "thread:T1", "verdict": "reject", "summary": "add a lock"}
     wrong.update(rationale="already locked", reply="It is locked.")
-    busy = {"passed": False, "summary": "busy", "environment": True}
     answers = [
         {"state": "missing", "head": "abc", "draft": False, "items": []},
         asked,
         {"state": "approved", "head": "abc", "draft": False, "items": [thread]},
         {"items": [wrong]},
         ["no", "still no"],
-        busy,
-        busy,
     ]
     args = {"cwd": str(root), "base": "origin/main", "gate": "make test", "reviewBot": bot}
     host.run(args, "start")
-    assert not answers and host.saved["stop"] == "gate-blocked", host.saved["stop"]
-    answers.append({"passed": True, "summary": "green"})
-    host.run(host.arguments({}), "again")
-    assert host.saved["stop"] == "ready" and len(workers) == 8, host.saved["stop"]
+    assert not answers and host.saved["stop"] == "bot-pending", host.saved["stop"]
     reply = host.saved["cache"][4]
     assert (reply["label"], reply["answer"]) == ("bot:reply:1", None), reply
     # The page warns that a stop is final only during the steps that post.
@@ -581,6 +577,49 @@ for provider in (agents.CODEX, agents.ANTIGRAVITY):
         patch.object(converge.Host, "refuse_conflict"),
     ):
         failed_reply(provider)
+
+
+def answered_review(provider, cycle):
+    """An answer asked for after a cycle that changed nothing reaches the fixer on a resume."""
+    item = {"key": "review:1", "source": "bot", "author": "bot", "kind": "review"}
+    read = {"head": "h1", "draft": False, "items": [{**item, "version": "v1", "outdated": False}]}
+    judged = {"key": "review:1", "summary": "s", "rationale": "r"}
+    ask = [{**read, "state": "changes"}, {"items": [{**judged, "verdict": "ask"}]}]
+    earlier = {**read, "state": "waiting", "items": [{**read["items"][0], "key": "review:2"}]}
+    answers = (
+        [earlier, {"items": [{**judged, "key": "review:2", "verdict": "reject"}]}]
+        if cycle == 2
+        else []
+    )
+    answers.extend(ask)
+    workers = []
+
+    def worker(listener):
+        workers.append(Worker(listener, answers.pop(0)))
+        return workers[-1]
+
+    host = converge.Host(Parent(provider), root, "41", worker, None)
+    host.stamp = lambda *_args, **_kwargs: None
+    host.model = agents.NEON if provider == agents.ANTIGRAVITY else "codex:gpt-5"
+    host.saved = {"conversation": "test", "run": "r"}
+    bot = {"repo": "o/r", "pr": 41, "login": "bot", "check": "Bot"}
+    args = {"cwd": str(root), "base": "origin/main", "gate": "ci", "reviewBot": bot}
+    host.run(args, "t1")
+    key = host.saved["questions"][0]["finding"]
+    assert host.flow.outcome == "needs-input" and key == f"bot review 1 @c{cycle}.h1.v1", key
+    fix = {"addressed": [], "skipped": [], "needsInput": [], "touchedFiles": ["a.py"]}
+    if cycle == 1:
+        ask[0] = {**read, "state": "approved", "items": [{**read["items"][0], "outdated": True}]}
+        ask[1] = {"items": [{**judged, "verdict": "reject"}]}
+    answers += [*ask, {**fix, "commits": ["abc"], "pushed": False}]
+    host.run({**args, "decisions": {key: "Fix it"}}, "t2")
+    assert not answers and host.flow.agents[-1]["label"] == f"fix:review:{cycle}", host.flow.agents
+    assert f"{key} => Fix it" in workers[-1].asked[0]
+
+
+for provider in (agents.CODEX, agents.ANTIGRAVITY):
+    for cycle in (1, 2):
+        answered_review(provider, cycle)
 
 
 def waiting_launch():

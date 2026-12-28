@@ -3,7 +3,8 @@
 
     converge-bot-review --repo <owner/name> --pr <n> --bot <login> --check <check name>
                            [--also <login>]... [--root <worktree>] [--wait <seconds>] [--requested]
-                           [--open-items]
+                           [--open-items] [--for-reply] [--request <text>]
+                           [--key <item key>]... [--brief]
 
 Prints one JSON object:
 
@@ -12,8 +13,8 @@ Prints one JSON object:
     draft    whether the pull request is a draft
     check    {"status", "conclusion"} of the bot's check run on the head, or null
     viewer   the login `gh` is authenticated as
-    items    the open review items, each {key, source, author, kind, id, url, path, line,
-             body, replies}
+    items    the open review items, each {key, version, source, author, kind, outdated, id, url,
+             path, line, body, replies}
 
 The bot's state comes from its check run on the head and nothing else, so no review text is ever
 matched. `waiting` is a check run still going. `missing` is no check run on the head yet. `absent`
@@ -23,24 +24,33 @@ worktree's HEAD is not the head on GitHub.
 Items are read whatever the state. `source` is `bot` for the waited-on bot, `also` for a bot read
 when it has spoken but never waited for, and `maintainer` for a person with write access to the
 repository who is neither the pull request's author nor the viewer. A thread counts while it is
-unresolved, not outdated, and its last comment is not the viewer's or the author's, so a thread
-already answered drops out. A review body counts when it carries text: the bot's on the head
+unresolved, and its last comment is not the viewer's or the author's, so a thread already answered
+drops out. An outdated thread is marked `outdated`. A maintainer's always counts, and a bot's only
+with `--for-reply`, including on a resume. A thread's version follows the conversation even
+when the push moved the lines.
+A review body counts when it carries text: the bot's on the head
 (unless it approved), an `also` bot's latest on the head, and each maintainer's latest unless the
-viewer commented on the pull request after it. Until the bot's check on the head has concluded with
+viewer commented on the pull request after it. A comment equal to `--request`, which asks the bot
+to review, is no such answer. Until the bot's check on the head has concluded with
 a review, the bot's latest review body from an earlier head counts too when it has none on the head,
-since a new head does not answer it.
+since a new head does not answer it. `--for-reply` includes every other review body of the bot and
+the `also` bots too, marked `outdated`.
 
 With `--wait`, polls until the state is no longer `waiting`, or `missing` on a ready pull request,
 or `unpushed`, for at most that many seconds, then prints the last reading. A draft that has no
 check run is not waited on: a bot that skips drafts would never start one. `--requested` says
 the bot was just asked to review, so a missing check run or one that ended unreviewed is waited
 through as well, on a draft too, until the bot's new run replaces it. `--open-items` stops the wait
-as soon as any item is open, whatever the state, unless it is `unpushed`.
+as soon as a current or maintainer item is open, whatever the state, unless it is `unpushed`.
+
+`--key` prints only the items with these keys. `--brief` prints each item without its text and
+place, as {key, version, source, author, kind, outdated}. Neither changes what the wait looks at.
 
 Exit 0 with the JSON, 1 when GitHub could not be read, 2 on bad arguments.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -48,6 +58,7 @@ import sys
 import time
 from urllib.parse import quote
 
+BRIEF = ("key", "version", "source", "author", "kind", "outdated")
 MAINTAINERS = {"OWNER", "MEMBER", "COLLABORATOR"}
 BODY_MAX = 6000
 REPLY_MAX = 1500
@@ -78,7 +89,7 @@ query($owner: String!, $name: String!, $number: Int!) {
         }
       }
       comments(last: 100) {
-        nodes { author { login } createdAt }
+        nodes { author { login } body createdAt }
       }
     }
   }
@@ -133,7 +144,12 @@ def state_of(check):
     return "changes"
 
 
-def items_of(pull, viewer, bot, also, state):
+def items_of(pull, viewer, bot, also, state, repo, pr, for_reply=False, request=""):
+    def version(item):
+        # A reply after a push checks the original conversation. Consent also binds the head.
+        data = json.dumps([repo, pr, item], sort_keys=True)
+        return hashlib.sha256(data.encode()).hexdigest()[:24]
+
     author = login(pull.get("author"))
     head = pull["headRefOid"]
     answered_by = {viewer, author}
@@ -155,18 +171,22 @@ def items_of(pull, viewer, bot, also, state):
     out = []
     for thread in pull["reviewThreads"]["nodes"]:
         comments = thread["comments"]["nodes"]
-        if thread["isResolved"] or thread["isOutdated"] or not comments:
+        if thread["isResolved"] or not comments:
             continue
         first = comments[0]
         src = source(first.get("author"), first.get("authorAssociation"))
         if not src or login(comments[-1].get("author")) in answered_by:
             continue
+        if thread["isOutdated"] and src != "maintainer" and not for_reply:
+            continue
         out.append(
             {
                 "key": "thread:" + thread["id"],
+                "version": version([thread["id"], thread.get("path"), comments]),
                 "source": src,
                 "author": login(first.get("author")),
                 "kind": "thread",
+                "outdated": thread["isOutdated"],
                 "id": thread["id"],
                 "url": first.get("url"),
                 "path": thread.get("path"),
@@ -184,15 +204,19 @@ def items_of(pull, viewer, bot, also, state):
             c.get("createdAt") or ""
             for c in pull["comments"]["nodes"]
             if login(c.get("author")) == viewer
+            and not (request and (c.get("body") or "").strip() == request.strip())
         ),
         default="",
     )
     latest = {}
+    bots = []
     earlier = None
     for review in pull["reviews"]["nodes"]:
         src = source(review.get("author"), review.get("authorAssociation"))
         if not src or not (review.get("body") or "").strip():
             continue
+        if src != "maintainer":
+            bots.append((src, review))
         on_head = (review.get("commit") or {}).get("oid") == head
         if src == "bot" and not on_head and state not in REVIEWED:
             earlier = review
@@ -211,13 +235,19 @@ def items_of(pull, viewer, bot, also, state):
             latest[(src, login(review.get("author")))] = review
     if earlier and not any(src == "bot" for src, _ in latest):
         latest[("bot", earlier["databaseId"])] = earlier
-    for (src, _), review in latest.items():
+    shown = [(src, review, False) for (src, _), review in latest.items()]
+    if for_reply:
+        shown += [(src, r, True) for src, r in bots if r not in latest.values()]
+    for src, review, outdated in shown:
         out.append(
             {
                 "key": "review:" + str(review["databaseId"]),
+                # Dismissing a review changes its `state`, never what it says.
+                "version": version({k: v for k, v in review.items() if k != "state"}),
                 "source": src,
                 "author": login(review.get("author")),
                 "kind": "review",
+                "outdated": outdated,
                 "id": review["databaseId"],
                 "url": review.get("url"),
                 "path": None,
@@ -255,7 +285,7 @@ def read(args):
     head = pull["headRefOid"]
     check = bot_check(args.repo, head, args.check)
     state = state_of(check)
-    if args.root and local_head(args.root) not in (None, head):
+    if args.root and local_head(args.root) != head:
         state = "unpushed"
     return {
         "state": state,
@@ -263,12 +293,26 @@ def read(args):
         "draft": bool(pull["isDraft"]),
         "check": check,
         "viewer": viewer,
-        "items": items_of(pull, viewer, args.bot, set(args.also), state),
+        "items": items_of(
+            pull,
+            viewer,
+            args.bot,
+            set(args.also),
+            state,
+            args.repo,
+            args.pr,
+            args.for_reply,
+            args.request,
+        ),
     }
 
 
 def settled(reading, requested, open_items):
-    if open_items and reading["items"] and reading["state"] != "unpushed":
+    if (
+        open_items
+        and reading["state"] != "unpushed"
+        and any(not i["outdated"] or i["source"] == "maintainer" for i in reading["items"])
+    ):
         return True
     if reading["state"] in ("waiting", "unpushed"):
         return False
@@ -288,6 +332,10 @@ def main():
     parser.add_argument("--wait", type=float, default=0)
     parser.add_argument("--requested", action="store_true")
     parser.add_argument("--open-items", action="store_true")
+    parser.add_argument("--for-reply", action="store_true")
+    parser.add_argument("--request", default="")
+    parser.add_argument("--key", action="append", default=[])
+    parser.add_argument("--brief", action="store_true")
     args = parser.parse_args()
     if "/" not in args.repo:
         parser.error("--repo must be owner/name")
@@ -300,6 +348,10 @@ def main():
             print(f"converge-bot-review: {err}", file=sys.stderr)
             return 1
         if settled(reading, args.requested, args.open_items) or time.monotonic() + POLL > deadline:
+            if args.key:
+                reading["items"] = [i for i in reading["items"] if i["key"] in args.key]
+            if args.brief:
+                reading["items"] = [{k: i[k] for k in BRIEF} for i in reading["items"]]
             print(json.dumps(reading))
             return 0
         time.sleep(POLL)
