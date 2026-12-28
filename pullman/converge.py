@@ -1002,19 +1002,20 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 self.stop_process(self.proc)
 
     def finish(self, msg, role, entry, answer):
-        """Replay a read-only fallback (None) exactly. Never assume a failed write did nothing."""
+        """Record `answer` and hand it to the loop. None is a failed role's answer.
+
+        A resume replays a None too, so it never runs a failed changing step again.
+        """
         with self.lock:
             role["state"] = "error" if answer is None else "done"
             self.flow.took[role["agentId"]] = entry.setdefault(
                 "seconds", time.time() - role["startedAt"] / 1000
             )
-            changing = msg["label"].startswith(CHANGING_STEPS)
-            if answer is not None or not changing:
-                entry["answer"] = answer
+            entry["answer"] = answer
             if answer is not None:
                 self.answers[role["agentId"]] = answer
-                if self.saved and not role["cached"] and changing:
-                    self.save(cache=self.current, tree=tree_hash(self.root))
+            if self.saved and not role["cached"] and msg["label"].startswith(CHANGING_STEPS):
+                self.save(cache=self.current, tree=tree_hash(self.root))
             self.draw()
             self._send({"id": msg["id"], "answer": answer})
 

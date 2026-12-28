@@ -528,6 +528,49 @@ for provider in (agents.CODEX, agents.ANTIGRAVITY):
         extend(provider)
 
 
+def failed_reply(provider):
+    """A resume replays a thread reply that failed, and never posts it again."""
+    parent = Parent(provider)
+    workers = []
+
+    def worker(listener):
+        workers.append(Worker(listener, answers.pop(0)))
+        return workers[-1]
+
+    host = converge.Host(parent, root, "41", worker, None)
+    host.model = agents.NEON if provider == agents.ANTIGRAVITY else "codex:gpt-5"
+    host.stamp = lambda *_args, **_kwargs: None
+    host.saved = {"conversation": "test", "run": provider}
+    bot = {"repo": "o/r", "pr": 41, "login": "bot", "check": "Bot", "also": [], "ci_skip": []}
+    thread = {"key": "thread:T1", "source": "bot", "author": "bot", "kind": "thread"}
+    wrong = {"key": "thread:T1", "verdict": "reject", "summary": "add a lock"}
+    wrong.update(rationale="already locked", reply="It is locked.")
+    busy = {"passed": False, "summary": "busy", "environment": True}
+    answers = [
+        {"state": "approved", "head": "abc", "draft": False, "items": [thread]},
+        {"items": [wrong]},
+        ["no", "still no"],
+        busy,
+        busy,
+    ]
+    args = {"cwd": str(root), "base": "origin/main", "gate": "make test", "reviewBot": bot}
+    host.run(args, "start")
+    assert not answers and host.saved["stop"] == "gate-blocked", host.saved["stop"]
+    answers.append({"passed": True, "summary": "green"})
+    host.run(host.arguments({}), "again")
+    assert host.saved["stop"] == "ready" and len(workers) == 6, host.saved["stop"]
+    reply = host.saved["cache"][2]
+    assert (reply["label"], reply["answer"]) == ("bot:reply:1", None), reply
+
+
+for provider in (agents.CODEX, agents.ANTIGRAVITY):
+    with (
+        patch("pullman.converge.tree_hash", return_value="same"),
+        patch.object(converge.Host, "refuse_conflict"),
+    ):
+        failed_reply(provider)
+
+
 def waiting_launch():
     """A session still waiting for its id never takes the conversation of an ended role."""
     session = sessions.Session(sessions.session_name("41", "main"), "41", "main", 0.0)
