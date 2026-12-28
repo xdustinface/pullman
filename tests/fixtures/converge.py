@@ -740,11 +740,15 @@ def controls():
         assert second["decisions"] == {"Keep this?": "yes", "And this?": "no"}
         scope = {"title": "scope: apps/web is outside this branch"}
         for bot in (False, True):
-            pending = [asked, {"title": "Delete it?", "finding": "unused flag"}]
-            answer = {"needsInput": pending, "commits": ["abc"] if bot else []}
+            pending = [
+                {**asked, "fixDispatch": 1},
+                {"title": "Delete it?", "finding": "unused flag", "fixDispatch": 1},
+            ]
+            # The loop keys an empty finding by its title, so the raw answer is no source of keys.
+            raw = {"needsInput": [{**q, "finding": ""} for q in pending]}
             host.saved.update(
                 args={**args, "reviewBot": bot},
-                cache=[{"label": "fix:review:1", "answer": answer}],
+                cache=[{"label": "fix:review:1", "answer": raw}],
                 questions=[*pending, scope],
             )
             refused(host, {"decisions": {"Keep this?": "yes"}}, "never asked about")

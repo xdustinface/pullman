@@ -1977,6 +1977,28 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
     !end.labels.includes('bot:reply:1'))
 }
 
+{
+  const questions = ['T2 @c1', 'T2 @c1', ''].map((id, i) => ({
+    title: 'Question ' + i, finding: id && 'coderabbitai thread ' + id, why: 'w', question: 'Which?',
+  }))
+  const replay = (extra) => run({
+    args: { ...BOT_ARGS, ...extra },
+    answer: botAnswer([{ state: 'changes', head: 'h1', items: [THREAD_ALSO] }, { state: 'approved', head: 'h2', items: [] }], {
+      'bot:judge:': { items: [{ key: 'thread:T2', verdict: 'fix', summary: 's', rationale: 'r' }] },
+      'fix:review:': fixed({ needsInput: questions }),
+      'fix:decision:': fixed({ commits: ['h2'], pushed: true }),
+      'gate:': GREEN,
+    }),
+  })
+  const keys = (await replay({})).result.needsInput.map((q) => q.finding)
+  check('a shared or empty finding still gives each question a key',
+    keys.join() === 'coderabbitai thread T2 @c1,coderabbitai thread T2 @c1 (2),Question 2', keys.join())
+  const resumed = await replay({ fixDecisions: { 1: Object.fromEntries(keys.map((k, i) => [k, 'Answer ' + i])) } })
+  const next = promptAt(resumed.calls, 'fix:decision:1')
+  check('and each answer reaches the follow-up with its thread', resumed.result.stop === 'ready' &&
+    keys.every((k, i) => next.includes('- ' + k + ' => Answer ' + i)) && next.split('Thread: T2').length === 3, resumed.result.stop)
+}
+
 for (const asker of ['judge', 'fixer']) {
   const item = { ...THREAD_ALSO, version: 'v1' }
   const title = 'coderabbitai thread T2 @c1'

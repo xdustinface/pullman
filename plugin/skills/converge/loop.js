@@ -2309,17 +2309,31 @@ ${JSON.stringify(repairs.slice(-2))}
 `
 }
 
+// Gives every question a non-empty `finding` of its own, since its answer comes back under that key.
+const keyQuestions = (asked) => {
+  const taken = new Set()
+  return asked.map((q) => {
+    const about = q.finding || q.title
+    let finding = about
+    for (let n = 2; taken.has(finding); n++) finding = about + ' (' + n + ')'
+    taken.add(finding)
+    return { ...q, finding }
+  })
+}
+
 // A mixed batch may have already pushed or replied. Replay its unchanged result,
 // then continue only the questions answered for that dispatch.
-const record = async (fixed, stage, items) => {
+const record = async (answer, stage, items) => {
   const answers = A.fixDecisions?.[dispatch]
-  const questions = fixed.needsInput || []
+  const asked = answer.needsInput || []
+  const questions = keyQuestions(asked)
+  const fixed = { ...answer, needsInput: questions }
   if (!answers || !questions.length || fixed.baseConflict) return recordBatch(fixed, stage, items)
   if (!questions.every((q) => Object.hasOwn(answers, q.finding))) return 'decision-unapplied'
   const prior = recordBatch({ ...fixed, needsInput: [] }, stage, items)
   if (prior) return prior
-  const pendingItems = questions.map((q) => ({
-    ...items.find((f) => f.title === q.finding),
+  const pendingItems = questions.map((q, i) => ({
+    ...items.find((f) => f.title === asked[i].finding),
     title: q.finding, severity: 'decision', triage: 'answered', rationale: q.why, recommendation: q.question,
   }))
   for (const q of questions) decisions[q.finding] = answers[q.finding]

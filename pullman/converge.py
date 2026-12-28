@@ -622,11 +622,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         questions = self.saved["questions"]
         # A fixer can ask and still commit or post. Keep its prompt unchanged.
         # Only the continuation receives answers to the items it left open.
-        cache = self.saved.get("cache", [])
-        last = cache[-1] if cache else {}
-        pending = set()
-        if last.get("label", "").startswith("fix:"):
-            pending = {q["finding"] for q in last["answer"]["needsInput"]}
+        pending = {q["finding"] for q in questions if q.get("fixDispatch") == done}
         if args.get("reviewBot") or pending:
             known = {q.get("finding") or q["title"] for q in questions}
             unknown = [key for key in decisions if not key or key not in known]
