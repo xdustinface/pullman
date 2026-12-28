@@ -2341,6 +2341,10 @@ const recordBatch = (fixed, stage, items) => {
   applied.push(...(fixed.addressed || []))
   skipped.push(...(fixed.skipped || []))
   commits.push(...(fixed.commits || []))
+  for (const title of botDecided.keys()) {
+    const note = (fixed.skipped || []).find((x) => titlesMatch(norm(x.title), norm(title)))
+    if (note && note.reason) botDecided.set(title, note.reason)
+  }
 
   // What a fixer actually did is the most useful per-cycle signal there is, and it was the one
   // thing the run never reported: the loop logged how many blockers went IN and nothing about what
@@ -2700,10 +2704,7 @@ while (cycle < budget) {
       }
       fixes
         .filter((f) => f.decided)
-        .forEach((f) => {
-          const note = (fixed.skipped || []).find((x) => titlesMatch(norm(x.title), norm(f.title)))
-          botDecided.set(f.title, (note && note.reason) || '')
-        })
+        .forEach((f) => botDecided.set(f.title, ''))
       const fixStop = await record(fixed, 'GitHub review', fixes)
       if (conflicted(fixed, 'after the fix')) break
       if (fixStop) {
