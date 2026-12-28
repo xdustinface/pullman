@@ -2672,6 +2672,7 @@ while (cycle < budget) {
     if (asks.length) {
       pending = [...fixes, ...rejects].map((item) => item.title)
       needsInput.push(...asks)
+      history.push('cycle ' + cycle + ': ' + asks.length + ' review item(s) need your decision')
       stop = 'needs-input'
       break
     }

@@ -1950,6 +1950,7 @@ console.log('\n74. A bot run fixes and replies to bot items, and asks before tou
   })
   const fix = promptAt(calls, 'fix:review:1')
   check('stopped for the maintainer question', result.stop === 'needs-input', 'stop=' + result.stop)
+  check('and the history says so', result.history.includes('cycle 1: 1 review item(s) need your decision'), JSON.stringify(result.history))
   check('the judge saw every item with its source', /thread:T1 \(bot, manki-review, thread\)[\s\S]*review:99 \(maintainer, zoco, review\)/.test(promptAt(calls, 'bot:judge:1')))
   check('the mixed batch waits before editing or replying', !fix && !promptAt(calls, 'bot:reply:1') && result.pending.length === 2)
   const q = result.needsInput.find((n) => n.finding === 'zoco review 99')
