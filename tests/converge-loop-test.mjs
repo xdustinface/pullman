@@ -1997,6 +1997,7 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   const next = promptAt(resumed.calls, 'fix:decision:1')
   check('and each answer reaches the follow-up with its thread', resumed.result.stop === 'ready' &&
     keys.every((k, i) => next.includes('- ' + k + ' => Answer ' + i)) && next.split('Thread: T2').length === 3, resumed.result.stop)
+  check('and one without an item names no place', next.includes('3. [decision/answered]  — Question 2'), next.slice(0, 900))
 }
 
 for (const asker of ['judge', 'fixer']) {

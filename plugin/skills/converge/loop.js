@@ -2333,7 +2333,7 @@ const record = async (answer, stage, items) => {
   const prior = recordBatch({ ...fixed, needsInput: [] }, stage, items)
   if (prior) return prior
   const pendingItems = questions.map((q, i) => ({
-    ...items.find((f) => f.title === asked[i].finding),
+    file: '', ...items.find((f) => f.title === asked[i].finding),
     title: q.finding, severity: 'decision', triage: 'answered', rationale: q.why, recommendation: q.question,
   }))
   for (const q of questions) decisions[q.finding] = answers[q.finding]
