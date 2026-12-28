@@ -660,14 +660,14 @@ console.log('\n16. An answered decision that reaches no fixer cannot finish READ
 console.log('\n17. A fixer gets one follow-up on an answered question, then the run stops')
 {
   const ask = (title) => ({ title, question: 'which way?', why: 'because', options: [{ label: 'a', consequence: 'b' }] })
-  const replay = (fixDecisions, followUp) => run({
+  const replay = (fixDecisions, followUp, title = ESCALATED) => run({
     args: { ...BASE_ARGS, decisions: { [ESCALATED]: 'Treat it as an error' }, fixDecisions },
     answer: (label, _, calls) => {
       if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
       if (label.startsWith('scan:'))
-        return { findings: calls.some((c) => c.label.startsWith('fix:')) ? [] : [finding({ title: ESCALATED, recommendation: 'Reject an empty list' })] }
+        return { findings: calls.some((c) => c.label.startsWith('fix:')) ? [] : [finding({ title, recommendation: 'Reject an empty list' })] }
       if (label === 'judge') return { verdicts: [{ index: 1, refuted: false, reason: 'real' }] }
-      if (label.startsWith('fix:review:')) return fixed({ needsInput: [ask(ESCALATED)] })
+      if (label.startsWith('fix:review:')) return fixed({ needsInput: [ask(title)] })
       if (label.startsWith('fix:decision:')) return followUp
       if (label.startsWith('verdict:')) return READY_VERDICT
       if (label.startsWith('gate:')) return { passed: true, summary: 'green', failures: [] }
@@ -686,6 +686,11 @@ console.log('\n17. A fixer gets one follow-up on an answered question, then the 
   check('beside the finding and what each option meant',
     /Suggested: Reject an empty list\n   The answered question: which way\?\n   - a: b\n/.test(prompt))
   check('with the first answer still in force', /Treat it as an error.*Use 20/.test(prompt))
+
+  const scope = 'Scope: the parser takes too much'
+  const scoped = await replay({ 1: { [scope]: 'Only lists' } }, fixed({ commits: ['h2'] }), scope)
+  check('an answer reaches the fixer whatever its item is called',
+    scoped.calls.find((c) => c.label === 'fix:decision:1')?.prompt.includes('\n   The answer: Only lists\n'))
 
   const again = (await replay(answers, fixed({ needsInput: [ask(ESCALATED), ask('a wholly separate call')] }))).result
   check('a second one stops as unapplied', again.stop === 'decision-unapplied', 'stop=' + again.stop)
@@ -1956,6 +1961,32 @@ console.log('\n74. A bot run fixes and replies to bot items, and asks before tou
   const q = result.needsInput.find((n) => n.finding === 'zoco review 99')
   check('the maintainer review became a question keyed on its id', !!q, JSON.stringify(result.needsInput))
   check('with fix, answer and leave options', q && q.options.map((o) => o.label).join('|') === 'Fix it|Answer in the thread|Leave it')
+}
+
+{
+  const { calls } = await run({
+    args: BOT_ARGS,
+    answer: botAnswer(
+      [
+        { state: 'changes', head: 'abc', draft: false, items: [THREAD_BOT, THREAD_ALSO] },
+        { state: 'approved', head: 'abd', draft: false, items: [] },
+      ],
+      {
+        'bot:judge:': {
+          items: [
+            { key: 'thread:T1', verdict: 'fix', summary: 'requeue on a failed write', rationale: 'real' },
+            { key: 'thread:T2', verdict: 'reject', summary: 'add a lock', rationale: 'already locked', reply: 'The map is behind `state` already.' },
+          ],
+        },
+        'fix:review:': fixed({ addressed: ['manki-review thread T1'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
+        'gate:': GREEN,
+      }
+    ),
+  })
+  const fix = promptAt(calls, 'fix:review:1')
+  check('the fixer got the bot item with its thread', /manki-review thread T1[\s\S]*Thread: T1 \(bot\)/.test(fix), fix)
+  check('the fixer posts the reject reply after its push', /thread T2: "The map is behind `state` already\."/.test(fix) && fix.indexOf('push origin HEAD') < fix.indexOf('thread T2'))
+  check('the fixer never resolves', /Never resolve a thread/.test(fix))
 }
 
 for (const order of [['fix', 'reject'], ['reject', 'fix'], ['ask', 'fix'], ['fix', 'ask']]) {

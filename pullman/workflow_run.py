@@ -742,6 +742,10 @@ class Converge:
         names = {}
         for ask in asks:
             base = str(ask.get("finding") or ask.get("title") or "").strip()
+            about = self._about({"finding": base}, kept)
+            github_id = self._github.get(about[0]["id"], "") if len(about) == 1 else ""
+            if _names(base, github_id):
+                base = github_id
             name, n = base, 1
             while name in names.values():
                 n += 1

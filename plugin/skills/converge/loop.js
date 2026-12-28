@@ -2319,7 +2319,7 @@ const record = async (answer, stage, items) => {
     return {
       file: '', ...item, title: q.finding, severity: 'decision', triage: 'answered',
       rationale: [item?.rationale, q.why].filter(Boolean).join('\n   '),
-      recommendation: [item?.recommendation, 'The answered question: ' + q.question + options].filter(Boolean).join('\n   '),
+      recommendation: [item?.recommendation, 'The answered question: ' + q.question + options + '\n   The answer: ' + answers[q.finding]].filter(Boolean).join('\n   '),
     }
   })
   questions.map(answered).filter(Boolean).forEach((t) => followedUp.add(t))

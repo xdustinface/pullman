@@ -323,7 +323,7 @@ same("an answered question at work", asked_of(after(("fix:decision:1", None))), 
 failed = after(("fix:decision:1", "lost"))["steps"][-1]
 same("a failed continuation", (failed["state"], failed["result"]), ("failed", ""))
 pair = (ask, {**other, "finding": ask["finding"]})
-e = after(("fix:decision:1", fixed("abcdef3 fix: 4", addressed=[ask["finding"]], skipped=[{"title": ask["finding"] + " (2)", "reason": "Kept."}])), asks=pair)
+e = after(("fix:decision:1", fixed("abcdef3 fix: 4", addressed=["bot review 4"], skipped=[{"title": "bot review 4 (2)", "reason": "Kept."}])), asks=pair)
 same("two answers on one item", (asked_of(e), results(e)[2][2]), (["fixed", "fixed", "later"], "3 fixed, 1 skipped"))
 same("a follow-up that died", asked_of(after(("fix:decision:1", "lost"))), ["fixed", "open", "open"])
 e = after(("fix:decision:1", fixed("abcdef3 fix: 4", skipped=[{"title": "unused flag", "reason": "Kept."}])), ("bot:wait:2", None))
