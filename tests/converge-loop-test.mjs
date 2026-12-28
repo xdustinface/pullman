@@ -2110,6 +2110,21 @@ for (const decided of [true, false]) {
   } else check('an outdated thread nobody decided is ignored', result.stop === 'ready' && !labels.includes('bot:judge:2'), result.stop + ' ' + labels)
 }
 
+// A fresh run knows of no decision, so it asks about a maintainer's outdated thread.
+for (const seen of ['wait', 'confirm']) {
+  const maint = { key: 'thread:T3', source: 'maintainer', author: 'zoco', kind: 'thread', version: 'v3', outdated: true }
+  const back = { state: 'approved', head: 'h1', items: [maint] }
+  const { result } = await run({
+    args: BOT_ARGS,
+    answer: botAnswer([...(seen === 'wait' ? [] : [{ ...back, items: [] }]), back], {
+      'bot:judge:': { items: [{ key: maint.key, verdict: 'reject', summary: 's', rationale: 'r' }] },
+      'gate:': GREEN,
+    }),
+  })
+  check('a maintainer thread outdated before the run holds it at the ' + seen,
+    result.stop === (seen === 'wait' ? 'needs-input' : 'bot-pending'), result.stop)
+}
+
 // The fixer posts a rejection's reply after its push, which can outdate that thread too.
 {
   const items = [{ ...THREAD_BOT, version: 'v1' }, { ...THREAD_ALSO, version: 'v2' }]

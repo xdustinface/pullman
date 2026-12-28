@@ -24,10 +24,10 @@ worktree's HEAD is not the head on GitHub.
 Items are read whatever the state. `source` is `bot` for the waited-on bot, `also` for a bot read
 when it has spoken but never waited for, and `maintainer` for a person with write access to the
 repository who is neither the pull request's author nor the viewer. A thread counts while it is
-unresolved, not outdated, and its last comment is not the viewer's or the author's, so a thread
-already answered drops out. After pushing a fix, `--for-reply` includes unanswered outdated
-threads too, marked `outdated`. Their version follows the conversation even when the push moved the
-lines.
+unresolved, and its last comment is not the viewer's or the author's, so a thread already answered
+drops out. An outdated thread is marked `outdated`. A maintainer's always counts, and a bot's only
+with `--for-reply`, for a read after pushing a fix. A thread's version follows the conversation even
+when the push moved the lines.
 A review body counts when it carries text: the bot's on the head
 (unless it approved), an `also` bot's latest on the head, and each maintainer's latest unless the
 viewer commented on the pull request after it. A comment equal to `--request`, which asks the bot
@@ -171,11 +171,13 @@ def items_of(pull, viewer, bot, also, state, repo, pr, for_reply=False, request=
     out = []
     for thread in pull["reviewThreads"]["nodes"]:
         comments = thread["comments"]["nodes"]
-        if thread["isResolved"] or (thread["isOutdated"] and not for_reply) or not comments:
+        if thread["isResolved"] or not comments:
             continue
         first = comments[0]
         src = source(first.get("author"), first.get("authorAssociation"))
         if not src or login(comments[-1].get("author")) in answered_by:
+            continue
+        if thread["isOutdated"] and src != "maintainer" and not for_reply:
             continue
         out.append(
             {

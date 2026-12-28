@@ -622,7 +622,7 @@ class Converge:
         wait = next((a for a in reversed(agents) if a["label"].startswith("bot:wait:")), None)
         judge = next((a for a in agents if a["label"].startswith("bot:judge:")), None)
         if wait is not None:
-            # Converge reads outdated items too, and judges only those the user had decided on.
+            # Converge reads outdated items too, and judges only those that still count.
             judged = {i.get("key") for i in _dicts(judge["answer"].get("items") if judge else [])}
             count = sum(
                 not i.get("outdated") or i.get("key") in judged

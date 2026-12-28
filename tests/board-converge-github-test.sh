@@ -46,6 +46,9 @@ assert read("--for-reply", "--key", "thread:t")["items"] == [item]
 assert not read("--for-reply", "--key", "thread:other")["items"]
 comment["body"] = "edited"
 assert read("--for-reply")["items"][0]["version"] != version
+# A maintainer's outdated thread counts in every read until someone answers it.
+comment.update(author={"login": "ann", "__typename": "User"}, authorAssociation="MEMBER")
+assert read()["items"][0]["outdated"]
 thread["comments"]["nodes"].append({"author": {"login": "me"}, "body": "fixed"})
 assert not read("--for-reply")["items"]
 

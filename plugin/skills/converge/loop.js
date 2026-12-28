@@ -1737,8 +1737,8 @@ const BOT_READ_FAILED = `Exit 1 means GitHub could not be read. Run it again, an
 
 // After the run asked the bot to review, a missing or unreviewed check is one the bot has not
 // replaced yet, so the wait goes on through it, on a draft too. The first wait also ends on any open
-// item, so it leaves out outdated ones. A later wait needs them, since a push of this run can outdate
-// an item that still counts.
+// item, so it leaves out a bot's outdated ones. A later wait needs them, since a push of this run can
+// outdate an item that still counts.
 const botWaitPrompt = (requested, first) => `Wait for ${BOT.login}'s review of pull request #${BOT.pr} in ${BOT.repo}, then
 report what it found. Your only job is to run one command and copy what it prints.
 
@@ -2646,9 +2646,10 @@ const markDecided = (items, fixed) =>
       const draft = [held?.owed && held.draft, note?.reason].filter(Boolean).join('\n\n')
       botDecided.set(f.receipt, { title: f.title, draft, owed })
     })
-// Whether an item from a read still counts. An outdated one does when `botDecided` holds it, also
-// after a new comment gave it another version.
-const stillOpen = (it) => !it.outdated || [...botDecided.keys()].some((r) => r.startsWith(it.key + '/'))
+// Whether an item from a read still counts. An outdated one does when it is a maintainer's, or when
+// `botDecided` holds it, also after a new comment gave it another version.
+const stillOpen = (it) =>
+  !it.outdated || it.source === 'maintainer' || [...botDecided.keys()].some((r) => r.startsWith(it.key + '/'))
 // The `botDecided` items still open at the last read that are owed a reply: every maintainer's, and any
 // other whose reply the fixer did not post.
 let botOwed = []
