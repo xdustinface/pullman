@@ -44,9 +44,10 @@ const URL_STOP = String.raw`${URL_END}|[,;]https?://|’${URL_POSSESSIVE}`;
 // A mention in plain text: a GitHub URL, `owner/repo#123` or `#123`, each a word of its own.
 // A URL can also follow Chinese, Japanese or Korean words or punctuation directly.
 // Claude writes a pasted picture as `[Image #1]`, which is none. Nor is one cut short with `…`,
-// whose number may be incomplete.
+// whose number may be incomplete. The scan for the `…` ends at the next URL, or many URLs joined by
+// commas would take quadratic time.
 const REF_TEXT = new RegExp(
-  `(^|[\\s(\\["',]|(?<=${URL_END}|[${CJK}])(?=https?://))(?:${REF_URL}(?![^\\s<>"'\`)\\]]*…)(/|[/?#](?:(?!${URL_STOP})[^\\s<>"'\`)\\]])*[\\w/-])?|(?:${REF_NAME}|(?<!\\[Image ))#${REF_NUMBER})(?![\\w…])`, "giu");
+  `(^|[\\s(\\["',]|(?<=${URL_END}|[${CJK}])(?=https?://))(?:${REF_URL}(?!\\d)(?!(?:(?!https?://)[^\\s<>"'\`)\\]])*…)(/|[/?#](?:(?!${URL_STOP})[^\\s<>"'\`)\\]])*[\\w/-])?|(?:${REF_NAME}|(?<!\\[Image ))#${REF_NUMBER})(?![\\w…])`, "giu");
 // A row its author numbered: `3.`, `3)`, `### 3.`, `**3.**` or `| 3 |`.
 const REF_ROW = /^[ \t]*(?:(?:#{1,6}|[-*]) )?(?:\|[ \t]*\*{0,2}(\d{1,3})\*{0,2}[ \t]*\||\*{0,2}(\d{1,3})\*{0,2}[.)]\*{0,2}[ \t])/gm;
 // Words that make the number after them a reference, and what joins it to the next one.

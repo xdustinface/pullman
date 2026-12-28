@@ -103,7 +103,8 @@ for (const [name, body, want, chat = []] of [
 check("the numbering ends with its message", [prMarkdown(table), prMarkdown("#3")].map(numbers), [[], [3]]);
 for (const [name, body] of [["newlines", "\n".repeat(1e5) + "#1"], ["spaces", " ".repeat(1e5) + "#1"],
   ["mentions", "1. a\n" + "#1 ".repeat(2e4)],
-  ["dots after an address", "https://x" + ".".repeat(1e5)], ["open brackets after one", "https://x/a" + "(".repeat(1e5)]]) {
+  ["dots after an address", "https://x" + ".".repeat(1e5)], ["open brackets after one", "https://x/a" + "(".repeat(1e5)],
+  ["URLs joined by commas", `${GH}/acme/rocket/pull/7,`.repeat(4000) + "…"]]) {
   const from = process.hrtime.bigint();
   mdInline(body);
   check(`many ${name} are read quickly`, Number(process.hrtime.bigint() - from) / 1e6 < 1000, true);
