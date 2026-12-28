@@ -2628,8 +2628,9 @@ let approvedHead = null
 const leftOpen = new Set()
 // Whether the next bot wait carries the review stamp: the first does, and one after a lap with no fixer.
 let botStampWait = true
-// Answered decisions a fixer has carried out, by conversation, with its skip note when it left one. Such
-// an item can stay open on GitHub, so it is neither judged again nor counted as a repeat.
+// Answered decisions a fixer has carried out, by conversation, with its skip note when it left one, and
+// rejections whose reply a fixer was given to post. Such an item can stay open on GitHub, so it is
+// neither judged again nor counted as a repeat.
 const botDecided = new Map()
 const markDecided = (items, fixed) =>
   items
@@ -2645,11 +2646,11 @@ const markDecided = (items, fixed) =>
       const draft = [held?.owed && held.draft, note?.reason].filter(Boolean).join('\n\n')
       botDecided.set(f.receipt, { title: f.title, draft, owed })
     })
-// Whether an item from a read still counts. An outdated one does when the user decided on it, also
+// Whether an item from a read still counts. An outdated one does when `botDecided` holds it, also
 // after a new comment gave it another version.
 const stillOpen = (it) => !it.outdated || [...botDecided.keys()].some((r) => r.startsWith(it.key + '/'))
-// The decided items still open at the last read that are owed a reply: every maintainer's, and any
-// other whose requested reply the fixer could not post.
+// The `botDecided` items still open at the last read that are owed a reply: every maintainer's, and any
+// other whose reply the fixer did not post.
 let botOwed = []
 // The name of every item open at the last read, or null before the first one.
 let botOpen = null
@@ -2765,7 +2766,7 @@ while (cycle < budget) {
         const call = asking ? (read.head && it.version && answeredDecisionFor(title) ? 'fix' : 'ask') : j.verdict
         if (call === 'fix') fixes.push(f)
         else if (call === 'ask') asks.push(botQuestion(it, j, title))
-        else if (f.thread && j.reply) rejects.push({ title, thread: f.thread, reply: j.reply })
+        else if (f.thread && j.reply) rejects.push({ title, thread: f.thread, reply: j.reply, receipt: f.receipt })
         else {
           leftOpen.add(conversation(it))
           log('  left alone: ' + title + ' — ' + j.summary)
@@ -2817,6 +2818,8 @@ never as user questions. A fresh review will reassess them.\n` +
         break
       }
       markDecided(fixes.filter((f) => answeredDecisionFor(f.title)), fixed)
+      // Owed until a read no longer lists the thread, which shows the reply was posted.
+      rejects.forEach((r) => botDecided.set(r.receipt, { title: r.title, draft: r.reply, owed: true }))
       const fixStop = await record(fixed, 'GitHub review', fixes)
       if (conflicted(fixed, 'after the fix')) break
       if (fixStop) {
@@ -3184,8 +3187,7 @@ if (botOwed.length) {
     ...(pending || []),
     ...botOwed.map(
       ({ title, draft }) =>
-        'answer ' + title + ' on GitHub: your decision was applied, and the item stays open until someone replies there' +
-        (draft ? '. The fixer drafted: ' + draft : '')
+        'answer ' + title + ' on GitHub: the item stays open until someone replies there' + (draft ? '. Reply drafted: ' + draft : '')
     ),
   ]
 }

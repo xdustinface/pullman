@@ -112,7 +112,7 @@ What counts as a review item:
 
 A thread counts while it is unresolved, not outdated, and its last comment is not yours or the author's. A thread or bot review you decided on still counts after a push makes it outdated, so a reply it is owed is not lost. The bot's state is read from its check run alone, never from review text.
 
-**Use the exact `finding` field to answer a bot or maintainer question.** A maintainer key binds the answer to the repository, PR, revision and original item. Preserve it verbatim. If an item changes, ask again. Resolve questions before editing a mixed batch. An outstanding reply to a maintainer, or one your answer asked for, keeps readiness on hold.
+**Use the exact `finding` field to answer a bot or maintainer question.** A maintainer key binds the answer to the repository, PR, revision and original item. Preserve it verbatim. If an item changes, ask again. Resolve questions before editing a mixed batch. An outstanding reply to a maintainer, one your answer asked for, or one to a thread rejected beside a fix keeps readiness on hold.
 
 What it posts: after its push, the fixer replies "Fixed in `<sha>`" in each thread it fixed. It also posts any reply your answer asks for, even when it changed no code. A reject is answered in its thread only when the judge is certain, and anything less certain is asked. Threads are never resolved, and the only comment on the pull request itself is the table's `request`.
 

@@ -2110,6 +2110,22 @@ for (const decided of [true, false]) {
   } else check('an outdated thread nobody decided is ignored', result.stop === 'ready' && !labels.includes('bot:judge:2'), result.stop + ' ' + labels)
 }
 
+// The fixer posts a rejection's reply after its push, which can outdate that thread too.
+{
+  const items = [{ ...THREAD_BOT, version: 'v1' }, { ...THREAD_ALSO, version: 'v2' }]
+  const { result } = await run({
+    args: BOT_ARGS,
+    answer: botAnswer([{ state: 'changes', head: 'h1', items }, { state: 'approved', head: 'h2', items: [{ ...items[1], outdated: true }] }], {
+      'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 's', rationale: 'r' },
+        { key: 'thread:T2', verdict: 'reject', summary: 's', rationale: 'r', reply: 'Covered by `x`.' }] },
+      'fix:review:': fixed({ commits: ['h2'], pushed: true }),
+      'gate:': GREEN,
+    }),
+  })
+  check('a rejection whose reply was not posted is owed one', result.stop === 'bot-pending' &&
+    result.pending.some((x) => x.includes('coderabbitai thread T2') && x.includes('Covered by `x`.')), result.stop + ' ' + result.pending)
+}
+
 // A new comment on a decided thread still counts after the push outdated the thread.
 for (const seen of ['wait', 'confirm']) {
   const maint = { key: 'thread:T3', source: 'maintainer', author: 'zoco', kind: 'thread', version: 'v3' }
