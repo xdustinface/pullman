@@ -112,11 +112,11 @@ What counts as a review item:
 
 A thread counts while it is unresolved, not outdated, and its last comment is not yours or the author's. The bot's state is read from its check run alone, never from review text.
 
-**An answered maintainer item is handed to the fixer once.** It stays open on GitHub until someone replies there, and the run never comments on the pull request itself, so it would come back on the next read. The run leaves it out of the review and lists it in `pending` as a reply for you to post, with the fixer's draft when it wrote one.
+**Use the exact `finding` field to answer a bot or maintainer question.** A maintainer key binds the answer to the repository, PR, revision and original item. Preserve it verbatim. If an item changes, ask again. Resolve questions before editing a mixed batch. An outstanding maintainer reply keeps readiness on hold.
 
 What it posts: after its push, the fixer replies "Fixed in `<sha>`" in each thread it fixed. A reject is answered in its thread only when the judge is certain, and anything less certain is asked. Threads are never resolved, and the only comment on the pull request itself is the table's `request`.
 
-**What is already open when the run starts is acted on first.** Only a run with nothing open waits for the bot before acting, and every later cycle waits for the bot's review of the pushed head. When the bot has not reviewed the head on its own, as on a draft, the run posts the table's `request` once per cycle and waits again. Without a `request`, it stops `bot-silent` instead.
+**Open items come first.** Check the bot again after the gate. Require approval on the same head and no open items. A neutral check on a draft does not prove why approval is held. A missing check can mean Manki paused, so never automatically send `/manki review`. Other configured requests still run when the check is missing or absent.
 
 On a `ready` finish, push and report, and **leave the draft state and the body alone**. There is no verdict prose to write into the body, and a repository using a bot this way may require that only its author undrafts.
 
@@ -125,6 +125,10 @@ On a `ready` finish, push and report, and **leave the draft state and the body a
 Five cycles run on their own. If the branch is not `READY` by then, the run returns `stop: 'needs-approval'` with what is still outstanding, and you ask whether to spend more. `pending` names the work the last lap was about to do: the review findings, the verdict's blockers, or the gate's failures.
 
 An unspent cycle costs nothing, since the loop exits the moment the verdict is `READY` and the gate is green. The loop stops early when a whole set of review findings, verdict blockers or gate failures returns after a fix attempt. It compares full reports. If the wording differs or only a summary is available, a separate judge must match every item to a distinct defect in one earlier cycle at the same stage and explain the shared cause and effect. A shared path or title proves nothing. A changed count, new work or uncertain match lets fixing continue within the budget.
+
+From the third repair following two changes to the tree, the existing fixer receives the previous two repairs. Keep reviewers independent. At the budget limit, check which concrete failure was resolved and what remains before asking for more cycles. A smaller count alone proves little.
+
+**Protect completed writes.** Before a native workflow resume, check the workflow version, Git head and posted replies. If the prefix may change across an edit, push, reply or request, reconcile what already happened and start fresh with a read-only assessment. Never replay a write to deliver an answer. On bot runs refresh the remote state before relying on a cached result.
 
 Approve more with `args.approvedCycles`, which **adds** to the cap rather than replacing it.
 
@@ -140,6 +144,7 @@ Resuming is cheap: relaunch with `resumeFromRunId` and the unchanged prefix repl
 | `gate` | The one verification command, run last and only on a `READY` verdict: `gate.run` from `pullman context --json`, read in prologue step 2, so the run gates the way the board's Run gate button does. A review bot makes it `'ci'`. `'none'` skips it, and a `READY` verdict then finishes the run on its own. |
 | `cycleCap` | Autonomous cycles. Default 5. |
 | `approvedCycles` | Extra cycles you approved. Added to the cap. |
+| `fixGuidance` | Preserve prior entries. Key new operator instructions by the previous result's `fixDispatches` plus one. Report unused guidance. This cannot approve edits or extend scope. |
 | `decisions` | Answers to a previous escalation, keyed by finding title (or by question title when `escalations` is passed alongside). Each is delivered to the fixer holding that finding, and one that reaches no fixer blocks `READY`. |
 | `escalations` | The previous run's `needsInput` array, handed straight back. It lets an answer keyed by the question still reach its fixer. |
 | `blockersOnly` | Default true. False also treats suggestions as work. |

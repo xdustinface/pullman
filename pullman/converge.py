@@ -52,14 +52,13 @@ SKILL = PLUGIN / "skills/converge/SKILL.md"
 RUNNER = HERE / "converge.mjs"
 RESTARTED = "Board stopped during Converge. Check the worktree and start a fresh run."
 HALF_DONE = (
-    "The board restarted, and carrying on can repeat a step that makes changes. "
-    "Check the worktree. Carry on if you leave it as it is, or start a fresh Converge if you "
-    "change it."
+    "Resuming could repeat an edit, push or GitHub comment. Check the worktree and GitHub, "
+    "then start a fresh Converge from the PR card."
 )
 MISSED = "The board restarted before the run began. Check the worktree and start Converge again."
 MOVED = "The worktree changed before the result was reported. Start a fresh Converge."
 MARK = "PULLMAN_CONVERGE "
-# The steps that commit or post to GitHub, which must not be repeated without asking.
+# The steps that commit or post to GitHub, which must not be replayed.
 CHANGING_STEPS = ("fix:", "bot:request:", "bot:reply:")
 # How long the check for conflicts with the base may take, which fetches the base.
 CONFLICT_WAIT = 60
@@ -179,6 +178,19 @@ def decision_questions(stop, items):
     return questions
 
 
+def question_only(step):
+    """A fixer that asked before doing any work can receive the answer on resume."""
+    answer = step.get("answer") or {}
+    return (
+        step["label"].startswith("fix:")
+        and bool(step.get("before"))
+        and step["before"] == step.get("after")
+        and bool(answer.get("needsInput"))
+        and not answer.get("pushed")
+        and all(answer.get(key) == [] for key in ("commits", "touchedFiles", "addressed"))
+    )
+
+
 def record_path(session) -> Path:
     return agents_dir() / "converge" / f"{checked_session(session)}.json"
 
@@ -271,8 +283,6 @@ class Host:
         self.thread = None
         self.last = ""
         self.turn = None
-        # Whether the board resumed the run by itself, without the user asking.
-        self.unasked = False
         self.path = record_path(parent.session)
         self.saved = {}
 
@@ -327,7 +337,6 @@ class Host:
                 self.save(resume=None)
                 if seen is None or pause.requested(todos.state_dir()):
                     return
-                self.unasked = True
                 self.thread = threading.Thread(
                     target=self._start, args=(MARK + "{}", turn), daemon=True
                 )
@@ -514,7 +523,6 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             if self.thread and self.thread.is_alive():
                 return
             self.turn = None
-            self.unasked = False
             self.cancel.clear()
             self.model = getattr(self.parent, "model", None) or self.model
             self.mode = getattr(self.parent, "mode", {})
@@ -644,13 +652,24 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 raised = [*args.get("escalations", []), *self.saved["questions"]]
                 known = {_norm(q.get(field)) for q in raised for field in ("title", "finding")}
                 known.discard("")
-                unknown = [key for key in decisions if _norm(key) not in known]
+                if args.get("reviewBot"):
+                    # A summary may describe several items. Require the exact finding.
+                    known = {q.get("finding") for q in self.saved["questions"]}
+                    unknown = [key for key in decisions if not key or key not in known]
+                else:
+                    unknown = [key for key in decisions if _norm(key) not in known]
                 if unknown:
                     raise AgentError(f"Converge never asked about: {', '.join(unknown)}.")
                 args["decisions"] = {**args.get("decisions", {}), **decisions}
                 args["escalations"] = raised
             elif stop not in ("stopped", "gate-blocked", "failed"):
                 raise AgentError("Start a fresh Converge from the PR card.")
+            if guidance := request.get("guidance"):
+                if not isinstance(guidance, str) or len(guidance) > 1500:
+                    raise AgentError("Fix guidance needs up to 1500 characters.")
+                # Keep the previous prompts byte-identical, including any earlier guidance.
+                done = sum(e["label"].startswith("fix:") for e in self.saved.get("cache", []))
+                args["fixGuidance"] = {**args.get("fixGuidance", {}), str(done + 1): guidance}
             # Before the tree is compared, since a role still running may change it.
             self.refuse_left()
             if (
@@ -797,6 +816,14 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         self.answers = {}
         self.scope, self.areas = None, None
         self.cache = self.saved.get("cache", [])
+        if args.get("reviewBot"):
+            # Refresh the last read-only tail on resume. A new head, comment or hold
+            # invalidates consent and approvals, even when the local tree is unchanged.
+            last = max(
+                (i for i, e in enumerate(self.cache) if e["label"].startswith(CHANGING_STEPS)),
+                default=-1,
+            )
+            self.cache = self.cache[: last + 1]
         if self.saved:
             # Written first, so a run that could not be saved never blocks the next attempt.
             saved = {**self.saved, "args": args, "stop": "running", "report": None}
@@ -857,6 +884,10 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         if self.saved:
             # A run that ends while it still replays keeps the finished steps it did not reach.
             cache = self.current + self.cache[len(self.current) :]
+            # An unanswered choice with no edit or remote action is safe to dispatch
+            # with the answer. Preserve mixed batches and any uncertain writes.
+            if cache and not args.get("reviewBot") and question_only(cache[-1]):
+                cache.pop()
             # A blocked gate is retried on resume, never replayed as another failure.
             if result and result["stop"] == "gate-blocked":
                 while cache and cache[-1]["label"].startswith("gate:"):
@@ -915,14 +946,14 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
     def schedule(self, pool, msg):
         """Resume the longest identical prompt prefix, never a matching later role.
 
-        Raises `AgentError` when a run the board resumed by itself would repeat a changing step.
+        Raises `AgentError` when resuming would repeat a changing step.
         """
         key = hashlib.sha256(json.dumps(msg, sort_keys=True).encode()).hexdigest()
         i = len(self.current)
         cached = self.cache[i] if i < len(self.cache) else None
         if not cached or cached["key"] != key or "answer" not in cached:
             # Every step from here on runs again, also one that had finished.
-            if self.unasked and any(e["label"].startswith(CHANGING_STEPS) for e in self.cache[i:]):
+            if any(e["label"].startswith(CHANGING_STEPS) for e in self.cache[i:]):
                 raise AgentError(HALF_DONE)
             self.cache = []
             cached = None
@@ -950,6 +981,9 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             entry["seconds"] = cached.get("seconds", 0)
             self.finish(msg, role, entry, cached["answer"])
         else:
+            if self.saved and msg["label"].startswith(CHANGING_STEPS):
+                entry["before"] = tree_hash(self.root)
+                self.save(cache=self.current)
             pool.submit(self.perform, msg, role, entry)
 
     def perform(self, msg, role, entry):
@@ -981,6 +1015,9 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             )
             if answer is not None:
                 self.answers[role["agentId"]] = entry["answer"] = answer
+                if self.saved and not role["cached"] and msg["label"].startswith(CHANGING_STEPS):
+                    entry["after"] = tree_hash(self.root)
+                    self.save(cache=self.current, tree=entry["after"])
             self.draw()
             self._send({"id": msg["id"], "answer": answer})
 
@@ -1170,10 +1207,13 @@ the PR card once it is reverted. A `decision-unapplied` stop cannot resume eithe
 needs a fresh run from the PR card.
 Only after the user answers, resume by ending a turn with PULLMAN_CONVERGE followed by a
 JSON object containing decisions or approvedCycles as appropriate. Key each decision by the exact
-title or finding of the needsInput entry it answers. The board refuses any other key.
+title or finding of the needsInput entry it answers. On bot runs use the exact finding only.
+The board refuses any other key.
 The board refuses to resume before the user replies. It takes at most {CONVERGE_BUDGET} more
 cycles at a time.
-The board keeps the escalations, branchFiles and prior answers.
+For explicit repair instructions include "guidance" (up to 1500 characters). The board
+delivers it only to the next new fixer. It grants no approval or scope decision. Report any
+unusedGuidance. The board keeps the escalations, branchFiles and prior answers.
 {json.dumps(result)}"""
         deliver(self.parent, text)
         self.reported()

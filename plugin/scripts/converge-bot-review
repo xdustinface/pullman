@@ -41,6 +41,7 @@ Exit 0 with the JSON, 1 when GitHub could not be read, 2 on bad arguments.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -133,7 +134,12 @@ def state_of(check):
     return "changes"
 
 
-def items_of(pull, viewer, bot, also, state):
+def items_of(pull, viewer, bot, also, state, repo, pr):
+    def version(item):
+        # A reply after a push checks the original conversation. Consent also binds the head.
+        data = json.dumps([repo, pr, item], sort_keys=True)
+        return hashlib.sha256(data.encode()).hexdigest()[:24]
+
     author = login(pull.get("author"))
     head = pull["headRefOid"]
     answered_by = {viewer, author}
@@ -164,6 +170,7 @@ def items_of(pull, viewer, bot, also, state):
         out.append(
             {
                 "key": "thread:" + thread["id"],
+                "version": version(thread),
                 "source": src,
                 "author": login(first.get("author")),
                 "kind": "thread",
@@ -215,6 +222,7 @@ def items_of(pull, viewer, bot, also, state):
         out.append(
             {
                 "key": "review:" + str(review["databaseId"]),
+                "version": version(review),
                 "source": src,
                 "author": login(review.get("author")),
                 "kind": "review",
@@ -255,7 +263,7 @@ def read(args):
     head = pull["headRefOid"]
     check = bot_check(args.repo, head, args.check)
     state = state_of(check)
-    if args.root and local_head(args.root) not in (None, head):
+    if args.root and local_head(args.root) != head:
         state = "unpushed"
     return {
         "state": state,
@@ -263,7 +271,7 @@ def read(args):
         "draft": bool(pull["isDraft"]),
         "check": check,
         "viewer": viewer,
-        "items": items_of(pull, viewer, args.bot, set(args.also), state),
+        "items": items_of(pull, viewer, args.bot, set(args.also), state, args.repo, args.pr),
     }
 
 

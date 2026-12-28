@@ -1553,6 +1553,8 @@ console.log('\n47. Past cycle 2 a verdict blocker is fixed whatever its tag, and
     },
   })
   const vfix = promptOf(calls, 'fix:verdict:3')
+  check('the verdict fixer sees the two review fixes', vfix.includes('Remove superseded paths') && vfix.includes('early 0') && vfix.includes('early 1'))
+  check('verdict reviewers stay independent', verdictPrompts.every((p) => !p.includes('Remove superseded paths')))
   check('the untagged blocker went to a fixer', /an untagged blocker/.test(vfix), labels.join())
   check('the warning-tagged blocker beside it went too', /the licence total is inflated/.test(vfix), vfix.slice(0, 300))
   check('the gate waited for the fix', !labels.includes('gate:3') && labels.includes('gate:4'), labels.join())
@@ -1862,22 +1864,77 @@ const BOT_ARGS = {
   ...BASE_ARGS,
   gate: 'ci',
   depth: undefined,
-  reviewBot: { repo: 'o/r', pr: 7, login: 'manki-review', check: 'Manki', also: ['coderabbitai'], ci_skip: ['PR Hygiene'], request: '/manki review' },
+  reviewBot: { repo: 'o/r', pr: 7, login: 'manki-review', check: 'Manki', also: ['coderabbitai'], ci_skip: ['PR Hygiene'], request: '/other review' },
 }
 const THREAD_BOT = { key: 'thread:T1', source: 'bot', author: 'manki-review', kind: 'thread' }
 const THREAD_ALSO = { key: 'thread:T2', source: 'also', author: 'coderabbitai', kind: 'thread' }
-const REVIEW_MAINT = { key: 'review:99', source: 'maintainer', author: 'zoco', kind: 'review' }
+const REVIEW_MAINT = { key: 'review:99', source: 'maintainer', author: 'zoco', kind: 'review', version: 'abc123' }
 
 // Each label answered by `table`, the bot wait by the next entry of `waits`.
 const botAnswer = (waits, table) => {
   let w = 0
   return (label, prompt, calls) => {
-    if (label.startsWith('bot:wait:')) return waits[Math.min(w++, waits.length - 1)]
+    if (label.startsWith('bot:wait:') || label.startsWith('bot:confirm:')) return waits[Math.min(w++, waits.length - 1)]
     const hit = Object.keys(table).find((k) => label.startsWith(k))
     return hit === undefined ? undefined : typeof table[hit] === 'function' ? table[hit](prompt, calls) : table[hit]
   }
 }
 const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).prompt || ''
+
+// Keep prior fixes out of reviewers, and carry the operator's guidance to exactly one dispatch.
+{
+  const waits = [1, 2, 3, 4].map((i) => ({
+    state: 'changes', head: 'sha' + i, items: [{ ...THREAD_BOT, key: 'thread:T' + i }],
+  }))
+  const clean = { state: 'approved', draft: false, head: 'sha5', items: [] }
+  let i = 0
+  const { result, calls } = await run({
+    args: { ...BOT_ARGS, fixGuidance: { 3: 'Check shared geometry' } },
+    answer: botAnswer([...waits, clean], {
+      'bot:judge:': () => ({ items: [{ key: 'thread:T' + ++i, verdict: 'fix', summary: 'trigger ' + i, rationale: 'new' }] }),
+      'compare:': { cycle: 0, matches: [] },
+      'fix:review:': () => fixed({ commits: ['fix' + i], touchedFiles: ['a'], pushed: true,
+        evidence: [{ symbol: 'liveWarm.holds', change: 'readiness', check: 'tiles' }] }),
+      'gate:': GREEN,
+    }),
+  })
+  check('the third and fourth repairs see evidence', result.stop === 'ready' &&
+    calls.filter((c) => c.prompt.includes('liveWarm.holds')).map((c) => c.label).join() === 'fix:review:3,fix:review:4')
+  check('steering reaches just the next fixer', calls.filter((c) => c.prompt.includes('Check shared geometry')).map((c) => c.label).join() === 'fix:review:3')
+  const skipped = await run({
+    args: BOT_ARGS, answer: botAnswer([...waits.slice(0, 3), clean], {
+      'bot:judge:': (_, calls) => ({ items: [{ key: 'thread:T' + calls.filter((x) => x.label.startsWith('bot:judge')).length,
+        verdict: 'fix', summary: 's', rationale: 'r' }] }),
+      'compare:': { cycle: 0, matches: [] },
+      'fix:review:': (_, calls) => calls.at(-1).label.endsWith(':1') ? fixed() : fixed({ commits: ['x'], pushed: true }),
+      'gate:': GREEN,
+    }),
+  })
+  check('an empty repair does not advance consolidation', skipped.result.repairBatches === 2 &&
+    !skipped.calls.some((c) => c.prompt.includes('Remove superseded paths')))
+  const failedPush = await run({
+    args: BOT_ARGS,
+    answer: botAnswer([clean], {
+      'gate:': { passed: false, summary: 'compile failure', failures: ['type mismatch'] },
+      'fix:gate:': fixed({ commits: ['local'], pushed: false, pushNote: 'offline' }),
+    }),
+  })
+  check('a failed gate fix push stops before a new review', failedPush.result.stop === 'bot-silent' &&
+    failedPush.result.pending[0].includes('offline') && !failedPush.labels.includes('bot:wait:2'))
+  for (const change of [{ head: 'moved' }, { state: 'held' }, { items: [THREAD_BOT] }]) {
+    const end = await run({ args: BOT_ARGS, answer: botAnswer([clean, { ...clean, ...change }], { 'gate:': GREEN }) })
+    check('changed review during CI stays blocked', end.result.stop === 'bot-held')
+  }
+  for (const stale of ['zoco review 99 @sha5.old', 'zoco review 99 @sha5.abc1234', 'zoco review 99 @abc.abc123']) {
+    const end = await run({
+      args: { ...BOT_ARGS, decisions: { [stale]: 'Fix it' } },
+      answer: botAnswer([{ ...clean, items: [REVIEW_MAINT] }], {
+        'bot:judge:': { items: [{ key: 'review:99', verdict: 'fix', summary: 's', rationale: 'r' }] },
+      }),
+    })
+    check('stale decision cannot authorize a maintainer edit', end.result.stop === 'needs-input')
+  }
+}
 
 console.log('\n73. An approving bot skips every local reviewer, and CI is the gate')
 {
@@ -1886,7 +1943,7 @@ console.log('\n73. An approving bot skips every local reviewer, and CI is the ga
     answer: botAnswer([{ state: 'approved', head: 'abcdef1234', draft: false, items: [] }], { 'gate:': GREEN }),
   })
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
-  check('ran only the wait and the gate', labels.join(',') === 'bot:wait:1,gate:1', labels.join(','))
+  check('confirmed the approval after the gate', labels.join(',') === 'bot:wait:1,gate:1,bot:confirm:1', labels.join(','))
   check('the first wait carries the opening stamp', /--phase review --cycle 1/.test(promptAt(calls, 'bot:wait:1')))
   check('the wait reads the head with the bot named', /converge-bot-review --repo o\/r --pr 7 --bot manki-review --check 'Manki' --also coderabbitai --root \/tmp\/fake-worktree --wait 270/.test(promptAt(calls, 'bot:wait:1')))
   check('the wait is one foreground Bash call', promptAt(calls, 'bot:wait:1').includes('Run this in ONE Bash call, in the foreground (do NOT use `run_in_background`), with `timeout: 600000`:'))
@@ -1902,7 +1959,7 @@ console.log('\n73. An approving bot skips every local reviewer, and CI is the ga
     args: { ...BOT_ARGS, depth: 'deep' },
     answer: botAnswer([{ state: 'approved', head: 'abcdef1234', draft: false, items: [] }], { 'gate:': GREEN }),
   })
-  check('bot review ignores local depth even at deep', labels.join() === 'bot:wait:1,gate:1' && result.stop === 'ready', labels.join())
+  check('bot review ignores local depth even at deep', labels.join() === 'bot:wait:1,gate:1,bot:confirm:1' && result.stop === 'ready', labels.join())
 }
 
 {
@@ -1937,11 +1994,8 @@ console.log('\n74. A bot run fixes and replies to bot items, and asks before tou
   const fix = promptAt(calls, 'fix:review:1')
   check('stopped for the maintainer question', result.stop === 'needs-input', 'stop=' + result.stop)
   check('the judge saw every item with its source', /thread:T1 \(bot, manki-review, thread\)[\s\S]*review:99 \(maintainer, zoco, review\)/.test(promptAt(calls, 'bot:judge:1')))
-  check('the fixer got the bot item with its thread', /manki-review thread T1[\s\S]*Thread: T1 \(bot\)/.test(fix), fix)
-  check('the fixer did not get the maintainer item', !/zoco/.test(fix))
-  check('the fixer posts the reject reply after its push', /thread T2: "The map is behind `state` already\."/.test(fix) && fix.indexOf('push origin HEAD') < fix.indexOf('thread T2'))
-  check('the fixer never resolves', /Never resolve a thread/.test(fix))
-  const q = result.needsInput.find((n) => n.finding === 'zoco review 99')
+  check('the mixed batch asks before any edit or reply', !fix && !calls.some((c) => c.label.startsWith('bot:reply:')))
+  const q = result.needsInput.find((n) => n.finding === 'zoco review 99 @abc.abc123')
   check('the maintainer review became a question keyed on its id', !!q, JSON.stringify(result.needsInput))
   check('with fix, answer and leave options', q && q.options.map((o) => o.label).join('|') === 'Fix it|Answer in the thread|Leave it')
 }
@@ -1969,7 +2023,7 @@ for (const order of [['fix', 'reject'], ['reject', 'fix'], ['ask', 'fix'], ['fix
 console.log('\n75. An answered maintainer question goes to the fixer, and its review left open is owed a reply, not a repeat')
 {
   const { result, calls } = await run({
-    args: { ...BOT_ARGS, decisions: { 'zoco review 99': 'Leave it' } },
+    args: { ...BOT_ARGS, decisions: { 'zoco review 99 @abc.abc123': 'Leave it' } },
     answer: botAnswer(
       [
         { state: 'approved', head: 'abc', draft: false, items: [REVIEW_MAINT] },
@@ -1977,23 +2031,23 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
       ],
       {
         'bot:judge:': { items: [{ key: 'review:99', verdict: 'ask', summary: 'remember only the last peer', rationale: 'r' }] },
-        'fix:review:': fixed({ skipped: [{ title: 'zoco review 99', reason: 'left, as decided' }] }),
+        'fix:review:': fixed({ skipped: [{ title: 'zoco review 99 @abc.abc123', reason: 'left, as decided' }] }),
         'gate:': GREEN,
       }
     ),
   })
-  check('the decision reached the fixer', /zoco review 99 => Leave it/.test(promptAt(calls, 'fix:review:1')))
-  check('and counts as applied', result.decisionsApplied.includes('zoco review 99'), JSON.stringify(result.decisionsApplied))
+  check('the decision reached the fixer', /zoco review 99 @abc.abc123 => Leave it/.test(promptAt(calls, 'fix:review:1')))
+  check('and counts as applied', result.decisionsApplied.includes('zoco review 99 @abc.abc123'), JSON.stringify(result.decisionsApplied))
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
   check('the fixer is told where an answer to a review goes', /list it in `skipped` with that answer/.test(promptAt(calls, 'fix:review:1')))
 
   // The review stays open on GitHub after the fixer applied the decision, since nobody answered it there.
   const keptOpen = (second) =>
     run({
-      args: { ...BOT_ARGS, decisions: { 'zoco review 99': 'Keep the design and explain' } },
+      args: { ...BOT_ARGS, decisions: { 'zoco review 99 @abc.abc123': 'Keep the design and explain' } },
       answer: botAnswer([{ state: 'changes', head: 'abc', draft: false, items: [REVIEW_MAINT] }, second], {
         'bot:judge:': { items: [{ key: 'review:99', verdict: 'ask', summary: 'simplify the design', rationale: 'r' }] },
-        'fix:review:': fixed({ skipped: [{ title: 'zoco review 99', reason: 'Each piece covers a case the simpler shape drops.' }] }),
+        'fix:review:': fixed({ skipped: [{ title: 'zoco review 99 @abc.abc123', reason: 'Each piece covers a case the simpler shape drops.' }] }),
         'gate:': GREEN,
       }),
     })
@@ -2002,18 +2056,18 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
   check('and is not judged again', held.labels.join(',') === 'bot:wait:1,bot:judge:1,fix:review:1,bot:wait:2', held.labels.join(','))
   check(
     'the reply it is owed is outstanding, with the fixer draft',
-    held.result.pending.some((p) => /^answer zoco review 99 on GitHub.*drafted: Each piece covers/.test(p)),
+    held.result.pending.some((p) => /^answer zoco review 99 @abc.abc123 on GitHub.*drafted: Each piece covers/.test(p)),
     JSON.stringify(held.result.pending)
   )
   const approved = await keptOpen({ state: 'approved', head: 'abc', draft: false, items: [REVIEW_MAINT] })
-  check('an approving bot still finishes ready', approved.result.stop === 'ready', 'stop=' + approved.result.stop)
-  check('with the owed reply outstanding', /Outstanding:[\s\S]*answer zoco review 99/.test(approved.result.summaryBlock), approved.result.summaryBlock)
+  check('a pending maintainer reply keeps approval held', approved.result.stop === 'bot-held', 'stop=' + approved.result.stop)
+  check('with the owed reply outstanding', /Outstanding:[\s\S]*answer zoco review 99 @abc.abc123/.test(approved.result.summaryBlock), approved.result.summaryBlock)
 }
 
 console.log('\n76. A draft the bot never started on, with nothing open, stops at once when nothing says how to ask')
 {
   const { result, labels } = await run({
-    args: { ...BOT_ARGS, reviewBot: { ...BOT_ARGS.reviewBot, request: undefined } },
+    args: { ...BOT_ARGS, reviewBot: { ...BOT_ARGS.reviewBot, request: '/manki review' } },
     answer: botAnswer([{ state: 'missing', head: 'abc', draft: true, items: [] }], {}),
   })
   check('stopped bot-silent', result.stop === 'bot-silent', 'stop=' + result.stop)
@@ -2030,18 +2084,18 @@ console.log('\n76b. A head the bot has not reviewed is asked for once, then wait
         { state: 'missing', head: 'abc', draft: true, items: [] },
         { state: 'approved', head: 'abc', draft: true, items: [] },
       ],
-      { 'bot:request:': fixed({ addressed: ['/manki review'] }), 'gate:': GREEN }
+      { 'bot:request:': fixed({ addressed: ['/other review'] }), 'gate:': GREEN }
     ),
   })
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
-  check('asked, then waited again', labels.join(',') === 'bot:wait:1,bot:request:1,bot:wait:1:requested,gate:1', labels.join(','))
-  check('the request posts the configured comment', /gh pr comment 7 --repo o\/r --body '\/manki review'/.test(promptAt(calls, 'bot:request:1')))
+  check('asked, then waited again', labels.join(',') === 'bot:wait:1,bot:request:1,bot:wait:1:requested,gate:1,bot:confirm:1', labels.join(','))
+  check('the request posts the configured comment', /gh pr comment 7 --repo o\/r --body '\/other review'/.test(promptAt(calls, 'bot:request:1')))
   check('the second wait waits through a missing check', /--wait 270 --requested/.test(promptAt(calls, 'bot:wait:1:requested')))
   const silent = await run({
     args: BOT_ARGS,
     answer: botAnswer([{ state: 'absent', head: 'abc', draft: false, items: [] }], { 'bot:request:': fixed({ addressed: ['x'] }) }),
   })
-  check('a bot that still does not review stops, naming the request', silent.result.stop === 'bot-silent' && /even after \/manki review/.test(silent.result.pending[0]), silent.result.pending[0])
+  check('a bot that still does not review stops, naming the request', silent.result.stop === 'bot-silent' && /even after \/other review/.test(silent.result.pending[0]), silent.result.pending[0])
 }
 
 console.log('\n77. A bot holding its approval with only rejects left replies, then stops held')
@@ -2059,14 +2113,13 @@ console.log('\n77. A bot holding its approval with only rejects left replies, th
   check('no gate on a held review', !labels.some((l) => l.startsWith('gate:')))
 }
 
-console.log('\n78. A held review on a draft with nothing open is clean')
+console.log('\n78. Draft status alone cannot explain a neutral review')
 {
   const { result } = await run({
     args: BOT_ARGS,
     answer: botAnswer([{ state: 'held', head: 'abc', draft: true, items: [] }], { 'gate:': GREEN }),
   })
-  check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
-  check('says the draft is the only hold', /only because the pull request is a draft/.test(result.summaryBlock))
+  check('the unknown hold stays blocking', result.stop === 'bot-held', result.stop)
 }
 
 console.log('\n79. After a fix the run waits for the new review, and a thread back after a fix stops it')
@@ -2126,7 +2179,7 @@ console.log('\n81. A CI failure goes to the fixer, then the run waits for the bo
     }),
   })
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
-  check('waited for the bot after the gate fix', labels.join(',') === 'bot:wait:1,gate:1,fix:gate:1,bot:wait:2,gate:2', labels.join(','))
+  check('waited for the bot after the gate fix', labels.join(',') === 'bot:wait:1,gate:1,fix:gate:1,bot:wait:2,gate:2,bot:confirm:2', labels.join(','))
 }
 
 console.log('\n82. A reviewBot missing a field refuses to start')
@@ -2150,7 +2203,7 @@ console.log('\n83. Items open before the bot reviewed the head are fixed first, 
     answer: botAnswer(
       [
         { state: 'waiting', head: 'b1', draft: true, items: [THREAD_BOT, REVIEW_BOT_EARLIER] },
-        { state: 'held', head: 'b2', draft: true, items: [] },
+        { state: 'approved', head: 'b2', draft: true, items: [] },
       ],
       {
         'bot:judge:': {
@@ -2165,7 +2218,7 @@ console.log('\n83. Items open before the bot reviewed the head are fixed first, 
     ),
   })
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
-  check('judged and fixed before waiting again', labels.join(',') === 'bot:wait:1,bot:judge:1,fix:review:1,bot:wait:2,gate:2', labels.join(','))
+  check('judged and fixed before waiting again', labels.join(',') === 'bot:wait:1,bot:judge:1,fix:review:1,bot:wait:2,gate:2,bot:confirm:2', labels.join(','))
   check('the first wait ends on an open item', /--wait 270 --open-items/.test(promptAt(calls, 'bot:wait:1')) && /`items` not empty/.test(promptAt(calls, 'bot:wait:1')))
   check('a later wait does not', !/--open-items|`items` not empty/.test(promptAt(calls, 'bot:wait:2')))
   check('the judge saw the earlier review', /review:41 \(bot, manki-review, review\)/.test(promptAt(calls, 'bot:judge:1')))
@@ -2184,7 +2237,7 @@ console.log('\n84. Open items on a head the bot skipped are judged before it is 
       {
         'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 's', rationale: 'r', file: 'src/a.rs' }] },
         'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
-        'bot:request:': fixed({ addressed: ['/manki review'] }),
+        'bot:request:': fixed({ addressed: ['/other review'] }),
         'gate:': GREEN,
       }
     ),
@@ -2192,7 +2245,7 @@ console.log('\n84. Open items on a head the bot skipped are judged before it is 
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
   check(
     'fixed, then asked for the review of the fix',
-    labels.join(',') === 'bot:wait:1,bot:judge:1,fix:review:1,bot:wait:2,bot:request:2,bot:wait:2:requested,gate:2',
+    labels.join(',') === 'bot:wait:1,bot:judge:1,fix:review:1,bot:wait:2,bot:request:2,bot:wait:2:requested,gate:2,bot:confirm:2',
     labels.join(',')
   )
 }
@@ -2214,7 +2267,7 @@ console.log('\n85. Open items left with only replies wait for the bot, rather th
     ),
   })
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
-  check('replied, then waited for the bot', labels.join(',') === 'bot:wait:1,bot:judge:1,bot:reply:1,bot:wait:2,gate:2', labels.join(','))
+  check('replied, then waited for the bot', labels.join(',') === 'bot:wait:1,bot:judge:1,bot:reply:1,bot:wait:2,gate:2,bot:confirm:2', labels.join(','))
   check('the wait after no fixer stamps its cycle', /--phase review --cycle 2/.test(promptAt(calls, 'bot:wait:2')))
 }
 

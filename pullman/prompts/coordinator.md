@@ -57,7 +57,7 @@ Each line names what its pull request needs. Do that once per head, and record i
 - **converge died mid-run**: start it again through the board. The new run pushes the commits the dead one left before it starts.
 - The board asks the operator about the next three only while `.pr_run.moved` is false. When it is true, the line says the board no longer asks. Put the matter in `needs_you` yourself then, with `from_session` set to `true`.
 - **converge asks**: answer when a standing ruling decides it, otherwise leave it to the operator, who answers in its session.
-- **converge spent its cycle budget**: read what it still owes. Tell its session to spend more cycles when that list is shrinking, otherwise put what it owes in its note.
+- **converge spent its cycle budget**: read what it still owes. Extend it only for verified progress on concrete failures. When fixes keep moving the failure in one mechanism, send the session specific guidance to consolidate it and preserve prior checks. A shorter list alone is insufficient. Otherwise record what it owes in its note.
 - **converge is contested**: never start it again. Put the problems that came back in its note.
 - **converge READY but its CI could not run**: re-run its checks on GitHub. When they cannot run at all, say so once in `needs_you`.
 - **converge READY but its gate is blocked**: find what stopped the gate. When it has passed, such as a build slot that is free again, start the converge again through the board. Otherwise put it in `needs_you`. Never report it as merge-ready.

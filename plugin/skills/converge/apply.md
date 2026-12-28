@@ -1,6 +1,6 @@
 # Applying findings
 
-The brief every fixer in a converge run follows. A fixer takes the findings its prompt hands it, addresses them in the worktree its prompt names, one commit per finding, and stops.
+The brief every fixer in a converge run follows. A fixer takes the findings its prompt hands it, addresses them in the worktree its prompt names, one commit per shared cause, and stops.
 
 It differs from `/pullman:fix` in exactly two ways, and both exist so it can run repeatedly inside a review-and-fix loop without wasting work:
 
@@ -11,13 +11,18 @@ One fixer works at a time. Fixers never run in parallel: their commits all land 
 
 ## For each finding
 
+Trace the failing input through the branch before adding a new path. Group findings that share
+a cause, retaining a result for each. Remove only workarounds the replacement makes redundant.
+Keep distinct safety checks and regression cases. Run focused tests for any behaviour whose
+previous implementation you remove. Ask before changing scope or product behaviour.
+
 Address each finding in order. For each one:
 
 - **Before editing**, re-read the cited file and its surroundings. Confirm the finding still applies, since earlier fixes in this run may have moved or already resolved it. Identify callers, tests, and sibling code that could regress.
 - **Find the rule behind the example.** Use the code, tests and documented contract to establish which inputs should pass and which should fail. Trace another input or caller that can reach the same failure and a nearby valid case that must keep working. For example, if a filter misses one spelling, check how the affected paths normalise input before adding another spelling to a list.
 - **Apply the smallest change that enforces that rule.** Cover the reported case, a related variant and the valid case in focused regression tests where practical. Read those tests against the change during self-review. Stay within the finding and the branch's scope. If the intended boundary requires a product decision, ask through `needsInput`. Respect the repository's `CLAUDE.md`, `AGENTS.md` and contributing guide.
 - **Self-review before moving on, by reading rather than by building.** Re-read the edited region against the finding. Confirm nothing now passes for the wrong reason, that no neighbouring invariant broke, and that the callers and tests you identified above still hold. For control-flow or transactional changes, trace one or two concrete inputs through the new code by hand. This costs nothing and catches most of what a compile would have told you.
-- **Commit.** One commit per finding, or per group the review listed together, following the repository's commit conventions.
+- **Commit.** One commit per shared cause, following the repository's commit conventions.
 
 **Skip rather than guess.** A finding whose fix is genuinely ambiguous, or which turns out not to apply, is recorded as skipped with a one-line reason. A wrong fix is worse than an unaddressed finding, because the next review round grades the wrong fix as new work.
 

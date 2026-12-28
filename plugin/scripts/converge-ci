@@ -81,7 +81,10 @@ def main():
 
     if args.root:
         remote, local = head(args.repo, args.pr), local_head(args.root)
-        if remote and local and remote != local:
+        if not remote or not local:
+            print("converge-ci: could not confirm the pushed head")
+            return 2
+        if remote != local:
             print(
                 f"converge-ci: GitHub's head {remote[:9]} is not the worktree's HEAD "
                 f"{local[:9]}, push first"
@@ -112,6 +115,10 @@ def main():
                     print(f"  pending: {r.get('name')}")
                 return 3
         time.sleep(POLL)
+
+    if args.root and (head(args.repo, args.pr) != remote or local_head(args.root) != remote):
+        print("converge-ci: head changed or could not be confirmed after checking CI")
+        return 4
 
     bad = [r for r in rows if r.get("bucket") in ("fail", "cancel")]
     print(f"converge-ci: {len(rows) - len(bad)} of {len(rows)} check(s) passed or skipped")

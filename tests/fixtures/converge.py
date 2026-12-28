@@ -718,6 +718,9 @@ def controls():
         refused(host, {}, "approval for more cycles")
         refused(host, {"approvedCycles": 6}, "at most 5 more at a time")
         assert host.arguments({"approvedCycles": 2})["approvedCycles"] == 2
+        host.saved["cache"] = [{"label": "fix:review:1"}, {"label": "bot:reply:2"}]
+        guided = host.arguments({"approvedCycles": 2, "guidance": "Check the tile reader"})
+        assert guided["fixGuidance"] == {"2": "Check the tile reader"}
         asked = {"title": "Keep this?", "finding": "old flag"}
         host.saved.update(stop="needs-input", questions=[asked])
         parent._emit("message", role="user", text=converge.REPORTED)
@@ -1246,37 +1249,50 @@ stamped_phases()
 
 
 def reordered_replay():
-    """Judges asked in another order than before repeat a finished fix only when the user asks."""
+    """No resume may repeat an edit or a GitHub write on a changed prefix."""
     from unittest.mock import Mock
 
-    def replay(order, cache, unasked):
+    def replay(order, cache):
         host = converge.Host(Parent(agents.CODEX), root, "41", None, None)
         host.flow = WorkflowRun("w1", "t1", {"workflowName": "converge"}, {}, 100.0)
         host.flow.phases = CONVERGE_PHASES
         host.answers, host.cache, host.current, host.phase = {}, cache, [], None
-        host.stamp, host.proc, host.unasked = Mock(), Mock(), unasked
+        host.stamp, host.proc = Mock(), Mock()
         pool = Mock()
         for i, label in enumerate(order):
             phase = "Fix" if label.startswith("fix:") else "Verify"
             host.schedule(pool, {"id": i, "label": label, "phase": phase})
         return host.current, pool.submit.call_count
 
-    asked = ["verify:tests", "verify:errors", "fix:review:1"]
-    cache, started = replay(asked, [], False)
-    assert started == 3
-    for entry in cache:
-        entry["answer"] = {}
-    assert replay(asked, cache, True)[1] == 0
-    swapped = [asked[1], asked[0], asked[2]]
-    assert replay(swapped, cache, False)[1] == 3
-    try:
-        replay(swapped, cache, True)
-    except AgentError as error:
-        assert str(error) == converge.HALF_DONE, error
-    else:
-        raise AssertionError("repeated a finished fix unasked")
-    # Without a changing step behind it, a judge is simply asked again.
-    assert replay(swapped[:2], cache[:2], True)[1] == 2
+    question = {
+        "label": "fix:review:1",
+        "before": "same",
+        "after": "same",
+        "answer": {"needsInput": ["ask"], "commits": [], "touchedFiles": [], "addressed": []},
+    }
+    assert converge.question_only(question)
+    assert not converge.question_only({**question, "after": "changed"})
+    question["answer"]["commits"].append("abc")
+    assert not converge.question_only(question)
+
+    for label in ("fix:review:1", "bot:reply:1", "bot:request:1"):
+        asked = ["verify:tests", "verify:errors", label]
+        cache, started = replay(asked, [])
+        assert started == 3
+        for entry in cache:
+            entry["answer"] = {}
+        assert replay(asked, cache)[1] == 0
+        swapped = [asked[1], asked[0], asked[2]]
+        for order in (swapped, asked):
+            if order == asked:
+                del cache[-1]["answer"]
+            try:
+                replay(order, cache)
+            except AgentError as error:
+                assert str(error) == converge.HALF_DONE, error
+            else:
+                raise AssertionError(f"repeated {label}")
+        assert replay(swapped[:2], cache[:2])[1] == 2
 
 
 reordered_replay()
@@ -1604,6 +1620,13 @@ def shut_down(provider, step):
         parent._emit("turn.start", turn="t2")
         parent._emit("message", turn="t2", role="assistant", text="PULLMAN_CONVERGE {}")
         parent._emit("turn.end", turn="t2", status="completed")
+        host.thread.join(20)
+        assert last_run(parent)["status"] == "failed"
+        assert not workers, "manual restart repeated a fix"
+        assert [e["text"] for e in parent.log.read() if e["type"] == "notice"][-1].endswith(
+            converge.HALF_DONE
+        )
+        return
     host.thread.join(20)
     done = last_run(parent)
     assert (done["run"], done["outcome"]) == (first, "ready"), done
