@@ -25,8 +25,8 @@ const pressPin = () => {
   agentAct("fold", { key, open });
 };
 const note = () => text(el("agv-note").innerHTML);
-const turn = (id, say) => [E("state", { state: "working" }), E("turn.start", { turn: id }),
-  E("message", { turn: id, item: `${id}u`, role: "user", text: say }), E("message", { turn: id, item: `${id}m`, role: "assistant", text: `Did ${id}.` }),
+const turn = (id, say, reply = `Did ${id}.`) => [E("state", { state: "working" }), E("turn.start", { turn: id }),
+  E("message", { turn: id, item: `${id}u`, role: "user", text: say }), E("message", { turn: id, item: `${id}m`, role: "assistant", text: reply }),
   E("turn.end", { turn: id, status: "completed" }), E("state", { state: "idle" })];
 const step = (cycle, phase, state, result = "", more = {}) =>
   Object.assign({ cycle, phase, state, result, models: ["Opus"], agents: 1, seconds: state === "done" ? 60 : null, hold: false }, more);
@@ -244,6 +244,43 @@ mountAgentView(el("pv-term"), makeAgentFixture("claude"));
 agentEvents(agentFixtureReply(AGENT_VIEW, { command: "stop_workflow", item: AGENT_VIEW.m.runs[0].item }));
 check("the sample run can be stopped", card(pin()).includes("Stopped by you"), card(pin()));
 
+// A hosted Converge starts from the agent's closing line. Only its own words are a report.
+const marker = 'PULLMAN_CONVERGE {"base": "origin/dev"}';
+const prologue = "Run Pullman Converge for PR #7 in this worktree.\nRead the brief.";
+for (const agent of Object.keys(AGENT_SPECS)) {
+  const show = (prompt, words, workflow = true) => {
+    const events = [E("turn.start", { turn: "a", prompt }),
+      ...words.map((text, i) => E("message", { turn: "a", item: "m" + i, role: "assistant", text,
+        phase: agent === "codex" && i === words.length - 1 ? "final_answer" : null })),
+      E("turn.end", { turn: "a", status: "completed" })];
+    if (workflow && agent === "claude") events.splice(1, 0, E("tool.start", { turn: "a", item: "w1", kind: "tool", title: "Workflow" }));
+    if (workflow) events.push(run([], []));
+    mountAgentView(el("pv-term"), { session: "s", agent, events });
+  };
+  show("Explain this protocol", [marker], false);
+  check(agent + " keeps examples outside Converge", open().includes("PULLMAN_CONVERGE"), open());
+  show(prologue, agent === "claude" ? ["Rebased."] : ["Rebased.", marker]);
+  check(agent + " shows the update while the workflow runs", text(open()).includes("Rebased.") &&
+    !open().includes("PULLMAN_CONVERGE") && card(pin()).startsWith("Converge Starting"), text(open()));
+  agentAct("fold", { key: "a", open: "0" });
+  check(agent + " keeps the handoff out of the expanded turn", text(open()).includes("Hide the turn") &&
+    !open().includes("PULLMAN_CONVERGE"), text(open()));
+  if (agent === "claude") {
+    show("/converge", [marker]);
+    check("Claude's native workflow leaves a quoted marker alone", open().includes("PULLMAN_CONVERGE"), open());
+    continue;
+  }
+  show(prologue, ["Ready.\n`" + marker + "`\n"]);
+  check(agent + " keeps the prose above the closing line", text(open()).includes("Ready.") &&
+    !open().includes("PULLMAN_CONVERGE"), text(open()));
+  show(prologue, ["Ready.\n```\n" + marker + "\n```"]);
+  check(agent + " removes the handoff's code fence too", agentReport(AGENT_VIEW.m.turns[0]) === "Ready." &&
+    !open().includes("PULLMAN_CONVERGE") && !open().includes("<pre"), text(open()));
+  show(prologue, [marker]);
+  check(agent + " needs no answer bubble for just a handoff", !open().includes('class="agrow rep"') &&
+    !open().includes("PULLMAN_CONVERGE") && card(pin()).startsWith("Converge Starting"), text(open()));
+}
+
 // A board-hosted run uses the same pinned card on either provider.
 for (const agent of ["codex", "antigravity"]) {
   const events = [...turn("a", "Converge"), run([step(4, "Gate", "running", "", { models: [agent] })], [])];
@@ -258,10 +295,16 @@ for (const agent of ["codex", "antigravity"]) {
   agentAct("flowagain", { run: "wf_1" });
   check(agent + " is asked to resume the board's run", pin().includes('data-agact="flowagain"') && sent.length === 1
     && sent[0].command === "send" && sent[0].text.endsWith("\nPULLMAN_CONVERGE {}"), sent);
-  agentEvents([run([step(4, "Gate", "failed")], [], { status: "failed", ended: 1600 })]);
+  check(agent + " shows the resume request without its instructions", text(open()).includes("Resume the stopped Converge") &&
+    !open().includes("PULLMAN_CONVERGE"), text(open()));
+  const resumed = { turn: "b", item: "w2" };
+  agentEvents([...turn("b", sent[0].text, "PULLMAN_CONVERGE {}"), run([], [], resumed)]);
+  check(agent + " keeps the echoed request readable", text(open()).includes("Resume the stopped Converge") &&
+    !open().includes("PULLMAN_CONVERGE"), text(open()));
+  agentEvents([run([step(4, "Gate", "failed")], [], { ...resumed, status: "failed", ended: 1600 })]);
   check(agent + " offers Carry on for a failed run", card(pin()).startsWith("Converge Failed")
     && pin().includes('data-agact="flowagain"'), card(pin()));
-  agentEvents([run([step(4, "Gate", "stopped")], [], { status: "stopped", outcome: "interrupted", ended: 1600 })]);
+  agentEvents([run([step(4, "Gate", "stopped")], [], { ...resumed, status: "stopped", outcome: "interrupted", ended: 1600 })]);
   check(agent + " offers no Carry on for a run whose board died", card(pin()).includes("Stopped")
     && !pin().includes('data-agact="flowagain"'), card(pin()));
 }

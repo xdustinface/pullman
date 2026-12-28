@@ -289,7 +289,7 @@ function agentFold(events, sent) {
     const last = m.turns[m.turns.length - 1];
     const t = m.turns.length > sent.after && last.status === "running" ? last : turnOf(`sent:${sent.at}`, sent.at);
     if (m.held.length) claim(t);
-    if (!t.prompt) t.prompt = { t: "user", id: "sent", at: sent.at, text: sent.text };
+    if (!t.prompt) t.prompt = { t: "user", id: "sent", at: sent.at, text: flowPrompt(sent.text) };
   }
   // A reply cut off by a steer or the end of a turn may never get a closing message.
   // Only the agent's latest step in the current turn can still be streaming.
@@ -307,7 +307,7 @@ const agentBeats = ev => ev.parent == null && (["tool.start", "tool.end", "messa
    its name, or Pullman. Claude wraps another session's message in a tag and follows it with a
    standing caution to the model, neither of which is the sender's words. */
 function agentSent(text) {
-  const raw = String(text || "");
+  const raw = flowPrompt(String(text || ""));
   // The board sends the full workflow result back for the report. The pinned card
   // already holds the details, and the JSON is not a message from the reader.
   if (raw.startsWith("Pullman's Converge workflow returned. The board stamped the result.\n"))
