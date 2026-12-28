@@ -340,6 +340,18 @@ def decision_card(provider):
         assert board.asked(parent.session)
         board, parent, host = connect(False)
         assert board.asked(parent.session)
+    # Asked again, the question returns on a new card, even after it was dismissed.
+    for turn, dismissed in (("reask", False), ("reask-dismissed", True)):
+        old = host.card["request"]
+        if dismissed:
+            decline = {"command": "approve", "request": old, "decision": "decline"}
+            board.command(parent.session, decline)
+        parent._emit("turn.start", turn=turn, prompt=account_mover.REASK_PROMPT)
+        assert not board.asked(parent.session)
+        parent._emit("turn.end", turn=turn, status="completed")
+        assert board.asked(parent.session) and host.card["request"] != old
+        board, parent, host = connect(False)
+        assert board.asked(parent.session)
     # Once answered, a turn the board carries on asks nothing again.
     answer(host.card, picks)
     parent._emit("turn.start", turn="answered", prompt=account_mover.RESUMED_PROMPT)

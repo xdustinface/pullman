@@ -528,7 +528,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         """Follow a report through live events and reattachment.
 
         A user message in a later turn supersedes it, but a board prompt to carry on moves it to
-        that turn.
+        that turn. A prompt to ask again counts as a new report, even after a dismissal.
         """
         kind = event.get("type")
         if kind == "workflow":
@@ -537,11 +537,11 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             kind == "message" and event.get("role") == "user"
         ):
             # `account_mover` imports the drivers, which import this module.
-            from .account_mover import CARRY_ON, RESUMED_PROMPT
+            from .account_mover import CARRY_ON, REASK_PROMPT, RESUMED_PROMPT
 
             text, turn = event.get("prompt") or event.get("text") or "", event.get("turn")
             carried = self.report_turn and (CARRY_ON in text or RESUMED_PROMPT in text)
-            if text.startswith(REPORTED) or carried:
+            if text.startswith(REPORTED) or REASK_PROMPT in text or carried:
                 self.report_turn = turn
             elif turn != self.report_turn:
                 self.report_turn = None
