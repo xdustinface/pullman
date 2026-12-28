@@ -448,6 +448,15 @@ const FIXED = {
         properties: { title: { type: 'string' }, reason: { type: 'string' } },
       },
     },
+    // Replies the user's decision asked for that were not posted, each with its text as `reason`.
+    replyOwed: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['title', 'reason'],
+        properties: { title: { type: 'string' }, reason: { type: 'string' } },
+      },
+    },
     commits: { type: 'array', items: { type: 'string' } },
     needsInput: {
       type: 'array',
@@ -1791,8 +1800,8 @@ ${BATCH_TOOLS}
 
 Never build, never run tests, never edit anything, and never post anything.`
 
-// Appended to a bot-run fixer after its push. Replies wait for the push, so a fix that never reached
-// GitHub is never announced there.
+// Appended to a bot-run fixer after its push. A failed push blocks every reply, so a fix that never
+// reached GitHub is never announced there.
 // The body goes through a quoted heredoc, so an apostrophe or a backtick in it reaches GitHub as written.
 const BOT_REPLY = `gh api graphql -f query='mutation($t: ID!, $b: String!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $t, body: $b}) { comment { url } } }' -f t=<thread id> -F b=@- <<'REPLY'
 <reply>
@@ -1806,7 +1815,8 @@ const botReplyRules = (rejects) => `
 
 ## Replies on GitHub
 
-Do this last, and only when the push above exited 0. With no push, post nothing.
+Do this last, and only when the push above exited 0, or when you committed nothing and the read below
+does not report \`state: "unpushed"\`. After a failed push, post nothing.
 ${refreshThreads(true)}
 
 ${
@@ -1820,10 +1830,13 @@ ${rejects.map((r, i) => `${i + 1}. thread ${r.thread}: ${JSON.stringify(r.reply)
     : ''
 }For each numbered item above that has a \`Thread:\` line and that you fixed and committed, reply once
 in that thread: "Fixed in <short sha>." and at most one more plain sentence on what changed. Never
-reply for an item you skipped or put in \`needsInput\`, and never in a \`maintainer\` thread unless the
-user's decision above tells you to. A \`maintainer\` review has no thread to answer in. When the
-decision asks for an answer to one, list it in \`skipped\` with that answer, as you would post it, as
-its \`reason\`.
+reply for an item you skipped or put in \`needsInput\`, and never in a \`maintainer\` thread. The one
+exception: when the user's decision above asks for a reply, post it in the item's thread whatever its
+source, also when the item needed no code change.
+
+A review has no thread to answer in. For that or any other reply the decision asks for and you did not
+post, list the item in \`replyOwed\` under its exact title, with the reply as you would post it as its
+\`reason\`. List it in \`skipped\` too when you changed no code for it.
 
 Post with one Bash call per reply, the body between the heredoc markers exactly as written:
 
@@ -2585,11 +2598,13 @@ const markDecided = (items, fixed) =>
   items
     .filter((f) => f.receipt)
     .forEach((f) => {
-      const note = (fixed.skipped || []).find((x) => x.title === f.title)
-      botDecided.set(f.receipt, { title: f.title, draft: note?.reason })
+      const about = (x) => x.title === f.title
+      const owed = (fixed.replyOwed || []).find(about)
+      const note = owed || (fixed.skipped || []).find(about)
+      botDecided.set(f.receipt, { title: f.title, draft: note?.reason, owed: !!owed || f.source === 'maintainer' })
     })
-// The maintainers' decided items still open at the last read. Each is owed a reply, which this run may
-// not post for a review body.
+// The decided items still open at the last read that are owed a reply: every maintainer's, and any
+// other whose requested reply the fixer could not post.
 let botOwed = []
 
 while (cycle < budget) {
@@ -2642,10 +2657,11 @@ while (cycle < budget) {
     }
     const open = (read.items || []).filter((it) => it && it.key).map((it) => ({ ...it, head: read.head }))
     const decided = open.filter((it) => botDecided.has(conversation(it)))
-    botOwed = decided.filter((it) => it.source === 'maintainer').map((it) => botDecided.get(conversation(it)))
+    const owed = (it) => botDecided.get(conversation(it)).owed
+    botOwed = decided.filter(owed).map((it) => botDecided.get(conversation(it)))
     const items = open.filter((it) => !decided.includes(it))
     leftOpen.clear()
-    decided.filter((it) => it.source !== 'maintainer').forEach((it) => leftOpen.add(conversation(it)))
+    decided.filter((it) => !owed(it)).forEach((it) => leftOpen.add(conversation(it)))
     const clean = state === 'approved' && !!read.head && !botOwed.length
     log('Cycle ' + cycle + ': ' + BOT.login + ' ' + state + ' on ' + head + ', ' + items.length + ' open item(s)')
 
@@ -2785,7 +2801,7 @@ never as user questions. A fresh review will reassess them.\n` +
     if (!clean) {
       stop = botOwed.length ? 'bot-pending' : 'bot-held'
       pending = [
-        botOwed.length ? 'A maintainer reply is still outstanding on ' + head : BOT.login +
+        botOwed.length ? 'A reply is still outstanding on ' + head : BOT.login +
           (state === 'held' ? ' holds its approval of ' : ' asks for changes on ') +
           head +
           ', and nothing it raised is left to act on' +

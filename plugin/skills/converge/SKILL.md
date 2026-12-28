@@ -112,9 +112,9 @@ What counts as a review item:
 
 A thread counts while it is unresolved, not outdated, and its last comment is not yours or the author's. The bot's state is read from its check run alone, never from review text.
 
-**Use the exact `finding` field to answer a bot or maintainer question.** A maintainer key binds the answer to the repository, PR, revision and original item. Preserve it verbatim. If an item changes, ask again. Resolve questions before editing a mixed batch. An outstanding maintainer reply keeps readiness on hold.
+**Use the exact `finding` field to answer a bot or maintainer question.** A maintainer key binds the answer to the repository, PR, revision and original item. Preserve it verbatim. If an item changes, ask again. Resolve questions before editing a mixed batch. An outstanding reply to a maintainer, or one your answer asked for, keeps readiness on hold.
 
-What it posts: after its push, the fixer replies "Fixed in `<sha>`" in each thread it fixed. A reject is answered in its thread only when the judge is certain, and anything less certain is asked. Threads are never resolved, and the only comment on the pull request itself is the table's `request`.
+What it posts: after its push, the fixer replies "Fixed in `<sha>`" in each thread it fixed. It also posts any reply your answer asks for, even when it changed no code. A reject is answered in its thread only when the judge is certain, and anything less certain is asked. Threads are never resolved, and the only comment on the pull request itself is the table's `request`.
 
 **Open items come first.** Check the bot again after the gate. Require approval on the same head and no new or unresolved items. An unchanged item explicitly rejected without a reply stays dismissed. A neutral check on a draft does not prove why approval is held. A missing check can mean Manki paused, so never automatically send `/manki review`. Other configured requests still run when the check is missing or absent.
 

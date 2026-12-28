@@ -2019,6 +2019,26 @@ for (const asker of ['judge', 'fixer']) {
     result.stop === 'ready' && !labels.includes('bot:judge:2'), result.stop + ' ' + labels)
 }
 
+for (const posted of [true, false]) {
+  const item = { ...THREAD_BOT, version: 'v1' }
+  const title = 'manki-review thread T1 @c1'
+  const { result, calls } = await run({
+    args: { ...BOT_ARGS, decisions: { [title]: 'Answer in the thread' } },
+    answer: botAnswer([{ state: 'changes', head: 'h1', items: [item] }, { state: 'approved', head: 'h1', items: posted ? [] : [item] }], {
+      'bot:judge:': { items: [{ key: item.key, verdict: 'ask', summary: 's', rationale: 'r' }] },
+      'fix:review:': fixed({ skipped: [{ title, reason: 'no code change' }], replyOwed: posted ? [] : [{ title, reason: 'Kept on purpose.' }] }),
+      'gate:': GREEN,
+    }),
+  })
+  if (posted) {
+    const p = promptAt(calls, 'fix:review:1')
+    check('a reply the user asked for needs no commit', result.stop === 'ready' && p.includes('or when you committed nothing') &&
+      p.includes('also when the item needed no code change'), result.stop)
+  } else
+    check('a requested reply that was not posted is owed', result.stop === 'bot-pending' &&
+      result.pending.some((x) => x.includes(title) && x.includes('Kept on purpose.')), result.stop + ' ' + result.pending)
+}
+
 // A thread the bot replies to after its fix is asked about in the next cycle.
 {
   const replay = (decisions) => run({
@@ -2157,7 +2177,7 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
   check('the decision reached the fixer', /zoco review 99 @c1.abc.abc123 => Leave it/.test(promptAt(calls, 'fix:review:1')))
   check('and counts as applied', result.decisionsApplied.includes('zoco review 99 @c1.abc.abc123'), JSON.stringify(result.decisionsApplied))
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
-  check('the fixer is told where an answer to a review goes', /list it in `skipped` with that answer/.test(promptAt(calls, 'fix:review:1')))
+  check('the fixer is told where an answer to a review goes', /A review has no thread[\s\S]*list the item in `replyOwed`/.test(promptAt(calls, 'fix:review:1')))
 
   // The review stays open on GitHub after the fixer applied the decision, since nobody answered it there.
   const keptOpen = (second) =>
