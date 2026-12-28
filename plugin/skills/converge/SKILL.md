@@ -144,7 +144,7 @@ Resuming is cheap: relaunch with `resumeFromRunId` and the unchanged prefix repl
 | `gate` | Use the configured verification command. With a review bot, `ci`, `none` or an omitted value selects GitHub CI. Only local runs can skip verification with `none`. |
 | `cycleCap` | Autonomous cycles. Default 5. |
 | `approvedCycles` | Extra cycles you approved. Added to the cap. |
-| `fixDecisions` | For questions from a fixer, key answers by its `fixDispatches` number and exact finding. Preserve earlier entries. This continues pending work without replaying the completed batch. |
+| `fixDecisions` | For questions from a fixer, key answers by its `fixDispatches` number and exact finding. Preserve earlier entries. This continues pending work without replaying the completed batch. A board-hosted run takes every answer in `decisions` instead. |
 | `fixGuidance` | Preserve prior entries. Key new operator instructions by the previous result's `fixDispatches` plus one. Report unused guidance. This cannot approve edits or extend scope. |
 | `decisions` | Answers to a previous escalation, keyed by finding title (or by question title when `escalations` is passed alongside). Each is delivered to the fixer holding that finding, and one that reaches no fixer blocks `READY`. |
 | `escalations` | Questions without a `fixDispatch`. Preserve earlier entries across resumes. |
@@ -303,7 +303,7 @@ Then the action for the stop reason:
 |---|---|
 | `ready` | Push, undraft the pull request, then update its body (next section). A review-bot run only pushes, and relays any reply listed in `pending` for you to post. Say the branch is merge-ready. |
 | `needs-approval` | Say what is still outstanding, item by item from `pending`, and ask whether to spend more cycles. Resume with `approvedCycles`. |
-| `needs-input` | Ask the outstanding questions together. Resume with `fixDecisions` for fixer questions and `decisions` for the rest. |
+| `needs-input` | Ask the outstanding questions together. Resume with `fixDecisions` for fixer questions and `decisions` for the rest. A board-hosted run takes every answer in `decisions`. |
 | `not-converging` | **Do not offer to re-run.** Show which cycle matched, why the problems count as repeats and what needs a person. |
 | `gate-blocked` | Say the branch is verdict-`READY` and only the machine stopped it, then name the obstacle from `pending`. Clear it and resume. **Never report this as merge-ready**, because nothing has verified the branch builds. |
 | `base-conflict` | Name the conflicting files from `pending`. Push the fixer commits first, so nothing is lost. Then rebase without asking (`/pullman:rebase`), push with `--force-with-lease`, and launch **fresh** with a recomputed `branchFiles`. Drop any questions in the block: they were about code the rebase rewrites. |
@@ -343,7 +343,7 @@ On any other stop reason, leave the body alone, leave a draft as a draft, and re
 |---|---|
 | `ready` | Verdict `READY`, gate green. The only clean finish. |
 | `needs-approval` | The cycle budget ran out. Ask, then resume with `approvedCycles`. |
-| `needs-input` | Ask the outstanding questions together. Resume with `fixDecisions` for fixer questions and `decisions` for the rest. |
+| `needs-input` | Ask the outstanding questions together. Resume with `fixDecisions` for fixer questions and `decisions` for the rest. A board-hosted run takes every answer in `decisions`. |
 | `decision-unapplied` | You answered a question and nothing acted on it, or a fixer asked it again. **Not merge-ready**, whatever the verdict and the gate said. |
 | `not-converging` | The same set of problems returned after a fix attempt. **Do not re-run.** |
 | `gate-blocked` | The verdict said `READY` but the gate could not run here, twice. Nothing has verified the branch. |

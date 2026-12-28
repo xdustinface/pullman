@@ -1210,6 +1210,8 @@ the PR card once it is reverted. A `decision-unapplied` stop cannot resume eithe
 needs a fresh run from the PR card.
 Only after the user answers, resume by ending a turn with PULLMAN_CONVERGE followed by a
 JSON object containing decisions or approvedCycles as appropriate. Answer all pending questions.
+Put every answer in decisions, also for questions with a fixDispatch. Never send fixDecisions or
+escalations, the board fills them in.
 Use each needsInput entry's exact finding as the key, or its title when there is no finding.
 The board refuses to resume before the user replies. It takes at most {CONVERGE_BUDGET} more
 cycles at a time.
