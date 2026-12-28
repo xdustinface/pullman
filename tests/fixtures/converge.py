@@ -510,6 +510,14 @@ def extend(provider):
         and host.flow.snapshot(host.answers)["budget"] == 20
     )
 
+    # A result that leaves saved steps unreplayed is refused.
+    cache = [*host.saved["cache"], {"key": "extra", "label": "scan:extra", "answer": {}}]
+    host.saved = {**host.saved, "cache": cache}
+    earlier = len(workers)
+    host.run(args, "shorter")
+    assert host.saved["stop"] == INTERRUPTED and len(workers) == earlier
+    assert host.saved["cache"] == cache
+
 
 for provider in (agents.CODEX, agents.ANTIGRAVITY):
     with (
