@@ -2141,7 +2141,7 @@ for (const seen of ['wait', 'confirm']) {
     ], {
       'bot:judge:': (_, calls) => ({ items: [{ key: 'thread:T1', summary: 's', rationale: 'r',
         verdict: calls.at(-1).label.endsWith(':1') ? 'fix' : 'ask' }] }),
-      'compare:': DIFFERENT,
+      'compare:': { cycle: 1, matches: [{ previous: 1, reason: 'the same defect' }] },
       'fix:review:': fixed({ commits: ['c'], pushed: true }),
       'gate:': GREEN,
     }),
@@ -2151,7 +2151,7 @@ for (const seen of ['wait', 'confirm']) {
   const resumed = await replay({ [asked]: 'Use 20' })
   check('a later answer leaves the earlier fixer prompt alone', resumed.result.stop === 'ready' &&
     promptAt(paused.calls, 'fix:review:1') === promptAt(resumed.calls, 'fix:review:1'), resumed.result.stop)
-  check('and reaches the fixer of the asking cycle', promptAt(resumed.calls, 'fix:review:2').includes(asked + ' => Use 20'))
+  check('and reaches the fixer of the asking cycle, though the defect came back', promptAt(resumed.calls, 'fix:review:2').includes(asked + ' => Use 20'))
 }
 
 console.log('\n73. An approving bot skips every local reviewer, and CI is the gate')

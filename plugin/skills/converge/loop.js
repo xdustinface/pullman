@@ -2582,10 +2582,11 @@ const gateOpening = (cycle) => stampFirst('gate', cycle)
 // came back, and a shrinking list is progress. Keep prior work out of the reviewers' prompts.
 const attempts = []
 let repeatReason
-const repeated = async (kind, items, summary = '') => {
+// An `answered` batch is recorded but never a repeat: the earlier attempt did not have the answer.
+const repeated = async (kind, items, summary = '', answered = false) => {
   const prior = attempts.filter((a) => a.kind === kind && a.items.length === items.length)
   attempts.push({ kind, cycle, items, summary })
-  if (!prior.length) return false
+  if (!prior.length || answered) return false
 
   // An empty blocker or failure list falls back to the summary. Even an identical
   // summary ("One blocker") may say nothing about the underlying problem.
@@ -2784,7 +2785,8 @@ while (cycle < budget) {
     }
     if (fixes.length) {
       // Titles name the cycle, which would hide an identical report.
-      if (await repeated('bot', fixes.map((f) => ({ ...f, title: itemName(f.title) })))) {
+      const reports = fixes.map((f) => ({ ...f, title: itemName(f.title) }))
+      if (await repeated('bot', reports, '', fixes.some((f) => answeredDecisionFor(f.title)))) {
         pending = fixes.map((f) => f.title + ' — ' + f.rationale)
         break
       }
