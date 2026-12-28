@@ -355,6 +355,41 @@ whole("w");
 check("five notes show in full, since hiding one would save nothing", !stretch("p0") && has("Note 0.", "Note 2.", "Note 4.")
   && !has("more notes"), text(open()));
 
+// --- a reply cut off without a closing message --------------------------------
+for (const agent of Object.keys(AGENT_SPECS)) {
+  SEQ = base.at(-1).seq;
+  const caret = () => all().includes('class="am live"');
+  const note = () => text(el("agv-note").innerHTML);
+  const stopped = () => !caret() && text(all()).includes("Looking now.") && !note().includes("Writing");
+  mount(agent, base);
+  agentEvents([E("usage", { turn: "t1", last: { total: 100 } }),
+    E("message", { turn: "t1", item: "task", role: "user", origin: "task", text: "Build ended" }),
+    E("tool.start", { turn: "t1", item: "sub", kind: "agent", title: "scan", detached: true })]);
+  check(`${agent}: background activity leaves the typing caret alone`, caret() && note().includes("Writing"), note());
+  agentEvents([E("message", { turn: "t1", item: "u2", role: "user", text: "Change course" })]);
+  check(`${agent}: steering keeps the partial reply without its caret`, stopped(), text(all()));
+  agentEvents([E("message.delta", { turn: "t1", item: "m2", text: "Instead" })]);
+  check(`${agent}: only the fresh reply has a caret`,
+    all().split('class="am live"').length === 2 && note().includes("Writing"), note());
+  agentEvents([E("tool.start", { turn: "t1", item: "cmd", kind: "command", title: "make" })]);
+  check(`${agent}: moving on to a command ends the stream`, stopped() && note().includes("Running make"), note());
+
+  for (const status of ["completed", "interrupted", "failed"]) {
+    mount(agent, [...base, E("turn.end", { turn: "t1", status })]);
+    check(`${agent}: no caret in history after the turn ended as ${status}`, stopped(), text(all()));
+  }
+  mount(agent, [...base, E("state", { state: "exited" })]);
+  check(`${agent}: an exit during a reply says how to resume it`,
+    stopped() && note() === "exited Not running. A message resumes it", note());
+
+  mount(agent, [...base, E("notice", { level: "warning", text: "Retrying", retry: true })]);
+  check(`${agent}: a retry interrupts the reply`, stopped() && note().includes("Trying again"), note());
+  agentEvents([E("retry.over", { turn: "t1" })]);
+  check(`${agent}: a successful retry does not revive the caret`, stopped() && note().includes("Thinking"), note());
+  agentEvents([E("message.delta", { turn: "t1", item: "m1", text: " More" })]);
+  check(`${agent}: new words resume the stream`, caret() && text(all()).includes("Looking now. More"), text(all()));
+}
+
 // --- the row that ends the history while a turn runs --------------------------------
 for (const agent of Object.keys(AGENT_SPECS)) {
   SEQ = 0;
