@@ -156,8 +156,10 @@ for (const [name, body, want] of [
   ["nor one cut short, inside a word or without a host", "https://x.test/lo… https://www.… https://exa-… https://me@… xhttps://x.test https://",
     "<p>https://x.test/lo… https://www.… https://exa-… https://me@… xhttps://x.test https://</p>"],
   ["nor one with a placeholder in its host or port",
-    "http://localhost:<port>/ http://localhost:$PORT/health http://localhost:{port}/a https://api.{region}.x.test/a",
-    "<p>http://localhost:&lt;port&gt;/ http://localhost:$PORT/health http://localhost:{port}/a https://api.{region}.x.test/a</p>"],
+    "http://localhost:<port>/ http://localhost:$PORT/health http://localhost:{port}/a https://api.{region}.x.test/a "
+    + "https://api.<region>.x.test/a https://api-{region}.x.test/a https://api-$R.x.test/a http://localhost:[port]/ https://me@<host>/a",
+    "<p>http://localhost:&lt;port&gt;/ http://localhost:$PORT/health http://localhost:{port}/a https://api.{region}.x.test/a "
+    + "https://api.&lt;region&gt;.x.test/a https://api-{region}.x.test/a https://api-$R.x.test/a http://localhost:[port]/ https://me@&lt;host&gt;/a</p>"],
   ["but one right after Chinese text is a link", "详见https://x.test/a。", `<p>详见${web("https://x.test/a")}。</p>`],
   ["nor one cut short at a bracket or an apostrophe",
     "https://x.test/Foo_(ba… https://x.test/Foo_(… (https://x.test/Foo_(ba…) https://x.test/Rubik'…",
