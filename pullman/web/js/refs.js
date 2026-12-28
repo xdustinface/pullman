@@ -29,6 +29,9 @@ const REF_NAME = "([a-z0-9][a-z0-9_-]{0,38})/([a-z0-9._-]{1,100})";
 const REF_NUMBER = "([1-9]\\d{0,8})";
 const REF_URL = `https?://github\\.com/${REF_NAME}/(?:pull|issues)/${REF_NUMBER}`;
 const REF_HREF = new RegExp(`^${REF_URL}(?:([/?#].*))?$`, "i");
+// The letters of Chinese, Japanese and Korean, which put no space around an address. For a regex class.
+// `scx` also covers the `ー` that ends many Japanese words.
+const CJK = String.raw`\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}`;
 // Matches one character that ends a web address even with no space after it: a full stop, quote or
 // bracket of any script. ASCII marks and `’` can occur inside an address, so they are left out.
 const URL_END = String.raw`(?![\x00-\x7f’])[\p{Terminal_Punctuation}\p{Quotation_Mark}\p{Ps}\p{Pe}\p{Pi}\p{Pf}…‥—―]`;
@@ -39,10 +42,11 @@ const URL_POSSESSIVE = String.raw`s(?![/-]?[\p{L}\p{N}_…])`;
 // second address joined to it, or at a possessive `’s`.
 const URL_STOP = String.raw`${URL_END}|[,;]https?://|’${URL_POSSESSIVE}`;
 // A mention in plain text: a GitHub URL, `owner/repo#123` or `#123`, each a word of its own.
+// A URL can also follow Chinese, Japanese or Korean words or punctuation directly.
 // Claude writes a pasted picture as `[Image #1]`, which is none. Nor is one cut short with `…`,
 // whose number may be incomplete.
 const REF_TEXT = new RegExp(
-  `(^|[\\s(\\["',])(?:${REF_URL}(?![^\\s<>"'\`)\\]]*…)(/|[/?#](?:(?!${URL_STOP})[^\\s<>"'\`)\\]])*[\\w/-])?|(?:${REF_NAME}|(?<!\\[Image ))#${REF_NUMBER})(?![\\w…])`, "giu");
+  `(^|[\\s(\\["',]|(?<=${URL_END}|[${CJK}])(?=https?://))(?:${REF_URL}(?![^\\s<>"'\`)\\]]*…)(/|[/?#](?:(?!${URL_STOP})[^\\s<>"'\`)\\]])*[\\w/-])?|(?:${REF_NAME}|(?<!\\[Image ))#${REF_NUMBER})(?![\\w…])`, "giu");
 // A row its author numbered: `3.`, `3)`, `### 3.`, `**3.**` or `| 3 |`.
 const REF_ROW = /^[ \t]*(?:(?:#{1,6}|[-*]) )?(?:\|[ \t]*\*{0,2}(\d{1,3})\*{0,2}[ \t]*\||\*{0,2}(\d{1,3})\*{0,2}[.)]\*{0,2}[ \t])/gm;
 // Words that make the number after them a reference, and what joins it to the next one.

@@ -52,6 +52,10 @@ for (const [name, body, want] of [
     `${GH}/acme/rocket/pull/7/files—then merge ${GH}/acme/rocket/pull/7/files。请运行test ${GH}/acme/rocket/pull/7#issuecomment-12—then`,
     "[open|rocket#7 (files)|acme/rocket#7]—then merge [open|rocket#7 (files)|acme/rocket#7]。请运行test "
     + "[open|rocket#7 (comment)|acme/rocket#7]—then"],
+  ["a URL between Chinese or Japanese words is a mention", `请合并${GH}/acme/rocket/pull/7然后 サーバー${GH}/acme/rocket/pull/8を`,
+    "请合并[open|rocket#7|acme/rocket#7|opens here]然后 サーバー[draft|rocket#8|acme/rocket#8|opens here]を"],
+  ["one inside another address is not", `https://x.test/?u=${GH}/acme/rocket/pull/7`,
+    `<a href="https://x.test/?u=${GH}/acme/rocket/pull/7" target="_blank" rel="noopener">https://x.test/?u=${GH}/acme/rocket/pull/7</a>`],
   ...[`${GH}/acme/rocket/pull/1…`, `${GH}/acme/rocket/pull/12/fil…`, `${GH}/acme/rocket/pull/12#discussion_r3…`, "acme/rocket#12…"]
     .map(cut => [`${cut} is cut short, so it stays text`, cut, cut]),
   ["a comment's URL says so, and opens GitHub", `${GH}/acme/rocket/pull/7#issuecomment-12`, "[open|rocket#7 (comment)|acme/rocket#7]"],
