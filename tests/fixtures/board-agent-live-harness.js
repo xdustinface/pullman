@@ -180,6 +180,15 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   el("agv-in").value = "new draft";
   await later(5);
   check("a refused message goes ahead of newer typing", el("agv-in").value === "refused again\n\nnew draft", el("agv-in").value);
+  el("agv-in").value = "half written";
+  agentKeepDraft();
+  for (const resume of [FLOW_RESUME, flowResumeRun("wf_1")]) {
+    AGENT_VIEW.m.state = "idle";
+    agentSubmit(resume);
+    await later(5);
+    check("a refused Carry on leaves the draft alone: " + resume.split("\n")[0], posts[posts.length - 1][1].text === resume
+      && el("agv-in").value === "half written" && agentDrafts()[AGENT_VIEW.session] === "half written", [el("agv-in").value, agentDrafts()]);
+  }
   AGENT_VIEW.m.state = "idle";
   agentSubmit("refused beside the skill list");
   el("agv-in").value = "$re";

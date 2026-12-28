@@ -314,10 +314,13 @@ for (const agent of ["codex", "antigravity"]) {
   agentEvents([run([step(4, "Gate", "stopped")], [], { ...resumed, status: "stopped", outcome: "interrupted", ended: 1600 })]);
   check(agent + " offers no Carry on for a run whose board died", card(pin()).includes("Stopped")
     && !pin().includes('data-agact="flowagain"'), card(pin()));
-  prAction = () => new Promise(() => {});
+  prAction = async () => false;
   AGENT_VIEW.rest = { pr: "431", agent, modes: {}, action: "open", picks: {}, age: 60, starting: false };
   agentAct("flowagain", { run: "wf_1" });
   const waiting = el("agv-upnext").innerHTML;
   check(agent + " waits in Up next without the resume instructions", waiting.includes("Resume the stopped Converge") &&
     !waiting.includes("PULLMAN_CONVERGE"), text(waiting));
 }
+// Both failed starts above answer in the last view, since the two share one session.
+setTimeout(() => check("a failed start keeps the resume instructions out of the message box",
+  AGENT_VIEW.rest.starting === false && !el("agv-in").value.includes("PULLMAN_CONVERGE"), el("agv-in").value));

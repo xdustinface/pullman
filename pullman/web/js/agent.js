@@ -1653,6 +1653,8 @@ function agentKeepDraft() {
    longer open. It goes ahead of what was typed since and leaves the caret in that text. A draft
    set aside while browsing sent messages comes back with it. */
 function agentGiveBack(session, text) {
+  // The reader never typed this one, and Carry on can be pressed again.
+  if (flowIsResume(text)) return;
   const ahead = held => (held && held.trim() ? `${text}\n\n${held}` : text);
   // The same session may have been closed and opened again meanwhile.
   if (AGENT_VIEW && AGENT_VIEW.session === session) {
