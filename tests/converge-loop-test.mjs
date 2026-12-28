@@ -1900,6 +1900,8 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   })
   check('the third and fourth repairs see evidence', result.stop === 'ready' &&
     calls.filter((c) => c.prompt.includes('liveWarm.holds')).map((c) => c.label).join() === 'fix:review:3,fix:review:4')
+  check('the brief has a section of its own', calls.filter((c) => c.prompt.includes('\n\n## Earlier repairs and guidance for this fix\n'))
+    .map((c) => c.label).join() === 'fix:review:3,fix:review:4')
   check('steering reaches just the next fixer', calls.filter((c) => c.prompt.includes('Check shared geometry')).map((c) => c.label).join() === 'fix:review:3')
   const skipped = await run({
     args: BOT_ARGS, answer: botAnswer([...waits.slice(0, 3), clean], {

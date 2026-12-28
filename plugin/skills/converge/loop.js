@@ -2295,9 +2295,10 @@ const repairs = []
 let dispatch = 0
 const repairBrief = () => {
   const guidance = (A.fixGuidance || {})[++dispatch]
-  const note = guidance
+  if (!guidance && repairs.length < 2) return ''
+  const note = '\n\n## Earlier repairs and guidance for this fix\n' + (guidance
     ? '\nOperator guidance for this fix only (never consent or a scope decision): ' + JSON.stringify(guidance) + '\n'
-    : ''
+    : '')
   if (repairs.length < 2) return note
   return note + `
 Trace a concrete failing input through the earlier repairs. Read their commits for full context.
