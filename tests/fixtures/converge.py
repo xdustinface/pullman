@@ -226,13 +226,19 @@ def decision_card(provider):
             "question": "Extend the filter?",
             "why": "The examples are hypothetical.",
             "finding": "Filter",
-            "recommended": "Keep it",
+            "recommended": "keep  it",
             "options": [
                 {"label": "Keep it", "consequence": "Leave the rule alone."},
                 {"label": "Extend it", "consequence": "Include more inputs."},
             ],
         },
-        {"title": "Scope", "question": "Which inputs?", "finding": "Inputs", "options": []},
+        {
+            "title": "Scope",
+            "question": "Which inputs?",
+            "finding": "Inputs",
+            "recommended": "Only documented ones",
+            "options": [{"label": "All"}],
+        },
     ]
 
     def report(stop, turn, items):
@@ -277,6 +283,8 @@ def decision_card(provider):
         "label": "Keep it",
         "description": "Recommended. Leave the rule alone.",
     }
+    assert "Recommended" not in first["question"]
+    assert second["question"] == "Recommended: Only documented ones.\n\nWhich inputs?"
     assert not host.answered()
     refused(card, {first["id"]: "Keep it"})
     picks = {first["id"]: "Keep it", second["id"]: "Only documented cases"}

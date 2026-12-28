@@ -153,17 +153,23 @@ def decision_questions(stop, items):
     questions = []
     for index, item in enumerate(items, 1):
         options = []
+        advice = str(item.get("recommended") or "").strip()
+        wanted = _norm(advice)
         for option in item.get("options", []):
             label = option["label"]
             note = option.get("consequence", "")
-            if label == item.get("recommended"):
+            if _norm(label) == wanted:
                 note = f"Recommended. {note}".strip()
+                advice = ""
             options.append({"label": label, "description": note})
+        if advice:
+            # Without the full stop, the page would join it to the question.
+            advice = f"Recommended: {advice.rstrip('.')}."
         questions.append(
             {
                 "id": f"q{index}",
                 "header": item["title"],
-                "question": "\n\n".join(filter(None, [item.get("why"), item["question"]])),
+                "question": "\n\n".join(filter(None, [item.get("why"), advice, item["question"]])),
                 "options": options,
                 "other": True,
                 "secret": False,
