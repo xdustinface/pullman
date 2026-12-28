@@ -206,6 +206,14 @@ same("asked and skipped, counted once", results(e)[-1], (1, "Fix", "1 fixed, 1 f
 e = run(("scan:all:opus", found(finding("Left", line=11), finding("Right", line=11))), ("judge", ruled({}, {})),
         ("fix:review:1", fixed("abcdef1", addressed=["Updated a filter"], skipped=[{"title": "a.rs:11 Right", "reason": "Needs an answer."}], asks=[{**asked, "title": "Right"}])))
 same("asked and skipped beside a neighbour", {f["title"]: (f["state"], f["commit"]) for f in e["findings"]}, {"Left": ("fixed", "abcdef1"), "Right": ("ask", None)})
+twins = ("scan:all:opus", found(finding("Twin", file="x.rs", line=1), finding("Twin", file="y.rs", line=5), finding("Other")))
+e = run(twins, ("judge", ruled({}, {}, {})),
+        ("fix:review:1", fixed("abcdef1", addressed=["Updated a filter"], skipped=[{"title": "Twin", "reason": "Needs an answer."}],
+                               asks=[{**asked, "title": "Which way?", "finding": place + " — Twin"} for place in ("x.rs:1", "y.rs:5")])))
+same("both twins asked, skipped by title", {f["file"]: (f["state"], f["commit"]) for f in e["findings"]}, {"x.rs": ("ask", None), "y.rs": ("ask", None), "a.rs": ("fixed", "abcdef1")})
+same("both twins counted once", results(e)[-1], (1, "Fix", "1 fixed, 2 for you"))
+e = run(("scan:all:opus", found(finding("Two"))), ("judge", ruled({})), ("fix:review:1", fixed(skipped=[{"title": "Two", "reason": "Needs an answer."}], asks=[asked])))
+same("the only finding asked and skipped", (states(e), results(e)[-1]), ({"Two": "ask"}, (1, "Fix", "1 for you")))
 print("ok")'
 
 probe "a verdict blocker becomes a finding, and later cycles fix only what is critical" '
