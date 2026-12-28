@@ -144,7 +144,7 @@ function upnextSteerRow(text, item, v) {
     + `<button class="agtaskx" data-agact="unqueue" data-item="${esc(item)}"
       title="Take this message back before ${esc(v.spec.name)} reads it" aria-label="Remove">×</button></span>`;
   return `<div class="upr st"><span class="grip"></span><span class="n">↳</span>`
-    + `<div class="tx">${chipPaths(esc(text))}</div><span class="end">${acts}</span></div>`;
+    + `<div class="tx">${chipPaths(esc(flowPrompt(text)))}</div><span class="end">${acts}</span></div>`;
 }
 
 /* One queued prompt of the backlog at place `at`. The top one counts down after a turn. */

@@ -289,7 +289,7 @@ function agentFold(events, sent) {
     const last = m.turns[m.turns.length - 1];
     const t = m.turns.length > sent.after && last.status === "running" ? last : turnOf(`sent:${sent.at}`, sent.at);
     if (m.held.length) claim(t);
-    if (!t.prompt) t.prompt = { t: "user", id: "sent", at: sent.at, text: sent.text };
+    if (!t.prompt) t.prompt = { t: "user", id: "sent", at: sent.at, text: flowPrompt(sent.text) };
   }
   // A reply cut off by a steer or the end of a turn may never get a closing message.
   // Only the agent's latest step in the current turn can still be streaming.
@@ -307,7 +307,7 @@ const agentBeats = ev => ev.parent == null && (["tool.start", "tool.end", "messa
    its name, or Pullman. Claude wraps another session's message in a tag and follows it with a
    standing caution to the model, neither of which is the sender's words. */
 function agentSent(text) {
-  const raw = String(text || "");
+  const raw = flowPrompt(String(text || ""));
   // The board sends the full workflow result back for the report. The pinned card
   // already holds the details, and the JSON is not a message from the reader.
   if (raw.startsWith("Pullman's Converge workflow returned. The board stamped the result.\n"))
@@ -1653,6 +1653,8 @@ function agentKeepDraft() {
    longer open. It goes ahead of what was typed since and leaves the caret in that text. A draft
    set aside while browsing sent messages comes back with it. */
 function agentGiveBack(session, text) {
+  // The reader never typed this one, and Carry on can be pressed again.
+  if (flowIsResume(text)) return;
   const ahead = held => (held && held.trim() ? `${text}\n\n${held}` : text);
   // The same session may have been closed and opened again meanwhile.
   if (AGENT_VIEW && AGENT_VIEW.session === session) {
@@ -2792,11 +2794,13 @@ function agentRenderSkills() {
 }
 
 /* The messages typed into this session, oldest first, with the ones still queued last.
-   A message another session or a background task sent in is left out, and a repeat follows only a different one. */
+   Carry on's message and one another session or a background task sent in are left out,
+   and a repeat follows only a different one. */
 function agentSentTexts(v) {
-  const typed = v.events.filter(ev => ev.type === "message" && ev.role === "user")
+  const typed = v.events.filter(ev => ev.type === "message" && ev.role === "user" && !flowIsResume(ev.text))
     .map(agentSentBy).filter(m => !m.from).map(m => m.text);
-  return typed.concat(v.m.queued.map(q => q.text), v.queued).filter((t, i, all) => t !== all[i - 1]);
+  const queued = v.m.queued.map(q => q.text).concat(v.queued).filter(t => !flowIsResume(t));
+  return typed.concat(queued).filter((t, i, all) => t !== all[i - 1]);
 }
 
 /* Steps the composer to the previous (`-1`) or next (`1`) message sent in this session,

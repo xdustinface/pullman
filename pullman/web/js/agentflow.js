@@ -27,6 +27,29 @@ const FLOW_STRIP_MAX = 6;
 // The fold that lists the earlier converge runs under the pinned card.
 const FLOW_HISTORY = "flow:history";
 
+// Carry on sends the agent a closing instruction along with the reader's request.
+const FLOW_RESUME_TEXT = "Resume the stopped Converge after checking for conflicts.";
+const FLOW_RESUME = FLOW_RESUME_TEXT + " End your turn with this exact line:\nPULLMAN_CONVERGE {}";
+const flowPrompt = text => (text === FLOW_RESUME ? FLOW_RESUME_TEXT : text);
+// Claude resumes its own workflow run, so its request names the run and needs no closing instruction.
+const flowResumeRun = run => `Resume the workflow run \`${run}\` from where it stopped, with the same script and arguments.`;
+const flowIsResume = text => text === FLOW_RESUME || text === flowResumeRun(String(text).split("`")[1]);
+
+/* The hosted workflow starts from the last line of the agent's reply (converge.closing_line).
+   Once the run confirms the handoff, keep only the words above it in the conversation. */
+function flowHandoff(t) {
+  const said = t.items.findLast(it => it.t === "msg");
+  if (!said || !said.text.includes("PULLMAN_CONVERGE ")) return;
+  const whole = said.text.trimEnd();
+  const lines = whole.replace(/`+$/, "").trimEnd().split("\n");
+  const marker = lines.pop().trim();
+  if (!/^`*PULLMAN_CONVERGE +\{.*\}`*$/.test(marker)) return;
+  const above = lines.join("\n").trimEnd();
+  // A fence closed after the marker was opened above it, unless the marker's own line opens it.
+  const fenced = whole.endsWith("```") && !marker.startsWith("```");
+  said.text = fenced ? above.replace(/(^|\n)[ \t]*```.*$/, "").trimEnd() : above;
+}
+
 // ---------------------------------------------------------------------------
 // The run
 // ---------------------------------------------------------------------------
@@ -41,6 +64,9 @@ function flowFold(m, ev, t) {
   if (before && on(before) !== on(run)) run.doing = "";
   if (before && before.item === ev.item) m.runs[i] = run;
   else {
+    // A hosted run follows the completed turn. Claude starts its workflow with a tool.
+    if (ev.name === "converge" && ev.turn != null && t.status === "completed"
+        && !t.items.some(it => it.t === "tool" && it.id === ev.item)) flowHandoff(t);
     if (before) m.runs.splice(i, 1);
     m.runs.push(run);
   }
@@ -326,7 +352,7 @@ function flowAct(act, data, v) {
     v.stopping = data.sure ? null : data.item;
   } else if (act === "flowkeep") v.stopping = null;
   else if (act === "flowagain") {
-    agentSubmit(v.agent !== "claude" ? "Resume the stopped Converge after checking for conflicts. End your turn with this exact line:\nPULLMAN_CONVERGE {}" : `Resume the workflow run \`${data.run}\` from where it stopped, with the same script and arguments.`);
+    agentSubmit(v.agent !== "claude" ? FLOW_RESUME : flowResumeRun(data.run));
     return true;
   } else if (act === "flowpast") {
     for (const key of [FLOW_HISTORY, `${data.run}:run`]) {
