@@ -53,4 +53,4 @@ If you catch yourself about to run a command whose only purpose is to pass time,
 
 ## Report
 
-Report each item once. For `addressed` and `skipped[].title`, copy the item's full title verbatim, together with its location or thread identifier when it has one, so the board can match the result to the finding. Give each skip a one-line reason. Report the commits and files you touched.
+Report each item once. For `addressed` and `skipped[].title`, copy the item's full title verbatim, together with its location or thread identifier when it has one, so the board can match the result to the finding. Give each skip a one-line reason. List `commits` in the same order as `addressed`, so the board can pair them. Report the files you touched.

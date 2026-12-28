@@ -769,7 +769,7 @@ class Converge:
         commits: list[str],
         unsure: bool,
     ) -> tuple[list[dict], int, int]:
-        """Return identifiable fixes, the total fixed and the total skipped.
+        """Return identifiable fixes in `addressed` order, the total fixed and the total skipped.
 
         Entries are matched against all of `kept`. Matching only `remaining` could credit
         an entry for a settled finding to its neighbour. The findings `addressed` names count
@@ -797,7 +797,8 @@ class Converge:
                 left += 1
         left += len(unmatched)
 
-        fixed, unknown, leftover = [], 0, remaining
+        # `None` holds the position of an entry we cannot match.
+        fixed, leftover = [], remaining
         for title in addressed:
             matches = self._about({"title": title}, kept)
             clear = self._tells_apart(title, matches)
@@ -805,10 +806,16 @@ class Converge:
             fixed += named
             leftover = [f for f in leftover if f not in named]
             # An entry that repeats a credited or settled finding says nothing about the rest.
-            unknown += not matches or any(f in leftover for f in matches)
+            if not matches or any(f in leftover for f in matches):
+                fixed.append(None)
+        unknown = fixed.count(None)
         covered = unknown >= len(leftover) if addressed else bool(commits)
         if covered and not unmatched and not unsure:
-            return remaining, len(remaining), left
+            rest = iter(leftover)
+            fixed = [f or next(rest, None) for f in fixed]
+            fixed = [f for f in fixed if f] + list(rest)
+            return fixed, len(fixed), left
+        fixed = [f for f in fixed if f]
         # Leave ambiguous rows open. Never attach a skip reason or commit by guesswork.
         # A commit without an `addressed` entry may be the fix of any of them.
         guessed = unsure or unknown or (commits and not addressed)
