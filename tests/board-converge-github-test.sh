@@ -38,7 +38,8 @@ version = read()["items"][0]["version"]
 local = pull["headRefOid"] = "b"
 thread.update(line=7, isOutdated=True)
 assert not read()["items"]
-assert read("--for-reply")["items"][0]["version"] == version
+item = read("--for-reply")["items"][0]
+assert item["version"] == version and item["outdated"]
 comment["body"] = "edited"
 assert read("--for-reply")["items"][0]["version"] != version
 thread["comments"]["nodes"].append({"author": {"login": "me"}, "body": "fixed"})

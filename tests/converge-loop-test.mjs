@@ -2039,6 +2039,30 @@ for (const posted of [true, false]) {
       result.pending.some((x) => x.includes(title) && x.includes('Kept on purpose.')), result.stop + ' ' + result.pending)
 }
 
+// The push that fixes a thread usually makes it outdated.
+for (const decided of [true, false]) {
+  const maint = { key: 'thread:T3', source: 'maintainer', author: 'zoco', kind: 'thread', version: 'v3' }
+  const title = 'zoco thread T3 @c1.h1.v3'
+  const { result, calls, labels } = await run({
+    args: { ...BOT_ARGS, decisions: { [title]: 'Fix it' } },
+    answer: botAnswer([
+      { state: 'changes', head: 'h1', items: [maint] },
+      { state: 'approved', head: 'h2', items: [{ ...(decided ? maint : { ...THREAD_BOT, version: 'v1' }), outdated: true }] },
+      { state: 'approved', head: 'h2', items: [] },
+    ], {
+      'bot:judge:': { items: [{ key: maint.key, verdict: 'ask', summary: 's', rationale: 'r' }] },
+      'fix:review:': fixed({ addressed: [title], commits: ['h2'], pushed: true }),
+      'gate:': GREEN,
+    }),
+  })
+  if (decided) {
+    check('a decided maintainer thread the push outdated is still owed a reply', result.stop === 'bot-pending' &&
+      result.pending.some((x) => x.includes(title)), result.stop + ' ' + result.pending)
+    check('only a wait after a fix reads outdated threads', promptAt(calls, 'bot:wait:2').includes('--for-reply') &&
+      !promptAt(calls, 'bot:wait:1').includes('--for-reply'))
+  } else check('an outdated thread nobody decided is ignored', result.stop === 'ready' && !labels.includes('bot:judge:2'), result.stop + ' ' + labels)
+}
+
 // A thread the bot replies to after its fix is asked about in the next cycle.
 {
   const replay = (decisions) => run({

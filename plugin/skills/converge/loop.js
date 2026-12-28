@@ -1673,13 +1673,14 @@ const BOT_WAIT_REPEATS = 28
 
 const BOT_ITEM = {
   type: 'object',
-  required: ['key', 'source', 'author', 'kind', 'version'],
+  required: ['key', 'source', 'author', 'kind', 'version', 'outdated'],
   properties: {
     key: { type: 'string' },
     source: { enum: ['bot', 'also', 'maintainer'] },
     author: { type: 'string' },
     kind: { enum: ['thread', 'review'] },
     version: { type: 'string' },
+    outdated: { type: 'boolean' },
   },
 }
 
@@ -1734,7 +1735,7 @@ ${A.hostStamps ? `Run this with your shell tool.
 ${HOST_WAIT}
 Once it has exited, the rules below say whether to run it again.` : 'Run this in ONE Bash call, in the foreground (do NOT use `run_in_background`), with `timeout: 600000`:'}
 
-  ${BOT_READ} --wait 270${first ? ' --open-items' : ''}${requested ? ' --requested' : ''}
+  ${BOT_READ} --wait 270${first ? ' --open-items' : ''}${requested ? ' --requested' : ''}${cycle > 1 ? ' --for-reply' : ''}
 
 It sleeps inside the shell until the review settles or about four and a half minutes pass, then
 prints one JSON object. Read its \`state\`, \`draft\`${first ? ' and \`items\`' : ''}:
@@ -1751,7 +1752,7 @@ Exit 1 means GitHub could not be read. Run it again, and after three failures in
 \`state: "error"\`, \`head: ""\`, \`draft: false\` and no items.
 
 Report \`state\`, \`head\` and \`draft\` from the last call, and for every entry of its \`items\` array its
-\`key\`, \`source\`, \`author\`, \`kind\` and \`version\`, copied exactly. Copy nothing else.
+\`key\`, \`source\`, \`author\`, \`kind\`, \`version\` and \`outdated\`, copied exactly. Copy nothing else.
 
 Run nothing else. Do not read code, do not edit, do not commit, do not push, do not comment.`
 
@@ -2655,7 +2656,10 @@ while (cycle < budget) {
       log('Cycle ' + cycle + ': ' + pending[0])
       break
     }
-    const open = (read.items || []).filter((it) => it && it.key).map((it) => ({ ...it, head: read.head }))
+    // A push can outdate a decided thread that is still owed a reply. Other outdated threads are settled.
+    const open = (read.items || [])
+      .filter((it) => it && it.key && (!it.outdated || botDecided.has(conversation(it))))
+      .map((it) => ({ ...it, head: read.head }))
     const decided = open.filter((it) => botDecided.has(conversation(it)))
     const owed = (it) => botDecided.get(conversation(it)).owed
     botOwed = decided.filter(owed).map((it) => botDecided.get(conversation(it)))
@@ -2997,7 +3001,7 @@ never as user questions. A fresh review will reassess them.\n` +
     if (BOT) {
       const latest = await agent(
         `Run only ${BOT_READ} once. Copy state, head, draft and each open item's key, source,
-author, kind and version. On failure report error. Make no changes.`,
+author, kind, version and outdated. On failure report error. Make no changes.`,
         { label: 'bot:confirm:' + cycle, phase: 'Gate', schema: BOT_WAIT, model: 'haiku' }
       )
       if (
