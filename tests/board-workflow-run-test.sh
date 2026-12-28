@@ -277,6 +277,11 @@ e = run(("bot:wait:1", {"state": "changes", "items": [{"key": i["key"], "source"
                                asks=[{"title": "Which way?", "finding": "bot review 4", "question": "Which one?", "why": "Both work.", "options": []}])),
         args={"reviewBot": {"login": "bot"}}, status="completed")
 same("an item known by its id alone", states(e), {"Do 3": "later", "Do 4": "ask", "Do 13": "fixed"})
+threads = [{"key": "thread:PRRT_%s" % i, "verdict": "fix", "summary": "Do " + i, "rationale": "Right."} for i in "abc"]
+for name in ("PRRT_b", "thread:PRRT_b"):
+    e = run(("bot:wait:1", {"state": "changes", "items": [{"key": i["key"], "source": "bot"} for i in threads]}), ("bot:judge:1", {"items": threads}),
+            ("fix:review:1", fixed("abcdef1 fix: a", "1234567 fix: c", skipped=[{"title": name, "reason": "Out of scope."}])), args={"reviewBot": {"login": "bot"}})
+    same("a skip named " + name, states(e), {"Do a": "fixed", "Do b": "later", "Do c": "fixed"})
 same("no id in the event", set(e["findings"][0]), {"id", "cycle", "commit", "title", "file", "line", "severity", "by", "why", "ruled", "state"})
 waited = {"state": "changes", "items": [{"key": "thread:1", "source": "bot"}, {"key": "thread:2", "source": "bot"}, {"key": "review:3", "source": "maintainer", "author": "ann"}]}
 items.append({"key": "review:3", "verdict": "fix", "summary": "Rename it", "rationale": "Fair.", "file": "b.rs", "line": 5})

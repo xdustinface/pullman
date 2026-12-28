@@ -829,9 +829,13 @@ def _github_id(item: dict) -> str:
 
 
 def _names(text: str, github_id: str) -> bool:
-    """Whether `text` holds the title converge gives a bot's item, `<author> <kind> <id>`."""
+    """Whether `text` names a bot's item by its title from converge, `<author> <kind> <id>`.
+
+    The id alone or the item's `<kind>:<id>` key also counts.
+    """
     return bool(github_id) and (
-        re.search(rf"\s{re.escape(github_id)}(?![\w-])", text, re.I) is not None
+        re.search(rf"(?:^|\s|thread:|review:){re.escape(github_id)}(?![\w-])", text, re.I)
+        is not None
     )
 
 
