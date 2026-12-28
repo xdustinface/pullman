@@ -2006,6 +2006,22 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   check('and one without an item names no place', next.includes('3. [decision/answered]  — Question 2'), next.slice(0, 900))
 }
 
+// Answered at a resume, after the item left the list of open ones on GitHub.
+for (const [now, stop] of [[[], 'ready'], [[{ ...REVIEW_MAINT, key: 'review:100' }], 'needs-input'], [[{ ...THREAD_BOT, version: 'v1' }], 'decision-unapplied']]) {
+  const open = now[0]?.source === 'bot'
+  const gone = open ? 'manki-review thread T1 @c0' : 'zoco review 99 @c1.h1.abc123'
+  const { result } = await run({
+    args: { ...BOT_ARGS, decisions: { [gone]: 'Fix it' } },
+    answer: botAnswer([{ state: 'approved', head: 'h1', items: now }], {
+      'bot:judge:': { items: now.map((it) => ({ key: it.key, verdict: 'reject', summary: 's', rationale: 'r' })) },
+      'gate:': GREEN,
+    }),
+  })
+  const noted = result.history.some((h) => h.includes('your answer to ' + gone + ' was not needed'))
+  check('an answer to an item ' + (open ? 'still open blocks' : 'gone from GitHub does not block') + ': ' + stop,
+    result.stop === stop && noted === !open && result.decisionsUnapplied.length === (open ? 1 : 0), result.stop + ' ' + result.history)
+}
+
 for (const asker of ['judge', 'fixer']) {
   const item = { ...THREAD_ALSO, version: 'v1' }
   const title = 'coderabbitai thread T2 @c1'

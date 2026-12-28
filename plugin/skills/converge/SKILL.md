@@ -238,7 +238,7 @@ The bar for asking lives in `ESCALATION_RULES` in the loop and is deliberately h
 
 **An answer renders only into the one batch holding its work item**, matched on the finding title, and each delivery is recorded. A decision block shown to every fixer would change the first cycle's prompt with every answer and turn a resume into a full re-run.
 
-**An answer that reached no fixer blocks `READY`**, with `stop: 'decision-unapplied'`. A fixer that **asks an answered question again** stops the same way. The result carries `decisionsApplied` and `decisionsUnapplied` either way.
+**An answer that reached no fixer blocks `READY`**, with `stop: 'decision-unapplied'`. A fixer that **asks an answered question again** stops the same way. An answer to a review item that is no longer open on GitHub does not block, and a `history` line names it. The result carries `decisionsApplied` and `decisionsUnapplied` either way.
 
 When it fires, check whether the work is already in the branch: `git -C <worktree> log` settles it. If it is, drop that decision and resume. If it is not, it needs the person who answered. A run the board hosts (Codex or Antigravity) cannot resume from this stop. Say so, and that it needs a fresh run from the pull request's card.
 

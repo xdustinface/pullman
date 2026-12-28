@@ -2614,6 +2614,8 @@ const markDecided = (items, fixed) =>
 // The decided items still open at the last read that are owed a reply: every maintainer's, and any
 // other whose requested reply the fixer could not post.
 let botOwed = []
+// The name of every item open at the last read, or null before the first one.
+let botOpen = null
 
 while (cycle < budget) {
   cycle++
@@ -2667,6 +2669,7 @@ while (cycle < budget) {
     const open = (read.items || [])
       .filter((it) => it && it.key && (!it.outdated || botDecided.has(conversation(it))))
       .map((it) => ({ ...it, head: read.head }))
+    botOpen = new Set(open.map((it) => itemName(botTitle(it))))
     const decided = open.filter((it) => botDecided.has(conversation(it)))
     const owed = (it) => botDecided.get(conversation(it)).owed
     botOwed = decided.filter(owed).map((it) => botDecided.get(conversation(it)))
@@ -3123,13 +3126,16 @@ if (!stop) {
 // So READY is withheld. Not looping again, because the loop is not what failed: an answer that
 // matched no work item will not match one on the next lap either, and the run has no better brief to
 // hand a fixer than the question it already asked. It needs the human who answered it.
-const unapplied = [
-  ...reRaised,
-  ...Object.keys(decisions).filter(
-    (t) => !isScopeDecision(t) && !delivered.has(t) && !reRaised.includes(t) &&
-      !(BOT && t.includes(' @') && [...delivered].some((d) => itemName(d) === itemName(t)))
-  ),
-]
+const undelivered = Object.keys(decisions).filter(
+  (t) => !isScopeDecision(t) && !delivered.has(t) && !reRaised.includes(t) &&
+    !(BOT && t.includes(' @') && [...delivered].some((d) => itemName(d) === itemName(t)))
+)
+// A review item can be resolved or replaced on GitHub before its answer is used. Nothing is left to do then.
+const closed = undelivered.filter((t) => botOpen && t.includes(' @') && !botOpen.has(itemName(t)))
+closed.forEach((t) =>
+  history.push('cycle ' + cycle + ': your answer to ' + t + ' was not needed, the item is no longer open on GitHub')
+)
+const unapplied = [...reRaised, ...undelivered.filter((t) => !closed.includes(t))]
 if (unapplied.length && (stop === 'ready' || stop === 'decision-unapplied')) {
   stop = 'decision-unapplied'
   pending = unapplied.map((t) => t + ' => ' + decisions[t])
