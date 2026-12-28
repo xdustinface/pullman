@@ -620,11 +620,16 @@ class Converge:
         if not any(a["label"].startswith("bot:") for a in agents):
             return
         wait = next((a for a in reversed(agents) if a["label"].startswith("bot:wait:")), None)
+        judge = next((a for a in agents if a["label"].startswith("bot:judge:")), None)
         if wait is not None:
-            count = len(_dicts(wait["answer"].get("items")))
+            # Converge reads outdated items too, and judges only those the user had decided on.
+            judged = {i.get("key") for i in _dicts(judge["answer"].get("items") if judge else [])}
+            count = sum(
+                not i.get("outdated") or i.get("key") in judged
+                for i in _dicts(wait["answer"].get("items"))
+            )
             said = _count(count, "to check") if count else "Nothing open"
             self.said[cycle, "Review"] = (said, False)
-        judge = next((a for a in agents if a["label"].startswith("bot:judge:")), None)
         if judge is None:
             return
         read = wait["answer"] if wait else {}

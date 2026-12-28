@@ -303,6 +303,9 @@ for order in (("fix", "reject"), ("reject", "fix")):
     again = run(("bot:wait:1", {"state": "changes", "items": [{}]}), ("bot:judge:1", {"items": twice}), ("fix:review:1", None), args={"reviewBot": {"login": "bot"}})
     same("one key judged twice", (states(again), results(again)[1][2]), ({"Fix this": "fixing"}, "1 confirmed"))
 same("the steps", (results(e)[:2], e["bot"]), ([(1, "Review", "2 to check"), (1, "Verify", "1 confirmed, 1 rejected")], True))
+for judged, said in (((), "Nothing open"), (("bot:judge:1", {"items": items[:1]}), "1 to check")):
+    e = run(("bot:wait:1", {"state": "changes", "items": [{"key": k, "outdated": True} for k in ("thread:1", "thread:9")]}), *([judged] if judged else []), args={"reviewBot": {"login": "bot"}})
+    same("an outdated item counts once judged", results(e)[0][2], said)
 nowhere = [{"key": "review:%d" % i, "verdict": "fix", "summary": "Do %d" % i, "rationale": "Right."} for i in (3, 4, 13)]
 e = run(("bot:wait:1", {"state": "changes", "items": [{"key": i["key"], "source": "bot"} for i in nowhere]}), ("bot:judge:1", {"items": nowhere}),
         ("fix:review:1", fixed("abcdef1 fix: it", skipped=[{"title": "bot review 3", "reason": "Out of scope."}],
