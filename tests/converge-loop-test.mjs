@@ -2507,6 +2507,20 @@ console.log('\n85. Open items left with only replies wait for the bot, rather th
   check('the wait after no fixer stamps its cycle', /--phase review --cycle 2/.test(promptAt(calls, 'bot:wait:2')))
 }
 
+console.log('\n85a. An item rejected without a reply before the bot reviewed is not judged again')
+{
+  const review = { key: 'review:8', source: 'also', author: 'coderabbitai', kind: 'review', version: 'v8' }
+  const { result, labels } = await run({
+    args: BOT_ARGS,
+    answer: botAnswer([{ state: 'waiting', head: 'b1', items: [review] }, { state: 'approved', head: 'b1', items: [review] }], {
+      'bot:judge:': { items: [{ key: 'review:8', verdict: 'reject', summary: 's', rationale: 'r' }] },
+      'gate:': GREEN,
+    }),
+  })
+  check('stays dismissed', result.stop === 'ready' &&
+    labels.join(',') === 'bot:wait:1,bot:judge:1,bot:wait:2,gate:2,bot:confirm:2', result.stop + ' ' + labels)
+}
+
 console.log('\n86. Paths that hold a space are quoted in every command, and ordinary ones stay bare')
 {
   const answer = botAnswer(

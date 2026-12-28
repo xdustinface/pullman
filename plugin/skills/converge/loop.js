@@ -2624,6 +2624,7 @@ let entry = 'review'
 // What the bot said on the lap that reached the verdict, in place of a verdict agent's summary.
 let botApproval = null
 let approvedHead = null
+// Conversations that need nothing more: rejected without a reply, or decided and owed none.
 const leftOpen = new Set()
 // Whether the next bot wait carries the review stamp: the first does, and one after a lap with no fixer.
 let botStampWait = true
@@ -2708,8 +2709,7 @@ while (cycle < budget) {
     const decided = open.filter((it) => botDecided.has(conversation(it)))
     const owed = (it) => botDecided.get(conversation(it)).owed
     botOwed = decided.filter(owed).map((it) => botDecided.get(conversation(it)))
-    const items = open.filter((it) => !decided.includes(it))
-    leftOpen.clear()
+    const items = open.filter((it) => !decided.includes(it) && !leftOpen.has(conversation(it)))
     decided.filter((it) => !owed(it)).forEach((it) => leftOpen.add(conversation(it)))
     const clean = state === 'approved' && !!read.head && !botOwed.length
     log('Cycle ' + cycle + ': ' + BOT.login + ' ' + state + ' on ' + head + ', ' + items.length + ' open item(s)')
