@@ -1857,8 +1857,10 @@ and any that failed in \`skipped\` with the error.`
 
 // A review item's title, made from its GitHub id so it reads the same on every run. A decision is
 // keyed on it, and a title the judge wrote fresh each time would match nothing on a resume.
+// The cycle keeps an answer out of the replayed prompts of earlier cycles that handled the same item.
+// Keep the board's `_bot_verdict` in step.
 const botTitle = (it) => it.author + ' ' + it.kind + ' ' + String(it.key).replace(/^[a-z]+:/, '') +
-  (it.source === 'maintainer' ? ' @' + it.head + '.' + it.version : '')
+  ' @c' + cycle + (it.source === 'maintainer' ? '.' + it.head + '.' + it.version : '')
 // Consent binds the reviewed head. A receipt for an unchanged conversation survives our own push.
 const conversation = (it) => it.key + '/' + it.version
 const itemName = (title) => title.split(' @')[0]
@@ -2691,7 +2693,8 @@ while (cycle < budget) {
       break
     }
     if (fixes.length) {
-      if (await repeated('bot', fixes)) {
+      // Titles name the cycle, which would hide an identical report.
+      if (await repeated('bot', fixes.map((f) => ({ ...f, title: itemName(f.title) })))) {
         pending = fixes.map((f) => f.title + ' — ' + f.rationale)
         break
       }

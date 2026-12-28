@@ -329,13 +329,13 @@ same("decided by its question", states(answered(fixed("abcdef1 fix: both"), deci
 same("another item decided", states(answered(None, decisions={"ann review 33": "Fix it"}))["Rename it"], "ask")
 waited["head"] = "abc"
 waited["items"][2].update(kind="review", version="v2")
-title = "ann review 3 @abc.v2"
-for key in ("ann review 3", "ann review 3 @abc.v1", "ann review 3 @def.v2", "Rename it?"):
+title = "ann review 3 @c1.abc.v2"
+for key in ("ann review 3", "ann review 3 @c1.abc.v1", "ann review 3 @c1.def.v2", "ann review 3 @c2.abc.v2", "Rename it?"):
     e = answered(None, decisions={key: "Fix it"}, escalations=[{"title": "Rename it?", "finding": title}])
     same("a fresh question " + key, (states(e)["Rename it"], results(e)[1][2]), ("ask", "1 confirmed, 1 rejected, 1 for you"))
 same("the exact decision", states(answered(None, decisions={title: "Fix it"}))["Rename it"], "fixing")
 waited["items"][1].update(author="bot", kind="thread", version="v1")
-same("a bot decision overrides rejection", states(answered(None, decisions={"bot thread 2": "Fix it"}))["Wrong"], "fixing")
+same("a bot decision overrides rejection", states(answered(None, decisions={"bot thread 2 @c1": "Fix it"}))["Wrong"], "fixing")
 print("ok")'
 
 probe "the budget comes from the arguments, as an object or as JSON text, and another workflow shows its phases alone" '

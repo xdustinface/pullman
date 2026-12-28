@@ -594,7 +594,7 @@ class Converge:
                     if entry is not kept:
                         entry["folded"] = True
 
-    def _bot_verdict(self, origin: dict, head, verdict: str) -> str:
+    def _bot_verdict(self, cycle: int, origin: dict, head, verdict: str) -> str:
         """Converge leaves a maintainer's item to the person, whatever the judge said."""
         github_id = _github_id(origin)
         maintainer = origin.get("source") == "maintainer"
@@ -605,10 +605,10 @@ class Converge:
             if verdict == "ask" and any(_names(d, github_id) for d in self.legacy_decisions):
                 return "fix"
             return verdict
-        # Match the loop's botTitle exactly, including the head and conversation the person saw.
-        title = f"{origin.get('author')} {origin.get('kind')} {github_id}"
+        # Match the loop's botTitle exactly: the asking cycle, and what a maintainer's answer saw.
+        title = f"{origin.get('author')} {origin.get('kind')} {github_id} @c{cycle}"
         if maintainer:
-            title += f" @{head}.{origin['version']}"
+            title += f".{head}.{origin['version']}"
         if title in self.decisions:
             return "fix" if head and origin["version"] else "ask"
         return verdict
@@ -642,7 +642,7 @@ class Converge:
         kept, tally = [], dict.fromkeys(states, 0)
         for item in items.values():
             origin = raised.get(item.get("key"), {})
-            verdict = self._bot_verdict(origin, read.get("head"), item["verdict"])
+            verdict = self._bot_verdict(cycle, origin, read.get("head"), item["verdict"])
             tally[verdict] += 1
             state = states[verdict]
             if state == "ask" and cycle < self.last:

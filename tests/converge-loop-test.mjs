@@ -1931,7 +1931,7 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
     const end = await run({ args: BOT_ARGS, answer: botAnswer([clean, { ...clean, ...change }], { 'gate:': GREEN }) })
     check('changed review during CI stays blocked', end.result.stop === 'bot-pending')
   }
-  for (const stale of ['zoco review 99 @sha5.old', 'zoco review 99 @sha5.abc1234', 'zoco review 99 @abc.abc123']) {
+  for (const stale of ['zoco review 99 @c1.sha5.old', 'zoco review 99 @c1.sha5.abc1234', 'zoco review 99 @c1.abc.abc123']) {
     const end = await run({
       args: { ...BOT_ARGS, decisions: { [stale]: 'Fix it' } },
       answer: botAnswer([{ ...clean, items: [REVIEW_MAINT] }], {
@@ -1946,7 +1946,7 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
 // call must replay byte-for-byte, even if the operator also sends guidance.
 {
   const first = { state: 'changes', head: 'h1', items: [THREAD_BOT, THREAD_ALSO] }
-  const ask = { title: 'Choose a limit', finding: 'coderabbitai thread T2', why: 'capacity', question: 'Which limit?' }
+  const ask = { title: 'Choose a limit', finding: 'coderabbitai thread T2 @c1', why: 'capacity', question: 'Which limit?' }
   const replay = (extra) => run({
     args: { ...BOT_ARGS, ...extra },
     answer: botAnswer([first, { state: 'approved', head: 'h3', items: [] }], {
@@ -1966,14 +1966,38 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
 {
   const it = { ...THREAD_BOT, version: '123' }
   const end = await run({
-    args: { ...BOT_ARGS, decisions: { 'manki-review thread T1': 'Fix it' } },
+    args: { ...BOT_ARGS, decisions: { 'manki-review thread T1 @c1': 'Fix it' } },
     answer: botAnswer([{ state: 'changes', head: 'h', items: [it] }], {
       'bot:judge:': { items: [{ key: it.key, verdict: 'reject', reply: 'wrong', summary: 'reject' }] },
-      'fix:review:': fixed({ needsInput: [{ title: 'Again?', finding: 'manki-review thread T1' }] }),
+      'fix:review:': fixed({ needsInput: [{ title: 'Again?', finding: 'manki-review thread T1 @c1' }] }),
     }),
   })
   check('the answer overrides a new rejection and a re-ask is caught', end.result.stop === 'decision-unapplied' &&
     !end.labels.includes('bot:reply:1'))
+}
+
+// A thread the bot replies to after its fix is asked about in the next cycle.
+{
+  const replay = (decisions) => run({
+    args: { ...BOT_ARGS, decisions },
+    answer: botAnswer([
+      { state: 'changes', head: 'h1', items: [{ ...THREAD_BOT, version: 'v1' }] },
+      { state: 'changes', head: 'h2', items: [{ ...THREAD_BOT, version: 'v2' }] },
+      { state: 'approved', head: 'h3', items: [] },
+    ], {
+      'bot:judge:': (_, calls) => ({ items: [{ key: 'thread:T1', summary: 's', rationale: 'r',
+        verdict: calls.at(-1).label.endsWith(':1') ? 'fix' : 'ask' }] }),
+      'compare:': DIFFERENT,
+      'fix:review:': fixed({ commits: ['c'], pushed: true }),
+      'gate:': GREEN,
+    }),
+  })
+  const paused = await replay({})
+  const asked = paused.result.needsInput[0].finding
+  const resumed = await replay({ [asked]: 'Use 20' })
+  check('a later answer leaves the earlier fixer prompt alone', resumed.result.stop === 'ready' &&
+    promptAt(paused.calls, 'fix:review:1') === promptAt(resumed.calls, 'fix:review:1'), resumed.result.stop)
+  check('and reaches the fixer of the asking cycle', promptAt(resumed.calls, 'fix:review:2').includes(asked + ' => Use 20'))
 }
 
 console.log('\n73. An approving bot skips every local reviewer, and CI is the gate')
@@ -2035,7 +2059,7 @@ console.log('\n74. A bot run fixes and replies to bot items, and asks before tou
   check('stopped for the maintainer question', result.stop === 'needs-input', 'stop=' + result.stop)
   check('the judge saw every item with its source', /thread:T1 \(bot, manki-review, thread\)[\s\S]*review:99 \(maintainer, zoco, review\)/.test(promptAt(calls, 'bot:judge:1')))
   check('the mixed batch asks before any edit or reply', !fix && !calls.some((c) => c.label.startsWith('bot:reply:')))
-  const q = result.needsInput.find((n) => n.finding === 'zoco review 99 @abc.abc123')
+  const q = result.needsInput.find((n) => n.finding === 'zoco review 99 @c1.abc.abc123')
   check('the maintainer review became a question keyed on its id', !!q, JSON.stringify(result.needsInput))
   check('with fix, answer and leave options', q && q.options.map((o) => o.label).join('|') === 'Fix it|Answer in the thread|Leave it')
 }
@@ -2063,7 +2087,7 @@ for (const order of [['fix', 'reject'], ['reject', 'fix'], ['ask', 'fix'], ['fix
 console.log('\n75. An answered maintainer question goes to the fixer, and its review left open is owed a reply, not a repeat')
 {
   const { result, calls } = await run({
-    args: { ...BOT_ARGS, decisions: { 'zoco review 99 @abc.old': 'Old', 'zoco review 99 @abc.abc123': 'Leave it' } },
+    args: { ...BOT_ARGS, decisions: { 'zoco review 99 @c1.abc.old': 'Old', 'zoco review 99 @c1.abc.abc123': 'Leave it' } },
     answer: botAnswer(
       [
         { state: 'approved', head: 'abc', draft: false, items: [REVIEW_MAINT] },
@@ -2071,23 +2095,23 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
       ],
       {
         'bot:judge:': { items: [{ key: 'review:99', verdict: 'ask', summary: 'remember only the last peer', rationale: 'r' }] },
-        'fix:review:': fixed({ skipped: [{ title: 'zoco review 99 @abc.abc123', reason: 'left, as decided' }] }),
+        'fix:review:': fixed({ skipped: [{ title: 'zoco review 99 @c1.abc.abc123', reason: 'left, as decided' }] }),
         'gate:': GREEN,
       }
     ),
   })
-  check('the decision reached the fixer', /zoco review 99 @abc.abc123 => Leave it/.test(promptAt(calls, 'fix:review:1')))
-  check('and counts as applied', result.decisionsApplied.includes('zoco review 99 @abc.abc123'), JSON.stringify(result.decisionsApplied))
+  check('the decision reached the fixer', /zoco review 99 @c1.abc.abc123 => Leave it/.test(promptAt(calls, 'fix:review:1')))
+  check('and counts as applied', result.decisionsApplied.includes('zoco review 99 @c1.abc.abc123'), JSON.stringify(result.decisionsApplied))
   check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
   check('the fixer is told where an answer to a review goes', /list it in `skipped` with that answer/.test(promptAt(calls, 'fix:review:1')))
 
   // The review stays open on GitHub after the fixer applied the decision, since nobody answered it there.
   const keptOpen = (second) =>
     run({
-      args: { ...BOT_ARGS, decisions: { 'zoco review 99 @abc.abc123': 'Keep the design and explain' } },
+      args: { ...BOT_ARGS, decisions: { 'zoco review 99 @c1.abc.abc123': 'Keep the design and explain' } },
       answer: botAnswer([{ state: 'changes', head: 'abc', draft: false, items: [REVIEW_MAINT] }, second], {
         'bot:judge:': { items: [{ key: 'review:99', verdict: 'ask', summary: 'simplify the design', rationale: 'r' }] },
-        'fix:review:': fixed({ skipped: [{ title: 'zoco review 99 @abc.abc123', reason: 'Each piece covers a case the simpler shape drops.' }] }),
+        'fix:review:': fixed({ skipped: [{ title: 'zoco review 99 @c1.abc.abc123', reason: 'Each piece covers a case the simpler shape drops.' }] }),
         'gate:': GREEN,
       }),
     })
@@ -2096,12 +2120,12 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
   check('and is not judged again', held.labels.join(',') === 'bot:wait:1,bot:judge:1,fix:review:1,bot:wait:2', held.labels.join(','))
   check(
     'the reply it is owed is outstanding, with the fixer draft',
-    held.result.pending.some((p) => /^answer zoco review 99 @abc.abc123 on GitHub.*drafted: Each piece covers/.test(p)),
+    held.result.pending.some((p) => /^answer zoco review 99 @c1.abc.abc123 on GitHub.*drafted: Each piece covers/.test(p)),
     JSON.stringify(held.result.pending)
   )
   const approved = await keptOpen({ state: 'approved', head: 'abc', draft: false, items: [REVIEW_MAINT] })
   check('a pending maintainer reply keeps approval held', approved.result.stop === 'bot-pending', 'stop=' + approved.result.stop)
-  check('with the owed reply outstanding', /Outstanding:[\s\S]*answer zoco review 99 @abc.abc123/.test(approved.result.summaryBlock), approved.result.summaryBlock)
+  check('with the owed reply outstanding', /Outstanding:[\s\S]*answer zoco review 99 @c1.abc.abc123/.test(approved.result.summaryBlock), approved.result.summaryBlock)
 }
 
 console.log('\n76. A draft the bot never started on, with nothing open, stops at once when nothing says how to ask')
