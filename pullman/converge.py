@@ -878,7 +878,12 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         role = None
         try:
             cid = worker.open(self.root, None, self.model, self.mode, self.effort)
-            workflow.record_codex_role(cid)
+            workflow.record_codex_role(
+                cid,
+                parent=self.saved.get("conversation"),
+                session=self.parent.session,
+                label=msg.get("label", "worker"),
+            )
             # An Antigravity role or a private Codex server is a child process, which ends
             # with the board.
             shared = self.parent.agent == agents.CODEX and worker.transport == "proxy"

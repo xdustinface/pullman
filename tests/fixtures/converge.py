@@ -937,7 +937,13 @@ def unended_turns():
         return workers[-1]
 
     host.worker = make
-    ask = {"id": 1, "prompt": "p", "schema": {"type": "object"}}
+    ask = {"id": 1, "prompt": "p", "schema": {"type": "object"}, "label": "scan:all"}
+    with patch.object(workflow, "record_codex_role") as record:
+        assert host.ask(ask) == {}
+        record.assert_called_once_with(
+            "codex:role", parent="c6", session=parent.session, label="scan:all"
+        )
+    workers.clear()
     with patch("pullman.agent_driver.write_json", side_effect=OSError("disk full")):
         try:
             host.ask(ask)

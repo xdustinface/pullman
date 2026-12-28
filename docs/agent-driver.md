@@ -351,3 +351,36 @@ The control protocol is not documented as public. The first `system/init` lists 
 - `workflow-stop.ndjson`: the same kind of workflow stopped with `stop_task` while its second agent works, recorded from Claude Code 2.1.346.
 
 `tests/fixtures/claude-stream.py` is a stand-in `claude` that replays one of them. It can also refuse a resume, die once its script ends, leave out a capability or send a request the host does not handle.
+
+### Profiling local token use
+
+Run `pullman tokens` in a project for a five-hour lookback across accounts. Use
+`--since` and `--until` with ISO timestamps for a specific window, inclusive
+at the start and exclusive at the end. Naive times use the local timezone.
+A session name or conversation ID selects matching records. `--pr NUMBER`
+includes direct card sessions and their retained predecessors. It also includes
+candidate task conversations indexed by PR number in `workflow/opened-prs.json`,
+flagged as `candidate_task` in JSON. This local scan cannot verify GitHub creation
+times or infer branch-only links. A task can span several PRs. Totals include
+its whole interval, so do not add overlapping reports together. Unlinked work
+has no reliable PR attribution. Stage totals stay separate by provider. `--json` includes
+worker and stage labels, first, peak and last input size, and the five largest
+Claude text results per worker by character count. It excludes prompt and result
+bodies. The last response time does not establish that a session is still running.
+
+This is an on-demand scan of local transcripts referenced by the board, including
+retained previous conversations. Deleted or detached sessions can be missing.
+An account switch within a session does not split the row. Claude message IDs
+deduplicate streamed blocks. Codex uses the last request at each change of
+cumulative counters, including identifiable workers. A bare UUID matches a retained
+Codex thread as well as a Claude conversation. The board records the parent,
+session and stage of new Codex Converge roles in `workflow/codex-role-index.jsonl`.
+Older roles without that information appear as unassigned in board totals and
+cannot be included in a card or session subtotal. Codex has no separate cache
+write counter. Antigravity exposes no
+token counts. A zero in an unavailable category carries no information.
+
+Raw volume includes cache reads. For a locally calibrated approximation only,
+`--weights NEW READ OUT` applies the supplied allowance points per million fresh
+input plus cache writes, cache reads, and output tokens respectively to Claude
+rows. The tool has no built-in rate and cannot determine provider billing.

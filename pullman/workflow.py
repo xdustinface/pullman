@@ -7,6 +7,7 @@ the board starts one, keyed to the head commit, and go stale when it moves.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import threading
 import time
@@ -283,7 +284,10 @@ def _codex_roles_path() -> Path:
     return directory() / "codex-roles.txt"
 
 
-def record_codex_role(cid: str) -> None:
+ROLE_INDEX = "codex-role-index.jsonl"
+
+
+def record_codex_role(cid: str, *, parent=None, session=None, label=None) -> None:
     """Records the conversation of a Converge role for good, so `codex_ids` returns it.
 
     An id of another agent is left out. Roles start in parallel, so each id is appended rather
@@ -294,6 +298,14 @@ def record_codex_role(cid: str) -> None:
     directory().mkdir(parents=True, exist_ok=True)
     with _codex_roles_path().open("a", encoding="utf-8") as held:
         held.write(f"{cid}\n")
+    if parent and session and label:
+        # Profiling is optional. An unavailable index must never interrupt a role.
+        entry = dict(role=cid, parent=parent, session=session, stage=label.split(":")[0])
+        with (
+            contextlib.suppress(OSError),
+            (directory() / ROLE_INDEX).open("a", encoding="utf-8") as index,
+        ):
+            index.write(json.dumps(entry) + "\n")
 
 
 def codex_ids() -> set[str]:

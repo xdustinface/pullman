@@ -40,6 +40,7 @@ from . import (
     stamp,
     state,
     todos,
+    token_profile,
 )
 from .accounts import PROVIDERS
 from .accounts import command as accounts_command
@@ -51,6 +52,7 @@ NAMES = (
     "init",
     "doctor",
     "context",
+    "tokens",
     "merge-check",
     "locate",
     "open",
@@ -152,6 +154,10 @@ def build_parser() -> argparse.ArgumentParser:
     add_config_args(doctor)
     doctor.add_argument("--json", action="store_true", help="print the report as JSON")
 
+    tokens = sub.add_parser("tokens", help="profile local session token usage")
+    add_config_args(tokens)
+    token_profile.options(tokens)
+
     context = sub.add_parser("context", help="print what the config says about this repo")
     add_config_args(context)
     context.add_argument("--json", action="store_true", help="print it as JSON")
@@ -230,6 +236,7 @@ def main(argv: list[str]) -> int:
         "init": init,
         "doctor": doctor,
         "context": context,
+        "tokens": tokens,
         "merge-check": check_merge,
         "locate": locate,
         "open": open_board,
@@ -637,6 +644,24 @@ def check_merge(args: argparse.Namespace) -> int:
     else:
         print(f"{cfg.github.repo}#{args.pr} meets the merge requirements at {args.head}")
     return int(bool(reasons))
+
+
+def tokens(args: argparse.Namespace) -> int:
+    try:
+        if args.state_dir and not args.config:
+            root = Path(os.path.expanduser(args.state_dir))
+            board = token_profile.record(root / state.LOCK_FILE).get("name")
+        else:
+            cfg = _load_config(args)
+            found = _session_board(args, cfg.repo_root)
+            root = found[0] if found else state_dir_of(cfg, args.state_dir)
+            board = cfg.name
+        if isinstance(board, str) and sessions.BOARD_NAME_RE.fullmatch(board):
+            sessions.adopt(board)
+        return token_profile.run(root, args)
+    except (config.ConfigError, OSError, ValueError) as exc:
+        _say(str(exc))
+        return 2
 
 
 def context(args: argparse.Namespace) -> int:
