@@ -1440,9 +1440,11 @@ pre.picfile.sheet { font: calc(12.5px * var(--code-size-scale, 1))/1.6 var(--mon
 .agask .tabs { display: flex; gap: 2px; margin: -4px 0 16px; border-bottom: 1px solid var(--line); }
 .agask .tab { flex: none; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; margin-bottom: -1px; padding: 7px 12px 8px; border: 0;
   border-bottom: 2px solid transparent; background: none; color: var(--mut); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.agask .tab:has(> .name) { flex: 0 1 auto; min-width: 0; max-width: 240px; }
+.agask .tab .name { overflow: hidden; text-overflow: ellipsis; }
 .agask .tab:hover, .agask .tab.cur { color: var(--ink); }
 .agask .tab.cur { border-bottom-color: var(--accent); }
-.agask .tab .mk { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--surf3);
+.agask .tab .mk { flex: none; display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--surf3);
   color: var(--mut); font-size: 10px; font-weight: 700; }
 .agask .tab.cur .mk { background: var(--accent-wash); color: var(--accent); }
 .agask .tab.done .mk { background: var(--ok); color: var(--surf); }

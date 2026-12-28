@@ -1560,11 +1560,13 @@ function agentAskReview(r) {
   }).join("") + "</div>";
 }
 
-/* The card's last line: the way on, or Send once there is nothing left. A lone question
-   taking one answer needs none, since its pick is the answer. */
+/* The card's last line: the way on, or Send once there is nothing left. A lone question taking
+   one answer is sent by its pick, so it needs only a way to dismiss it while no turn runs to stop. */
 function agentAskFoot(r) {
-  if (agentAskOnce(r)) return "";
   const qs = r.questions, a = agentAsk(r), req = esc(r.request);
+  const dismiss = (r.choices || []).includes("decline")
+    ? `<button class="rbtn" data-agact="approve" data-req="${req}" data-dec="decline">Don't answer</button>` : "";
+  if (agentAskOnce(r)) return dismiss && !agentMayRun(AGENT_VIEW) ? `<div class="foot">${dismiss}</div>` : "";
   const tab = (to, words) => `<button class="rbtn" data-agact="asktab" data-req="${req}" data-tab="${to}">${words}</button>`;
   const back = qs.length > 1 && a.tab ? tab(a.tab - 1, "Back") : "";
   if (qs.length > 1 && a.tab < qs.length) {
@@ -1572,8 +1574,7 @@ function agentAskFoot(r) {
       + `${tab(a.tab + 1, `${a.tab + 1 < qs.length ? "Next" : "Review"} ${agentKeycap("→")}`)}</div>`;
   }
   const left = qs.filter(x => !agentAnswered(r, x)).length;
-  return `<div class="foot">${(r.choices || []).includes("decline")
-    ? `<button class="rbtn" data-agact="approve" data-req="${req}" data-dec="decline">Don't answer</button>` : ""}<span class="sp"></span>`
+  return `<div class="foot">${dismiss}<span class="sp"></span>`
     + `<span class="left">${left ? `${left} of ${qs.length} not answered` : qs.length > 1 ? "All answered" : ""}</span>${back}`
     + `<button class="rbtn go" data-agact="asksend" data-req="${req}"${left ? " disabled" : ""}>Send ${agentKeycap("↩")}</button></div>`;
 }
@@ -1585,8 +1586,8 @@ function agentAskCard(r) {
   a.tab = Math.min(a.tab, qs.length);
   const many = qs.length > 1;
   const head = many ? `<div class="tabs">${qs.map((q, qi) => `<button class="tab${a.tab === qi ? " cur" : ""}${agentAnswered(r, q) ? " done" : ""}"`
-    + ` data-agact="asktab" data-req="${esc(r.request)}" data-tab="${qi}"><span class="mk">${agentAnswered(r, q) ? "✓" : qi + 1}</span>`
-    + `${esc(q.header || `Question ${qi + 1}`)}</button>`).join("")}<button class="tab rev${a.tab === qs.length ? " cur" : ""}"`
+    + ` data-agact="asktab" data-req="${esc(r.request)}" data-tab="${qi}" title="${esc(q.header || "")}"><span class="mk">${agentAnswered(r, q) ? "✓" : qi + 1}</span>`
+    + `<span class="name">${esc(q.header || `Question ${qi + 1}`)}</span></button>`).join("")}<button class="tab rev${a.tab === qs.length ? " cur" : ""}"`
     + ` data-agact="asktab" data-req="${esc(r.request)}" data-tab="${qs.length}"><span class="mk">↩</span>Review</button></div>`
     : `<div class="head"><span>${esc((qs[0] || {}).header || r.title || "Question")}</span>`
       + `${agentAskOnce(r) && (qs[0].options || []).length ? `<span class="hint">Your pick is sent at once</span>` : ""}</div>`;

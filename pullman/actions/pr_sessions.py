@@ -130,7 +130,12 @@ def merge_host_kind(
             and not takes_merge(pr, "converge", driver)
             # The process of a terminal session can be gone while its last screen is kept.
             and (driver is not None or not engine.exited(sessions.session_name(pr, "converge")))
-            and busy_reason(pr, "converge", engine, driver)
+            # An open question card keeps a session busy, but its run has ended.
+            and (
+                busy_reason(pr, "converge", engine, None)
+                if driver is None
+                else driver.state() in BUSY_STATES or converge.running(driver)
+            )
         ):
             raise ActionError(
                 f"Converge is running on #{pr}. Merge once it ends, or stop it first.", 409
@@ -231,7 +236,7 @@ def busy_reason(pr: str, kind: str, engine: object, driver) -> str | None:
     works, waits on a person or runs a board-hosted Converge.
     """
     if driver is not None:
-        why = BUSY_STATES.get(driver.state())
+        why = BUSY_STATES.get(converge.session_state(driver))
         return why or ("Converge is running" if converge.running(driver) else None)
     name = sessions.session_name(pr, kind)
     if not engine.exists(name):
@@ -844,7 +849,7 @@ def asks_already(pr: str, engine: object, drivers=None) -> bool:
     name = sessions.session_name(pr, "converge")
     driver = drivers.running(name) if drivers is not None else None
     if driver is not None:
-        state = driver.state()
+        state = converge.session_state(driver)
         if state in attention.DRIVER_CHOOSING:
             return True
         if state in BUSY_STATES:

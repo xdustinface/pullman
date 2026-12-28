@@ -2865,7 +2865,8 @@ def limited(name, error, limits=None):
         log.append(name, 'usage', {'limits': limits})
     log.append(name, 'turn.end', {'turn': 't1', 'status': 'failed', 'error': error})
 
-class Stub:
+class Stub(agent_driver.Emitter):
+    converge = None
     def __init__(self, name, agent='claude', state='idle'):
         self.session, self.agent, self.now, self.listener, self.sent = name, agent, state, None, []
     def state(self): return self.now
@@ -3011,6 +3012,12 @@ live.append(entry)
 rows.append({'pid': 701, 'ppid': 700, 'command': 'claude -p --resume x', 'started': 4000.0})
 poll()
 print('rejoined', reopened[-1][0], seven in m.pending()['moved'])
+# A Converge the board hosts shows its question card while its agent rests.
+before = len(reopened)
+stubs['rocket-pr-3'].converge = types.SimpleNamespace(card={'request': 'flow-decision-1'})
+stubs['rocket-pr-6'].now = 'idle'
+m.owe_restart(['rocket-pr-3', 'rocket-pr-6'], login_at=8000.0)
+print('card', poll()['waiting']['rocket-pr-3'], [r[0] for r in reopened[before:]])
 ")
 expect "both work and codex-own 6" "a Codex switch joins a Claude one still under way"
 expect "cut [('rocket-pr-2', 'previous'), ('rocket-pr-4', 'previous')]" \
@@ -3037,6 +3044,7 @@ expect "rejoining ('restarting now', True) ('restarting now', True)" \
 expect "late ('restarting now', True) ('restarting now', True) False" \
 	"and so does one rejoined after the poll read its sessions"
 expect "rejoined rocket-pr-7 True" "it moves on the next poll that sees its driver"
+expect "card it waits for an answer ['rocket-pr-6']" "a hosted question card holds its session, and the one behind it moves"
 
 echo "== another account is offered, never switched to =="
 out=$(py "

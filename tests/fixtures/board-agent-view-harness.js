@@ -1141,7 +1141,7 @@ check("the first request's tab starts open", /class="tab cur" data-agact="apptab
 check("the question waits as a card on the rail where it was asked",
   open().includes('class="agrow ask"') && text(open()).includes("Asks you Timeout Your pick is sent at once 30s or 20s? 1 30s keep 2 20s change 3 Setting both o"), text(open()));
 const qcard = open().slice(open().indexOf('data-agask="r2"'));
-check("a lone question taking one answer has no tabs and no Send", !qcard.includes('class="tabs"') && !qcard.includes('data-agact="asksend"'), qcard);
+check("a lone question taking one answer has no tabs and no Send", !qcard.includes('class="tabs"') && !qcard.includes('data-agact="asksend"') && !text(qcard).includes("Don't answer"), qcard);
 check("the turn points nowhere else for an approval", !text(open()).includes("at the top") && text(open()).includes("needs approval"), text(open()));
 check("the composer hides while the agent asks, and says how to go on", el("agv-cp").hidden
   && text(el("agv-note").innerHTML).includes("Answer Claude above to write to it again. Or stop the turn with esc"), el("agv-note").innerHTML);
@@ -1310,6 +1310,7 @@ v = mount("codex", [
   E("state", { state: "waiting_input" }),
 ]);
 check("two questions get a tab each and Review", text(open()).includes("1 Timeout 2 Name ↩ Review") && open().includes('class="tab cur"'), text(open()));
+check("a tab names its question in full on hover, since a long name is cut", open().includes('title="Timeout"><span class="mk">1</span><span class="name">Timeout</span>'), open());
 check("the first tab shows the first question", text(open()).includes("30s or 20s?") && !text(open()).includes("Its name?"), text(open()));
 check("the bar counts both questions", text(bar()).includes("2 questions in the conversation below"), text(bar()));
 key("1");
@@ -1501,6 +1502,29 @@ check("plain string options show as their labels, with no own answer when none i
 check("a plain string option answers with itself",
   key("2") && JSON.stringify(sent.pop()) === '{"command":"approve","request":"r8","decision":"accept","answers":{"q1":"blue"}}');
 check("o does nothing where no own answer is taken", !key("o"), "");
+
+// A hosted workflow asks after the parent has finished reporting, even on an idle session.
+for (const agent of ["codex", "antigravity"]) {
+  SEQ = 0;
+  const report = [
+    E("turn.start", { turn: "report" }),
+    E("message", { turn: "report", item: "report-in", role: "user", text: "Pullman's Converge workflow returned. The board stamped the result.\nReport it." }),
+    E("message", { turn: "report", item: "report-out", role: "assistant", text: "One decision remains." }),
+    E("turn.end", { turn: "report", status: "completed" }),
+    E("approval.request", { turn: "report", request: "flow-decision-1", kind: "question", choices: ["accept", "decline"],
+      questions: [{ id: "q1", header: "Scope", question: "The examples are hypothetical.\n\nExtend the filter?",
+        options: [{ label: "Keep it", description: "Recommended. Leave the rule alone." }], other: true, secret: false }] }),
+    E("state", { state: "idle" }),
+  ];
+  v = mount(agent, report);
+  check(agent + " shows the question after the report", text(all()).includes("Extend the filter?") && all().includes('class="rec"') && all().includes("data-agown"), text(all()));
+  check(agent + " can dismiss the lone question of an idle session",
+    /data-agact="approve" data-req="flow-decision-1" data-dec="decline">Don't answer</.test(all())
+      && (agentAct("approve", { req: "flow-decision-1", dec: "decline" }), JSON.stringify(sent.pop()) === '{"command":"approve","request":"flow-decision-1","decision":"decline"}'), all());
+  check(agent + " sends a plain label to the host", key("1") && JSON.stringify(sent.pop()) === '{"command":"approve","request":"flow-decision-1","decision":"accept","answers":{"q1":"Keep it"}}');
+  v = mount(agent, [...report, E("approval.resolved", { request: "flow-decision-1", decision: "accept" })]);
+  check(agent + " reloads without another question", !agentAsking(v.m) && !all().includes("data-agown"), text(all()));
+}
 
 // --- queue for Claude, steer for Codex -------------------------------------------
 SEQ = 0;
