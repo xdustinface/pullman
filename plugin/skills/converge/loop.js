@@ -1569,6 +1569,8 @@ somewhere the branch does not go is caught and put to the user.
 
 Report it even when you skipped every item, in which case it is empty.`
 
+// A bot item has the same title in every cycle, so its answer goes only where the user decided it.
+// Any earlier prompt must replay unchanged.
 const fixReviewPrompt = (items) => `Work in ${cwd}. Address these ${items.length} review findings, in order.
 
 ${items
@@ -1588,7 +1590,7 @@ ${items
   .join('\n\n')}
 
 ${APPLY_RULES}
-${decisionBlock(items.map((f) => f.title))}${scopeBlock()}${ESCALATION_RULES}`
+${decisionBlock(items.filter((f) => !BOT || f.decided).map((f) => f.title))}${scopeBlock()}${ESCALATION_RULES}`
 
 const fixGatePrompt = (g) => `Work in ${cwd}. The verification gate FAILED and you are fixing it.
 
@@ -2317,7 +2319,7 @@ const record = async (answer, stage, items) => {
     const item = itemNamed(asked[i].finding || asked[i].title, items)
     const options = (q.options || []).map((o) => '\n   - ' + o.label + ': ' + o.consequence).join('')
     return {
-      file: '', ...item, title: q.finding, severity: 'decision', triage: 'answered',
+      file: '', ...item, title: q.finding, severity: 'decision', triage: 'answered', decided: true,
       rationale: [item?.rationale, q.why].filter(Boolean).join('\n   '),
       recommendation: [item?.recommendation, 'The answered question: ' + q.question + options + '\n   The answer: ' + answers[q.finding]].filter(Boolean).join('\n   '),
     }

@@ -2065,6 +2065,38 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
     followedUp.result.pending.some((p) => /^answer zoco review 99 on GitHub.*The fixer drafted: It covers a lost peer\./.test(p)),
     JSON.stringify(followedUp.result.pending)
   )
+
+  // The fixer leaves the thread open in cycle 1, and the judge asks about the same thread in cycle 2.
+  const askedLater = (decisions) =>
+    run({
+      args: { ...BOT_ARGS, decisions },
+      answer: botAnswer(
+        [
+          { state: 'changes', head: 'abc', draft: false, items: [THREAD_BOT] },
+          { state: 'changes', head: 'abc', draft: false, items: [THREAD_BOT] },
+          { state: 'approved', head: 'abd', draft: false, items: [] },
+        ],
+        {
+          'bot:judge:1': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 'requeue on a failed write', rationale: 'real' }] },
+          'bot:judge:2': { items: [{ key: 'thread:T1', verdict: 'ask', summary: 'requeue on a failed write', rationale: 'two ways' }] },
+          'compare:bot:': DIFFERENT,
+          'fix:review:1': fixed({ skipped: [{ title: 'manki-review thread T1', reason: 'unclear' }] }),
+          'fix:review:2': fixed({ addressed: ['manki-review thread T1'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
+          'gate:': GREEN,
+        }
+      ),
+    })
+  const open = await askedLater()
+  const settled = await askedLater({ 'manki-review thread T1': 'Requeue it' })
+  const prompts = (r) => r.calls.slice(0, open.calls.length).map((c) => c.label + '\n' + c.prompt)
+  check('a later question stops the run', open.result.stop === 'needs-input' && open.labels.at(-1) === 'bot:judge:2', open.labels.join())
+  check('its answer changes no earlier prompt', prompts(open).join('\n') === prompts(settled).join('\n'), settled.labels.join())
+  check('and reaches the fixer after the question', /manki-review thread T1 => Requeue it/.test(promptAt(settled.calls, 'fix:review:2')))
+  check(
+    'and counts as applied too',
+    settled.result.stop === 'ready' && settled.result.decisionsApplied.includes('manki-review thread T1'),
+    'stop=' + settled.result.stop
+  )
 }
 
 console.log('\n76. A draft the bot never started on, with nothing open, stops at once when nothing says how to ask')
