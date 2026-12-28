@@ -1973,8 +1973,8 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
 }
 
 {
-  const questions = ['T2 @c1', 'T2 @c1', ''].map((id, i) => ({
-    title: 'Question ' + i, finding: id && 'coderabbitai thread ' + id, why: 'w', question: 'Which?',
+  const questions = ['coderabbitai thread T2 @c1', '1. [warning/judgment]  — coderabbitai thread T2 @c1', ''].map((finding, i) => ({
+    title: 'Question ' + i, finding, why: 'w', question: 'Which?',
   }))
   const replay = (extra) => run({
     args: { ...BOT_ARGS, ...extra },
@@ -2056,7 +2056,7 @@ for (const posted of [true, false]) {
     args: { ...BOT_ARGS, decisions: { [title]: 'Answer in the thread' } },
     answer: botAnswer([{ state: 'changes', head: 'h1', items: [item] }, { state: 'approved', head: 'h1', items: posted ? [] : [item] }], {
       'bot:judge:': { items: [{ key: item.key, verdict: 'ask', summary: 's', rationale: 'r' }] },
-      'fix:review:': fixed({ skipped: [{ title, reason: 'no code change' }], replyOwed: posted ? [] : [{ title, reason: 'Kept on purpose.' }] }),
+      'fix:review:': fixed({ skipped: [{ title, reason: 'no code change' }], replyOwed: posted ? [] : [{ title: title + ' (thread T1)', reason: 'Kept on purpose.' }] }),
       'gate:': GREEN,
     }),
   })

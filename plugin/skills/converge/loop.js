@@ -2335,11 +2335,20 @@ ${JSON.stringify(repairs.slice(-2))}
 `
 }
 
+// The item a fixer's text names. The text can be the whole numbered line or hold a location besides
+// the title, so the longest title in it wins. Two items with that title name none.
+const itemNamed = (text, items) => {
+  const named = items.filter((f) => f.title && String(text || '').includes(f.title))
+  const longest = Math.max(...named.map((f) => f.title.length))
+  const best = named.filter((f) => f.title.length === longest)
+  return best.length === 1 ? best[0] : null
+}
+
 // Gives every question a non-empty `finding` of its own, since its answer comes back under that key.
-const keyQuestions = (asked) => {
+const keyQuestions = (asked, items) => {
   const taken = new Set()
   return asked.map((q) => {
-    const about = q.finding || q.title
+    const about = itemNamed(q.finding, items)?.title || q.finding || q.title
     let finding = about
     for (let n = 2; taken.has(finding); n++) finding = about + ' (' + n + ')'
     taken.add(finding)
@@ -2354,7 +2363,7 @@ const answered = (q) => answeredDecisionFor(q.finding) || answeredDecisionFor(q.
 const record = async (answer, stage, items) => {
   const answers = A.fixDecisions?.[dispatch]
   const asked = answer.needsInput || []
-  const questions = keyQuestions(asked)
+  const questions = keyQuestions(asked, items)
   const fixed = { ...answer, needsInput: questions }
   if (!answers || !questions.length || fixed.baseConflict) return recordBatch(fixed, stage, items)
   const missing = questions.map((q) => q.finding).filter((k) => !Object.hasOwn(answers, k))
@@ -2369,7 +2378,7 @@ const record = async (answer, stage, items) => {
   if (prior) return prior
   // A new agent works these, so each carries its item's own text and what the options meant.
   const pendingItems = questions.map((q, i) => {
-    const item = items.find((f) => f.title === asked[i].finding)
+    const item = itemNamed(asked[i].finding, items)
     const options = (q.options || []).map((o) => '\n   - ' + o.label + ': ' + o.consequence).join('')
     return {
       file: '', ...item, title: q.finding, severity: 'decision', triage: 'answered',
@@ -2624,7 +2633,7 @@ const markDecided = (items, fixed) =>
   items
     .filter((f) => f.receipt)
     .forEach((f) => {
-      const about = (x) => x.title === f.title
+      const about = (x) => itemNamed(x.title, items) === f
       const reply = (fixed.replyOwed || []).find(about)
       const note = reply || (fixed.skipped || []).find(about)
       const owed = !!reply || f.source === 'maintainer'
