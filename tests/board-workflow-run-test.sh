@@ -221,6 +221,7 @@ pair = [finding("One"), finding("Two", line=9)]
 e = run(("scan:all:opus", found(*pair)), ("judge", ruled({}, {})), ("fix:review:1", fixed(skipped=[{"title": "One and Two", "reason": "Out of scope."}])))
 same("one skip for both titles", ([(f["state"], f["ruled"]) for f in e["findings"]], results(e)[-1][2]), ([("later", "Out of scope.")] * 2, "2 skipped"))
 both, neither = [("fixed", "abcdef1")] * 2, [("open", None)] * 2
+nested = [finding("Missing test"), finding("Missing test for the parser", line=9)]
 in_order = [("fixed", "abcdef1"), ("fixed", "1234567")]
 for what, raised, answer, rows, said in (
     ("one of two addressed", pair, fixed("abcdef1", addressed=["One"]), [both[0], neither[0]], "1 fixed"),
@@ -234,6 +235,8 @@ for what, raised, answer, rows, said in (
     ("a commit each, reversed", pair, fixed("abcdef1", "1234567", addressed=["Two", "One"]), in_order[::-1], "2 fixed"),
     ("a commit each, the first paraphrased", pair, fixed("abcdef1", "1234567", addressed=["Updated a filter", "Two"]), in_order, "2 fixed"),
     ("a commit each, the last paraphrased", pair, fixed("abcdef1", "1234567", addressed=["Two", "Updated a filter"]), in_order[::-1], "2 fixed"),
+    ("a skip whose title holds another", nested, fixed("abcdef1", addressed=["Missing test"], skipped=[{"title": "Missing test for the parser", "reason": "Out of scope."}]), [both[0], ("later", None)], "1 fixed, 1 skipped"),
+    ("an addressed title that holds another", nested, fixed("abcdef1", addressed=["Missing test for the parser"]), [neither[0], both[0]], "1 fixed"),
     ("every finding paraphrased", pair, fixed("abcdef1", addressed=["Updated a filter", "Closed a gap"]), both, "2 fixed"),
     ("one finding addressed twice", pair, fixed("abcdef1", "1234567", addressed=["One", "One again"]), [("fixed", None), neither[0]], "1 fixed"),
     ("only an asked finding addressed", pair, fixed("abcdef1", addressed=["Two"], asks=[asked]), [neither[0], ("ask", None)], "1 for you"),

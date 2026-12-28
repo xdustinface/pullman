@@ -840,7 +840,13 @@ class Converge:
         named = [f for f in findings if _names(text, self._github.get(f["id"], ""))]
         if named:
             return named
-        titled = [f for f in findings if _titles(text, f)]
+        titles, rest = set(), text.lower()
+        # Longest first, so a title inside a longer one is not taken as named too.
+        for title in sorted({_title(f) for f in findings} - {""}, key=len, reverse=True):
+            if title in rest:
+                titles.add(title)
+                rest = rest.replace(title, "\n")
+        titled = [f for f in findings if _title(f) in titles]
         placed = [f for f in titled or findings if _places(text, f)]
         return placed or titled
 
@@ -868,10 +874,15 @@ def _names(text: str, github_id: str) -> bool:
     )
 
 
+def _title(finding: dict) -> str:
+    """Returns the finding's title in the form it is searched for in a fixer's text."""
+    # A verdict's blocker is listed with its first letter capitalised.
+    return finding["title"].rstrip("…").lower()
+
+
 def _titles(text: str, finding: dict) -> bool:
     """Whether `text` holds the finding's title."""
-    # A verdict's blocker is listed with its first letter capitalised.
-    title = finding["title"].rstrip("…").lower()
+    title = _title(finding)
     return bool(title) and title in text.lower()
 
 
