@@ -1949,7 +1949,7 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   check('a mixed fixer can resume', paused.result.needsInput[0].fixDispatch === 1 && resumed.result.stop === 'ready')
   check('the earlier push stays cached', promptAt(paused.calls, 'fix:review:1') === promptAt(resumed.calls, 'fix:review:1'))
   check('only the remaining work goes to a new fixer', next.includes('Use 20') && !next.includes('Thread: T1'))
-  check('and it still sees threads the push made outdated', /Read python3 .*--for-reply first/.test(next))
+  check('and it still sees threads the push made outdated', /Read python3 .*--for-reply --brief first/.test(next))
   const moved = (await replay({ fixDecisions: { 1: { [ask.finding]: 'Use 20' } } }, { baseConflict: true, conflictFiles: ['a'] })).result
   check('a base conflict keeps the commits of the follow-up', moved.stop === 'base-conflict' && moved.commits.join() === 'h2,h3', moved.stop + ' ' + moved.commits)
   const typo = (await replay({ fixDecisions: { 1: { 'coderabbitai thread T9 @c1': 'Use 20' } } })).result
@@ -2162,7 +2162,7 @@ console.log('\n73. An approving bot skips every local reviewer, and CI is the ga
   check('confirmed the approval after the gate', labels.join(',') === 'bot:wait:1,gate:1,bot:confirm:1', labels.join(','))
   check('and retries only a failed read', /Once it exits 0, never run it again[\s\S]*after three failures in a row/.test(promptAt(calls, 'bot:confirm:1')))
   check('the first wait carries the opening stamp', /--phase review --cycle 1/.test(promptAt(calls, 'bot:wait:1')))
-  check('the wait reads the head with the bot named', /converge-bot-review --repo o\/r --pr 7 --bot manki-review --check 'Manki' --also coderabbitai --root \/tmp\/fake-worktree --request '\/other review' --wait 270/.test(promptAt(calls, 'bot:wait:1')))
+  check('the wait reads the head with the bot named', /converge-bot-review --repo o\/r --pr 7 --bot manki-review --check 'Manki' --also coderabbitai --root \/tmp\/fake-worktree --request '\/other review' --brief --wait 270/.test(promptAt(calls, 'bot:wait:1')))
   check('the wait is one foreground Bash call', promptAt(calls, 'bot:wait:1').includes('Run this in ONE Bash call, in the foreground (do NOT use `run_in_background`), with `timeout: 600000`:'))
   check('the gate is CI less the bot and the skipped checks', /converge-ci --repo o\/r --pr 7 --root \/tmp\/fake-worktree --skip 'Manki' --skip 'PR Hygiene'/.test(promptAt(calls, 'gate:1')))
   check('the verdict is the approval', /manki-review approved abcdef123/.test(result.summaryBlock), result.summaryBlock)
@@ -2210,6 +2210,7 @@ console.log('\n74. A bot run fixes and replies to bot items, and asks before tou
   })
   const fix = promptAt(calls, 'fix:review:1')
   check('stopped for the maintainer question', result.stop === 'needs-input', 'stop=' + result.stop)
+  check('the judge reads the text of just those items', / --key thread:T1 --key thread:T2 --key review:99\n/.test(promptAt(calls, 'bot:judge:1')))
   check('the judge saw every item with its source', /thread:T1 \(bot, manki-review, thread\)[\s\S]*review:99 \(maintainer, zoco, review\)/.test(promptAt(calls, 'bot:judge:1')))
   check('the mixed batch asks before any edit or reply', !fix && !calls.some((c) => c.label.startsWith('bot:reply:')))
   const q = result.needsInput.find((n) => n.finding === 'zoco review 99 @c1.abc.abc123')

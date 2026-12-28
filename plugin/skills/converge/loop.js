@@ -1672,6 +1672,8 @@ const BOT_READ = BOT
 
 // From the second cycle on, a push of this run may have outdated an item that still counts.
 const botRead = () => BOT_READ + (cycle > 1 ? ' --for-reply' : '')
+// Every item without its text, so the output stays small enough to copy.
+const BOT_CHECK = BOT_READ + ' --for-reply --brief'
 
 // Reads per wait agent, each sleeping up to 270 seconds in the shell: about two hours, because a
 // bot's review can queue behind a full CI run on a busy runner pool.
@@ -1744,7 +1746,7 @@ ${A.hostStamps ? `Run this with your shell tool.
 ${HOST_WAIT}
 Once it has exited, the rules below say whether to run it again.` : 'Run this in ONE Bash call, in the foreground (do NOT use `run_in_background`), with `timeout: 600000`:'}
 
-  ${botRead()} --wait 270${first ? ' --open-items' : ''}${requested ? ' --requested' : ''}
+  ${botRead()} --brief --wait 270${first ? ' --open-items' : ''}${requested ? ' --requested' : ''}
 
 It sleeps inside the shell until the review settles or about four and a half minutes pass, then
 prints one JSON object. Read its \`state\`, \`draft\`${first ? ' and \`items\`' : ''}:
@@ -1772,7 +1774,7 @@ Diff: git -C ${CWD} diff ${RANGE}
 
 Read the items with this command, which prints JSON:
 
-  ${botRead()}
+  ${botRead()}${items.map((it) => ' --key ' + sh(it.key)).join('')}
 
 Its \`items\` array holds each item's \`key\`, \`source\`, \`author\`, \`kind\`, \`path\`, \`line\`, \`body\` and the
 \`replies\` already in its thread. Judge exactly these keys and return one entry for each:
@@ -1816,7 +1818,7 @@ const BOT_REPLY = `gh api graphql -f query='mutation($t: ID!, $b: String!) { add
 <reply>
 REPLY`
 
-const refreshThreads = `Immediately before each reply, run ${BOT_READ} --for-reply again. Only post if
+const refreshThreads = `Immediately before each reply, run ${BOT_CHECK} again. Only post if
 the intended thread remains open, unchanged and unanswered on the expected pushed head.
 Otherwise skip it with a reason.`
 
@@ -2374,7 +2376,7 @@ const record = async (answer, stage, items) => {
     decisions[k] = decisions[k] ? decisions[k] + '. Answer to the follow-up question: ' + answers[k] : answers[k]
   const next = await agent(
     fixReviewPrompt(pendingItems) +
-      (BOT ? `\nRead ${BOT_READ} --for-reply first. Skip an item with a \`Conversation version\` when it is missing or
+      (BOT ? `\nRead ${BOT_CHECK} first. Skip an item with a \`Conversation version\` when it is missing or
 changed there. Work every other item. Never repeat a reply.\n` : '') +
       fixerBaseCheck + (BOT ? botReplyRules([]) : ''),
     { label: 'fix:decision:' + cycle, phase: 'Fix', schema: FIXED, model: 'opus' }
@@ -2778,7 +2780,7 @@ while (cycle < budget) {
       const fixed = await agent(
         stampFirst('fix', cycle) +
           fixReviewPrompt(fixes) +
-          `\nBefore editing, run ${botRead()}. Require head ${read.head}. Check each item's version
+          `\nBefore editing, run ${botRead()} --brief. Require head ${read.head}. Check each item's version
 individually against ${JSON.stringify(items.map(({ key, version }) => [key, version]))}.
 Skip changed or disappeared items. Continue unaffected items. Report stale items in skipped,
 never as user questions. A fresh review will reassess them.\n` +
@@ -3027,7 +3029,7 @@ never as user questions. A fresh review will reassess them.\n` +
   if (gate.passed) {
     if (BOT) {
       const latest = await agent(
-        `Run only ${BOT_READ} --for-reply. Once it exits 0, never run it again. Copy state, head, draft and
+        `Run only ${BOT_CHECK}. Once it exits 0, never run it again. Copy state, head, draft and
 each open item's key, source, author, kind, version and outdated. Make no changes.
 
 ${BOT_READ_FAILED}`,

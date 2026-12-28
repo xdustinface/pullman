@@ -40,6 +40,10 @@ thread.update(line=7, isOutdated=True)
 assert not read()["items"]
 item = read("--for-reply")["items"][0]
 assert item["version"] == version and item["outdated"]
+brief = read("--for-reply", "--brief")["items"]
+assert brief == [{k: item[k] for k in ("key", "version", "source", "author", "kind", "outdated")}]
+assert read("--for-reply", "--key", "thread:t")["items"] == [item]
+assert not read("--for-reply", "--key", "thread:other")["items"]
 comment["body"] = "edited"
 assert read("--for-reply")["items"][0]["version"] != version
 thread["comments"]["nodes"].append({"author": {"login": "me"}, "body": "fixed"})

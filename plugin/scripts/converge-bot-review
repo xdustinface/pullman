@@ -4,6 +4,7 @@
     converge-bot-review --repo <owner/name> --pr <n> --bot <login> --check <check name>
                            [--also <login>]... [--root <worktree>] [--wait <seconds>] [--requested]
                            [--open-items] [--for-reply] [--request <text>]
+                           [--key <item key>]... [--brief]
 
 Prints one JSON object:
 
@@ -42,6 +43,9 @@ the bot was just asked to review, so a missing check run or one that ended unrev
 through as well, on a draft too, until the bot's new run replaces it. `--open-items` stops the wait
 as soon as any item is open, whatever the state, unless it is `unpushed`.
 
+`--key` prints only the items with these keys. `--brief` prints each item without its text and
+place, as {key, version, source, author, kind, outdated}. Neither changes what the wait looks at.
+
 Exit 0 with the JSON, 1 when GitHub could not be read, 2 on bad arguments.
 """
 
@@ -54,6 +58,7 @@ import sys
 import time
 from urllib.parse import quote
 
+BRIEF = ("key", "version", "source", "author", "kind", "outdated")
 MAINTAINERS = {"OWNER", "MEMBER", "COLLABORATOR"}
 BODY_MAX = 6000
 REPLY_MAX = 1500
@@ -323,6 +328,8 @@ def main():
     parser.add_argument("--open-items", action="store_true")
     parser.add_argument("--for-reply", action="store_true")
     parser.add_argument("--request", default="")
+    parser.add_argument("--key", action="append", default=[])
+    parser.add_argument("--brief", action="store_true")
     args = parser.parse_args()
     if "/" not in args.repo:
         parser.error("--repo must be owner/name")
@@ -335,6 +342,10 @@ def main():
             print(f"converge-bot-review: {err}", file=sys.stderr)
             return 1
         if settled(reading, args.requested, args.open_items) or time.monotonic() + POLL > deadline:
+            if args.key:
+                reading["items"] = [i for i in reading["items"] if i["key"] in args.key]
+            if args.brief:
+                reading["items"] = [{k: i[k] for k in BRIEF} for i in reading["items"]]
             print(json.dumps(reading))
             return 0
         time.sleep(POLL)
