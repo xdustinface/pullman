@@ -1670,9 +1670,8 @@ const BOT_READ = BOT
     (BOT.request ? ` --request '${BOT.request}'` : '')
   : null
 
-// From the second cycle on, a push of this run may have outdated an item that still counts.
-const botRead = () => BOT_READ + (cycle > 1 ? ' --for-reply' : '')
-// Every item without its text, so the output stays small enough to copy.
+// Every item without its text, so the output stays small enough to copy. `--for-reply` keeps an item
+// listed after a push or a new review outdates it.
 const BOT_CHECK = BOT_READ + ' --for-reply --brief'
 
 // Reads per wait agent, each sleeping up to 270 seconds in the shell: about two hours, because a
@@ -1738,7 +1737,8 @@ const BOT_READ_FAILED = `Exit 1 means GitHub could not be read. Run it again, an
 
 // After the run asked the bot to review, a missing or unreviewed check is one the bot has not
 // replaced yet, so the wait goes on through it, on a draft too. The first wait also ends on any open
-// item.
+// item, so it leaves out outdated ones. A later wait needs them, since a push of this run can outdate
+// an item that still counts.
 const botWaitPrompt = (requested, first) => `Wait for ${BOT.login}'s review of pull request #${BOT.pr} in ${BOT.repo}, then
 report what it found. Your only job is to run one command and copy what it prints.
 
@@ -1746,7 +1746,7 @@ ${A.hostStamps ? `Run this with your shell tool.
 ${HOST_WAIT}
 Once it has exited, the rules below say whether to run it again.` : 'Run this in ONE Bash call, in the foreground (do NOT use `run_in_background`), with `timeout: 600000`:'}
 
-  ${botRead()} --brief --wait 270${first ? ' --open-items' : ''}${requested ? ' --requested' : ''}
+  ${cycle > 1 ? BOT_CHECK : BOT_READ + ' --brief'} --wait 270${first ? ' --open-items' : ''}${requested ? ' --requested' : ''}
 
 It sleeps inside the shell until the review settles or about four and a half minutes pass, then
 prints one JSON object. Read its \`state\`, \`draft\`${first ? ' and \`items\`' : ''}:
@@ -1774,7 +1774,7 @@ Diff: git -C ${CWD} diff ${RANGE}
 
 Read the items with this command, which prints JSON:
 
-  ${botRead()}${items.map((it) => ' --key ' + sh(it.key)).join('')}
+  ${BOT_READ} --for-reply${items.map((it) => ' --key ' + sh(it.key)).join('')}
 
 Its \`items\` array holds each item's \`key\`, \`source\`, \`author\`, \`kind\`, \`path\`, \`line\`, \`body\` and the
 \`replies\` already in its thread. Judge exactly these keys and return one entry for each:
@@ -2780,7 +2780,7 @@ while (cycle < budget) {
       const fixed = await agent(
         stampFirst('fix', cycle) +
           fixReviewPrompt(fixes) +
-          `\nBefore editing, run ${botRead()} --brief. Require head ${read.head}. Check each item's version
+          `\nBefore editing, run ${BOT_CHECK}. Require head ${read.head}. Check each item's version
 individually against ${JSON.stringify(items.map(({ key, version }) => [key, version]))}.
 Skip changed or disappeared items. Continue unaffected items. Report stale items in skipped,
 never as user questions. A fresh review will reassess them.\n` +

@@ -2452,6 +2452,9 @@ console.log('\n83. Items open before the bot reviewed the head are fixed first, 
   check('judged and fixed before waiting again', labels.join(',') === 'bot:wait:1,bot:judge:1,fix:review:1,bot:wait:2,gate:2,bot:confirm:2', labels.join(','))
   check('the first wait ends on an open item', /--wait 270 --open-items/.test(promptAt(calls, 'bot:wait:1')) && /`items` not empty/.test(promptAt(calls, 'bot:wait:1')))
   check('a later wait does not', !/--open-items|`items` not empty/.test(promptAt(calls, 'bot:wait:2')))
+  check('the judge and the fixer still find it once the bot reviews the head',
+    ['bot:judge:1', 'fix:review:1'].every((l) => /(?:JSON:\n\n  |Before editing, run )python3 [^\n]*--for-reply/.test(promptAt(calls, l))) &&
+      !promptAt(calls, 'bot:wait:1').includes('--for-reply'))
   check('the judge saw the earlier review', /review:41 \(bot, manki-review, review\)/.test(promptAt(calls, 'bot:judge:1')))
 }
 
