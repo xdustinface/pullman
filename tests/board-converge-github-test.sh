@@ -45,6 +45,17 @@ assert read("--for-reply")["items"][0]["version"] != version
 thread["comments"]["nodes"].append({"author": {"login": "me"}, "body": "fixed"})
 assert not read("--for-reply")["items"]
 
+# A push outdates a bot's review body too, and dismissing it does not change what it says.
+review = dict(databaseId=9, state="COMMENTED", body="note", submittedAt="1", commit={"oid": "b"},
+              author={"login": "helper", "__typename": "Bot"})
+pull["reviews"]["nodes"] = [review]
+version = read("--also", "helper")["items"][0]["version"]
+local = pull["headRefOid"] = "c"
+review["state"] = "DISMISSED"
+assert not read("--also", "helper")["items"]
+item = read("--also", "helper", "--for-reply")["items"][0]
+assert item["version"] == version and item["outdated"]
+
 # The local head is b. Retry unreadable GitHub heads on either side of CI.
 green = '[{"name":"build","bucket":"pass"}]'
 assert run("converge-ci", [None, "b", "b", green, None, "b", "b"])[0] == 0

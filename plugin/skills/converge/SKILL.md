@@ -110,7 +110,7 @@ What counts as a review item:
 - **An `also` bot's.** Read whenever it has spoken, never waited for. Held to the same standard.
 - **A maintainer's.** A person with write access who is neither the author nor you. The judge reads it more critically than a bot's, and the run never acts on it without your answer: it always becomes a question.
 
-A thread counts while it is unresolved, not outdated, and its last comment is not yours or the author's. A thread you decided on still counts after a push makes it outdated, so a reply it is owed is not lost. The bot's state is read from its check run alone, never from review text.
+A thread counts while it is unresolved, not outdated, and its last comment is not yours or the author's. A thread or bot review you decided on still counts after a push makes it outdated, so a reply it is owed is not lost. The bot's state is read from its check run alone, never from review text.
 
 **Use the exact `finding` field to answer a bot or maintainer question.** A maintainer key binds the answer to the repository, PR, revision and original item. Preserve it verbatim. If an item changes, ask again. Resolve questions before editing a mixed batch. An outstanding reply to a maintainer, or one your answer asked for, keeps readiness on hold.
 

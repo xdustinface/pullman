@@ -31,7 +31,8 @@ A review body counts when it carries text: the bot's on the head
 (unless it approved), an `also` bot's latest on the head, and each maintainer's latest unless the
 viewer commented on the pull request after it. Until the bot's check on the head has concluded with
 a review, the bot's latest review body from an earlier head counts too when it has none on the head,
-since a new head does not answer it.
+since a new head does not answer it. `--for-reply` includes every other review body of the bot and
+the `also` bots too, marked `outdated`.
 
 With `--wait`, polls until the state is no longer `waiting`, or `missing` on a ready pull request,
 or `unpushed`, for at most that many seconds, then prints the last reading. A draft that has no
@@ -199,11 +200,14 @@ def items_of(pull, viewer, bot, also, state, repo, pr, for_reply=False):
         default="",
     )
     latest = {}
+    bots = []
     earlier = None
     for review in pull["reviews"]["nodes"]:
         src = source(review.get("author"), review.get("authorAssociation"))
         if not src or not (review.get("body") or "").strip():
             continue
+        if src != "maintainer":
+            bots.append((src, review))
         on_head = (review.get("commit") or {}).get("oid") == head
         if src == "bot" and not on_head and state not in REVIEWED:
             earlier = review
@@ -222,15 +226,19 @@ def items_of(pull, viewer, bot, also, state, repo, pr, for_reply=False):
             latest[(src, login(review.get("author")))] = review
     if earlier and not any(src == "bot" for src, _ in latest):
         latest[("bot", earlier["databaseId"])] = earlier
-    for (src, _), review in latest.items():
+    shown = [(src, review, False) for (src, _), review in latest.items()]
+    if for_reply:
+        shown += [(src, r, True) for src, r in bots if r not in latest.values()]
+    for src, review, outdated in shown:
         out.append(
             {
                 "key": "review:" + str(review["databaseId"]),
-                "version": version(review),
+                # Dismissing a review changes its `state`, never what it says.
+                "version": version({k: v for k, v in review.items() if k != "state"}),
                 "source": src,
                 "author": login(review.get("author")),
                 "kind": "review",
-                "outdated": False,
+                "outdated": outdated,
                 "id": review["databaseId"],
                 "url": review.get("url"),
                 "path": None,

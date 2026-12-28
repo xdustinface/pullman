@@ -1991,6 +1991,27 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   check('and one without an item names no place', next.includes('3. [decision/answered]  — Question 2'), next.slice(0, 900))
 }
 
+// A follow-up looks up only the items that came from GitHub, and works the rest.
+for (const from of ['review', 'gate']) {
+  const finding = from === 'review' ? 'coderabbitai review 8 @c1' : 'Choose a limit'
+  const asking = fixed({ needsInput: [{ title: 'Which limit?', finding, why: 'w', question: 'Which?' }] })
+  const items = from === 'review' ? [{ key: 'review:8', source: 'also', author: 'coderabbitai', kind: 'review', version: 'v8' }] : []
+  const { result, calls } = await run({
+    args: { ...BOT_ARGS, fixDecisions: { 1: { [finding]: 'Use 20' } } },
+    answer: botAnswer([{ state: items.length ? 'changes' : 'approved', head: 'h1', items }, { state: 'approved', head: 'h2', items: [] }], {
+      'bot:judge:': { items: [{ key: 'review:8', verdict: 'fix', summary: 's', rationale: 'r' }] },
+      'fix:review:': asking,
+      'fix:gate:': asking,
+      'fix:decision:': fixed({ commits: ['h2'], pushed: true }),
+      'gate:': (_, calls) => (calls.some((c) => c.label.startsWith('fix:')) ? GREEN : { passed: false, summary: 'red', failures: ['a test'] }),
+    }),
+  })
+  const next = promptAt(calls, 'fix:decision:1')
+  check('the follow-up to a ' + from + ' question skips only stale GitHub items', result.stop === 'ready' &&
+    /Skip an item with a `Conversation version` when it is missing or\nchanged there\. Work every other item/.test(next) &&
+    next.includes('Conversation version: v8') === (from === 'review'), result.stop)
+}
+
 // Answered at a resume, after the item left the list of open ones on GitHub.
 for (const [now, stop] of [[[], 'ready'], [[{ ...REVIEW_MAINT, key: 'review:100' }], 'needs-input'], [[{ ...THREAD_BOT, version: 'v1' }], 'decision-unapplied']]) {
   const open = now[0]?.source === 'bot'

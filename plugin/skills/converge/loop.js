@@ -2368,7 +2368,8 @@ const record = async (answer, stage, items) => {
     decisions[k] = decisions[k] ? decisions[k] + '. Answer to the follow-up question: ' + answers[k] : answers[k]
   const next = await agent(
     fixReviewPrompt(pendingItems) +
-      (BOT ? `\nRead ${BOT_READ} --for-reply first. Skip changed or missing items. Never repeat a reply.\n` : '') +
+      (BOT ? `\nRead ${BOT_READ} --for-reply first. Skip an item with a \`Conversation version\` when it is missing or
+changed there. Work every other item. Never repeat a reply.\n` : '') +
       fixerBaseCheck + (BOT ? botReplyRules([]) : ''),
     { label: 'fix:decision:' + cycle, phase: 'Fix', schema: FIXED, model: 'opus' }
   )
