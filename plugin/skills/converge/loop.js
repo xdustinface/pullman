@@ -2367,10 +2367,16 @@ const record = async (answer, stage, items) => {
   }
   const prior = recordBatch({ ...fixed, needsInput: [] }, stage, items)
   if (prior) return prior
-  const pendingItems = questions.map((q, i) => ({
-    file: '', ...items.find((f) => f.title === asked[i].finding),
-    title: q.finding, severity: 'decision', triage: 'answered', rationale: q.why, recommendation: q.question,
-  }))
+  // A new agent works these, so each carries its item's own text and what the options meant.
+  const pendingItems = questions.map((q, i) => {
+    const item = items.find((f) => f.title === asked[i].finding)
+    const options = (q.options || []).map((o) => '\n   - ' + o.label + ': ' + o.consequence).join('')
+    return {
+      file: '', ...item, title: q.finding, severity: 'decision', triage: 'answered',
+      rationale: [item?.rationale, q.why].filter(Boolean).join('\n   '),
+      recommendation: [item?.recommendation, 'The answered question: ' + q.question + options].filter(Boolean).join('\n   '),
+    }
+  })
   questions.map(answered).filter(Boolean).forEach((t) => followedUp.add(t))
   for (const { finding: k } of questions)
     decisions[k] = decisions[k] ? decisions[k] + '. Answer to the follow-up question: ' + answers[k] : answers[k]

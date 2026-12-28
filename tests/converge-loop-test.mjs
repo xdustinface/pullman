@@ -665,7 +665,7 @@ console.log('\n17. A fixer gets one follow-up on an answered question, then the 
     answer: (label, _, calls) => {
       if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
       if (label.startsWith('scan:'))
-        return { findings: calls.some((c) => c.label.startsWith('fix:')) ? [] : [finding({ title: ESCALATED })] }
+        return { findings: calls.some((c) => c.label.startsWith('fix:')) ? [] : [finding({ title: ESCALATED, recommendation: 'Reject an empty list' })] }
       if (label === 'judge') return { verdicts: [{ index: 1, refuted: false, reason: 'real' }] }
       if (label.startsWith('fix:review:')) return fixed({ needsInput: [ask(ESCALATED)] })
       if (label.startsWith('fix:decision:')) return followUp
@@ -681,6 +681,8 @@ console.log('\n17. A fixer gets one follow-up on an answered question, then the 
   const applied = await replay(answers, fixed({ commits: ['h2'] }))
   const prompt = applied.calls.find((c) => c.label === 'fix:decision:1')?.prompt || ''
   check('its answer is applied', applied.result.stop === 'ready', 'stop=' + applied.result.stop)
+  check('beside the finding and what each option meant',
+    /Suggested: Reject an empty list\n   The answered question: which way\?\n   - a: b\n/.test(prompt))
   check('with the first answer still in force', /Treat it as an error.*Use 20/.test(prompt))
 
   const again = (await replay(answers, fixed({ needsInput: [ask(ESCALATED), ask('a wholly separate call')] }))).result
