@@ -3,7 +3,7 @@
 
     converge-bot-review --repo <owner/name> --pr <n> --bot <login> --check <check name>
                            [--also <login>]... [--root <worktree>] [--wait <seconds>] [--requested]
-                           [--open-items] [--for-reply]
+                           [--open-items] [--for-reply] [--request <text>]
 
 Prints one JSON object:
 
@@ -29,7 +29,8 @@ threads too, marked `outdated`. Their version follows the conversation even when
 lines.
 A review body counts when it carries text: the bot's on the head
 (unless it approved), an `also` bot's latest on the head, and each maintainer's latest unless the
-viewer commented on the pull request after it. Until the bot's check on the head has concluded with
+viewer commented on the pull request after it. A comment equal to `--request`, which asks the bot
+to review, is no such answer. Until the bot's check on the head has concluded with
 a review, the bot's latest review body from an earlier head counts too when it has none on the head,
 since a new head does not answer it. `--for-reply` includes every other review body of the bot and
 the `also` bots too, marked `outdated`.
@@ -83,7 +84,7 @@ query($owner: String!, $name: String!, $number: Int!) {
         }
       }
       comments(last: 100) {
-        nodes { author { login } createdAt }
+        nodes { author { login } body createdAt }
       }
     }
   }
@@ -138,7 +139,7 @@ def state_of(check):
     return "changes"
 
 
-def items_of(pull, viewer, bot, also, state, repo, pr, for_reply=False):
+def items_of(pull, viewer, bot, also, state, repo, pr, for_reply=False, request=""):
     def version(item):
         # A reply after a push checks the original conversation. Consent also binds the head.
         data = json.dumps([repo, pr, item], sort_keys=True)
@@ -196,6 +197,7 @@ def items_of(pull, viewer, bot, also, state, repo, pr, for_reply=False):
             c.get("createdAt") or ""
             for c in pull["comments"]["nodes"]
             if login(c.get("author")) == viewer
+            and not (request and (c.get("body") or "").strip() == request.strip())
         ),
         default="",
     )
@@ -285,7 +287,15 @@ def read(args):
         "check": check,
         "viewer": viewer,
         "items": items_of(
-            pull, viewer, args.bot, set(args.also), state, args.repo, args.pr, args.for_reply
+            pull,
+            viewer,
+            args.bot,
+            set(args.also),
+            state,
+            args.repo,
+            args.pr,
+            args.for_reply,
+            args.request,
         ),
     }
 
@@ -312,6 +322,7 @@ def main():
     parser.add_argument("--requested", action="store_true")
     parser.add_argument("--open-items", action="store_true")
     parser.add_argument("--for-reply", action="store_true")
+    parser.add_argument("--request", default="")
     args = parser.parse_args()
     if "/" not in args.repo:
         parser.error("--repo must be owner/name")

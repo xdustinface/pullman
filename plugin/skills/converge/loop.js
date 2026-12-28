@@ -1664,7 +1664,8 @@ const BOT_READ = BOT
       BOT.login
     } --check '${BOT.check}'` +
     BOT.also.map((l) => ` --also ${l}`).join('') +
-    ` --root ${CWD}`
+    ` --root ${CWD}` +
+    (BOT.request ? ` --request '${BOT.request}'` : '')
   : null
 
 // Reads per wait agent, each sleeping up to 270 seconds in the shell: about two hours, because a

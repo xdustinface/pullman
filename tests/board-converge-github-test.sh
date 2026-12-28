@@ -56,6 +56,14 @@ assert not read("--also", "helper")["items"]
 item = read("--also", "helper", "--for-reply")["items"][0]
 assert item["version"] == version and item["outdated"]
 
+# Asking the bot for a review answers no maintainer, and any other comment does.
+review.update(state="COMMENTED", author={"login": "ann", "__typename": "User"}, authorAssociation="MEMBER")
+said = {"author": {"login": "me"}, "body": "/bot review\n", "createdAt": "2"}
+pull["comments"]["nodes"].append(said)
+assert read("--request", "/bot review")["items"]
+said["body"] = "Kept on purpose."
+assert not read("--request", "/bot review")["items"]
+
 # The local head is b. Retry unreadable GitHub heads on either side of CI.
 green = '[{"name":"build","bucket":"pass"}]'
 assert run("converge-ci", [None, "b", "b", green, None, "b", "b"])[0] == 0
