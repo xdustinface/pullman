@@ -2074,7 +2074,6 @@ for (const decided of [true, false]) {
     answer: botAnswer([
       { state: 'changes', head: 'h1', items: [maint] },
       { state: 'approved', head: 'h2', items: [{ ...(decided ? maint : { ...THREAD_BOT, version: 'v1' }), outdated: true }] },
-      { state: 'approved', head: 'h2', items: [] },
     ], {
       'bot:judge:': { items: [{ key: maint.key, verdict: 'ask', summary: 's', rationale: 'r' }] },
       'fix:review:': fixed({ addressed: [title], commits: ['h2'], pushed: true }),
@@ -2087,6 +2086,26 @@ for (const decided of [true, false]) {
     check('only a wait after a fix reads outdated threads', promptAt(calls, 'bot:wait:2').includes('--for-reply') &&
       !promptAt(calls, 'bot:wait:1').includes('--for-reply'))
   } else check('an outdated thread nobody decided is ignored', result.stop === 'ready' && !labels.includes('bot:judge:2'), result.stop + ' ' + labels)
+}
+
+// A new comment on a decided thread still counts after the push outdated the thread.
+for (const seen of ['wait', 'confirm']) {
+  const maint = { key: 'thread:T3', source: 'maintainer', author: 'zoco', kind: 'thread', version: 'v3' }
+  const back = { state: 'approved', head: 'h2', items: [{ ...maint, version: 'v4', outdated: true }] }
+  const { result, calls } = await run({
+    args: { ...BOT_ARGS, decisions: { 'zoco thread T3 @c1.h1.v3': 'Fix it' } },
+    answer: botAnswer([{ state: 'changes', head: 'h1', items: [maint] }, ...(seen === 'wait' ? [] : [{ ...back, items: [] }]), back], {
+      'bot:judge:': { items: [{ key: maint.key, verdict: 'ask', summary: 's', rationale: 'r' }] },
+      'fix:review:': fixed({ commits: ['h2'], pushed: true }),
+      'gate:': GREEN,
+    }),
+  })
+  if (seen === 'wait')
+    check('a new comment on a decided outdated thread is asked about', result.stop === 'needs-input' &&
+      result.needsInput[0].finding === 'zoco thread T3 @c2.h2.v4' && promptAt(calls, 'bot:judge:2').includes('--for-reply'), result.stop)
+  else
+    check('and blocks readiness when it lands during CI', result.stop === 'bot-pending' &&
+      promptAt(calls, 'bot:confirm:2').includes('--for-reply'), result.stop)
 }
 
 // A thread the bot replies to after its fix is asked about in the next cycle.

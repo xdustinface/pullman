@@ -1668,6 +1668,9 @@ const BOT_READ = BOT
     (BOT.request ? ` --request '${BOT.request}'` : '')
   : null
 
+// From the second cycle on, a push of this run may have outdated an item that still counts.
+const botRead = () => BOT_READ + (cycle > 1 ? ' --for-reply' : '')
+
 // Reads per wait agent, each sleeping up to 270 seconds in the shell: about two hours, because a
 // bot's review can queue behind a full CI run on a busy runner pool.
 const BOT_WAIT_REPEATS = 28
@@ -1739,7 +1742,7 @@ ${A.hostStamps ? `Run this with your shell tool.
 ${HOST_WAIT}
 Once it has exited, the rules below say whether to run it again.` : 'Run this in ONE Bash call, in the foreground (do NOT use `run_in_background`), with `timeout: 600000`:'}
 
-  ${BOT_READ} --wait 270${first ? ' --open-items' : ''}${requested ? ' --requested' : ''}${cycle > 1 ? ' --for-reply' : ''}
+  ${botRead()} --wait 270${first ? ' --open-items' : ''}${requested ? ' --requested' : ''}
 
 It sleeps inside the shell until the review settles or about four and a half minutes pass, then
 prints one JSON object. Read its \`state\`, \`draft\`${first ? ' and \`items\`' : ''}:
@@ -1767,7 +1770,7 @@ Diff: git -C ${CWD} diff ${RANGE}
 
 Read the items with this command, which prints JSON:
 
-  ${BOT_READ}
+  ${botRead()}
 
 Its \`items\` array holds each item's \`key\`, \`source\`, \`author\`, \`kind\`, \`path\`, \`line\`, \`body\` and the
 \`replies\` already in its thread. Judge exactly these keys and return one entry for each:
@@ -1811,7 +1814,7 @@ const BOT_REPLY = `gh api graphql -f query='mutation($t: ID!, $b: String!) { add
 <reply>
 REPLY`
 
-const refreshThreads = (pushed) => `Immediately before each reply, run ${BOT_READ}${pushed ? ' --for-reply' : ''} again. Only post if
+const refreshThreads = `Immediately before each reply, run ${BOT_READ} --for-reply again. Only post if
 the intended thread remains open, unchanged and unanswered on the expected pushed head.
 Otherwise skip it with a reason.`
 
@@ -1821,7 +1824,7 @@ const botReplyRules = (rejects) => `
 
 Do this last, and only when the push above exited 0, or when you committed nothing and the read below
 does not report \`state: "unpushed"\`. After a failed push, post nothing.
-${refreshThreads(true)}
+${refreshThreads}
 
 ${
   rejects.length
@@ -1861,7 +1864,7 @@ const botReplyPrompt = (rejects, read) => `Post ${rejects.length} reply(ies) on 
   BOT.repo
 }, exactly as written, one Bash call each. Require head ${read.head} and unchanged versions
 ${JSON.stringify(read.items.map(({ key, version }) => [key, version]))}.
-${refreshThreads(false)}
+${refreshThreads}
 
 ${rejects.map((r, i) => `${i + 1}. thread ${r.thread}: ${JSON.stringify(r.reply)}`).join('\n')}
 
@@ -2616,6 +2619,9 @@ const markDecided = (items, fixed) =>
       const note = owed || (fixed.skipped || []).find(about)
       botDecided.set(f.receipt, { title: f.title, draft: note?.reason, owed: !!owed || f.source === 'maintainer' })
     })
+// Whether an item from a read still counts. An outdated one does when the user decided on it, also
+// after a new comment gave it another version.
+const stillOpen = (it) => !it.outdated || [...botDecided.keys()].some((r) => r.startsWith(it.key + '/'))
 // The decided items still open at the last read that are owed a reply: every maintainer's, and any
 // other whose requested reply the fixer could not post.
 let botOwed = []
@@ -2670,9 +2676,8 @@ while (cycle < budget) {
       log('Cycle ' + cycle + ': ' + pending[0])
       break
     }
-    // A push can outdate a decided thread that is still owed a reply. Other outdated threads are settled.
     const open = (read.items || [])
-      .filter((it) => it && it.key && (!it.outdated || botDecided.has(conversation(it))))
+      .filter((it) => it && it.key && stillOpen(it))
       .map((it) => ({ ...it, head: read.head }))
     botOpen = new Set(open.map((it) => itemName(botTitle(it))))
     const decided = open.filter((it) => botDecided.has(conversation(it)))
@@ -2766,7 +2771,7 @@ while (cycle < budget) {
       const fixed = await agent(
         stampFirst('fix', cycle) +
           fixReviewPrompt(fixes) +
-          `\nBefore editing, run ${BOT_READ}. Require head ${read.head}. Check each item's version
+          `\nBefore editing, run ${botRead()}. Require head ${read.head}. Check each item's version
 individually against ${JSON.stringify(items.map(({ key, version }) => [key, version]))}.
 Skip changed or disappeared items. Continue unaffected items. Report stale items in skipped,
 never as user questions. A fresh review will reassess them.\n` +
@@ -3015,7 +3020,7 @@ never as user questions. A fresh review will reassess them.\n` +
   if (gate.passed) {
     if (BOT) {
       const latest = await agent(
-        `Run only ${BOT_READ}. Once it exits 0, never run it again. Copy state, head, draft and
+        `Run only ${BOT_READ} --for-reply. Once it exits 0, never run it again. Copy state, head, draft and
 each open item's key, source, author, kind, version and outdated. Make no changes.
 
 ${BOT_READ_FAILED}`,
@@ -3023,7 +3028,7 @@ ${BOT_READ_FAILED}`,
       )
       if (
         latest?.state !== 'approved' || latest.head !== approvedHead ||
-        !latest.items?.every((it) => it.version && leftOpen.has(conversation(it)))
+        !latest.items?.every((it) => !stillOpen(it) || (it.version && leftOpen.has(conversation(it))))
       ) {
         stop = 'bot-pending'
         pending = ['Recheck the current head, approval and open items after verification.']
