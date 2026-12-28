@@ -2104,6 +2104,17 @@ console.log('\n74. A bot run fixes and replies to bot items, and asks before tou
   check('with fix, answer and leave options', q && q.options.map((o) => o.label).join('|') === 'Fix it|Answer in the thread|Leave it')
 }
 
+{
+  const { result, labels } = await run({
+    args: BOT_ARGS,
+    answer: botAnswer([{ state: 'changes', head: 'abc', draft: false, items: [THREAD_BOT, THREAD_ALSO] }], {
+      'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 's', rationale: 'r' }] },
+    }),
+  })
+  check('an item the judge left out needs a fresh check', result.stop === 'bot-pending' &&
+    result.pending.join().includes('coderabbitai thread T2') && labels.join() === 'bot:wait:1,bot:judge:1', result.stop + ' ' + labels)
+}
+
 for (const order of [['fix', 'reject'], ['reject', 'fix'], ['ask', 'fix'], ['fix', 'ask']]) {
   const { result, labels } = await run({
     args: BOT_ARGS,

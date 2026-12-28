@@ -2675,8 +2675,9 @@ while (cycle < budget) {
         const title = botTitle(it)
         const j = byKey.get(it.key)
         if (!j) {
-          stop = 'verdict-failed'
+          stop = 'bot-pending'
           pending = [title + ' — the judge returned nothing for it']
+          history.push('cycle ' + cycle + ': the judge returned nothing for ' + title)
           break
         }
         const f = {
@@ -2706,7 +2707,7 @@ while (cycle < budget) {
       }
     }
 
-    if (stop === 'verdict-failed') break
+    if (stop) break
     // Resolve choices before mutating a mixed batch. A resumed answer must never
     // change a prompt that already committed work or posted a reply.
     if (asks.length) {
