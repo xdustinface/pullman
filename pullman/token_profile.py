@@ -9,7 +9,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import agents, conversations
+from . import agent_driver, agents, conversations, sessions, state, workflow
 
 
 def options(parser: argparse.ArgumentParser) -> None:
@@ -32,7 +32,10 @@ def options(parser: argparse.ArgumentParser) -> None:
 
 
 def timestamp(value: str) -> float:
-    return datetime.fromisoformat(value).timestamp()
+    try:
+        return datetime.fromisoformat(value).timestamp()
+    except (OverflowError, OSError) as exc:
+        raise ValueError("timestamp outside supported date range") from exc
 
 
 def record(path: Path) -> dict:
@@ -43,23 +46,57 @@ def record(path: Path) -> dict:
     return obj if isinstance(obj, dict) else {}
 
 
-def inventory(root: Path, pr: int | None) -> dict[str, str]:
+def inventory(root: Path, pr: int | None):
     result = {}
-    for path in (root / "agents").glob("*.json"):
+    for path in (root / agent_driver.AGENTS_SUBDIR).glob("*.json"):
         cid = record(path).get("conversation")
         if isinstance(cid, str):
             result[cid] = path.stem
     selected = set()
-    for path in (root / "workflow").glob("pr-*.json" if pr is None else f"pr-{pr}.json"):
-        state = record(path)
+    folder = root / state.WORKFLOW_SUBDIR
+    for path in folder.glob("pr-*.json" if pr is None else f"pr-{pr}.json"):
+        card = path.stem.removeprefix("pr-")
+        card_state = record(path)
         for field in ("claude", "superseded"):
-            entries = state.get(field)
+            entries = card_state.get(field)
             if isinstance(entries, dict):
                 for role, ids in entries.items():
+                    try:
+                        name = sessions.session_name(card, role)
+                    except sessions.SessionError:
+                        name = None
                     for cid in ids if isinstance(ids, list) else [ids]:
                         if isinstance(cid, str):
-                            result.setdefault(cid, f"{path.stem}/{role}")
+                            if name:
+                                result[cid] = name
+                            else:
+                                result.setdefault(cid, f"{path.stem}/{role}")
                             selected.add(cid)
+    roles = {}
+    index = folder / workflow.ROLE_INDEX
+    if index.is_file():
+        with index.open("rb") as handle:
+            for line in handle:
+                item = decode(line)
+                cid, parent, name = (item.get(k) for k in ("role", "parent", "session"))
+                if (
+                    isinstance(cid, str)
+                    and agents.codex_id(cid)
+                    and isinstance(parent, str)
+                    and agents.codex_id(parent)
+                    and isinstance(name, str)
+                    and agent_driver.SESSION_RE.fullmatch(name)
+                ):
+                    roles[cid] = (parent, known_stage(item.get("stage")))
+                    result.setdefault(parent, name)
+    # The older registry has no session or stage. Report its workers separately.
+    orphaned = set()
+    registry = folder / "codex-roles.txt"
+    if registry.is_file():
+        for cid in registry.read_text(encoding="utf-8", errors="replace").split():
+            if agents.codex_id(cid) and cid not in roles and cid not in result:
+                orphaned.add(cid)
+                result[cid] = "unassigned-codex-role"
     if pr is not None:
         result = {
             cid: name
@@ -68,10 +105,10 @@ def inventory(root: Path, pr: int | None) -> dict[str, str]:
         }
         if not result:
             raise ValueError("no retained conversations for this pull request")
-    return result
+    return result, roles, orphaned
 
 
-def streams(ids: dict, start: float):
+def streams(ids: dict, start: float, roles: dict):
     # Index once per board. A parent can be silent for the entire window.
     claude = {cid for cid in ids if conversations.CONVERSATION_RE.fullmatch(cid)}
     if claude:
@@ -82,20 +119,30 @@ def streams(ids: dict, start: float):
             for child in (path.with_suffix("") / "subagents").rglob("agent-*.jsonl"):
                 yield path.stem, child, child.stem
     codex = {agents.codex_id(cid): cid for cid in ids if agents.codex_id(cid)}
+    role_threads = {
+        agents.codex_id(cid): parent for cid, (parent, _) in roles.items() if parent in ids
+    }
+    codex.update(role_threads)
     if codex:
         for path in (agents.CODEX_HOME / "sessions").glob("*/*/*/rollout-*.jsonl"):
-            if path.stat().st_mtime < start:
+            try:
+                if path.stat().st_mtime < start:
+                    continue
+                thread = path.stem[-36:]
+                if thread in codex:
+                    yield codex[thread], path, thread if thread in role_threads else "main"
+                    continue
+                with path.open("rb") as handle:
+                    meta = decode(handle.readline()).get("payload")
+            except OSError:
+                # The rollout may have moved to the archive during discovery.
+                yield None, path, None
                 continue
-            thread = path.stem[-36:]
-            if thread in codex:
-                yield codex[thread], path, "main"
-                continue
-            with path.open("rb") as handle:
-                meta = decode(handle.readline()).get("payload")
             if isinstance(meta, dict):
-                parent = meta.get("parent_thread_id") or meta.get("session_id")
-                if isinstance(parent, str) and parent in codex:
-                    yield codex[parent], path, thread
+                for parent in (meta.get("parent_thread_id"), meta.get("session_id")):
+                    if isinstance(parent, str) and parent in codex:
+                        yield codex[parent], path, thread
+                        break
 
 
 def decode(line: bytes) -> dict:
@@ -112,7 +159,14 @@ def stage(path: Path, worker: str) -> str:
     meta = record(path.with_suffix(".meta.json"))
     # Only emit known workflow labels. General agent descriptions can contain the user's text.
     name = str(meta.get("description", "")).split(":")[0]
-    if meta.get("inWorkflowRun") and name in {
+    return known_stage(name) if meta.get("inWorkflowRun") else "worker"
+
+
+def known_stage(name):
+    if isinstance(name, str) and name in {
+        "verify",
+        "compare",
+        "bot",
         "scan",
         "triage",
         "judge",
@@ -158,7 +212,7 @@ def inspect_stream(path: Path, codex: bool, start: float, end: float, seen: set)
     previous = None
     malformed = 0
     with path.open("rb") as handle:
-        for line in handle:
+        for line_number, line in enumerate(handle):
             if codex:
                 if b'"token_count"' not in line:
                     continue
@@ -184,12 +238,12 @@ def inspect_stream(path: Path, codex: bool, start: float, end: float, seen: set)
                 cumulative = info.get("total_token_usage")
                 if cumulative and previous == cumulative:
                     continue
-                previous = cumulative
+                previous = cumulative or previous
                 usage = info.get("last_token_usage")
-                key = (path.name, at)
+                key = (path.name, line_number)
             else:
                 msg = event.get("message")
-                if not isinstance(msg, dict) or not start <= at < end:
+                if not isinstance(msg, dict) or at >= end:
                     continue
                 blocks = msg.get("content")
                 for block in blocks if isinstance(blocks, list) else []:
@@ -202,7 +256,7 @@ def inspect_stream(path: Path, codex: bool, start: float, end: float, seen: set)
                             if name in ("Bash", "Read", "Grep", "Glob", "WebFetch", "Agent")
                             else "other"
                         )
-                    if block.get("type") == "tool_result":
+                    if block.get("type") == "tool_result" and at >= start:
                         largest.append(
                             (
                                 size(block.get("content")),
@@ -249,13 +303,20 @@ def profile(root: Path, args: argparse.Namespace) -> dict:
         raise ValueError("--since must precede --until")
     if args.weights and not all(math.isfinite(x) and x >= 0 for x in args.weights):
         raise ValueError("weights must be finite and nonnegative")
-    ids = inventory(root, args.pr)
+    ids, roles, orphaned = inventory(root, args.pr)
     if args.session:
-        ids = {cid: name for cid, name in ids.items() if args.session in (cid, name)}
+        ids = {
+            cid: name
+            for cid, name in ids.items()
+            if args.session in (cid, name, agents.codex_id(cid))
+        }
         if not ids and (
             conversations.CONVERSATION_RE.fullmatch(args.session) or agents.codex_id(args.session)
         ):
             ids[args.session] = args.session
+            # A UUID alone can identify either provider.
+            if conversations.CONVERSATION_RE.fullmatch(args.session):
+                ids[agents.CODEX_PREFIX + args.session] = args.session
         if not ids:
             raise ValueError("unknown session")
     if args.provider:
@@ -265,7 +326,10 @@ def profile(root: Path, args: argparse.Namespace) -> dict:
     reports = {}
     seen = set()
     missing = 0
-    for cid, path, worker in streams(ids, start):
+    for cid, path, worker in streams(ids, start, roles):
+        if cid is None:
+            missing += 1
+            continue
         provider = agents.of_conversation(cid)
         try:
             if path.stat().st_mtime < start:
@@ -279,7 +343,8 @@ def profile(root: Path, args: argparse.Namespace) -> dict:
         session = reports.setdefault(
             cid, dict(session=ids[cid], conversation=cid, provider=provider, workers=[])
         )
-        row.update(worker=worker, stage=stage(path, worker))
+        role = roles.get(agents.CODEX_PREFIX + worker) if provider == agents.CODEX else None
+        row.update(worker=worker, stage=role[1] if role else stage(path, worker))
         session["workers"].append(row)
     for session in reports.values():
         workers = session["workers"]
@@ -310,6 +375,7 @@ def profile(root: Path, args: argparse.Namespace) -> dict:
         since=start,
         until=end,
         unreadable=missing,
+        unlinked_codex_roles=len(orphaned) if args.provider in (None, agents.CODEX) else 0,
         weights=args.weights,
         unsupported=sorted(
             {
@@ -354,6 +420,8 @@ def run(root: Path, args: argparse.Namespace) -> int:
         print("No matching token records found.")
     for provider in report["unsupported"]:
         print(f"{provider} does not expose token counts.")
+    if report["unlinked_codex_roles"]:
+        print("Some historical Codex roles lack a parent. Session and PR totals can be partial.")
     if report["unreadable"] or any(s["skipped"] for s in report["sessions"]):
         print("Partial data. Some files or records could not be read.")
     return 0

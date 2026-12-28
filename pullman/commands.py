@@ -649,11 +649,15 @@ def check_merge(args: argparse.Namespace) -> int:
 def tokens(args: argparse.Namespace) -> int:
     try:
         if args.state_dir:
-            root = Path(args.state_dir).expanduser()
+            root = Path(os.path.expanduser(args.state_dir))
+            board = token_profile.record(root / state.LOCK_FILE).get("name")
         else:
             cfg = _load_config(args)
             found = _session_board(args, cfg.repo_root)
             root = found[0] if found else cfg.state_dir
+            board = cfg.name
+        if isinstance(board, str) and sessions.BOARD_NAME_RE.fullmatch(board):
+            sessions.adopt(board)
         return token_profile.run(root, args)
     except (config.ConfigError, OSError, ValueError) as exc:
         _say(str(exc))

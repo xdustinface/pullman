@@ -368,8 +368,12 @@ This is an on-demand scan of local transcripts referenced by the board, includin
 retained previous conversations. Deleted or detached sessions can be missing.
 An account switch within a session does not split the row. Claude message IDs
 deduplicate streamed blocks. Codex uses the last request at each change of
-cumulative counters, including identifiable direct workers. Codex does not
-separate cache writes or label Claude workflow stages. Antigravity exposes no
+cumulative counters, including identifiable workers. A bare UUID matches a retained
+Codex thread as well as a Claude conversation. The board records the parent,
+session and stage of new Codex Converge roles in `workflow/codex-role-index.jsonl`.
+Older roles without that information appear as unassigned in board totals and
+cannot be included in a card or session subtotal. Codex has no separate cache
+write counter. Antigravity exposes no
 token counts. A zero in an unavailable category carries no information.
 
 Raw volume includes cache reads. For a locally calibrated approximation only,
