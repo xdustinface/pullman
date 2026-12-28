@@ -58,6 +58,8 @@ for (const [name, body, want] of [
     `<a href="https://x.test/?u=${GH}/acme/rocket/pull/7" target="_blank" rel="noopener">https://x.test/?u=${GH}/acme/rocket/pull/7</a>`],
   ...[`${GH}/acme/rocket/pull/1…`, `${GH}/acme/rocket/pull/12/fil…`, `${GH}/acme/rocket/pull/12#discussion_r3…`, "acme/rocket#12…"]
     .map(cut => [`${cut} is cut short, so it stays text`, cut, cut]),
+  ["but not when Chinese words before the `…` show that the number is complete", `${GH}/acme/rocket/pull/7然后…`,
+    "[open|rocket#7|acme/rocket#7|opens here]然后…"],
   ["a comment's URL says so, and opens GitHub", `${GH}/acme/rocket/pull/7#issuecomment-12`, "[open|rocket#7 (comment)|acme/rocket#7]"],
   ["a review thread's opens here", `${GH}/acme/rocket/pull/7#discussion_r12`, "[open|rocket#7 (comment)|acme/rocket#7|opens here]"],
   ["with its own words too", link("view thread", `${GH}/acme/rocket/pull/7#discussion_r12`), "[open|view thread|acme/rocket#7|opens here]"],
