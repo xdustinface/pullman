@@ -774,7 +774,8 @@ class Converge:
         Entries are matched against all of `kept`. Matching only `remaining` could credit
         an entry for a settled finding to its neighbour. The findings `addressed` names count
         as fixed. The rest do too when `addressed` has an unknown entry for each of them, or
-        is empty beside `commits`, unless we are `unsure` or a skip matches no finding.
+        is empty beside `commits`, unless we are `unsure` or a skip matches no finding or
+        does not tell its findings apart.
         """
         if not remaining:
             # Gate failures have no finding rows.
@@ -782,19 +783,18 @@ class Converge:
         # A fixer can shorten a verdict or omit its location. An unmatched skip means
         # we cannot infer a fix just because nothing named the finding as skipped.
         unmatched = []
-        left = len(skipped)
+        left = 0
         for skip in skipped:
             matches = self._about(skip, kept)
-            if len(matches) != 1:
+            if not matches or not self._tells_apart(str(skip.get("title") or ""), matches):
                 unmatched.append(skip)
                 continue
-            finding = matches[0]
-            if finding not in remaining:
-                left -= 1
-                continue
-            remaining.remove(finding)
-            finding["state"] = "later"
-            finding["ruled"] = _cut(skip.get("reason"), TEXT_MAX)
+            for finding in [f for f in matches if f in remaining]:
+                remaining.remove(finding)
+                finding["state"] = "later"
+                finding["ruled"] = _cut(skip.get("reason"), TEXT_MAX)
+                left += 1
+        left += len(unmatched)
 
         fixed, unknown, leftover = [], 0, remaining
         for title in addressed:

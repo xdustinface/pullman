@@ -217,6 +217,8 @@ same("both twins counted once", results(e)[-1], (1, "Fix", "1 fixed, 2 for you")
 e = run(("scan:all:opus", found(finding("Two"))), ("judge", ruled({})), ("fix:review:1", fixed(skipped=[{"title": "Two", "reason": "Needs an answer."}], asks=[asked])))
 same("the only finding asked and skipped", (states(e), results(e)[-1]), ({"Two": "ask"}, (1, "Fix", "1 for you")))
 pair = [finding("One"), finding("Two", line=9)]
+e = run(("scan:all:opus", found(*pair)), ("judge", ruled({}, {})), ("fix:review:1", fixed(skipped=[{"title": "One and Two", "reason": "Out of scope."}])))
+same("one skip for both titles", ([(f["state"], f["ruled"]) for f in e["findings"]], results(e)[-1][2]), ([("later", "Out of scope.")] * 2, "2 skipped"))
 both, neither = [("fixed", "abcdef1")] * 2, [("open", None)] * 2
 for what, raised, answer, rows, said in (
     ("one of two addressed", pair, fixed("abcdef1", addressed=["One"]), [both[0], neither[0]], "1 fixed"),
@@ -224,6 +226,7 @@ for what, raised, answer, rows, said in (
     ("one entry for both titles", pair, fixed("abcdef1", addressed=["One and Two"]), both, "2 fixed"),
     ("one entry for both places", twins[1]["findings"][:2], fixed("abcdef1", addressed=["Twin at x.rs:1 and y.rs:5"]), both, "2 fixed"),
     ("one title two findings share", twins[1]["findings"][:2], fixed("abcdef1", addressed=["Twin"]), neither, "1 fixed"),
+    ("one skip of a title two findings share", twins[1]["findings"][:2], fixed(skipped=[{"title": "Twin", "reason": "Out of scope."}]), neither, "1 skipped"),
     ("every finding addressed", pair, fixed("abcdef1", addressed=["One", "Two"]), both, "2 fixed"),
     ("every finding paraphrased", pair, fixed("abcdef1", addressed=["Updated a filter", "Closed a gap"]), both, "2 fixed"),
     ("one finding addressed twice", pair, fixed("abcdef1", "1234567", addressed=["One", "One again"]), [("fixed", None), neither[0]], "1 fixed"),
