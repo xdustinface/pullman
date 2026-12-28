@@ -1141,7 +1141,7 @@ check("the first request's tab starts open", /class="tab cur" data-agact="apptab
 check("the question waits as a card on the rail where it was asked",
   open().includes('class="agrow ask"') && text(open()).includes("Asks you Timeout Your pick is sent at once 30s or 20s? 1 30s keep 2 20s change 3 Setting both o"), text(open()));
 const qcard = open().slice(open().indexOf('data-agask="r2"'));
-check("a lone question taking one answer has no tabs and no Send", !qcard.includes('class="tabs"') && !qcard.includes('data-agact="asksend"'), qcard);
+check("a lone question taking one answer has no tabs and no Send", !qcard.includes('class="tabs"') && !qcard.includes('data-agact="asksend"') && !text(qcard).includes("Don't answer"), qcard);
 check("the turn points nowhere else for an approval", !text(open()).includes("at the top") && text(open()).includes("needs approval"), text(open()));
 check("the composer hides while the agent asks, and says how to go on", el("agv-cp").hidden
   && text(el("agv-note").innerHTML).includes("Answer Claude above to write to it again. Or stop the turn with esc"), el("agv-note").innerHTML);
@@ -1517,6 +1517,9 @@ for (const agent of ["codex", "antigravity"]) {
   ];
   v = mount(agent, report);
   check(agent + " shows the question after the report", text(all()).includes("Extend the filter?") && all().includes('class="rec"') && all().includes("data-agown"), text(all()));
+  check(agent + " can dismiss the lone question of an idle session",
+    /data-agact="approve" data-req="flow-decision-1" data-dec="decline">Don't answer</.test(all())
+      && (agentAct("approve", { req: "flow-decision-1", dec: "decline" }), JSON.stringify(sent.pop()) === '{"command":"approve","request":"flow-decision-1","decision":"decline"}'), all());
   check(agent + " sends a plain label to the host", key("1") && JSON.stringify(sent.pop()) === '{"command":"approve","request":"flow-decision-1","decision":"accept","answers":{"q1":"Keep it"}}');
   v = mount(agent, [...report, E("approval.resolved", { request: "flow-decision-1", decision: "accept" })]);
   check(agent + " reloads without another question", !agentAsking(v.m) && !all().includes("data-agown"), text(all()));
