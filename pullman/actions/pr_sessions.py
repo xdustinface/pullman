@@ -231,7 +231,7 @@ def busy_reason(pr: str, kind: str, engine: object, driver) -> str | None:
     works, waits on a person or runs a board-hosted Converge.
     """
     if driver is not None:
-        why = BUSY_STATES.get(driver.state())
+        why = BUSY_STATES.get(converge.session_state(driver))
         return why or ("Converge is running" if converge.running(driver) else None)
     name = sessions.session_name(pr, kind)
     if not engine.exists(name):
@@ -844,7 +844,7 @@ def asks_already(pr: str, engine: object, drivers=None) -> bool:
     name = sessions.session_name(pr, "converge")
     driver = drivers.running(name) if drivers is not None else None
     if driver is not None:
-        state = driver.state()
+        state = converge.session_state(driver)
         if state in attention.DRIVER_CHOOSING:
             return True
         if state in BUSY_STATES:

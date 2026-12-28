@@ -14,6 +14,7 @@ from . import (
     agents,
     attention,
     backends,
+    converge,
     conversations,
     platforms,
     sessions,
@@ -153,7 +154,7 @@ def advance_account_move(
                 held[name] = str(exc)
                 continue
             if driver is not None:
-                asking = driver.state() in attention.DRIVER_CHOOSING
+                asking = converge.session_state(driver) in attention.DRIVER_CHOOSING
             else:
                 asking = attention.choosing(
                     facts[name][2], agent, skip_limit=name in server.account_watch.cut_off
@@ -463,7 +464,7 @@ def move_in_background(
                 driver = server.drivers.running(sess.name)
                 # A turn may have started since the verdict, as a background task's notice does.
                 # A stuck session moves even mid-turn, but a restart would close a question.
-                state = driver.state() if driver is not None else None
+                state = converge.session_state(driver) if driver is not None else None
                 if state is None or state in attention.DRIVER_CHOOSING:
                     return
                 if state in BUSY_STATES and not stuck:

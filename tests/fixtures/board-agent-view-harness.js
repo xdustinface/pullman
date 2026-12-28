@@ -1502,6 +1502,26 @@ check("a plain string option answers with itself",
   key("2") && JSON.stringify(sent.pop()) === '{"command":"approve","request":"r8","decision":"accept","answers":{"q1":"blue"}}');
 check("o does nothing where no own answer is taken", !key("o"), "");
 
+// A hosted workflow asks after the parent has finished reporting, even on an idle session.
+for (const agent of ["codex", "antigravity"]) {
+  SEQ = 0;
+  const report = [
+    E("turn.start", { turn: "report" }),
+    E("message", { turn: "report", item: "report-in", role: "user", text: "Pullman's Converge workflow returned. The board stamped the result.\nReport it." }),
+    E("message", { turn: "report", item: "report-out", role: "assistant", text: "One decision remains." }),
+    E("turn.end", { turn: "report", status: "completed" }),
+    E("approval.request", { turn: "report", request: "flow-decision-1", kind: "question", choices: ["accept", "decline"],
+      questions: [{ id: "q1", header: "Scope", question: "The examples are hypothetical.\n\nExtend the filter?",
+        options: [{ label: "Keep it", description: "Recommended. Leave the rule alone." }], other: true, secret: false }] }),
+    E("state", { state: "idle" }),
+  ];
+  v = mount(agent, report);
+  check(agent + " shows the question after the report", text(all()).includes("Extend the filter?") && all().includes('class="rec"') && all().includes("data-agown"), text(all()));
+  check(agent + " sends a plain label to the host", key("1") && JSON.stringify(sent.pop()) === '{"command":"approve","request":"flow-decision-1","decision":"accept","answers":{"q1":"Keep it"}}');
+  v = mount(agent, [...report, E("approval.resolved", { request: "flow-decision-1", decision: "accept" })]);
+  check(agent + " reloads without another question", !agentAsking(v.m) && !all().includes("data-agown"), text(all()));
+}
+
 // --- queue for Claude, steer for Codex -------------------------------------------
 SEQ = 0;
 const idle = [E("turn.start", { turn: "i" }), E("message", { turn: "i", item: "ui", role: "user", text: "Wait" }), E("turn.end", { turn: "i", status: "completed" }), E("state", { state: "idle" })];

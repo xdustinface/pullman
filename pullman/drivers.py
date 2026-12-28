@@ -654,7 +654,7 @@ class Drivers:
             last = dict(self._last)
         found = {}
         for session, driver in held:
-            state = driver.state()
+            state = converge.session_state(driver)
             if state == "exited":
                 continue
             host = converge.of(driver)

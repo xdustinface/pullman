@@ -203,6 +203,133 @@ green = {"passed": True, "summary": "green"}
 assert exercise(agents.CODEX, green, transport="stdio")["outcome"] == "ready"
 
 
+def decision_card(provider):
+    """The board asks after the report and returns the picks to the same conversation."""
+    from pullman import drivers
+    from pullman.actions import pr_sessions
+
+    def connect(fresh):
+        parent = Parent(provider)
+        parent.session = sessions.session_name(pr, "converge")
+        parent.log = EventLog(log_path(parent.session))
+        board = drivers.Drivers()
+        board.add(parent.session, parent)
+        host = converge.Host(parent, root, "41", None, None)
+        host.attach("card", fresh=fresh)
+        return board, parent, host
+
+    pr = "81" if provider == agents.CODEX else "82"
+    board, parent, host = connect(True)
+    questions = [
+        {
+            "title": "Scope",
+            "question": "Extend the filter?",
+            "why": "The examples are hypothetical.",
+            "finding": "Filter",
+            "recommended": "Keep it",
+            "options": [
+                {"label": "Keep it", "consequence": "Leave the rule alone."},
+                {"label": "Extend it", "consequence": "Include more inputs."},
+            ],
+        },
+        {"title": "Scope", "question": "Which inputs?", "finding": "Inputs", "options": []},
+    ]
+
+    def report(stop, turn, items):
+        args = {"base": "origin/main"}
+        host.save(stop=stop, questions=items, args=args, tree="same")
+        with patch("pullman.converge.tree_hash", return_value="same"):
+            host.report({"stop": stop, "needsInput": items}, args)
+        assert "question card" in parent.sent[-1]
+        parent._emit("turn.start", turn=turn)
+        parent._emit("message", turn=turn, role="user", text=parent.sent[-1])
+        assert not board.asked(parent.session)
+        parent._emit("turn.end", turn=turn, status="completed")
+        assert board.facts(time.time())[parent.session][0] == "waiting_input"
+        return next(e for e in reversed(parent.log.read()) if e["type"] == "approval.request")
+
+    def answer(card, picks):
+        board.command(
+            parent.session,
+            {
+                "command": "approve",
+                "request": card["request"],
+                "decision": "accept",
+                "answers": picks,
+            },
+        )
+
+    def refused(card, picks):
+        try:
+            answer(card, picks)
+        except AgentError:
+            return
+        raise AssertionError("accepted an incomplete or stale reply")
+
+    card = report("needs-input", "report1", questions)
+    assert pr_sessions.busy_reason(pr, "converge", None, parent) == "it waits for an answer"
+    assert pr_sessions.asks_already(pr, None, board)
+    assert card["kind"] == "question" and card["turn"] == "report1"
+    first, second = card["questions"]
+    assert first["id"] != second["id"] and second["other"]
+    assert "hypothetical" in first["question"] and "Extend the filter?" in first["question"]
+    assert first["options"][0] == {
+        "label": "Keep it",
+        "description": "Recommended. Leave the rule alone.",
+    }
+    assert not host.answered()
+    refused(card, {first["id"]: "Keep it"})
+    picks = {first["id"]: "Keep it", second["id"]: "Only documented cases"}
+    with patch.object(parent, "send", side_effect=AgentError("busy")):
+        refused(card, picks)
+    assert board.asked(parent.session) and not host.answered()
+    # Simulate losing the board without a clean exit.
+    board, parent, host = connect(False)
+    assert board.asked(parent.session)["more"] == 1
+    again = next(e for e in reversed(parent.log.read()) if e["type"] == "approval.request")
+    refused(card, picks)
+    answer(again, picks)
+    assert not pr_sessions.busy_reason(pr, "converge", None, parent)
+    assert not pr_sessions.asks_already(pr, None, board)
+    assert host.answered() and not board.asked(parent.session)
+    assert len(parent.sent) == 1 and all(v in parent.sent[0] for v in picks.values())
+    refused(again, picks)
+    board, parent, host = connect(False)
+    assert not board.asked(parent.session)
+    card = report("needs-approval", "report2", [])
+    (q,) = card["questions"]
+    assert any("5" in o["label"] for o in q["options"])
+    answer(card, {q["id"]: "Only two more cycles"})
+    assert "Only two more cycles" in parent.sent[-1] and host.answered()
+    card = report("needs-approval", "pause", [])
+    before = len(parent.sent)
+    answer(card, {q["id"]: "Keep Converge paused"})
+    assert not host.answered() and not board.asked(parent.session) and len(parent.sent) == before
+    board, parent, host = connect(False)
+    assert not board.asked(parent.session)
+    card = report("needs-input", "report3", questions)
+    parent._emit("turn.start", turn="reply")
+    parent._emit("message", turn="reply", role="user", text="Let us discuss first.")
+    refused(card, picks)
+    assert not board.asked(parent.session)
+
+    # A failed report or one that already asked through a native tool needs no second form.
+    for turn in ("failed", "native"):
+        parent._emit("turn.start", turn=turn, prompt=converge.REPORTED)
+        if turn == "native":
+            parent._emit("approval.request", turn=turn, request="tool", kind="question")
+            parent._emit("approval.resolved", request="tool", decision="accept")
+        status = "failed" if turn == "failed" else "completed"
+        parent._emit("turn.end", turn=turn, status=status)
+        assert not board.asked(parent.session)
+    board, parent, host = connect(False)
+    assert not board.asked(parent.session)
+
+
+for provider in (agents.CODEX, agents.ANTIGRAVITY):
+    decision_card(provider)
+
+
 def compare_verdicts(provider):
     """The hosted loop compares causes before stopping on two reports from the same place."""
     parent = Parent(provider)
