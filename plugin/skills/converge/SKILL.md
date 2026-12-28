@@ -126,6 +126,8 @@ Five cycles run on their own. If the branch is not `READY` by then, the run retu
 
 An unspent cycle costs nothing, since the loop exits the moment the verdict is `READY` and the gate is green. The loop stops early when a whole set of review findings, verdict blockers or gate failures returns after a fix attempt. It compares full reports. If the wording differs or only a summary is available, a separate judge must match every item to a distinct defect in one earlier cycle at the same stage and explain the shared cause and effect. A shared path or title proves nothing. A changed count, new work or uncertain match lets fixing continue within the budget.
 
+After two batches changed the tree, each new fixer receives evidence from the last two changes. Reviewers, judges and the gate get none of that history. When requesting more cycles, explain which failure remains. If the operator steers the next repair, pass that guidance only to the next new fixer and report any unused guidance.
+
 Approve more with `args.approvedCycles`, which **adds** to the cap rather than replacing it.
 
 Before the first native Workflow launch, save the output of `git hash-object "${CLAUDE_PLUGIN_ROOT}/skills/converge/loop.js"` with the launch arguments. At each stop record the worktree HEAD, pending decisions and any pushes, replies or review requests. Before every resume, including Carry on, verify those writes, the same clean tree, the script hash and the original prompt inputs (including ownerPid). If anything changed or the record is missing, stop and explain what needs reconciling. Never resume a different script or silently restart at cycle one. Keep all earlier answers unchanged. A run hosted by the board checks its own cache.
@@ -142,6 +144,7 @@ Resuming is cheap: relaunch with `resumeFromRunId` and the unchanged prefix repl
 | `gate` | The one verification command, run last and only on a `READY` verdict: `gate.run` from `pullman context --json`, read in prologue step 2, so the run gates the way the board's Run gate button does. A review bot makes it `'ci'`. `'none'` skips it, and a `READY` verdict then finishes the run on its own. |
 | `cycleCap` | Autonomous cycles. Default 5. |
 | `approvedCycles` | Extra cycles you approved. Added to the cap. |
+| `fixGuidance` | Preserve prior entries. Key new operator instructions by the previous result's `fixDispatches` plus one. Report unused guidance. This cannot approve edits or extend scope. |
 | `fixDecisions` | For questions from a fixer, key answers by its `fixDispatches` number and exact finding. Preserve earlier entries. This continues pending work without replaying the completed batch. A board-hosted run takes every answer in `decisions` instead. |
 | `decisions` | Answers to a previous escalation, keyed by finding title (or by question title when `escalations` is passed alongside). Each is delivered to the fixer holding that finding, and one that reaches no fixer blocks `READY`. |
 | `escalations` | Questions without a `fixDispatch`. Preserve earlier entries across resumes. |
