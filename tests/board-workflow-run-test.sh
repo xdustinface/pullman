@@ -325,6 +325,11 @@ same("a failed continuation", (failed["state"], failed["result"]), ("failed", ""
 pair = (ask, {**other, "finding": ask["finding"]})
 e = after(("fix:decision:1", fixed("abcdef3 fix: 4", addressed=["bot review 4"], skipped=[{"title": "bot review 4 (2)", "reason": "Kept."}])), asks=pair)
 same("two answers on one item", (asked_of(e), results(e)[2][2]), (["fixed", "fixed", "later"], "3 fixed, 1 skipped"))
+long = " ".join(["A title the card cuts"] * 9)
+pair = ({**ask, "finding": "a.rs:7 — " + long}, {**other, "finding": long})
+e = run(("scan:all:opus", found(finding(long))), ("fix:review:1", fixed(asks=pair)),
+        ("fix:decision:1", fixed("abcdef3 fix: it", addressed=[long], skipped=[{"title": long + " (2)", "reason": "Kept."}])))
+same("two questions that word one finding differently", [f["state"] for f in e["findings"]], ["fixed", "later"])
 same("a follow-up that died", asked_of(after(("fix:decision:1", "lost"))), ["fixed", "open", "open"])
 e = after(("fix:decision:1", fixed("abcdef3 fix: 4", skipped=[{"title": "unused flag", "reason": "Kept."}])), ("bot:wait:2", None))
 same("a finished follow-up", (asked_of(e), results(e)[2][2]), (["fixed", "fixed", "later"], "3 fixed, 1 skipped"))
@@ -340,6 +345,7 @@ same("who raised each", [f["by"] for f in e["findings"]], [["the review bot"], [
 answered = lambda fixer, **args: run(("bot:wait:1", waited), ("bot:judge:1", {"items": items}), ("fix:review:1", fixer), args={"reviewBot": {"login": "bot"}, **args})
 e = answered(None, decisions={"ann review 3": "Fix it"})
 same("once decided the fixer has it", (states(e), results(e)[1][2]), ({"Fix this": "fixing", "Wrong": "rejected", "Rename it": "fixing"}, "2 confirmed, 1 rejected"))
+same("decided by a fixer question", states(answered(None, fixDecisions={"1": {"ann review 3": "Fix it"}}))["Rename it"], "fixing")
 asked = [{"title": "Rename it?", "finding": "ann review 3"}]
 same("decided by its question", states(answered(fixed("abcdef1 fix: both"), decisions={"rename  it?": "Fix it"}, escalations=asked))["Rename it"], "fixed")
 same("another item decided", states(answered(None, decisions={"ann review 33": "Fix it"}))["Rename it"], "ask")

@@ -441,6 +441,8 @@ class Converge:
         # What the person has decided, each keyed by its item or by the question asked about it.
         asked = {_norm(e.get("title")): e.get("finding") for e in _dicts(args.get("escalations"))}
         self.decided = [str(asked.get(_norm(k)) or k) for k in _dict(args.get("decisions"))]
+        # Converge also counts the answer to a fixer's question as a decision on its item.
+        self.decided += [k for d in _dict(args.get("fixDecisions")).values() for k in _dict(d)]
         self.findings: list[dict] = []
         self.said: dict[tuple[int, str], tuple[str, bool]] = {}
         self.why: dict[tuple[int, str], list[str]] = {}
@@ -449,6 +451,8 @@ class Converge:
         self._topics: dict[str, str] = {}
         # The GitHub id of each review bot's item, which the fixer knows it by, by finding id.
         self._github: dict[str, str] = {}
+        # The uncut title of each review finding, which converge keys questions by, by finding id.
+        self._full: dict[str, str] = {}
         self.last = max((a["cycle"] for a in agents), default=1)
         for cycle in sorted({a["cycle"] for a in agents}):
             mine = [a for a in agents if a["cycle"] == cycle]
@@ -538,6 +542,7 @@ class Converge:
             else:
                 state = "open"
             held = self._add(cycle, key, finding, _unique(entry["by"]), state)
+            self._full[held["id"]] = str(finding.get("title") or "")
             if state == "open":
                 kept.append(held)
         for key, entry in notes.items():
@@ -746,6 +751,8 @@ class Converge:
             github_id = self._github.get(about[0]["id"], "") if len(about) == 1 else ""
             if _names(base, github_id):
                 base = github_id
+            else:
+                base = self._item_title(str(ask.get("finding") or ""), kept) or base
             name, n = base, 1
             while name in names.values():
                 n += 1
@@ -901,6 +908,12 @@ class Converge:
         titled = [f for f in findings if _title(f) in titles]
         placed = [f for f in titled or findings if _places(text, f)]
         return placed or titled
+
+    def _item_title(self, text: str, findings: list[dict]) -> str:
+        """Returns the title of the one review finding `text` names, as `itemNamed` in converge."""
+        titles = [t for f in findings if (t := self._full.get(f["id"])) and t in text]
+        longest = [t for t in titles if len(t) == max(map(len, titles))]
+        return longest[0] if len(longest) == 1 else ""
 
     def _tells_apart(self, text: str, matches: list[dict]) -> bool:
         """Whether `text` names each of `matches` by an id, title or place of its own."""
