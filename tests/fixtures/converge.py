@@ -1393,6 +1393,9 @@ def merge_host():
     assert chosen(("converge", hosted)) is None
     assert chosen(("converge", hosted), wanted="") is None
     assert chosen(("converge", hosted), ("main", Parent(agents.CLAUDE))) == "main"
+    host.card = {"request": converge.CARD + "1"}
+    assert chosen(("converge", hosted)) is None
+    assert chosen(("converge", hosted), ("main", Parent(agents.CLAUDE))) == "main"
     assert chosen(("main", Parent(agents.ANTIGRAVITY)), wanted="main") is None
     assert chosen(("converge", Parent(agents.CLAUDE))) == "converge"
     # An older conversation brought back has no workflow bound to it.
