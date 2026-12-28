@@ -205,7 +205,7 @@ assert exercise(agents.CODEX, green, transport="stdio")["outcome"] == "ready"
 
 def decision_card(provider):
     """The board asks after the report and returns the picks to the same conversation."""
-    from pullman import drivers
+    from pullman import account_mover, drivers
     from pullman.actions import pr_sessions
 
     def connect(fresh):
@@ -311,6 +311,30 @@ def decision_card(provider):
     parent._emit("turn.start", turn="reply")
     parent._emit("message", turn="reply", role="user", text="Let us discuss first.")
     refused(card, picks)
+    assert not board.asked(parent.session)
+
+    # A message steered into the report keeps its question, and so does a cut-off report that a
+    # later turn finishes.
+    for turn, text in (
+        ("report4", "Keep it short."),
+        ("moved", account_mover.CARRY_ON_PROMPT),
+        ("resumed", account_mover.RESUMED_PROMPT),
+    ):
+        parent._emit("turn.start", turn="report4")
+        parent._emit("message", turn="report4", role="user", text=converge.REPORTED)
+        if turn != "report4":
+            parent._emit("turn.end", turn="report4", status="interrupted")
+            parent._emit("turn.start", turn=turn)
+        parent._emit("message", turn=turn, role="user", text=text)
+        assert not board.asked(parent.session)
+        parent._emit("turn.end", turn=turn, status="completed")
+        assert board.asked(parent.session)
+        board, parent, host = connect(False)
+        assert board.asked(parent.session)
+    # Once answered, a turn the board carries on asks nothing again.
+    answer(host.card, picks)
+    parent._emit("turn.start", turn="answered", prompt=account_mover.RESUMED_PROMPT)
+    parent._emit("turn.end", turn="answered", status="completed")
     assert not board.asked(parent.session)
 
     # A failed report or one that already asked through a native tool needs no second form.

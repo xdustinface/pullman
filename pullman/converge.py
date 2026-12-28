@@ -483,7 +483,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         kind = event.get("type")
         self.track_report(event)
         exited = kind == "state" and event["state"] == "exited"
-        if self.card and (exited or not self.report_turn):
+        if self.card and (exited or kind == "turn.start" or not self.report_turn):
             card, self.card = self.card, None
             self.parent._emit("approval.resolved", request=card["request"], decision=None)
         if (
@@ -518,13 +518,26 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             self.thread.start()
 
     def track_report(self, event):
-        """Follow a report through live events and reattachment. A later turn supersedes it."""
+        """Follow a report through live events and reattachment.
+
+        A user message in a later turn supersedes it, but a board prompt to carry on moves it to
+        that turn.
+        """
         kind = event.get("type")
         if kind == "workflow":
             self.report_turn = None
-        elif kind == "turn.start" or (kind == "message" and event.get("role") == "user"):
-            text = event.get("prompt") if kind == "turn.start" else event.get("text")
-            self.report_turn = event.get("turn") if (text or "").startswith(REPORTED) else None
+        elif (kind == "turn.start" and event.get("prompt")) or (
+            kind == "message" and event.get("role") == "user"
+        ):
+            # `account_mover` imports the drivers, which import this module.
+            from .account_mover import CARRY_ON, RESUMED_PROMPT
+
+            text, turn = event.get("prompt") or event.get("text") or "", event.get("turn")
+            carried = self.report_turn and (CARRY_ON in text or RESUMED_PROMPT in text)
+            if text.startswith(REPORTED) or carried:
+                self.report_turn = turn
+            elif turn != self.report_turn:
+                self.report_turn = None
         elif (
             kind == "approval.resolved"
             and str(event.get("request")).startswith(CARD)
