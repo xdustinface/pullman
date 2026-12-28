@@ -177,7 +177,7 @@ def advance_account_move(
                 at_rest=waiting.get(name) is not None,
                 stuck=stuck,
                 cut_off=name in cut_off,
-                state=driver and driver.state(),
+                state=driver and converge.session_state(driver),
                 agent=agent,
             )
             if verdict == account_moves.DONE:
