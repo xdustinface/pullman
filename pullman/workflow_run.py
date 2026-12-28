@@ -16,8 +16,9 @@ from pathlib import Path
 
 from .agents import claude_label
 
-# The outcomes of a run stopped from the page and of one whose board died. Every other
-# one is the script's own word.
+# The outcomes of a run stopped from the page that can still resume, and of one that cannot:
+# its board died, it was stopped while it committed or posted, or resuming would have repeated
+# finished work. Every other one is the script's own word.
 STOPPED_BY_USER = "user"
 INTERRUPTED = "interrupted"
 CONVERGE = "converge"
