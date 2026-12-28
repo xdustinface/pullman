@@ -2331,6 +2331,7 @@ const record = async (fixed, stage, items) => {
   )
   if (!next) return 'fix-failed'
   if (conflicted(next, 'after the decision')) return 'base-conflict'
+  markDecided(pendingItems, next)
   return record(next, stage, pendingItems)
 }
 
@@ -2562,11 +2563,18 @@ let approvedHead = null
 const leftOpen = new Set()
 // Whether the next bot wait carries the review stamp: the first does, and one after a lap with no fixer.
 let botStampWait = true
-// Answered decisions a fixer has carried out, by item title, with its skip note when it left one. Such
-// an item stays open on GitHub until someone answers it there, which this run may not do for a review
-// body, so it is owed a reply rather than counted as a repeat.
+// Answered decisions a fixer has carried out, by conversation, with its skip note when it left one. Such
+// an item can stay open on GitHub, so it is neither judged again nor counted as a repeat.
 const botDecided = new Map()
-// The decided items still open at the last read.
+const markDecided = (items, fixed) =>
+  items
+    .filter((f) => f.receipt)
+    .forEach((f) => {
+      const note = (fixed.skipped || []).find((x) => x.title === f.title)
+      botDecided.set(f.receipt, { title: f.title, draft: note?.reason })
+    })
+// The maintainers' decided items still open at the last read. Each is owed a reply, which this run may
+// not post for a review body.
 let botOwed = []
 
 while (cycle < budget) {
@@ -2618,9 +2626,11 @@ while (cycle < budget) {
       break
     }
     const open = (read.items || []).filter((it) => it && it.key).map((it) => ({ ...it, head: read.head }))
-    botOwed = open.map((it) => botDecided.get(conversation(it))).filter(Boolean)
-    const items = open.filter((it) => !botDecided.has(conversation(it)))
+    const decided = open.filter((it) => botDecided.has(conversation(it)))
+    botOwed = decided.filter((it) => it.source === 'maintainer').map((it) => botDecided.get(conversation(it)))
+    const items = open.filter((it) => !decided.includes(it))
     leftOpen.clear()
+    decided.filter((it) => it.source !== 'maintainer').forEach((it) => leftOpen.add(conversation(it)))
     const clean = state === 'approved' && !!read.head && !botOwed.length
     log('Cycle ' + cycle + ': ' + BOT.login + ' ' + state + ' on ' + head + ', ' + items.length + ' open item(s)')
 
@@ -2666,12 +2676,12 @@ while (cycle < budget) {
           recommendation: j.recommendation,
           thread: it.kind === 'thread' ? it.key.replace(/^thread:/, '') : null,
           version: it.version,
+          receipt: conversation(it),
           source: it.source,
         }
         // A maintainer's item is never acted on without the user's answer, whatever the judge said.
         const asking = it.source === 'maintainer' || j.verdict === 'ask' || answeredDecisionFor(title)
         const call = asking ? (read.head && it.version && answeredDecisionFor(title) ? 'fix' : 'ask') : j.verdict
-        if (asking && call === 'fix') f.receipt = conversation(it)
         if (call === 'fix') fixes.push(f)
         else if (call === 'ask') asks.push(botQuestion(it, j, title))
         else if (f.thread && j.reply) rejects.push({ title, thread: f.thread, reply: j.reply })
@@ -2724,12 +2734,7 @@ never as user questions. A fresh review will reassess them.\n` +
         history.push('cycle ' + cycle + ': the fix agent died on review items from GitHub')
         break
       }
-      fixes
-        .filter((f) => f.receipt)
-        .forEach((f) => {
-          const note = (fixed.skipped || []).find((x) => x.title === f.title)
-          botDecided.set(f.receipt, { title: f.title, draft: note?.reason })
-        })
+      markDecided(fixes.filter((f) => answeredDecisionFor(f.title)), fixed)
       const fixStop = await record(fixed, 'GitHub review', fixes)
       if (conflicted(fixed, 'after the fix')) break
       if (fixStop) {

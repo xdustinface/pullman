@@ -1977,6 +1977,23 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
     !end.labels.includes('bot:reply:1'))
 }
 
+for (const asker of ['judge', 'fixer']) {
+  const item = { ...THREAD_ALSO, version: 'v1' }
+  const title = 'coderabbitai thread T2 @c1'
+  const left = fixed({ skipped: [{ title, reason: 'left, as decided' }] })
+  const { result, labels } = await run({
+    args: { ...BOT_ARGS, ...(asker === 'judge' ? { decisions: { [title]: 'Leave it' } } : { fixDecisions: { 1: { [title]: 'Leave it' } } }) },
+    answer: botAnswer([{ state: 'changes', head: 'h1', items: [item] }, { state: 'approved', head: 'h1', items: [item] }], {
+      'bot:judge:': { items: [{ key: item.key, verdict: asker === 'judge' ? 'ask' : 'fix', summary: 's', rationale: 'r' }] },
+      'fix:review:': asker === 'judge' ? left : fixed({ needsInput: [{ title: 'Keep it?', finding: title, why: 'w', question: 'Keep it?' }] }),
+      'fix:decision:': left,
+      'gate:': GREEN,
+    }),
+  })
+  check('a bot item the ' + asker + ' asked about can stay open under an approval',
+    result.stop === 'ready' && !labels.includes('bot:judge:2'), result.stop + ' ' + labels)
+}
+
 // A thread the bot replies to after its fix is asked about in the next cycle.
 {
   const replay = (decisions) => run({
