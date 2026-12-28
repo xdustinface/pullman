@@ -1586,8 +1586,8 @@ function agentAskCard(r) {
   a.tab = Math.min(a.tab, qs.length);
   const many = qs.length > 1;
   const head = many ? `<div class="tabs">${qs.map((q, qi) => `<button class="tab${a.tab === qi ? " cur" : ""}${agentAnswered(r, q) ? " done" : ""}"`
-    + ` data-agact="asktab" data-req="${esc(r.request)}" data-tab="${qi}"><span class="mk">${agentAnswered(r, q) ? "✓" : qi + 1}</span>`
-    + `${esc(q.header || `Question ${qi + 1}`)}</button>`).join("")}<button class="tab rev${a.tab === qs.length ? " cur" : ""}"`
+    + ` data-agact="asktab" data-req="${esc(r.request)}" data-tab="${qi}" title="${esc(q.header || "")}"><span class="mk">${agentAnswered(r, q) ? "✓" : qi + 1}</span>`
+    + `<span class="name">${esc(q.header || `Question ${qi + 1}`)}</span></button>`).join("")}<button class="tab rev${a.tab === qs.length ? " cur" : ""}"`
     + ` data-agact="asktab" data-req="${esc(r.request)}" data-tab="${qs.length}"><span class="mk">↩</span>Review</button></div>`
     : `<div class="head"><span>${esc((qs[0] || {}).header || r.title || "Question")}</span>`
       + `${agentAskOnce(r) && (qs[0].options || []).length ? `<span class="hint">Your pick is sent at once</span>` : ""}</div>`;

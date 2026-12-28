@@ -1310,6 +1310,7 @@ v = mount("codex", [
   E("state", { state: "waiting_input" }),
 ]);
 check("two questions get a tab each and Review", text(open()).includes("1 Timeout 2 Name ↩ Review") && open().includes('class="tab cur"'), text(open()));
+check("a tab names its question in full on hover, since a long name is cut", open().includes('title="Timeout"><span class="mk">1</span><span class="name">Timeout</span>'), open());
 check("the first tab shows the first question", text(open()).includes("30s or 20s?") && !text(open()).includes("Its name?"), text(open()));
 check("the bar counts both questions", text(bar()).includes("2 questions in the conversation below"), text(bar()));
 key("1");
