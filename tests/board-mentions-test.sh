@@ -368,15 +368,27 @@ if (HOSTED) {
     cancelRepoSwitch();
     await settle();
     console.log("cancelled", dropped, went.length);
-    document.hidden = true;
+    document.hidden = window.__pullmanPrepareRepo = true;
+    let ticket = 0;
+    window.__TAURI__.core.invoke = async (command, { name, cancel, selection }) => {
+      went.push(`${command} ${name || `cancel ${cancel}`} ${selection || "-"}`);
+      return command === "select_repo" && name ? ++ticket : null;
+    };
+    follow(link(newer));
+    await settle();
+    console.log("minimized", went.join(" | "));
     follow(link(newer.replace("abc123", "gone")));
     await settle();
-    const inApp = went.join() || "-";
+    console.log("minimized gone", went.join(" | "));
+    document.hidden = false;
+    document.listeners.visibilitychange.at(-1)();
+    console.log("restored", went.at(-1));
+    document.hidden = true;
     delete window.__TAURI__;
     openRepo = (name, hash) => went.push(`${name} ${hash}`);
     follow(link(newer));
     await settle();
-    console.log("hidden", inApp, went.at(-1));
+    console.log("hidden", went.at(-1));
     document.hidden = false;
     fetch = async () => ({ ok: false });
     follow(link(newer.replace("abc123", "down")));
@@ -409,7 +421,10 @@ else
     expect "lost declined Start over? -" "a declined question starts nothing and stays here"
     expect "lost outdated Start over? -" "nor does an answer after the click was cancelled"
     expect "cancelled 0 0" "another choice cancels a pending task lookup, and an ended task is not started"
-    expect "hidden - rocket-lumen work=rocket-lumen-work-abc123" "a hidden page drops the switch in the desktop app, but not in a browser, where only another tab is in front"
+    expect 'minimized select_repo rocket-lumen - | /b/rocket-lumen/api/todo {"action":"start","id":"running"} | show_repo rocket-lumen 1' "a minimized desktop window finishes the switch with the number reserved at the click"
+    expect "minimized gone select_repo rocket-lumen - | select_repo cancel rocket-lumen 2" "a failed lookup there gives its number back and shows no message yet"
+    expect "restored That task is not on this board." "which appears once the window is visible again"
+    expect "hidden rocket-lumen work=rocket-lumen-work-abc123" "a hidden browser tab finishes the switch too"
     expect "down Could not check the tasks on rocket-lumen." "a failed read reports the problem in Pullman"
     WEB="https://github.com/oatandrye/shop"
     expect "pr shop pr=3 shop pr=3" "a pull request opens in its repo's board"

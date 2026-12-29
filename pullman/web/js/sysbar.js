@@ -1000,15 +1000,17 @@ function clearNavigation(stop) {
   setTimeout(resumeSessionStream, 0);
 }
 
+// Gives back the number the shell reserved for a choice. A newer choice keeps its own.
+function releaseRepo(choice) {
+  choice?.ticket?.then(selection => shellWindows().invoke("select_repo", { cancel: choice.name, selection })).catch(() => {});
+}
+
 function cancelRepoSwitch(cancelMain = false) {
   const shell = shellWindows();
   // A pinned window cancels only its own pick, never one made in another window.
   if (cancelMain && shell && window.__pullmanPrepareRepo) {
     if (!PINNED) shell.invoke("select_repo").catch(() => {});
-    else if (OPENING_REPO) {
-      const { name, ticket } = OPENING_REPO;
-      ticket.then(selection => shell.invoke("select_repo", { cancel: name, selection })).catch(() => {});
-    }
+    else releaseRepo(OPENING_REPO || PENDING_REPO_VIEW);
   }
   clearNavigation(true);
   OPENING_REPO = PENDING_REPO_VIEW = null;
@@ -1031,22 +1033,33 @@ function drawRepoWait(name) {
 }
 
 /* Cover a slow lookup or restart. A later choice of tab or view cancels the switch.
+   The shell numbers the choice at the click, so a newer one from any window wins.
    `prepare` returns true to open the view, false to stay, or a message to show here. */
 async function prepareRepoView(name, hash, prepare) {
   if (PENDING_REPO_VIEW?.name === name && PENDING_REPO_VIEW.hash === hash) return;
   cancelRepoSwitch();
   const asked = { name, hash }, at = location.hash;
   PENDING_REPO_VIEW = asked;
+  if (shellWindows() && window.__pullmanPrepareRepo) {
+    asked.ticket = shellWindows().invoke("select_repo", { name });
+    // `openRepo` reports a failure. A choice dropped before that has nothing to report.
+    asked.ticket.catch(() => {});
+  }
   setTimeout(() => { if (PENDING_REPO_VIEW === asked) drawRepoWait(name); }, 150);
   const opens = await prepare();
   if (PENDING_REPO_VIEW !== asked) return;
   cancelRepoSwitch();
-  // Only in the desktop app does a hidden page mean that another repo is shown.
-  if (location.hash !== at || (shellWindows() && document.hidden)) return;
-  if (typeof opens === "string") { toast(opens, null, true); return; }
-  if (!opens) return;
+  const moved = location.hash !== at;
+  if (moved || opens !== true) releaseRepo(asked);
+  if (moved || !opens) return;
+  if (typeof opens === "string") {
+    const say = () => toast(opens, null, true);
+    // A toast hides itself after a few seconds, so it waits until the page is visible.
+    if (document.hidden) document.addEventListener("visibilitychange", say, { once: true }); else say();
+    return;
+  }
   hideTabCard();
-  openRepo(name, hash);
+  openRepo(name, hash, null, asked.ticket);
 }
 
 function askInRepo(name, hash, pr) {
@@ -1084,8 +1097,8 @@ function openTaskInOtherRepo(session) {
 }
 
 /* The shell numbers choices across all windows before any asynchronous start.
-   A browser switch stays local to this page. */
-async function openRepo(name, hash = "", pick = null) {
+   A browser switch stays local to this page. `ticket` is a number already reserved. */
+async function openRepo(name, hash = "", pick = null, ticket = null) {
   const board = HOST_BOARDS.find(b => b.name === name);
   const shell = shellWindows();
   const main = PINNED && !shell ? mainWindow() : null;
@@ -1136,7 +1149,7 @@ async function openRepo(name, hash = "", pick = null) {
   try {
     const stopped = !FIXTURE && board && !board.running;
     if (stopped) showRepoWait(choice);
-    if (numbered) choice.ticket = shell.invoke("select_repo", { name });
+    if (numbered) choice.ticket = ticket || shell.invoke("select_repo", { name });
     // Without a shell there is nothing to wait for, so the browser switches within the click.
     const selection = numbered ? await choice.ticket : undefined;
     if (OPENING_REPO !== choice) return;
