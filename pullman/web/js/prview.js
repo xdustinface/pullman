@@ -1496,7 +1496,7 @@ async function refreshCommitChecks(number) {
   for (const sha of changed) COMMIT_CHECKS.set(sha, checks[sha]);
   if (!changed.length || String(PRVIEW) !== number) return;
   // Only the marks, since a redraw of the timeline drops the focus and any selected text.
-  for (const mark of el("pv-timeline").querySelectorAll("[data-commit-checks]")) {
+  for (const mark of el("pv-timeline")?.querySelectorAll("[data-commit-checks]") || []) {
     const sha = mark.dataset.commitChecks;
     if (changed.includes(sha)) mark.innerHTML = checks[sha] ? checkGlyph(checks[sha]) : "";
   }

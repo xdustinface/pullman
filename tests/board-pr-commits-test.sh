@@ -216,6 +216,9 @@ const pane = () => text(el("pv-commits").innerHTML);
   await settle();
   console.log("files asked", asked("pr-commit"), /src\/a\.rs/.test(el("cm-diffs").innerHTML));
   console.log("unmarked", /title="octo"/.test(el("cm-rows").innerHTML), /Checks failing/.test(el("cm-rows").innerHTML));
+  // The timeline is only built once the Conversation tab was opened.
+  const element = document.getElementById;
+  document.getElementById = id => (id === "pv-timeline" ? null : element(id));
   landChecks();
   await settle();
   // GitHub's login, picture and checks replace the name git holds, for a commit it knows.
