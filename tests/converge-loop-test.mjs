@@ -2067,33 +2067,54 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
   )
 
   // The judge would call the thread a fix again in cycle 2, without the user's answer.
-  const askedByFixer = await run({
-    args: { ...BOT_ARGS, fixDecisions: { 1: { 'manki-review thread T1': 'Leave it' } } },
+  for (const finding of ['manki-review thread T1', 'T1', 'thread:T1']) {
+    const askedByFixer = await run({
+      args: { ...BOT_ARGS, fixDecisions: { 1: { 'manki-review thread T1': 'Leave it' } } },
+      answer: botAnswer(
+        [
+          { state: 'changes', head: 'abc', draft: false, items: [THREAD_BOT] },
+          { state: 'changes', head: 'abc', draft: false, items: [THREAD_BOT, THREAD_ALSO] },
+          { state: 'approved', head: 'abd', draft: false, items: [THREAD_BOT] },
+        ],
+        {
+          'bot:judge:': { items: ['T1', 'T2'].map((id) => ({ key: 'thread:' + id, verdict: 'fix', summary: 'fix ' + id, rationale: 'real' })) },
+          'fix:review:1': fixed({ needsInput: [{ finding, title: 'Requeue it?', question: 'Requeue?', why: 'w', options: [] }] }),
+          'fix:decision:1': fixed({ skipped: [{ title: 'manki-review thread T1', reason: 'A lost write is harmless here.' }] }),
+          'compare:bot:': DIFFERENT,
+          'fix:review:2': fixed({ addressed: ['coderabbitai thread T2'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
+          'gate:': GREEN,
+        }
+      ),
+    })
+    for (const label of ['bot:judge:2', 'fix:review:2']) {
+      const p = promptAt(askedByFixer.calls, label)
+      check(label + ' gets the new item, not the one answered as ' + finding, /thread[: ]T2/.test(p) && !/thread[: ]T1/.test(p), p)
+    }
+    check(
+      'an item the fixer named ' + finding + ' is owed a reply',
+      askedByFixer.result.pending.some((p) => /^answer manki-review thread T1 on GitHub.*The fixer drafted: A lost write is harmless here\./.test(p)),
+      JSON.stringify(askedByFixer.result.pending)
+    )
+  }
+
+  const reviews = ['9', '99'].map((id) => ({ ...THREAD_BOT, key: 'review:' + id, kind: 'review' }))
+  const contained = await run({
+    args: { ...BOT_ARGS, fixDecisions: { 1: { 'manki-review review 99': 'Leave it' } } },
     answer: botAnswer(
       [
-        { state: 'changes', head: 'abc', draft: false, items: [THREAD_BOT] },
-        { state: 'changes', head: 'abc', draft: false, items: [THREAD_BOT, THREAD_ALSO] },
-        { state: 'approved', head: 'abd', draft: false, items: [THREAD_BOT] },
+        { state: 'changes', head: 'abc', draft: false, items: reviews },
+        { state: 'approved', head: 'abd', draft: false, items: [] },
       ],
       {
-        'bot:judge:': { items: ['T1', 'T2'].map((id) => ({ key: 'thread:' + id, verdict: 'fix', summary: 'fix ' + id, rationale: 'real' })) },
-        'fix:review:1': fixed({ needsInput: [{ finding: 'manki-review thread T1', title: 'Requeue it?', question: 'Requeue?', why: 'w', options: [] }] }),
-        'fix:decision:1': fixed({ skipped: [{ title: 'manki-review thread T1', reason: 'A lost write is harmless here.' }] }),
-        'compare:bot:': DIFFERENT,
-        'fix:review:2': fixed({ addressed: ['coderabbitai thread T2'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
+        'bot:judge:': { items: reviews.map(({ key }) => ({ key, verdict: 'fix', summary: 'fix ' + key, rationale: 'real' })) },
+        'fix:review:1': fixed({ needsInput: [{ finding: 'review:99', title: 'Drop it?', question: 'Drop?', why: 'w', options: [] }] }),
+        'fix:decision:1': fixed({ skipped: [{ title: 'manki-review review 99', reason: 'Left.' }] }),
         'gate:': GREEN,
       }
     ),
   })
-  for (const label of ['bot:judge:2', 'fix:review:2']) {
-    const p = promptAt(askedByFixer.calls, label)
-    check(label + ' gets the new item, not the one already answered', /thread[: ]T2/.test(p) && !/thread[: ]T1/.test(p), p)
-  }
-  check(
-    'an item answered for the fixer is owed a reply',
-    askedByFixer.result.pending.some((p) => /^answer manki-review thread T1 on GitHub.*The fixer drafted: A lost write is harmless here\./.test(p)),
-    JSON.stringify(askedByFixer.result.pending)
-  )
+  const followUp = promptAt(contained.calls, 'fix:decision:1')
+  check('an id inside another id is not taken for it', /manki-review review 99/.test(followUp) && !/manki-review review 9\b/.test(followUp), followUp)
 
   // The fixer leaves the thread open in cycle 1, and the judge asks about the same thread in cycle 2.
   const askedLater = (decisions) =>

@@ -1839,9 +1839,12 @@ ${BOT_REPLY}
 Never resolve a thread, never edit or commit anything. Report the titles you posted as \`addressed\`
 and any that failed in \`skipped\` with the error.`
 
+// The id in a review item's `<kind>:<id>` key.
+const githubId = (it) => String(it.key).replace(/^[a-z]+:/, '')
+
 // A review item's title, made from its GitHub id so it reads the same on every run. A decision is
 // keyed on it, and a title the judge wrote fresh each time would match nothing on a resume.
-const botTitle = (it) => it.author + ' ' + it.kind + ' ' + String(it.key).replace(/^[a-z]+:/, '')
+const botTitle = (it) => it.author + ' ' + it.kind + ' ' + githubId(it)
 
 // The question an `ask` item puts to the user. The judge's own question when it wrote one, and a
 // plain fix, answer or leave choice otherwise, as for a maintainer's item it was told to assess.
@@ -2272,9 +2275,16 @@ let dispatch = 0
 let lastChange = 0
 
 // The item a fixer's text names. The text can be the whole numbered line or hold a location besides
-// the title, so the longest title in it wins. Two items with that title name none.
+// the title, so the longest title in it wins. Without a title, the GitHub id of a review item counts,
+// alone or as `thread:<id>` or `review:<id>`. Two items that match equally well name none.
 const itemNamed = (text, items) => {
-  const named = items.filter((f) => f.title && String(text || '').includes(f.title))
+  const said = String(text || '')
+  const named = items.filter((f) => f.title && said.includes(f.title))
+  if (!named.length) {
+    const ids = said.match(/(?<=^|\s|thread:|review:)[\w-]+/g) || []
+    const byId = items.filter((f) => ids.includes(f.id))
+    return byId.length === 1 ? byId[0] : null
+  }
   const longest = Math.max(...named.map((f) => f.title.length))
   const best = named.filter((f) => f.title.length === longest)
   return best.length === 1 ? best[0] : null
@@ -2658,7 +2668,8 @@ while (cycle < budget) {
           title,
           rationale: j.summary + (j.rationale ? '. ' + j.rationale : ''),
           recommendation: j.recommendation,
-          thread: it.kind === 'thread' ? it.key.replace(/^thread:/, '') : null,
+          id: githubId(it),
+          thread: it.kind === 'thread' ? githubId(it) : null,
           source: it.source,
         }
         // A maintainer's item is never acted on without the user's answer, whatever the judge said.
