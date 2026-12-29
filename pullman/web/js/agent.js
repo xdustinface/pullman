@@ -787,7 +787,7 @@ function agentWorkHTML(parts, t, m, last) {
     if (!shown.has(p)) continue;
     if (p.t === "tool") { run.push(p); continue; }
     flush(false);
-    out.push(agentRow("sub said", "", p.at, `<div class="agnote">${agentInline(p.text.trim())}</div>`));
+    out.push(agentRow("sub said", "", p.at, `<div class="agnote" data-said="${esc(p.id)}">${agentInline(p.text.trim())}</div>`));
   }
   flush(true);
   return out.join("");
@@ -803,7 +803,7 @@ function agentAnswerRow(it, spec, full, meta = "", below = "") {
   const start = it.text.slice(0, AGENT_ANSWER_CUT);
   const text = all ? it.text : start.slice(0, start.lastIndexOf(" ") + 1 || AGENT_ANSWER_CUT);
   const more = long ? `<button class="agmore" data-agact="fold" data-key="${esc(key)}" data-open="${all ? 1 : 0}">${all ? "Show less" : "Show all"}</button>` : "";
-  return agentRow("rep", spec.name, it.at, `<div class="agrep${all ? "" : " cut"}"><div class="am${it.live ? " live" : ""}">${linkPaths(mdBlocks(text))}</div></div>`
+  return agentRow("rep", spec.name, it.at, `<div class="agrep${all ? "" : " cut"}" data-said="${esc(it.id)}"><div class="am${it.live ? " live" : ""}">${linkPaths(mdBlocks(text))}</div></div>`
     + (more || meta ? `<div class="agmeta">${more}${meta}</div>` : "") + below);
 }
 
@@ -2386,17 +2386,22 @@ async function agentLoadEarlier(v) {
   agentKeepPlace(agentRender);
 }
 
-/* Runs `draw`, which changes the history above what is in sight, and keeps the reader's place: at
-   the end, else at their next message down, else as far from the end as before. */
+/* Runs `draw`, which changes the history around what is in sight, and keeps the reader's place: at
+   the end, else at the first message in sight that is still drawn, else as far from the end as before. */
 function agentKeepPlace(draw) {
   const tx = el("agv-tx");
   const atEnd = agentAtEnd(tx), below = tx.scrollHeight - tx.scrollTop;
-  const off = agentJumpOff(), next = agentMineRows().find(r => off(r) >= 0);
-  const id = next && next.dataset.msg, was = next && off(next);
+  const rows = () => [...tx.querySelectorAll("[data-said], .um[data-msg]")];
+  // A turn's card draws its messages again.
+  const key = row => `${!!row.closest(".agturn")}:${row.dataset.said || row.dataset.msg}`;
+  const box = row => row.getBoundingClientRect();
+  const edge = box(tx).top;
+  const seen = rows().filter(row => box(row).bottom > edge).map(row => [key(row), box(row).top]);
   draw();
   if (atEnd) return;
-  const row = next && agentMineRows().find(r => r.dataset.msg === id);
-  if (row) tx.scrollTop += agentJumpOff()(row) - was;
+  const drawn = new Map(rows().map(row => [key(row), row]));
+  const kept = seen.find(([id]) => drawn.has(id));
+  if (kept) tx.scrollTop += box(drawn.get(kept[0])).top - kept[1];
   else tx.scrollTop = tx.scrollHeight - below;
 }
 

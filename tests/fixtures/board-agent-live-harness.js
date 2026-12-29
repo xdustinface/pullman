@@ -608,6 +608,22 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   check("and so does a message sent meanwhile, as the newest turn", AGENT_VIEW.m.turns.length === 3 && AGENT_VIEW.sent.after === 2
     && AGENT_VIEW.m.turns[2].prompt.text === "And ship it", [AGENT_VIEW.sent, AGENT_VIEW.m.turns.length]);
   check("and the reader keeps their place", tx.scrollTop === 600, tx.scrollTop);
+  // Where each message is before and after a draw, by its top edge, "card" for one in a turn's card.
+  const placed = (...rows) => () => rows.map(([said, top, card]) => ({ dataset: { said }, closest: () => card || null,
+    getBoundingClientRect: () => ({ top, bottom: top + 20 }) }));
+  const keptAt = (from, before, after) => {
+    tx.scrollTop = from;
+    tx.querySelectorAll = before;
+    agentKeepPlace(() => { tx.querySelectorAll = after; });
+    delete tx.querySelectorAll;
+    return tx.scrollTop;
+  };
+  const places = [
+    keptAt(200, placed(["above", -50], ["report", 10], ["below", 90]), placed(["above", -20], ["report", 310], ["below", 990])),
+    keptAt(200, placed(["gone", 10], ["next", 90]), placed(["next", 190])),
+    keptAt(200, placed(["twice", 10, "card"]), placed(["twice", 500], ["twice", 30, "card"])),
+  ];
+  check("by the first message in sight that is still drawn, in the same card", JSON.stringify(places) === "[500,300,220]", places);
   tx.scrollHeight = tx.clientHeight = tx.scrollTop = 0;
   closeTerminal();
   gets.length = 0;

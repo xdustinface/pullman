@@ -251,7 +251,7 @@ check("each message of yours is on the history's rail, the first with what the a
 const row = (kind, at, body) => `<div class="agrow sub ${kind}"><span class="at"><span>${at == null ? "" : agentStamp(at)}</span></span>`
   + `<span class="rail"><span><i></i></span></span><div class="body">${body}`;
 check("notes sit on the rail with their times and the steps under them without, a message without words left out",
-  open().includes(row("said", 3000, '<div class="agnote">Reading &lt;b&gt;first&lt;/b&gt;.</div>')) && open().includes(row("steps", null, '<div class="tl k-command">'))
+  open().includes(row("said", 3000, '<div class="agnote" data-said="n1">Reading &lt;b&gt;first&lt;/b&gt;.</div>')) && open().includes(row("steps", null, '<div class="tl k-command">'))
   && open().includes(row("steps", null, '<div class="grp">')) && text(open()).includes(`Ran make a 1m 00s › ${fmtClock(3100)} ${longest} Ran 2 commands`)
   && (open().match(/class="agnote"/g) || []).length === 3, open());
 const rows = kind => (inCard().match(new RegExp(`class="agrow ${kind}"`, "g")) || []).length;
