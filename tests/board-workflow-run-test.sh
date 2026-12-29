@@ -326,7 +326,7 @@ pair = (ask, {**other, "finding": ask["finding"]})
 e = after(("fix:decision:1", fixed("abcdef3 fix: 4", addressed=["bot review 4"], skipped=[{"title": "bot review 4 (2)", "reason": "Kept."}])), asks=pair)
 same("two answers on one item", (asked_of(e), results(e)[2][2]), (["fixed", "fixed", "later"], "3 fixed, 1 skipped"))
 long = " ".join(["A title the card cuts"] * 9)
-pair = ({**ask, "finding": "a.rs:7 — " + long}, {**other, "finding": long})
+pair = ({**ask, "finding": "a.rs:7 — " + long}, {**other, "finding": long.upper().replace(" ", "  ")})
 e = run(("scan:all:opus", found(finding(long))), ("fix:review:1", fixed(asks=pair)),
         ("fix:decision:1", fixed("abcdef3 fix: it", addressed=[long], skipped=[{"title": long + " (2)", "reason": "Kept."}])))
 same("two questions that word one finding differently", [f["state"] for f in e["findings"]], ["fixed", "later"])

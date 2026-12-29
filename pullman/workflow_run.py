@@ -910,8 +910,9 @@ class Converge:
 
     def _item_title(self, text: str, findings: list[dict]) -> str:
         """Returns the title of the one review finding `text` names, as `itemNamed` in converge."""
-        titles = [t for f in findings if (t := self._full.get(f["id"])) and t in text]
-        longest = [t for t in titles if len(t) == max(map(len, titles))]
+        full = [self._full.get(f["id"]) for f in findings]
+        titles = [t for t in full if _norm(t) and _norm(t) in _norm(text)]
+        longest = [t for t in titles if len(_norm(t)) == max(len(_norm(o)) for o in titles)]
         return longest[0] if len(longest) == 1 else ""
 
     def _tells_apart(self, text: str, matches: list[dict]) -> bool:

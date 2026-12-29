@@ -2069,7 +2069,7 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
   }
 
   // The judge would call the thread a fix again in cycle 2, without the user's answer.
-  for (const finding of ['manki-review thread T1', 'T1', 'thread:T1']) {
+  for (const finding of ['manki-review thread T1', 'Manki-Review  Thread t1', 'T1', 'thread:T1']) {
     const askedByFixer = await run({
       args: { ...BOT_ARGS, fixDecisions: { 1: { 'manki-review thread T1': 'Leave it' } } },
       answer: botAnswer(

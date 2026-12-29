@@ -2279,14 +2279,14 @@ let lastChange = 0
 // alone or as `thread:<id>` or `review:<id>`. Two items that match equally well name none.
 const itemNamed = (text, items) => {
   const said = String(text || '')
-  const named = items.filter((f) => f.title && said.includes(f.title))
+  const named = items.filter((f) => norm(f.title) && norm(said).includes(norm(f.title)))
   if (!named.length) {
     const ids = said.match(/(?<=^|\s|thread:|review:)[\w-]+/g) || []
     const byId = items.filter((f) => ids.includes(f.id))
     return byId.length === 1 ? byId[0] : null
   }
-  const longest = Math.max(...named.map((f) => f.title.length))
-  const best = named.filter((f) => f.title.length === longest)
+  const longest = Math.max(...named.map((f) => norm(f.title).length))
+  const best = named.filter((f) => norm(f.title).length === longest)
   return best.length === 1 ? best[0] : null
 }
 
