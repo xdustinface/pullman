@@ -593,6 +593,7 @@ console.log('\n14. A review fixer is told not to run tests, and only a gate fixe
   const byPrefix = (p) => prompts[Object.keys(prompts).find((k) => k.startsWith(p))] || ''
   const review = byPrefix('fix:review:')
   const gateFix = byPrefix('fix:gate:')
+  check('a gate repair also considers the branch design', gateFix.includes('redesigning the affected mechanism'))
   check('the review fixer was told to compile once', /COMPILE ONCE/.test(review))
   check('the review fixer was told not to run tests', /DO NOT RUN TESTS/.test(review))
   check('the review fixer got no licence to run one', !/MAY run the specific failing test/.test(review))
@@ -680,6 +681,7 @@ console.log('\n17. A fixer gets one follow-up on an answered question, then the 
   const answers = { 1: { [ESCALATED]: 'Use 20' } }
   const applied = await replay(answers, fixed({ commits: ['h2'] }))
   const prompt = applied.calls.find((c) => c.label === 'fix:decision:1')?.prompt || ''
+  check('an answered question keeps the design check', prompt.includes('redesigning the affected mechanism'))
   check('a native continuation stamps the fix and next review',
     prompt.includes('--phase fix --cycle 1') && prompt.includes('--phase review --cycle 2'))
   check('its answer is applied', applied.result.stop === 'ready', 'stop=' + applied.result.stop)
@@ -1043,6 +1045,15 @@ console.log('\nDesign review before investing in a third change')
     },
   })
   const growth = await drive(proposal)
+  const writers = growth.calls.filter((c) => c.label.startsWith('fix:'))
+  check('every fixer reads the full diff and weighs redesign from the first repair',
+    writers.length === 4 && writers.every(({ prompt, opts }) =>
+      prompt.includes(objective) && prompt.includes('read the entire cumulative branch diff') &&
+      prompt.includes('git -C /tmp/fake-worktree diff origin/dev...HEAD') &&
+      prompt.includes('try to disprove the finding') && prompt.includes('redesigning the affected mechanism') &&
+      opts.schema.required.includes('designChoice') && opts.schema.required.includes('designReason')))
+  check('the first decision goes into history without another reader',
+    growth.result.history.some((line) => line.includes('cycle 1: review design retained — Offline retries')))
   const role = growth.calls.find((c) => c.label.startsWith('simplify:'))
   check('one read before the third repair, no extra cycle', growth.labels.filter((l) => l.startsWith('simplify:')).join() === 'simplify:3' &&
     growth.labels[growth.labels.indexOf('fix:review:3') - 1] === 'simplify:3' && growth.result.cycles === 5)
@@ -1322,13 +1333,18 @@ console.log('\n36. An ADDRESS_FIRST verdict naming no blocker still hands the fi
       if (label === 'triage') return { trivial: true, subtle: false, paired: false, why: 'small' }
       if (label.startsWith('scan:')) return { findings: [] }
       if (label === 'verdict:1') return { ...READY_VERDICT, verdict: 'ADDRESS_FIRST', blockers: ['a', 'b'] }
-      if (label === 'fix:verdict:1') return fixed({ skipped: ['a', 'b'].map(title => ({ title, reason: 'Already handled.' })) })
+      if (label === 'fix:verdict:1') return fixed({
+        skipped: ['a', 'b'].map(title => ({ title, reason: 'Already handled.' })),
+        designChoice: 'unchanged', designReason: 'Both inputs already use the validated parser',
+      })
       if (label === 'verdict:2') return READY_VERDICT
       if (label === 'gate:2') return { passed: true, summary: 'green' }
     },
   })
   check('skips still require a fresh verdict and gate', result.stop === 'ready' && result.cycles === 2)
   check('history reports the actual outcome', result.history.some(h => /ADDRESS_FIRST, 0 addressed, 2 skipped/.test(h)), result.history.join(' | '))
+  check('an unnecessary change is explained', result.history.some((h) =>
+    h.includes('verdict design unchanged — Both inputs already use the validated parser')))
   check('verdict fixer uses the shared instructions', calls.find(c => c.label === 'fix:verdict:1')?.prompt.includes('/skills/converge/apply.md'))
 }
 
@@ -2050,6 +2066,8 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   })
   check('an empty repair does not advance consolidation', skipped.result.repairBatches === 2 &&
     !skipped.calls.some((c) => c.prompt.includes('Remove superseded paths')))
+  check('bot findings get the same design check on the first repair',
+    promptAt(calls, 'fix:review:1').includes('redesigning the affected mechanism'))
   const fourth = promptAt(calls, 'fix:review:4')
   check('only two recent changes survive', !fourth.includes('fix1') && fourth.includes('fix2') && fourth.includes('fix3'))
   check('the brief preserves tests', fourth.includes('regression check') && fourth.includes('tiles'))

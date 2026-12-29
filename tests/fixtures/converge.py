@@ -100,7 +100,13 @@ class Worker:
         self.closed = True
 
 
-REPAIR = {"productionBefore": 10, "productionAfter": 12, "evidence": []}
+REPAIR = {
+    "productionBefore": 10,
+    "productionAfter": 12,
+    "evidence": [],
+    "designChoice": "retained",
+    "designReason": "The parser can reject empty fields without replacing the decoder.",
+}
 
 
 def exercise(provider, gate, transport="proxy"):
@@ -187,6 +193,8 @@ def exercise(provider, gate, transport="proxy"):
     assert [len(w.asked) for w in workers[:4]] == [1, 1, 2, 1]
     assert "Do not repeat any work" in workers[2].asked[1]
     assert "/skills/converge/apply.md" in workers[2].asked[0]
+    assert "read the entire cumulative branch diff" in workers[2].asked[0]
+    assert "diff origin/main...HEAD" in workers[2].asked[0]
     last = runs[-1]
     assert last["budget"] == 5 and last["steps"][-1]["cycle"] == (
         3 if gate.get("environment") else 2

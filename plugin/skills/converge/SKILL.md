@@ -130,6 +130,8 @@ An unspent cycle costs nothing, since the loop exits the moment the verdict is `
 
 After two batches changed the tree, each new fixer receives evidence from the last two changes. Reviewers, judges and the gate get none of that history. When requesting more cycles, explain which failure remains. If the operator steers the next repair, pass that guidance only to the next new fixer and report any unused guidance.
 
+Every fixer, starting with the first, reads the full branch diff before editing. It checks whether a change is warranted and weighs a local fix against redesigning the mechanism, reusing a fallback or eliminating the failure path. It records its choice and the reason in the run history. These steps are part of the existing fix and require no additional agent.
+
 Before a third repair, an independent reader compares the whole diff with the original objective. The reader returns at most one smaller design, with evidence, safeguards and focused tests. The next fixer owns implementation. It can replace earlier repairs within scope and must explain what it simplified or why it kept the current approach. Report each assessment and outcome from `designReviews`.
 
 Reassess before a repair when any of these conditions hold, combining simultaneous triggers in one read.

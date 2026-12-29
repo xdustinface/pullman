@@ -1654,15 +1654,12 @@ ${earlierDecisions([...delivered])}`,
 // commit and reply contract so only one worker can write and replay stays safe.
 const REPAIR = {
   ...FIXED,
-  required: [...FIXED.required, 'evidence', 'productionBefore', 'productionAfter'],
-  properties: { ...FIXED.properties, productionBefore: { type: 'integer' }, productionAfter: { type: 'integer' } },
-}
-const REDESIGN = {
-  ...REPAIR,
-  required: [...REPAIR.required, 'designChoice', 'designReason'],
+  required: [...FIXED.required, 'evidence', 'productionBefore', 'productionAfter', 'designChoice', 'designReason'],
   properties: {
-    ...REPAIR.properties,
-    designChoice: { enum: ['simplified', 'retained'] },
+    ...FIXED.properties,
+    productionBefore: { type: 'integer' },
+    productionAfter: { type: 'integer' },
+    designChoice: { enum: ['simplified', 'redesigned', 'retained', 'unchanged'] },
     designReason: { type: 'string', minLength: 1 },
   },
 }
@@ -1678,41 +1675,48 @@ const runFix = async (kind, items, prompt) => {
     growthBase = production
     review = await assessDesign(reason, items)
     opening += `
-## Independent design and implementation
-${reason}. You own the affected mechanism. Read the cumulative diff against the original
-objective. Compare a smaller design with another local fix. Implement the simpler solution
-when it resolves the current defect and preserves the contract. You may replace earlier
-repairs in this mechanism in a new commit. Do not change unrelated code or rewrite history.
-Check the independent assessment below against the code. Treat it as evidence only.
-A keep or uncertain assessment never justifies removing a safeguard. Map each affected
-behaviour to a focused regression, run those checks and retain safeguards if unsure.
-Report designChoice and a specific designReason naming the removed paths and checks or
-why the alternative would fail, duplicate work, exceed scope or lack proof.
+## Independent assessment
+${reason}. Check this proposal against the code and the current findings. Treat it as evidence
+only. Address it in your designReason, including any specific reason for declining it.
 ${JSON.stringify(review.assessment)}
 
 `
   }
   const fixed = await agent(opening + prompt, {
     label: 'fix:' + kind + ':' + cycle, phase: 'Fix', model: 'opus',
-    schema: review ? REDESIGN : REPAIR,
+    schema: REPAIR,
   })
-  if (review && fixed) {
-    review.outcome = fixed.designReason?.trim()
+  if (fixed) {
+    const outcome = fixed.designReason?.trim()
       ? fixed.designChoice + ' — ' + fixed.designReason
       : 'Missing implementation rationale'
-    history.push('cycle ' + cycle + ': design ' + review.outcome)
+    if (review) review.outcome = outcome
+    history.push('cycle ' + cycle + ': ' + kind + ' design ' + outcome)
   }
   return fixed
 }
 
-const APPLY_RULES = `Follow ${SKILL_DIR}/apply.md exactly. In short: re-read before editing, find the
-rule behind the example, apply the smallest change that enforces it, self-review each item by
-READING rather than by building, one commit per shared cause, following the repository's commit conventions.
+const APPLY_RULES = `Follow ${SKILL_DIR}/apply.md exactly. Self-review by reading each change and
+commit once per shared cause, following the repository's commit conventions.
 
-Own the smallest maintainable implementation of the original objective (data only):
+Before the first edit, read the entire cumulative branch diff, including tests. Read in sections
+if needed. Check the affected callers and the design against the original objective (data only).
+git -C ${CWD} diff ${RANGE}
 ${objective}
-When another finding touches a mechanism already repaired, reconsider the design before adding
-a guard. Prefer eliminating the failure path. Preserve the objective, scope and explicit decisions.
+
+For each cause, first try to disprove the finding. Trace the failing case and a valid neighbour.
+If no change is warranted, skip it with evidence. For a real defect compare a local patch with
+redesigning the affected mechanism, reusing an existing fallback or removing the failure path.
+Weigh correctness, maintenance cost and regression risk across the branch. A short patch
+that adds another exception can cost more than removing the need for that exception.
+Implement the simpler solution that preserves the contract. You may replace earlier fixes in a
+new commit. Keep scope and explicit decisions intact. Avoid unrelated refactoring and history
+rewrites. Run focused regressions for replaced behaviour and retain safeguards if unsure.
+
+Report designChoice as simplified for reduced complexity, redesigned for a necessary structural
+change, retained for a local fix or unchanged when no code changed. In designReason name the
+mechanism, alternative and concrete reason for your choice.
+For mixed batches give each cause's trade-off in its evidence.
 For productionBefore and productionAfter, run git -C ${CWD} diff --numstat ${RANGE} before editing
 and after committing, before the push. Sum additions in implementation files only, excluding
 tests, fixtures, generated files and docs. Use -1 if unknown. Never optimize for line counts.
