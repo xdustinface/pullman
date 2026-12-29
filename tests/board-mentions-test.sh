@@ -259,15 +259,17 @@ const GH = "https://github" + ".com";
 STATE = { project: { repo: "mintkite/rocket" }, features: { github: true }, pulls: [{ number: 7 }] };
 HOST_BOARDS = makeFixture(false).host_boards.concat({ name: "rocket-copy", repo: "mintkite/rocket", running: true });
 let went = [];
+const switchRepo = openRepo;
 openRepo = (name, hash) => went.push(`${name} ${hash}`);
 openPRView = number => went.push(`here pr=${number}`);
 window.open = open = url => went.push(`browser ${url}`);
 const click = document.listeners.click.find(fn => String(fn).includes("openMention"));
 // Follows the link the page draws for `text`. "GitHub" is a click left to the browser.
-function follow(text, state, keys = {}) {
+function follow(text, state, keys = {}, agent = null) {
   went = [];
   REFS.clear();
-  const html = mdInline(text), attr = name => (new RegExp(` ${name}="([^"]*)"`).exec(html) || [])[1];
+  const html = agent ? agentAnswerRow({ id: "a", text }, AGENT_SPECS[agent], true) : mdInline(text);
+  const attr = name => (new RegExp(` ${name}="([^"]*)"`).exec(html) || [])[1];
   if (state !== undefined) REFS.set(attr("data-ref"), { state, at: 0 });
   const a = { href: attr("href"), hash: "", dataset: { ref: attr("data-ref"), mention: attr("data-mention") }, getAttribute: attr };
   let kept = false;
@@ -278,6 +280,8 @@ function follow(text, state, keys = {}) {
 }
 const print = (url, ev) => { went = []; REFS.clear(); openTranscriptLink(url, ev); return went.join(); };
 const url = path => `${GH}/oatandrye/shop/${path}`;
+const task = "http://127.0.0.1:8702/#work=shop-work-abc123";
+const link = href => `[Open the new task](${href})`;
 if (HOSTED) {
   console.log("pr", follow("oatandrye/shop#3", "open"), follow("oatandrye/shop#3", "merged"));
   console.log("issue", follow("oatandrye/shop#3", "issue_open"), follow(url("pull/3"), "issue_completed"));
@@ -295,7 +299,47 @@ if (HOSTED) {
     { button: 1 }, { button: 2 }]
     .map(keys => print(url("pull/3"), keys)).join(" "));
   console.log("printed out", print(url("pull/3/files")), print(`${GH}/mintkite/old-site/pull/3`), print("javascript:alert(1)") || "-");
+  // Exercise the desktop switch too. A click that falls through launches the browser.
+  (async () => {
+    const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+    openRepo = switchRepo;
+    window.__TAURI__ = { core: { invoke: async (command, args) => went.push(`${command} ${args.name} ${args.hash}`) } };
+    REPO_READS.set("shop", { state: { todos: [{ session: "shop-work-abc123" }] }, workflow: {}, tags: {} });
+    document.documentElement.classList.add("shell");
+    for (const agent of Object.keys(AGENT_SPECS)) {
+      console.log(agent, follow(link(task), undefined, {}, agent));
+      await settle();
+    }
+    console.log("transcript", print(task.replace("127.0.0.1", "localhost")));
+    await settle();
+    document.documentElement.classList.remove("shell");
+    HOST_BOARDS.find(b => b.name === "old-site").running = true;
+    console.log("external", follow(link(task), undefined, { metaKey: true }), follow(link(task.replace("shop-", "unknown-"))),
+      follow(link(task.replace("shop-", "old-site-"))), follow(link(task.replace("127.0.0.1", "example.test"))));
+    const newer = task.replace("shop-work-abc123", "rocket-lumen-work-abc123");
+    toast = msg => went.push(msg);
+    fetch = async path => {
+      const state = { todos: [{ session: "rocket-lumen-work-abc123" }] };
+      return { ok: true, headers: { get: () => null }, json: async () => path === "/b/rocket-lumen/api/state" ? state : {} };
+    };
+    const before = follow(link(newer));
+    await settle();
+    console.log("new task", before || "handled", went.join());
+    follow(link(newer.replace("abc123", "gone")));
+    await settle();
+    console.log("gone", went.join());
+    REPO_READS.delete("rocket-lumen");
+    follow(link(newer));
+    cancelRepoSwitch();
+    await settle();
+    console.log("cancelled", went.length);
+    fetch = async () => ({ ok: false });
+    follow(link(newer.replace("abc123", "down")));
+    await settle();
+    console.log("down", went.join());
+  })();
 } else {
+  console.log("standalone", follow(link(task)));
   console.log("alone", follow("oatandrye/shop#3", "open"), print(url("pull/3")));
 }
 JS
@@ -303,6 +347,15 @@ if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page cannot be driven"
 else
     out=$(printf '%s' "$OTHER_REPO_JS" | page_js - --search 'b/rocket/' 2>&1)
+    for agent in codex claude antigravity; do
+        expect "$agent show_repo shop work=shop-work-abc123" "a task link from $agent opens in the other board"
+    done
+    expect "transcript show_repo shop work=shop-work-abc123" "a terminal link reaches the same task by localhost"
+    expect "external GitHub GitHub GitHub GitHub" "a browser shortcut, unknown or hidden board and external host keep their links"
+    expect "new task handled show_repo rocket-lumen work=rocket-lumen-work-abc123" "a task created before the next poll opens on its exact board"
+    expect "gone That task is not on this board." "a missing card never attaches an empty session"
+    expect "cancelled 0" "another choice cancels a pending task lookup"
+    expect "down Could not check the tasks on rocket-lumen." "a failed read reports the problem in Pullman"
     WEB="https://github.com/oatandrye/shop"
     expect "pr shop pr=3 shop pr=3" "a pull request opens in its repo's board"
     expect "issue shop issue=3 shop issue=3" "so does an issue, whatever its address says"
@@ -318,6 +371,7 @@ else
     expect "printed keys shop pr=3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3" "a modifier key or another button on one goes to the browser"
     expect "printed out browser $WEB/pull/3/files browser https://github.com/mintkite/old-site/pull/3 -" "any other goes to the browser"
     out=$(printf '%s' "$OTHER_REPO_JS" | page_js - 2>&1)
+    expect "standalone GitHub" "a standalone board leaves another board's task link alone"
     expect "alone GitHub browser $WEB/pull/3" "a board without the host leaves them all to GitHub"
 fi
 

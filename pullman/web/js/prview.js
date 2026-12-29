@@ -1181,9 +1181,8 @@ function otherRepoClick(ev) {
 
 const LOOPBACK = /^(127\.0\.0\.1|localhost)$/;
 
-/* Opens what a link to this board names, as a click on its card would, and returns whether the
-   link was this board's. The desktop app hands every other link to the browser, which has no
-   cookie for this board. */
+/* Opens a link to this board or a task on another repo tab. The desktop app hands every
+   other link to the browser, which has no cookie for the board. */
 function openBoardLink(href) {
   let url;
   try { url = new URL(href); } catch { return false; }
@@ -1195,6 +1194,7 @@ function openBoardLink(href) {
   // Session names are unique to a board, so they hold when the app takes a new port at its next start.
   if (card) { todoAction("opensession", card.id); return true; }
   if (session && (isAskSession(session) || [names.coordinator, trunkRedLead()].includes(session))) { openViewForHash(hash, false); return true; }
+  if (session && openTaskInOtherRepo(session)) return true;
   if (!LOOPBACK.test(location.hostname) || url.port !== location.port) return false;
   // Attaching to a session that is not there would create an empty one under its name.
   if (session) { toast("That task is not on this board.", null, true); return true; }
@@ -1210,7 +1210,7 @@ function openBoardLink(href) {
   return true;
 }
 
-// Whether a click on a link opened it in this board. A click asking for a new tab follows the
+// Whether a click on a link opened it in Pullman. A click asking for a new tab follows the
 // link, except in the desktop app, which has no tabs.
 function boardLinkClick(ev) {
   const a = ev.target.closest("a[href]");

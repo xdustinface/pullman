@@ -353,7 +353,9 @@ async function readRepo(name) {
       if (part === "state") read.at = Date.now() / 1000;
     }
   } catch { return; }
-  if (read.state && read.workflow) REPO_READS.set(name, read);
+  if (!read.state || !read.workflow) return;
+  REPO_READS.set(name, read);
+  return read;
 }
 
 /* Works out what goes on in each other repo from its last answers. It waits for this page's own
@@ -934,8 +936,8 @@ async function startRepo(name) {
 
 // A later tab choice supersedes a slow start, even if that start finishes last.
 let OPENING_REPO = null;
-// The question `askInRepo` is having asked again. A tab choice drops it too.
-let ASKING_REPO = null;
+// A view waiting for another repo to answer before switching tabs.
+let PENDING_REPO_VIEW = null;
 let REPO_NAVIGATION = null;
 let PICK_IN_OPENER = null;
 
@@ -1009,7 +1011,7 @@ function cancelRepoSwitch(cancelMain = false) {
     }
   }
   clearNavigation(true);
-  OPENING_REPO = ASKING_REPO = null;
+  OPENING_REPO = PENDING_REPO_VIEW = null;
   el("switching").hidden = true;
 }
 
@@ -1028,21 +1030,44 @@ function drawRepoWait(name) {
   box.hidden = false;
 }
 
-/* Has repo `name` ask pull request `pr`'s question again, then opens the repo on `hash`. The loader
-   covers the wait, since an ended session can take half a minute to start. The repo stays closed
-   when the reader opened something else meanwhile. */
-async function askInRepo(name, hash, pr) {
-  if (ASKING_REPO && ASKING_REPO.name === name && ASKING_REPO.pr === pr) return;
+/* Cover a slow lookup or restart. A later choice of tab or view cancels the switch.
+   `prepare` returns true to open the view, false to stay, or a message to show here. */
+async function prepareRepoView(name, hash, prepare) {
+  if (PENDING_REPO_VIEW?.name === name && PENDING_REPO_VIEW.hash === hash) return;
   cancelRepoSwitch();
-  const asked = { name, pr }, at = location.hash;
-  ASKING_REPO = asked;
-  setTimeout(() => { if (ASKING_REPO === asked) drawRepoWait(name); }, 150);
-  const opens = await askAgain(repoUrl(name, "api/"), pr);
-  if (ASKING_REPO !== asked) return;
+  const asked = { name, hash }, at = location.hash;
+  PENDING_REPO_VIEW = asked;
+  setTimeout(() => { if (PENDING_REPO_VIEW === asked) drawRepoWait(name); }, 150);
+  const opens = await prepare();
+  if (PENDING_REPO_VIEW !== asked) return;
   cancelRepoSwitch();
-  if (!opens || location.hash !== at) return;
+  if (location.hash !== at || document.hidden) return;
+  if (typeof opens === "string") { toast(opens, null, true); return; }
+  if (!opens) return;
   hideTabCard();
   openRepo(name, hash);
+}
+
+function askInRepo(name, hash, pr) {
+  return prepareRepoView(name, hash, () => askAgain(repoUrl(name, "api/"), pr));
+}
+
+/* The link names a board by its task session, even when its port has changed. Only open
+   a session the board lists. An agent can link a new card before the next repo poll. */
+function openTaskInOtherRepo(session) {
+  const [, name] = (HOSTED && /^([a-z0-9-]+)-work-[a-z0-9]+$/.exec(session)) || [];
+  if (!name || name === HOSTED.name) return false;
+  const onBar = () => barOrder().some(b => b.name === name && b.running);
+  if (!onBar()) return false;
+  const hash = `work=${session}`;
+  const hasCard = read => read?.state?.todos?.some(t => t.session === session);
+  if (hasCard(REPO_READS.get(name))) openRepo(name, hash);
+  else prepareRepoView(name, hash, async () => {
+    const read = await readRepo(name);
+    if (!read || !onBar()) return `Could not check the tasks on ${name}.`;
+    return hasCard(read) || "That task is not on this board.";
+  });
+  return true;
 }
 
 /* The shell numbers choices across all windows before any asynchronous start.
