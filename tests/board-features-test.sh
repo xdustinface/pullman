@@ -2360,6 +2360,21 @@ renderMergeQueue();
 console.log("land", groups().startsWith("Ready to merge 1: Keep the sidebar width on reload #409 | Questions"),
   el("b-needs").innerHTML.includes('data-need-pr="409" data-need-session=""'),
   /prnum">#409</.test(el("b-ready").innerHTML), /can land/.test(el("b-ready").innerHTML));
+const { pulls: allPulls, coordinated } = STATE;
+STATE.pulls = allPulls.filter(p => p.number === 409);
+STATE.coordinated = [];
+const alsoLands = () => [el("b-needs").innerHTML.includes('data-need-pr="409"'), nums("b-ready"), /can land/.test(el("b-ready").innerHTML)].join(" ");
+renderMergeQueue();
+console.log("land uncoordinated", alsoLands());
+const landing = WFLOW["409"], readyNow = STATE.summary.ready;
+delete WFLOW["409"];
+STATE.summary.ready = [];
+renderMergeQueue();
+console.log("land none", alsoLands());
+WFLOW["409"] = landing;
+STATE.summary.ready = readyNow;
+STATE.pulls = allPulls;
+STATE.coordinated = coordinated;
 STATE.pulls.find(p => p.number === 409).base = "feat/web-invoice-export";
 STATE.features.coordinator = false;
 renderMergeQueue();
@@ -2414,6 +2429,8 @@ JS
 	expect "older false" "a board server without the stages draws the cards without them"
 	expect "alone true true" "and without the Needs you column as well"
 	expect "land true true true false" "a merge-ready pull request in Needs you stays in Coordinated and still counts as landable"
+	expect "land uncoordinated true none false" "and one the coordinator does not have counts too, though only Needs you shows it"
+	expect "land none false none true" "while without a verdict nothing can land, and the column says so"
 	expect "stacked false true" "a stacked pull request reviewed and gated stays in In progress, since merging it lands in its parent's branch"
 	expect "empty true 0" "with nothing waiting the column says so"
 fi
@@ -2917,6 +2934,11 @@ renderMergeQueue();
 show("start");
 const hinted = n => card("b-ready", n).includes(">Needs you</span>");
 console.log("hints", hinted(405), hinted(415), hinted(412), card("b-ready", 405).includes(prNeed({ number: 405 }).ask));
+const otherNeeds = otherRepoNeeds;
+otherRepoNeeds = () => [{ repo: "cursors", pr: { number: 412 }, need: { kind: "question", since: 0, ask: "Elsewhere?" }, html: `<div data-other-repo="cursors"></div>` }];
+renderMergeQueue();
+console.log("elsewhere", el("b-needs").innerHTML.includes('data-other-repo="cursors"'), hinted(412));
+otherRepoNeeds = otherNeeds;
 const waiting = WFLOW["405"];
 WFLOW["405"] = { converge_session: "running" };
 renderMergeQueue();
@@ -3008,6 +3030,7 @@ JS
 	OUT=$(draw_owners)
 	expect "start Coordinated/WIP 412,409,403,405,401,415 410 6 1" "what the coordinator works on is in Coordinated, ready ones first, and the rest is in WIP"
 	expect "hints true true false true" "both session and coordinator questions mark their cards, with the question in the hint"
+	expect "elsewhere true false" "another repo's ask never marks the card with the same number here"
 	expect "answered true false false" "answering clears the hint and the row while keeping the coordinated card"
 	expect "matched 405 true 1" "search keeps the matching card and its one Needs you row"
 	expect "tint false true" "only one that passed is tinted green"
