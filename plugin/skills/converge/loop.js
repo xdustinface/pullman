@@ -164,7 +164,7 @@ const forcedStrength = STRENGTHS.includes(A.strength) ? A.strength : null
 const forcedPairing = typeof A.paired === 'boolean' ? A.paired : null
 
 // Answers the user gave on a previous escalation, keyed by finding title.
-const decisions = A.decisions || {}
+const decisions = { ...A.decisions }
 
 // The pid whose death means this run died. The caller passes its own Claude Code
 // session pid, which outlives every agent here. Without it the board cannot tell a
@@ -1436,7 +1436,7 @@ Diff: git -C ${CWD} diff ${RANGE}
 ${
   finderCount > 1
     ? A.hostModel
-      ? `Two reviewers read this change separately using the same model (${A.hostModel}).`
+      ? `Two reviewers read this change separately using the same model.`
       : `Two reviewers read this change independently, on different models, neither seeing the other's work.
 Their findings are merged below. \`Raised by\` says which of them reported it.`
     : `One reviewer read this change and reported the findings below. You are the only other agent that
@@ -1569,6 +1569,8 @@ somewhere the branch does not go is caught and put to the user.
 
 Report it even when you skipped every item, in which case it is empty.`
 
+// A bot item has the same title in every cycle, so its answer goes only where the user decided it.
+// Any earlier prompt must replay unchanged.
 const fixReviewPrompt = (items) => `Work in ${cwd}. Address these ${items.length} review findings, in order.
 
 ${items
@@ -1588,7 +1590,7 @@ ${items
   .join('\n\n')}
 
 ${APPLY_RULES}
-${decisionBlock(items.map((f) => f.title))}${scopeBlock()}${ESCALATION_RULES}`
+${decisionBlock(items.filter((f) => !BOT || f.decided).map((f) => f.title))}${scopeBlock()}${ESCALATION_RULES}`
 
 const fixGatePrompt = (g) => `Work in ${cwd}. The verification gate FAILED and you are fixing it.
 
@@ -1837,9 +1839,12 @@ ${BOT_REPLY}
 Never resolve a thread, never edit or commit anything. Report the titles you posted as \`addressed\`
 and any that failed in \`skipped\` with the error.`
 
+// The id in a review item's `<kind>:<id>` key.
+const githubId = (it) => String(it.key).replace(/^[a-z]+:/, '')
+
 // A review item's title, made from its GitHub id so it reads the same on every run. A decision is
 // keyed on it, and a title the judge wrote fresh each time would match nothing on a resume.
-const botTitle = (it) => it.author + ' ' + it.kind + ' ' + String(it.key).replace(/^[a-z]+:/, '')
+const botTitle = (it) => it.author + ' ' + it.kind + ' ' + githubId(it)
 
 // The question an `ask` item puts to the user. The judge's own question when it wrote one, and a
 // plain fix, answer or leave choice otherwise, as for a maintainer's item it was told to assess.
@@ -2137,7 +2142,8 @@ const applied = []
 const skipped = []
 const commits = []
 const needsInput = []
-const reRaised = [] // answered questions a fixer asked again, so the answer plainly did not land
+const followedUp = new Set() // answered decisions whose one follow-up question was answered too
+const reRaised = [] // those a fixer still asked about, so the answers plainly did not land
 const history = [] // one line per cycle, so the caller can explain what happened
 
 // Review findings the run chose not to fix: warnings raised after `FULL_BAR_CYCLES`, and commit
@@ -2265,10 +2271,98 @@ const scopeCrossings = (fixed) => {
   return raised
 }
 
-const record = (fixed, stage) => {
+let dispatch = 0
+let lastChange = 0
+
+// The item a fixer's text names. The text can be the whole numbered line or hold a location besides
+// the title, so the longest title in it wins. Without a title, the GitHub id of a review item counts,
+// alone or as `thread:<id>` or `review:<id>`. Two items that match equally well name none.
+const itemNamed = (text, items) => {
+  const said = String(text || '')
+  const named = items.filter((f) => norm(f.title) && norm(said).includes(norm(f.title)))
+  if (!named.length) {
+    const ids = said.match(/(?<=^|\s|thread:|review:)[\w-]+/g) || []
+    const byId = items.filter((f) => ids.includes(f.id))
+    return byId.length === 1 ? byId[0] : null
+  }
+  const longest = Math.max(...named.map((f) => norm(f.title).length))
+  const best = named.filter((f) => norm(f.title).length === longest)
+  return best.length === 1 ? best[0] : null
+}
+
+// Gives every question a non-empty `finding` of its own, since its answer comes back under that key.
+const keyQuestions = (asked, items) => {
+  const taken = new Set()
+  return asked.map((q) => {
+    const about = itemNamed(q.finding, items)?.title || q.finding?.trim() || q.title
+    let finding = about
+    for (let n = 2; taken.has(finding); n++) finding = about + ' (' + n + ')'
+    taken.add(finding)
+    return { ...q, finding }
+  })
+}
+
+const answered = (q) => answeredDecisionFor(q.finding) || answeredDecisionFor(q.title)
+
+// A mixed batch may have already pushed or replied. Replay its unchanged result,
+// then continue only the questions answered for that dispatch.
+const record = async (answer, stage, items) => {
+  dispatch++
+  if (changedTheTree(answer)) lastChange = cycle
+  const answers = A.fixDecisions?.[dispatch]
+  const asked = answer.needsInput || []
+  const questions = keyQuestions(asked, items)
+  const fixed = { ...answer, needsInput: questions }
+  if (!answers || !questions.length || fixed.baseConflict) return recordBatch(fixed, stage, items)
+  const missing = questions.map((q) => q.finding).filter((k) => typeof answers[k] !== 'string' || !answers[k].trim())
+  if (missing.length) {
+    const unknown = Object.keys(answers).filter((k) => !questions.some((q) => q.finding === k))
+    const note = 'no answer for ' + missing.join(', ') + (unknown.length ? '. No question matches ' + unknown.join(', ') : '')
+    log('  decision: ' + note)
+    history.push('cycle ' + cycle + ': ' + note)
+    return recordBatch(fixed, stage, items)
+  }
+  const prior = recordBatch({ ...fixed, needsInput: [] }, stage, items)
+  if (prior) return prior
+  // A new agent works these, so each carries its item's own text and what the options meant.
+  const pendingItems = questions.map((q, i) => {
+    const item = itemNamed(asked[i].finding || asked[i].title, items)
+    // The answer can leave the item open on GitHub, and a later cycle must not judge it again.
+    if (item?.source && !botDecided.has(item.title)) botDecided.set(item.title, '')
+    const options = (q.options || []).map((o) => '\n   - ' + o.label + ': ' + o.consequence).join('')
+    return {
+      file: '', ...item, title: q.finding, severity: 'decision', triage: 'answered', decided: true,
+      rationale: [item?.rationale, q.why].filter(Boolean).join('\n   '),
+      recommendation: [item?.recommendation, 'The answered question: ' + q.question + options + '\n   The answer: ' + answers[q.finding]].filter(Boolean).join('\n   '),
+    }
+  })
+  questions.map(answered).filter(Boolean).forEach((t) => followedUp.add(t))
+  for (const { finding: k } of questions)
+    decisions[k] = decisions[k] ? decisions[k] + '. Answer to the follow-up question: ' + answers[k] : answers[k]
+  const next = await agent(
+    stampFirst('fix', cycle) +
+      fixReviewPrompt(pendingItems) +
+      fixerBaseCheck + (BOT ? botReplyRules([]) : '') +
+      stampLast('review', cycle + 1, 'once the answered items are done and committed,'),
+    { label: 'fix:decision:' + cycle, phase: 'Fix', schema: FIXED, model: 'opus' }
+  )
+  if (!next) {
+    history.push('cycle ' + cycle + ': the fix agent died on the answered questions')
+    return 'fix-failed'
+  }
+  const after = await record(next, stage, pendingItems)
+  return conflicted(next, 'after the decision') ? 'base-conflict' : after
+}
+
+const recordBatch = (fixed, stage, items) => {
   applied.push(...(fixed.addressed || []))
   skipped.push(...(fixed.skipped || []))
   commits.push(...(fixed.commits || []))
+  const decided = [...botDecided.keys()].map((title) => ({ title, id: title.split(' ').pop() }))
+  for (const { title, reason } of fixed.skipped || []) {
+    const about = itemNamed(title, decided) || decided.find((d) => titlesMatch(norm(title), norm(d.title)))
+    if (about && reason) botDecided.set(about.title, reason)
+  }
 
   // What a fixer actually did is the most useful per-cycle signal there is, and it was the one
   // thing the run never reported: the loop logged how many blockers went IN and nothing about what
@@ -2287,27 +2381,31 @@ const record = (fixed, stage) => {
   }
   ;(fixed.skipped || []).forEach((s) => log('    skipped ' + s.title + ' — ' + s.reason))
 
-  // A fixer asking a question the user has ALREADY answered is not a question, it is a report that
-  // the answer did not reach it. Re-asking would put the same choice to the user a second time and
-  // hand it back to a fixer that has just demonstrated it will not act on it, which is a loop with
-  // the user inside it. So a re-raise is split off from the fixer's genuinely new questions and
-  // stops the run instead. The new ones are still recorded, because a stop is not a reason to lose
-  // them, and the summary lists both.
+  // A question about an answered item can be a new one or a repeat, and nothing here can tell them
+  // apart. So the user gets one follow-up per item. Another after that stops the run, or it would
+  // loop with the user inside it. The other questions are still recorded, and the summary lists both.
   const asked = fixed.needsInput || []
-  const again = asked.filter((q) => answeredDecisionFor(q.title))
+  const again = asked.filter((q) => followedUp.has(answered(q)))
   again.forEach((q) => {
-    const t = answeredDecisionFor(q.title)
+    const t = answered(q)
     if (!reRaised.includes(t)) reRaised.push(t)
     log('  decision: "' + t + '" was answered, and the fixer asked it again rather than applying it')
   })
 
   // After the line above, so the fixer's own report reads as its own and the guard's findings read
   // as the guard's. `scopeCrossings` logs a line per territory as it goes.
-  const raised = [...asked.filter((q) => !again.includes(q)), ...scopeCrossings(fixed)]
+  const raised = [
+    ...asked.filter((q) => !again.includes(q)).map((q) => ({ ...q, fixDispatch: dispatch })),
+    ...scopeCrossings(fixed),
+  ]
   if (raised.length > 0) needsInput.push(...raised)
 
   // A re-raise outranks a fresh question: both stop the run, and only one of them says the loop is
   // no longer acting on what the user already told it.
+  if (BOT && !fixed.baseConflict && changedTheTree(fixed) && fixed.pushed !== true) {
+    pending = ['the fixes were not pushed, so ' + BOT.login + ' cannot review them: ' + (fixed.pushNote || 'no reason given')]
+    return 'bot-silent'
+  }
   if (again.length > 0) return 'decision-unapplied'
   return raised.length > 0 ? 'needs-input' : null
 }
@@ -2574,7 +2672,8 @@ while (cycle < budget) {
           title,
           rationale: j.summary + (j.rationale ? '. ' + j.rationale : ''),
           recommendation: j.recommendation,
-          thread: it.kind === 'thread' ? it.key.replace(/^thread:/, '') : null,
+          id: githubId(it),
+          thread: it.kind === 'thread' ? githubId(it) : null,
           source: it.source,
         }
         // A maintainer's item is never acted on without the user's answer, whatever the judge said.
@@ -2588,6 +2687,14 @@ while (cycle < budget) {
       }
     }
 
+    // No write in a mixed batch until the review questions have answers.
+    if (asks.length) {
+      pending = [...fixes, ...rejects].map((item) => item.title)
+      needsInput.push(...asks)
+      history.push('cycle ' + cycle + ': ' + asks.length + ' review item(s) need your decision')
+      stop = 'needs-input'
+      break
+    }
     if (fixes.length) {
       if (await repeated('bot', fixes)) {
         pending = fixes.map((f) => f.title + ' — ' + f.rationale)
@@ -2617,20 +2724,11 @@ while (cycle < budget) {
       }
       fixes
         .filter((f) => f.decided)
-        .forEach((f) => {
-          const note = (fixed.skipped || []).find((x) => titlesMatch(norm(x.title), norm(f.title)))
-          botDecided.set(f.title, (note && note.reason) || '')
-        })
-      const fixStop = record(fixed, 'GitHub review')
+        .forEach((f) => botDecided.set(f.title, ''))
+      const fixStop = await record(fixed, 'GitHub review', fixes)
       if (conflicted(fixed, 'after the fix')) break
-      needsInput.push(...asks)
-      if (fixStop || asks.length) {
-        stop = fixStop || 'needs-input'
-        break
-      }
-      if (changedTheTree(fixed) && fixed.pushed !== true) {
-        stop = 'bot-silent'
-        pending = ['the fixes were not pushed, so ' + BOT.login + ' cannot review them: ' + (fixed.pushNote || 'no reason given')]
+      if (fixStop) {
+        stop = fixStop
         break
       }
       continue // the push asks the bot for its next review
@@ -2647,12 +2745,6 @@ while (cycle < budget) {
       })
       history.push('cycle ' + cycle + ': replied to ' + rejects.length + ' review item(s) judged wrong')
       ;((posted && posted.skipped) || []).forEach((s) => log('    reply failed: ' + s.title + ' — ' + s.reason))
-    }
-    if (asks.length) {
-      needsInput.push(...asks)
-      stop = 'needs-input'
-      history.push('cycle ' + cycle + ': ' + asks.length + ' review item(s) need your decision')
-      break
     }
     if (early) {
       // Nothing was pushed, so the bot's review of this same head comes next.
@@ -2731,7 +2823,7 @@ while (cycle < budget) {
         history.push('cycle ' + cycle + ': the fix agent died on review findings')
         break
       }
-      const fixStop = record(fixed, 'review')
+      const fixStop = await record(fixed, 'review', blockers)
       if (conflicted(fixed, 'after the fix')) break
       if (fixStop) {
         stop = fixStop
@@ -2802,7 +2894,7 @@ while (cycle < budget) {
       history.push('cycle ' + cycle + ': the fix agent died on verdict blockers')
       break
     }
-    const verdictFixStop = record(verdictFixed, 'verdict ADDRESS_FIRST')
+    const verdictFixStop = await record(verdictFixed, 'verdict ADDRESS_FIRST', vBlockers)
     if (conflicted(verdictFixed, 'after the fix')) break
     if (verdictFixStop) {
       stop = verdictFixStop
@@ -2911,7 +3003,7 @@ while (cycle < budget) {
     history.push('cycle ' + cycle + ': the fix agent died on gate failures')
     break
   }
-  const gateFixStop = record(gateFixed, 'gate failed')
+  const gateFixStop = await record(gateFixed, 'gate failed', outstanding)
   if (conflicted(gateFixed, 'after the fix')) break
   if (gateFixStop) {
     stop = gateFixStop
@@ -2925,7 +3017,7 @@ while (cycle < budget) {
   // answer we already have. Return directly to the gate, the only stage whose answer can change.
   //
   // The repeat check and the cycle budget both apply to these retries.
-  if (!changedTheTree(gateFixed)) {
+  if (lastChange !== cycle) {
     log('Cycle ' + cycle + ': nothing in the tree to fix, re-running the gate rather than re-reviewing')
     history.push('cycle ' + cycle + ': gate failure was not in the tree, re-gating')
     entry = 'gate'
@@ -3136,6 +3228,7 @@ return {
   // a clean result, and passes the same `branchFiles` back on a resume rather than recomputing.
   branchTerritories: baseline && baseline.size ? [...baseline] : null,
   cycles: cycle,
+  fixDispatches: dispatch,
   budget,
   // Whether the gate was the pull request's CI, for the board's card. Returned for the closing stamp
   // rather than named in a stamp, since a stamp sits in a prompt and the prompt is the resume key.

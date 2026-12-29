@@ -174,6 +174,8 @@ check("the card starts folded to one line with its steps, its findings and its b
   && card(pin()).startsWith("Converge Fixing 1 finding Review Verify Fix Verdict Gate 1 being fixed cycle 1 of 5") && pin().includes('data-agact="flowstop"'), card(pin()));
 agentAct("flowstop", { item: "w3" });
 check("folded, Stop still asks first", !sent.length && card(pin()).includes("The step in progress is lost. Stop it Keep going"), card(pin()));
+agentEvents([run(going, [find("1", "fixing")], { turn: "c", item: "w3", run: "wf_3", final_stop: true })]);
+check("Stop says when the run cannot be resumed after it", card(pin()).includes("Stopping now ends this run for good. Stop it Keep going"), card(pin()));
 agentAct("flowkeep");
 agentEvents([run([review, step(1, "Fix", "done", "1 fixed"), step(2, "Review", "running")], [find("1", "fixed")], { turn: "c", item: "w3", run: "wf_3" })]);
 check("a new step leaves the card folded", !pin().includes("flowstrip") && card(pin()).startsWith("Converge Reading the change"), card(pin()));

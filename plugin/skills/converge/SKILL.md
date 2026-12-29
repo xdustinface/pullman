@@ -128,6 +128,8 @@ An unspent cycle costs nothing, since the loop exits the moment the verdict is `
 
 Approve more with `args.approvedCycles`, which **adds** to the cap rather than replacing it.
 
+Before the first native Workflow launch, save the output of `git hash-object "${CLAUDE_PLUGIN_ROOT}/skills/converge/loop.js"` with the launch arguments. At each stop record the worktree HEAD, pending decisions and any pushes, replies or review requests. Before every resume, including Carry on, verify those writes, the same clean tree, the script hash and the original prompt inputs (including ownerPid). If anything changed or the record is missing, stop and explain what needs reconciling. Never resume a different script or silently restart at cycle one. Keep all earlier answers unchanged. A run hosted by the board checks its own cache.
+
 Resuming is cheap: relaunch with `resumeFromRunId` and the unchanged prefix replays from cache. **That holds only while nothing volatile reaches a prompt.** The cache keys on the prompt text and replays the longest unchanged prefix, so one changed character in the first agent's prompt re-runs the whole run. That is why the budget is stamped once by you, in prologue step 7, and never passed to an agent.
 
 ## Arguments
@@ -140,8 +142,9 @@ Resuming is cheap: relaunch with `resumeFromRunId` and the unchanged prefix repl
 | `gate` | The one verification command, run last and only on a `READY` verdict: `gate.run` from `pullman context --json`, read in prologue step 2, so the run gates the way the board's Run gate button does. A review bot makes it `'ci'`. `'none'` skips it, and a `READY` verdict then finishes the run on its own. |
 | `cycleCap` | Autonomous cycles. Default 5. |
 | `approvedCycles` | Extra cycles you approved. Added to the cap. |
+| `fixDecisions` | For questions from a fixer, key answers by its `fixDispatches` number and exact finding. Preserve earlier entries. This continues pending work without replaying the completed batch. A board-hosted run takes every answer in `decisions` instead. |
 | `decisions` | Answers to a previous escalation, keyed by finding title (or by question title when `escalations` is passed alongside). Each is delivered to the fixer holding that finding, and one that reaches no fixer blocks `READY`. |
-| `escalations` | The previous run's `needsInput` array, handed straight back. It lets an answer keyed by the question still reach its fixer. |
+| `escalations` | Questions without a `fixDispatch`. Preserve earlier entries across resumes. |
 | `blockersOnly` | Default true. False also treats suggestions as work. |
 | `depth` | Which apparatus: `standard` (finders and one judge), `quick` (one self-refuting agent), or `deep` (classifier, paired correctness, packed areas, per-area refuters). |
 | `paired` | Whether `standard` runs a second finder on a different model. A boolean pins it. Otherwise triage decides, and it fails towards `true`. Ignored at `quick`, `deep` and `sonnet` strength. |
@@ -209,7 +212,7 @@ These steps can end in a question, so they run here, once, before the workflow.
 
 A fixer never guesses on a genuine judgment call. It records the finding in `needsInput` with a question and concrete options, leaves that code alone, finishes the rest of the cycle, and the workflow returns `stop: 'needs-input'`.
 
-Ask **all of a cycle's questions in one `AskUserQuestion`**, up to four at a time, and resume with `args.decisions` mapping each finding title to the chosen label.
+Ask all questions together, up to four at a time. For a question carrying `fixDispatch`, collect every answer for that dispatch in `args.fixDecisions[fixDispatch]` keyed by the exact `finding`. Never add those answers to `decisions` or `escalations`. Use `args.decisions` for the rest, keyed by the exact finding or the title for a scope question.
 
 ### Search before you ask
 
@@ -221,7 +224,7 @@ Ask **all of a cycle's questions in one `AskUserQuestion`**, up to four at a tim
 
 A hit changes the question. Build on it, or ask by number ("#N already does this. Keep it, or redo it here?"). If you ask anyway, put what the search found into the question.
 
-**Resume with `escalations` as well, set to the `needsInput` array you were handed, verbatim.** A decision has to be keyed on the **finding** title, because that is the only string in a fixer's work, but the string you were shown is the question. Two things close that gap, and passing both costs nothing:
+**Use `escalations` only for questions without a `fixDispatch`.** A decision has to be keyed on the **finding** title, because that is the only string in a fixer's work, but the string you were shown is the question. Two things close that gap, and passing both costs nothing:
 
 - Each `needsInput` entry carries `finding`, the work item it is about. Keying `decisions` on that works directly, and the summary prints it under each question as an `answers:` line.
 - Passing `escalations` back lets the run resolve a question title to its finding itself.
@@ -232,9 +235,9 @@ The bar for asking lives in `ESCALATION_RULES` in the loop and is deliberately h
 
 **An answer renders only into the one batch holding its work item**, matched on the finding title, and each delivery is recorded. A decision block shown to every fixer would change the first cycle's prompt with every answer and turn a resume into a full re-run.
 
-**An answer that reached no fixer blocks `READY`**, with `stop: 'decision-unapplied'`. A fixer that **asks an answered question again** stops the same way. The result carries `decisionsApplied` and `decisionsUnapplied` either way.
+**An answer that reached no fixer blocks `READY`**, with `stop: 'decision-unapplied'`. A fixer can ask one follow-up about an answered item. A repeat after that stops the run. The result carries `decisionsApplied` and `decisionsUnapplied` either way.
 
-When it fires, check whether the work is already in the branch: `git -C <worktree> log` settles it. If it is, drop that decision and resume. If it is not, it needs the person who answered. A run the board hosts (Codex or Antigravity) cannot resume from this stop. Say so, and that it needs a fresh run from the pull request's card.
+When it fires, check whether the work is already in the branch: `git -C <worktree> log` settles it. Reconcile it with the person who answered before starting fresh. A run the board hosts (Codex or Antigravity) cannot resume from this stop. Say so, and that it needs a fresh run from the pull request's card.
 
 ### The scope guard raises its own question
 
@@ -242,7 +245,7 @@ The workflow compares each fix's `touchedFiles` against `args.branchFiles`, and 
 
 - **Pass `branchFiles`, or there is no guard.** It disarms rather than guessing, and says so in the summary. Report that: it is not a clean result.
 - **Pass the identical array back on a resume. Never recompute it.** By then the branch contains the widening, so a recomputed baseline absorbs it.
-- **A `drop` answer is work for you, not for the run.** The fixer commits as it goes, so the files are already in the branch. Revert them before resuming. A run the board hosts (Codex or Antigravity) resumes only on an unchanged worktree, so there a revert needs a fresh run from the pull request's card. Say that when you ask the question, before the user picks.
+- **A `drop` answer is work for you, not for the run.** The fixer commits as it goes, so the files are already in the branch. A revert changes the worktree and needs a fresh run from the pull request's card. Say that when you ask the question, before the user picks.
 
 `args.territories` says what counts as a sibling deliverable. With `['apps']`, `apps/ios` and `apps/android` are two of them. It comes from `[converge] territories`, and without it there is no guard. It is deliberately narrow: a fix reaching a shared library, a doc or a lockfile is routine.
 
@@ -297,7 +300,7 @@ Then the action for the stop reason:
 |---|---|
 | `ready` | Push, undraft the pull request, then update its body (next section). A review-bot run only pushes, and relays any reply listed in `pending` for you to post. Say the branch is merge-ready. |
 | `needs-approval` | Say what is still outstanding, item by item from `pending`, and ask whether to spend more cycles. Resume with `approvedCycles`. |
-| `needs-input` | Ask **all** the questions in one `AskUserQuestion`, up to four. Resume with `decisions` **and** `escalations`. |
+| `needs-input` | Ask the outstanding questions together. Resume with `fixDecisions` for fixer questions and `decisions` for the rest. A board-hosted run takes every answer in `decisions`. |
 | `not-converging` | **Do not offer to re-run.** Show which cycle matched, why the problems count as repeats and what needs a person. |
 | `gate-blocked` | Say the branch is verdict-`READY` and only the machine stopped it, then name the obstacle from `pending`. Clear it and resume. **Never report this as merge-ready**, because nothing has verified the branch builds. |
 | `base-conflict` | Name the conflicting files from `pending`. Push the fixer commits first, so nothing is lost. Then rebase without asking (`/pullman:rebase`), push with `--force-with-lease`, and launch **fresh** with a recomputed `branchFiles`. Drop any questions in the block: they were about code the rebase rewrites. |
@@ -336,8 +339,8 @@ On any other stop reason, leave the body alone, leave a draft as a draft, and re
 |---|---|
 | `ready` | Verdict `READY`, gate green. The only clean finish. |
 | `needs-approval` | The cycle budget ran out. Ask, then resume with `approvedCycles`. |
-| `needs-input` | A decision needs you. Ask, then resume with `decisions` and `escalations`. |
-| `decision-unapplied` | You answered a question and nothing acted on it, or a fixer asked it again. **Not merge-ready**, whatever the verdict and the gate said. |
+| `needs-input` | Ask the outstanding questions together. Resume with `fixDecisions` for fixer questions and `decisions` for the rest. A board-hosted run takes every answer in `decisions`. |
+| `decision-unapplied` | Name each answer that reached nobody, from `decisionsUnapplied`, and check whether the work is already in the branch. **Do not resume with the same set unchanged.** A board-hosted run needs a fresh run from the pull request's card. |
 | `not-converging` | The same set of problems returned after a fix attempt. **Do not re-run.** |
 | `gate-blocked` | The verdict said `READY` but the gate could not run here, twice. Nothing has verified the branch. |
 | `base-conflict` | The base moved during the run and the branch no longer merges into it. Rebase, then start a fresh run. |

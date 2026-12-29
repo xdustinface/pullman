@@ -229,17 +229,20 @@ function flowCycleHTML(r, c) {
     + (agentOpen(key, false) ? `<div class="flowsts">${flowPhases(r, c).filter(p => p.step).map(flowStepHTML).join("")}</div>` : "");
 }
 
+// What stopping the run now costs.
+const flowStopCost = r => (r.final_stop ? "Stopping now ends this run for good" : "The step in progress is lost");
+
 /* The button that stops the run, asking once, or resumes one that stopped. */
 function flowButtons(r, v) {
   if (r.status === "running") {
     if (!agentHostTakes(v, "stop_workflow")) return "";
     const id = `data-item="${esc(r.item)}"`;
     return v.stopping === r.item
-      ? `<span class="flowsure">The step in progress is lost.</span><button class="rbtn tiny stop" data-agact="flowstop" data-sure="1" ${id}>Stop it</button>`
+      ? `<span class="flowsure">${flowStopCost(r)}.</span><button class="rbtn tiny stop" data-agact="flowstop" data-sure="1" ${id}>Stop it</button>`
         + `<button class="rbtn tiny" data-agact="flowkeep">Keep going</button>`
       : `<button class="rbtn tiny stop" data-agact="flowstop" ${id}>Stop</button>`;
   }
-  // The board never resumes a run that was cut off when the board died.
+  // The board refuses to resume an interrupted run, since that could repeat finished work.
   const again = r.status === "stopped" || r.status === "lost" || (r.status === "failed" && v.agent !== "claude");
   return again && r.outcome !== "interrupted" && !flowReplaced(r, v.m)
     ? `<button class="rbtn tiny" data-agact="flowagain" data-run="${esc(r.run)}" title="Resume this run where it stopped">Carry on</button>` : "";

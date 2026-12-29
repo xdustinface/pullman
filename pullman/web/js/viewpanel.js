@@ -365,7 +365,7 @@ function pullTiles(pr) {
     return toolTile(actionAttrs(id), icon, label, title);
   };
   const stop = run && AGENT_VIEW.stopping === run.item
-    ? toolTile(`data-agact="flowstop" data-sure="1" data-item="${esc(run.item)}"`, VIEW_ICONS.stop, "Stop it", "The step in progress is lost")
+    ? toolTile(`data-agact="flowstop" data-sure="1" data-item="${esc(run.item)}"`, VIEW_ICONS.stop, "Stop it", flowStopCost(run))
     : run ? toolTile(`data-agact="flowstop" data-item="${esc(run.item)}"`, VIEW_ICONS.stop, "Stop", "Stop this converge") : "";
   return (state ? `<button class="pvtile s-${state.tone}" data-view-fold title="${esc(state.word)}. Shows the panel">${CONVERGE_ICONS[state.tone]}<span>${esc(state.word)}</span></button>` : "")
     + `<div class="pvtools">${stop || (state && canConverge(pr, state) ? act("converge", VIEW_ICONS.loop) : "")}`
