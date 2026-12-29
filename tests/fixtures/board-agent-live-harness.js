@@ -624,6 +624,13 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
     keptAt(200, placed(["twice", 10, "card"]), placed(["twice", 500], ["twice", 30, "card"])),
   ];
   check("by the first message in sight that is still drawn, in the same card", JSON.stringify(places) === "[500,300,220]", places);
+  const liveSelection = selectionLive;
+  const atEnd = [false, true].map(held => {
+    selectionLive = () => held;
+    return keptAt(tx.scrollHeight - tx.clientHeight, placed(["report", 10]), placed(["report", 310]));
+  });
+  selectionLive = liveSelection;
+  check("a reader at the end is left there, and selected text stays in place", JSON.stringify(atEnd) === "[1100,1400]", atEnd);
   tx.scrollHeight = tx.clientHeight = tx.scrollTop = 0;
   closeTerminal();
   gets.length = 0;
@@ -642,7 +649,8 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   mountAgentSession("rocket-pr-8");
   give({ ok: true, status: 200, body: { ok: true, events: [...open, step] } });
   await later(5);
-  check("an answer for a view closed since is dropped", gets.length === 1 && left.closing.signal.aborted && !AGENT_VIEW.events.length, [gets, AGENT_VIEW.events]);
+  check("an answer for a view closed since is dropped", gets.length === 1 && left.closing.signal.aborted && !AGENT_VIEW.events.length
+    && left.until === 700 && left.events.length === open.length + lately.length, [gets, AGENT_VIEW.events, left.until, left.events.length]);
   closeTerminal();
   answer = { ok: true, status: 200, body: { ok: true } };
   gets.length = 0;

@@ -2387,10 +2387,11 @@ async function agentLoadEarlier(v) {
 }
 
 /* Runs `draw`, which changes the history around what is in sight, and keeps the reader's place: at
-   the end, else at the first message in sight that is still drawn, else as far from the end as before. */
+   the end, unless they have text selected, else at the first message in sight that is still drawn,
+   else as far from the end as before. */
 function agentKeepPlace(draw) {
   const tx = el("agv-tx");
-  const atEnd = agentAtEnd(tx), below = tx.scrollHeight - tx.scrollTop;
+  const follow = agentAtEnd(tx) && !selectionLive("#agv-tx"), below = tx.scrollHeight - tx.scrollTop;
   const rows = () => [...tx.querySelectorAll("[data-said], .um[data-msg]")];
   // A turn's card draws its messages again.
   const key = row => `${!!row.closest(".agturn")}:${row.dataset.said || row.dataset.msg}`;
@@ -2398,7 +2399,7 @@ function agentKeepPlace(draw) {
   const edge = box(tx).top;
   const seen = rows().filter(row => box(row).bottom > edge).map(row => [key(row), box(row).top]);
   draw();
-  if (atEnd) return;
+  if (follow) return;
   const drawn = new Map(rows().map(row => [key(row), row]));
   const kept = seen.find(([id]) => drawn.has(id));
   if (kept) tx.scrollTop += box(drawn.get(kept[0])).top - kept[1];
