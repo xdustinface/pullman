@@ -1054,24 +1054,23 @@ function askInRepo(name, hash, pr) {
 }
 
 /* The link names a board by its task session, even when its port has changed. Only open
-   a session the board lists. An agent can link a new card before the next repo poll. An
-   ended session is resumed first, as opening its card on that board does. */
+   a session the board lists. An agent can link a new card before the next repo poll. The
+   board is asked to start even a running task, because a terminal whose process has ended
+   still counts as running. A task that really runs is left alone. */
 function openTaskInOtherRepo(session) {
   const [, name] = (HOSTED && /^([a-z0-9-]+)-work-[a-z0-9]+$/.exec(session)) || [];
   if (!name || name === HOSTED.name) return false;
   const onBar = () => barOrder().some(b => b.name === name && b.running);
   if (!onBar()) return false;
   const hash = `work=${session}`;
-  const cardIn = read => read?.state?.todos?.find(t => t.session === session);
-  const opensAsIs = card => card?.running || card?.session_unknown;
-  if (opensAsIs(cardIn(REPO_READS.get(name)))) openRepo(name, hash);
-  else prepareRepoView(name, hash, async () => {
+  prepareRepoView(name, hash, async () => {
     const asked = PENDING_REPO_VIEW, pending = () => PENDING_REPO_VIEW === asked;
     const read = await readRepo(name);
     if (!read || !onBar()) return `Could not check the tasks on ${name}.`;
-    const card = cardIn(read);
+    const card = read.state.todos?.find(t => t.session === session);
     if (!card) return "That task is not on this board.";
-    if (opensAsIs(card)) return true;
+    // The board refuses a start while a session rejoins, but attaching waits for it.
+    if (card.session_unknown) return true;
     // A cancelled click must not start an agent.
     if (!pending()) return false;
     try {
