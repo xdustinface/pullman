@@ -475,7 +475,7 @@ def extend(provider):
     )
     host.run(args, "start")
     assert host.saved["stop"] == "needs-input", host.saved["stop"]
-    args = host.arguments({"decisions": {"pending": "Use 20"}})
+    args = host.arguments({"decisions": {"pending": "Use 20"}, "guidance": "Keep the guard"})
     answers.append({**fix, "addressed": ["pending"]})
     for cycle in range(2, 16):
         answers.extend([clean, {**verdict, "blockers": [f"issue {cycle}"]}])
@@ -484,6 +484,7 @@ def extend(provider):
         answers.append(fix)
     host.run(args, "answer")
     assert "Use 20" in workers[4].asked[0] and "1. done" not in workers[4].asked[0]
+    assert [i for i, w in enumerate(workers) if "Keep the guard" in w.asked[0]] == [4]
     assert not answers and host.saved["stop"] == "needs-approval", host.saved["stop"]
     earlier = len(workers)
     saved = host.saved.copy()

@@ -672,6 +672,11 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 self.apply_decisions(args, request.get("decisions"), done)
             elif stop not in ("stopped", "gate-blocked", "failed"):
                 raise AgentError("Start a fresh Converge from the PR card.")
+            if guidance := request.get("guidance"):
+                if not isinstance(guidance, str) or len(guidance) > 1500:
+                    raise AgentError("Fix guidance needs up to 1500 characters.")
+                # Keep the previous prompts byte-identical, including any earlier guidance.
+                args["fixGuidance"] = {**args.get("fixGuidance", {}), str(done + 1): guidance}
             # Before the tree is compared, since a role still running may change it.
             self.refuse_left()
             if (
@@ -1223,7 +1228,9 @@ escalations, the board fills them in.
 Use each needsInput entry's exact finding as the key, or its title when there is no finding.
 The board refuses to resume before the user replies. It takes at most {CONVERGE_BUDGET} more
 cycles at a time.
-The board keeps the escalations, branchFiles and prior answers.
+For explicit repair instructions include "guidance" (up to 1500 characters). The board
+delivers it only to the next new fixer. It grants no approval or scope decision. Report any
+unusedGuidance. The board keeps the escalations, branchFiles and prior answers.
 {json.dumps(result)}"""
         deliver(self.parent, text)
         self.reported()

@@ -1576,6 +1576,8 @@ console.log('\n47. Past cycle 2 a verdict blocker is fixed whatever its tag, and
     },
   })
   const vfix = promptOf(calls, 'fix:verdict:3')
+  check('the verdict fixer sees the two review fixes', vfix.includes('Remove superseded paths') && vfix.includes('early 0') && vfix.includes('early 1'))
+  check('verdict reviewers stay independent', verdictPrompts.every((p) => !p.includes('Remove superseded paths')))
   check('the untagged blocker went to a fixer', /an untagged blocker/.test(vfix), labels.join())
   check('the warning-tagged blocker beside it went too', /the licence total is inflated/.test(vfix), vfix.slice(0, 300))
   check('the gate waited for the fix', !labels.includes('gate:3') && labels.includes('gate:4'), labels.join())
@@ -1901,6 +1903,44 @@ const botAnswer = (waits, table) => {
   }
 }
 const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).prompt || ''
+
+// Keep prior fixes out of reviewers, and carry the operator's guidance to exactly one dispatch.
+{
+  const waits = [1, 2, 3, 4].map((i) => ({
+    state: 'changes', head: 'sha' + i, items: [{ ...THREAD_BOT, key: 'thread:T' + i, version: 'v' + i }],
+  }))
+  const clean = { state: 'approved', draft: false, head: 'sha5', items: [] }
+  let i = 0
+  const { result, calls } = await run({
+    args: { ...BOT_ARGS, fixGuidance: { 3: 'Check shared geometry' } },
+    answer: botAnswer([...waits, clean], {
+      'bot:judge:': () => ({ items: [{ key: 'thread:T' + ++i, verdict: 'fix', summary: 'trigger ' + i, rationale: 'new' }] }),
+      'compare:': { cycle: 0, matches: [] },
+      'fix:review:': () => fixed({ commits: ['fix' + i], touchedFiles: ['a'], pushed: true,
+        evidence: [{ symbol: 'liveWarm.holds', change: 'readiness', check: 'tiles' }] }),
+      'gate:': GREEN,
+    }),
+  })
+  check('the third and fourth repairs see evidence', result.stop === 'ready' &&
+    calls.filter((c) => c.prompt.includes('liveWarm.holds')).map((c) => c.label).join() === 'fix:review:3,fix:review:4')
+  check('the brief has a section of its own', calls.filter((c) => c.prompt.includes('\n\n## Earlier repairs and guidance for this fix\n'))
+    .map((c) => c.label).join() === 'fix:review:3,fix:review:4')
+  check('steering reaches just the next fixer', calls.filter((c) => c.prompt.includes('Check shared geometry')).map((c) => c.label).join() === 'fix:review:3')
+  const skipped = await run({
+    args: BOT_ARGS, answer: botAnswer([...waits.slice(0, 3), clean], {
+      'bot:judge:': (_, calls) => ({ items: [{ key: 'thread:T' + calls.filter((x) => x.label.startsWith('bot:judge')).length,
+        verdict: 'fix', summary: 's', rationale: 'r' }] }),
+      'compare:': { cycle: 0, matches: [] },
+      'fix:review:': (_, calls) => calls.at(-1).label.endsWith(':1') ? fixed() : fixed({ commits: ['x'], pushed: true }),
+      'gate:': GREEN,
+    }),
+  })
+  check('an empty repair does not advance consolidation', skipped.result.repairBatches === 2 &&
+    !skipped.calls.some((c) => c.prompt.includes('Remove superseded paths')))
+  const fourth = promptAt(calls, 'fix:review:4')
+  check('only two recent changes survive', !fourth.includes('fix1') && fourth.includes('fix2') && fourth.includes('fix3'))
+  check('the brief preserves tests', fourth.includes('regression check') && fourth.includes('tiles'))
+}
 
 console.log('\n73. An approving bot skips every local reviewer, and CI is the gate')
 {
