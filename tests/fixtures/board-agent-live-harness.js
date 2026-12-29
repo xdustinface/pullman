@@ -662,12 +662,16 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   const own = edit("el3", "own.rs"), hidden = edit("es3", "hidden.rs", { parent: "sl3" });
   const requests = [asks("own", "el3"), asks("hidden", "es3", { parent: "sl3" })];
   const stepRows = () => AGENT_VIEW.m.turns[0].items.filter(i => ["cl3", "sl3"].includes(i.id)).map(tl => agentToolRow(tl, AGENT_VIEW.m, true)).join("");
+  const facts = () => [agentTurnFacts(AGENT_VIEW.m.turns[0]), agentRunFacts(AGENT_VIEW.m.turns)];
   const card = () => older().slice(older().indexOf('<div class="agask apcard"'));
   gets.length = posts.length = 0;
   answer = new Promise(done => { give = done; });
   openLong([begun, { ...command, light: true }, agent, { ...own, light: true }, ...requests]);
   check("older steps read as loading, not as empty", stepRows().includes("Loading…") && stepRows().includes("Loading the steps…")
     && !/No output|No steps|0 steps/.test(stepRows()), stepRows());
+  const [turn] = AGENT_VIEW.m.turns;
+  const alone = agentTurnFacts({ ...turn, items: turn.items.filter(i => i.kind !== "agent") });
+  check("a turn's tools are counted only once its subagents' steps are there", !/tool/.test(facts().join()) && alone.includes("2 tools"), [facts(), alone]);
   check("an edit in the older part shows its diff and can be accepted", card().includes('class="apdiff"') && card().includes('data-dec="accept"'), card());
   agentAct("apptab", { req: "hidden" });
   agentAct("approve", { req: "hidden", dec: "accept" });
@@ -679,6 +683,7 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   check("the older part is fetched at once for it, and then it can be accepted", gets.length === 1 && card().includes("hidden.rs")
     && card().includes('class="apdiff"') && card().includes('data-dec="accept"'), [gets, card()]);
   check("and a step without output says so again", stepRows().includes("No output.") && stepRows().includes("1 step"), stepRows());
+  check("and the subagent's steps count", facts().every(f => f.includes("4 tools")), facts());
   closeTerminal();
   answer = { ok: true, status: 200, body: { ok: true } };
   gets.length = 0;

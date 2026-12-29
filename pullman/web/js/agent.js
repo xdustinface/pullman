@@ -382,6 +382,8 @@ function agentStepWords(tools) {
 }
 
 const agentToolCount = t => t.items.filter(i => i.t === "tool").reduce((n, tl) => n + 1 + tl.sub.length, 0);
+/* Whether turn `t`'s tool count may be short, because its subagents' steps come with the older part. */
+const agentToolsLoading = t => !!AGENT_VIEW.until && t.items.some(i => i.t === "tool" && i.kind === "agent");
 
 /* The files a turn changed, by base name, in the order it first touched them. */
 function agentFiles(t) {
@@ -938,7 +940,7 @@ function agentOpening(t) {
 
 /* A turn's facts for its line: its tools, how long it took and what it cost. */
 function agentTurnFacts(t) {
-  return [agentCount(agentToolCount(t), "1 tool", "# tools"),
+  return [agentToolsLoading(t) ? "" : agentCount(agentToolCount(t), "1 tool", "# tools"),
     t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
 }
 
@@ -1038,7 +1040,7 @@ function agentLineHTML(t, m) {
 function agentRunFacts(run) {
   const paid = run.filter(t => t.cost != null);
   const tools = run.reduce((n, t) => n + agentToolCount(t), 0);
-  return [tools ? agentCount(tools, "1 tool", "# tools") : "",
+  return [tools && !run.some(agentToolsLoading) ? agentCount(tools, "1 tool", "# tools") : "",
     paid.length ? `$${paid.reduce((n, t) => n + t.cost, 0).toFixed(2)}` : ""].filter(Boolean).join(" · ");
 }
 
