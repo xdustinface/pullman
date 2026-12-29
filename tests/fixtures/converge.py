@@ -100,9 +100,19 @@ class Worker:
         self.closed = True
 
 
+REPAIR = {
+    "productionBefore": 10,
+    "productionAfter": 12,
+    "evidence": [],
+    "designChoice": "retained",
+    "designReason": "The parser can reject empty fields without replacing the decoder.",
+}
+
+
 def exercise(provider, gate, transport="proxy"):
     parent = Parent(provider)
     fix = {
+        **REPAIR,
         "addressed": ["broken"],
         "skipped": [{"title": "Old issue", "reason": "Already handled."}],
         "commits": ["abcdef12 fix: one"],
@@ -183,6 +193,8 @@ def exercise(provider, gate, transport="proxy"):
     assert [len(w.asked) for w in workers[:4]] == [1, 1, 2, 1]
     assert "Do not repeat any work" in workers[2].asked[1]
     assert "/skills/converge/apply.md" in workers[2].asked[0]
+    assert "read the entire cumulative branch diff" in workers[2].asked[0]
+    assert "diff origin/main...HEAD" in workers[2].asked[0]
     last = runs[-1]
     assert last["budget"] == 5 and last["steps"][-1]["cycle"] == (
         3 if gate.get("environment") else 2
@@ -402,6 +414,7 @@ def compare_verdicts(provider):
     first = place + " Missing input crashes the parser."
     second = place + " An empty field shifts the next column."
     fix = {
+        **REPAIR,
         "addressed": ["x"],
         "commits": ["abc"],
         "skipped": [],
@@ -462,6 +475,7 @@ def extend(provider):
         "options": [],
     }
     fix = {
+        **REPAIR,
         "addressed": ["done"],
         "commits": ["abc"],
         "skipped": [],
@@ -492,15 +506,29 @@ def extend(provider):
     }
     for cycle in range(2, 16):
         answers.extend([clean, {**verdict, "blockers": [f"issue {cycle}"]}])
-        if cycle == 2:
-            answers.append(advice)
         if cycle > 2:
             answers.append({"cycle": 0, "matches": []})
-        answers.append(fix)
+        if cycle == 2 or cycle % 3 == 0:
+            answers.append(advice)
+            outcome = {**fix, "designChoice": "retained", "designReason": "zero is valid"}
+            if cycle == 3:
+                # Correct an empty rationale in the same worker, never dispatch the edit twice.
+                answers.append([json.dumps({**outcome, "designReason": " "}), json.dumps(outcome)])
+            else:
+                answers.append(outcome)
+        else:
+            answers.append(fix)
     host.run(args, "answer")
-    assert sum("limit the input" in w.asked[0] for w in workers) == 1
-    assert sum("reuse the size check" in w.asked[0] for w in workers) == 1
-    assert sum(a["label"].startswith("simplify:") for a in host.flow.agents) == 1
+    labels = [a["label"] for a in host.flow.agents]
+    assert [s for s in labels if s.startswith("simplify:")] == [
+        f"simplify:{n}" for n in (2, 3, 6, 9, 12, 15)
+    ]
+    for i, label in enumerate(labels):
+        if label.startswith("simplify:"):
+            assert "limit the input" in workers[i].asked[0]
+            assert "reuse the size check" in workers[i + 1].asked[0]
+            assert "designReason" in workers[i + 1].asked[0]
+    assert len(workers[labels.index("fix:verdict:3")].asked) == 2
     assert "Use 20" in workers[4].asked[0] and "1. done" not in workers[4].asked[0]
     assert [i for i, w in enumerate(workers) if "Keep the guard" in w.asked[0]] == [4]
     assert not answers and host.saved["stop"] == "needs-approval", host.saved["stop"]
@@ -625,7 +653,7 @@ def answered_review(provider, cycle):
     host.run(args, "t1")
     key = host.saved["questions"][0]["finding"]
     assert host.flow.outcome == "needs-input" and key == f"bot review 1 @c{cycle}.h1.v1", key
-    fix = {"addressed": [], "skipped": [], "needsInput": [], "touchedFiles": ["a.py"]}
+    fix = {**REPAIR, "addressed": [], "skipped": [], "needsInput": [], "touchedFiles": ["a.py"]}
     if cycle == 1:
         ask[0] = {**read, "state": "approved", "items": [{**read["items"][0], "outdated": True}]}
         ask[1] = {"items": [{**judged, "verdict": "reject"}]}
@@ -1555,6 +1583,7 @@ def dead_roles():
         {"findings": [finding]},
         list(dead),
         {
+            **REPAIR,
             "addressed": ["broken"],
             "skipped": [],
             "commits": [],
@@ -1772,7 +1801,7 @@ def shut_down(provider, step):
     small = {"trivial": True, "subtle": False, "paired": False, "why": "tiny"}
     flaw = {"title": "broken", "severity": "critical", "triage": "clear-bug", "file": "a.py"}
     flaw.update(category="correctness", rationale="bad")
-    fix = {"addressed": ["broken"], "skipped": [], "commits": [], "needsInput": []}
+    fix = {**REPAIR, "addressed": ["broken"], "skipped": [], "commits": [], "needsInput": []}
     fix["touchedFiles"] = ["a.py"]
     clean = {"findings": []}
     ready = {"verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"}

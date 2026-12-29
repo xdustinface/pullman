@@ -593,6 +593,7 @@ console.log('\n14. A review fixer is told not to run tests, and only a gate fixe
   const byPrefix = (p) => prompts[Object.keys(prompts).find((k) => k.startsWith(p))] || ''
   const review = byPrefix('fix:review:')
   const gateFix = byPrefix('fix:gate:')
+  check('a gate repair also considers the branch design', gateFix.includes('redesigning the affected mechanism'))
   check('the review fixer was told to compile once', /COMPILE ONCE/.test(review))
   check('the review fixer was told not to run tests', /DO NOT RUN TESTS/.test(review))
   check('the review fixer got no licence to run one', !/MAY run the specific failing test/.test(review))
@@ -660,7 +661,7 @@ console.log('\n16. An answered decision that reaches no fixer cannot finish READ
 console.log('\n17. A fixer gets one follow-up on an answered question, then the run stops')
 {
   const ask = (title) => ({ title, question: 'which way?', why: 'because', options: [{ label: 'a', consequence: 'b' }] })
-  const replay = (fixDecisions, followUp, title = ESCALATED) => run({
+  const replay = (fixDecisions, followUp, title = ESCALATED, passed = true) => run({
     args: { ...BASE_ARGS, decisions: { [ESCALATED]: 'Treat it as an error' }, fixDecisions },
     answer: (label, _, calls) => {
       if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
@@ -670,7 +671,8 @@ console.log('\n17. A fixer gets one follow-up on an answered question, then the 
       if (label.startsWith('fix:review:')) return fixed({ needsInput: [ask(title)] })
       if (label.startsWith('fix:decision:')) return followUp
       if (label.startsWith('verdict:')) return READY_VERDICT
-      if (label.startsWith('gate:')) return { passed: true, summary: 'green', failures: [] }
+      if (label.startsWith('gate:')) return { passed, summary: 'done', failures: [] }
+      if (label.startsWith('fix:gate:')) return null
       return undefined
     },
   })
@@ -680,6 +682,7 @@ console.log('\n17. A fixer gets one follow-up on an answered question, then the 
   const answers = { 1: { [ESCALATED]: 'Use 20' } }
   const applied = await replay(answers, fixed({ commits: ['h2'] }))
   const prompt = applied.calls.find((c) => c.label === 'fix:decision:1')?.prompt || ''
+  check('an answered question keeps the design check', prompt.includes('redesigning the affected mechanism'))
   check('a native continuation stamps the fix and next review',
     prompt.includes('--phase fix --cycle 1') && prompt.includes('--phase review --cycle 2'))
   check('its answer is applied', applied.result.stop === 'ready', 'stop=' + applied.result.stop)
@@ -692,9 +695,11 @@ console.log('\n17. A fixer gets one follow-up on an answered question, then the 
     died.stop === 'fix-failed' && died.history.some((h) => /the fix agent died on the answered questions/.test(h)), 'stop=' + died.stop)
 
   const scope = 'Scope: the parser takes too much'
-  const scoped = await replay({ 1: { [scope]: 'Only lists' } }, fixed({ commits: ['h2'] }), scope)
+  const scoped = await replay({ 1: { [scope]: 'Only lists' } }, fixed({ commits: ['h2'] }), scope, false)
   check('an answer reaches the fixer whatever its item is called',
     scoped.calls.find((c) => c.label === 'fix:decision:1')?.prompt.includes('\n   The answer: Only lists\n'))
+  check('and every later fixer', (scoped.calls.find((c) => c.label.startsWith('fix:gate:'))?.prompt.split('## Earlier user decisions')[1] || '')
+    .includes('- ' + scope + ' => Only lists\n'))
 
   const again = (await replay(answers, fixed({ needsInput: [ask(ESCALATED), ask('a wholly separate call')] }))).result
   check('a second one stops as unapplied', again.stop === 'decision-unapplied', 'stop=' + again.stop)
@@ -1018,7 +1023,7 @@ console.log('\n28. A raised question names the key its answer must come back und
   check('printed the key in the summary', /answers: the empty case needs a product call/.test(result.summaryBlock), result.summaryBlock)
 }
 
-console.log('\nA single simplification review before investing in a third change')
+console.log('\nDesign review before investing in a third change')
 {
   const objective = 'Let a user retry a failed save without duplicating it'
   const proposal = {
@@ -1028,28 +1033,47 @@ console.log('\nA single simplification review before investing in a third change
     tests: 'test_double_submit and test_retry_after_failure',
   }
   const drive = (assessment, count = 4, noop = false) => run({
-    args: { ...BASE_ARGS, depth: 'quick', strength: 'sonnet', objective },
+    args: { ...BASE_ARGS, depth: 'quick', strength: 'sonnet', objective, decisions: { 'failure 1': 'Keep the offline queue' } },
     assessment,
     answer(label, _, calls) {
       const n = calls.filter((c) => c.label.startsWith('fix:')).length
       if (label.startsWith('scan:')) return { findings: n < count ? [finding({ title: 'failure ' + n })] : [] }
       if (label.startsWith('compare:')) return DIFFERENT
-      if (label.startsWith('fix:')) return noop ? fixed() : fixed({ commits: ['repair' + n], touchedFiles: ['save.js'] })
+      if (label.startsWith('fix:')) return noop ? fixed() : fixed({
+        commits: ['repair' + n], touchedFiles: ['save.js'],
+        designChoice: 'retained', designReason: 'Offline retries require a separate persisted flag',
+      })
       if (label.startsWith('verdict:')) return READY_VERDICT
       if (label.startsWith('gate:')) return { passed: true, summary: "green" }
     },
   })
   const growth = await drive(proposal)
+  const writers = growth.calls.filter((c) => c.label.startsWith('fix:'))
+  check('every fixer reads the full diff and weighs redesign from the first repair',
+    writers.length === 4 && writers.every(({ prompt, opts }) =>
+      prompt.includes(objective) && prompt.includes('read the entire cumulative branch diff') &&
+      prompt.includes('git -C /tmp/fake-worktree diff origin/dev...HEAD') &&
+      prompt.includes('try to disprove the finding') && prompt.includes('redesigning the affected mechanism') &&
+      opts.schema.required.includes('designChoice') && opts.schema.required.includes('designReason')))
+  check('the first decision goes into history without another reader',
+    growth.result.history.some((line) => line.includes('cycle 1: review design retained — Offline retries')))
   const role = growth.calls.find((c) => c.label.startsWith('simplify:'))
   check('one read before the third repair, no extra cycle', growth.labels.filter((l) => l.startsWith('simplify:')).join() === 'simplify:3' &&
     growth.labels[growth.labels.indexOf('fix:review:3') - 1] === 'simplify:3' && growth.result.cycles === 5)
   check('reads the whole diff against the objective without fixer history', role.prompt.includes(objective) &&
     role.prompt.includes('diff origin/dev...HEAD') && role.prompt.includes('unrelated expansion') &&
     role.prompt.includes('superseded') && role.prompt.includes('Read only') && !role.prompt.includes('repair1'))
+  check('a delivered answer binds later fixers and the design reader only',
+    growth.calls.filter((c) => c.prompt.includes('failure 1 => Keep the offline queue')).map((c) => c.label).join() ===
+      'fix:review:2,simplify:3,fix:review:3,fix:review:4')
   const third = growth.calls.find((c) => c.label === 'fix:review:3').prompt
   check('a supported alternative goes to one fixer and the operator', third.includes(proposal.preserve) &&
     third.includes(proposal.tests) && third.includes('retain safeguards') && growth.result.summaryBlock.includes(proposal.design) &&
     growth.calls.filter((c) => c.prompt.includes(proposal.design)).length === 1)
+  check('the writer owns implementation and must justify keeping a guard',
+    third.includes('You may replace earlier') && third.includes('Implement the simpler solution') &&
+    growth.calls.find((c) => c.label === 'fix:review:3').opts.schema.required.includes('designReason') &&
+    growth.result.summaryBlock.includes('retained — Offline retries require a separate persisted flag'))
   const keep = await drive({ ...proposal, decision: 'keep', evidence: 'The offline guard protects retries after restart' })
   check('justified complexity stays and the verdict and gate still run', keep.result.stop === 'ready' &&
     keep.result.simplification.includes('offline guard') && !keep.calls.some((c) => c.prompt.includes(proposal.design)) &&
@@ -1063,6 +1087,60 @@ console.log('\nA single simplification review before investing in a third change
   for (const small of [await drive(proposal, 2), await drive(proposal, 4, true)]) {
     check('no added reader for settled or unchanged work', !small.labels.some((l) => l.startsWith('simplify:')))
   }
+}
+
+console.log('\nReassess a growing repair without asking for an engineering decision')
+{
+  const drive = (sizes, symbols = [], verdicts = []) => run({
+    args: { ...BASE_ARGS, depth: 'quick', cycleCap: sizes.length, objective: 'Reclaim idle builds safely' },
+    assessment: {
+      decision: 'simplify', evidence: 'Repeated checks race deletion', design: 'Use the idle fallback',
+      preserve: 'Busy builds survive', tests: 'test_late_build_activity',
+    },
+    answer(label, _, calls) {
+      const n = calls.filter((c) => c.label.startsWith('fix:')).length
+      const flaw = 'new trigger ' + n
+      if (label.startsWith('scan:'))
+        return { findings: verdicts.includes(n + 1) || n === sizes.length - 1 ? [] : [finding({ title: flaw })] }
+      if (label.startsWith('compare:')) return DIFFERENT
+      if (label.startsWith('verdict:')) return n === sizes.length - 1
+        ? READY_VERDICT : { ...READY_VERDICT, verdict: 'ADDRESS_FIRST', blockers: [flaw] }
+      if (label.startsWith('fix:')) return fixed({
+        commits: ['commit' + n], addressed: [flaw], touchedFiles: ['janitor.sh', 'test.sh'],
+        evidence: [{ symbol: symbols[n - 1] || 'check' + n, change: 'guard' + n, check: 'test_idle' }],
+        productionBefore: sizes[n - 1], productionAfter: sizes[n],
+        designChoice: 'simplified', designReason: 'Reused idle fallback, test_late_build_activity passed',
+      })
+      if (label.startsWith('gate:')) return { passed: true, summary: 'green' }
+    },
+  })
+  const reads = (run) => run.result.designReviews.map((r) => r.cycle).join()
+  const repeat = await drive([10, 12, 14, 16, 18, 20], ['a', 'b', 'remove', 'remove'])
+  check('repeated repairs rearm after two changes', reads(repeat) === '3,5' &&
+    repeat.result.designReviews[1].reason.includes('same mechanism'))
+  const apart = await drive([10, 12, 14, 16, 18, 20, 22], ['a', 'b', 'c', 'd', 'c'])
+  check('a repeat counts with another repair in between', reads(apart) === '3,6' &&
+    apart.result.designReviews[1].reason.includes('same mechanism'))
+  const growth = await drive([90, 94, 100, 120, 150, 151, 160])
+  check('growth is measured cumulatively from the last assessment', reads(growth) === '3,5' &&
+    growth.result.designReviews[1].reason.includes('100 to 150'))
+  for (const sizes of [[10, 11, 12, 61, 61], [200, 210, 220, 329, 330], [-1, -1, -1, 100, 101]]) {
+    check('no review for small, low-percentage or unmeasured growth', reads(await drive(sizes)) === '3')
+  }
+  const blocked = await drive([75, 95, 117, 121, 135, 165, 180, 206, 229, 246, 270], [], [8, 9, 10])
+  const finalFix = blocked.calls.find((c) => c.label === 'fix:verdict:10')
+  check('third consecutive blocked verdict assigns redesign to the only writer',
+    blocked.result.designReviews.at(-1).reason.includes('three consecutive blocked verdicts') &&
+    blocked.labels.filter((l) => l === 'simplify:10').length === 1 &&
+    blocked.labels.filter((l) => l.startsWith('fix:')).length === 10 &&
+    finalFix.prompt.includes('Use the idle fallback') && finalFix.opts.schema.required.includes('designChoice') &&
+    blocked.result.summaryBlock.includes('simplified — Reused idle fallback'))
+  const lastVerdict = blocked.calls.find((c) => c.label === 'verdict:11').prompt
+  check('a redesign still faces cold review, verdict and gate', blocked.result.stop === 'ready' &&
+    blocked.labels.at(-3).startsWith('scan:') && blocked.labels.slice(-2).join() === 'verdict:11,gate:11' &&
+    lastVerdict.includes('maintainability and proportionality') && !lastVerdict.includes('Use the idle fallback'))
+  const interrupted = await drive([10, 11, 12, 13, 14, 15, 16], [], [1, 2, 4, 5])
+  check('intervening review failures break the verdict streak', reads(interrupted) === '3')
 }
 
 console.log('\n29. Running out of cycles names what is still outstanding')
@@ -1258,13 +1336,18 @@ console.log('\n36. An ADDRESS_FIRST verdict naming no blocker still hands the fi
       if (label === 'triage') return { trivial: true, subtle: false, paired: false, why: 'small' }
       if (label.startsWith('scan:')) return { findings: [] }
       if (label === 'verdict:1') return { ...READY_VERDICT, verdict: 'ADDRESS_FIRST', blockers: ['a', 'b'] }
-      if (label === 'fix:verdict:1') return fixed({ skipped: ['a', 'b'].map(title => ({ title, reason: 'Already handled.' })) })
+      if (label === 'fix:verdict:1') return fixed({
+        skipped: ['a', 'b'].map(title => ({ title, reason: 'Already handled.' })),
+        designChoice: 'unchanged', designReason: 'Both inputs already use the validated parser',
+      })
       if (label === 'verdict:2') return READY_VERDICT
       if (label === 'gate:2') return { passed: true, summary: 'green' }
     },
   })
   check('skips still require a fresh verdict and gate', result.stop === 'ready' && result.cycles === 2)
   check('history reports the actual outcome', result.history.some(h => /ADDRESS_FIRST, 0 addressed, 2 skipped/.test(h)), result.history.join(' | '))
+  check('an unnecessary change is explained', result.history.some((h) =>
+    h.includes('verdict design unchanged — Both inputs already use the validated parser')))
   check('verdict fixer uses the shared instructions', calls.find(c => c.label === 'fix:verdict:1')?.prompt.includes('/skills/converge/apply.md'))
 }
 
@@ -1961,7 +2044,7 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   const { result, calls } = await run({
     args: { ...BOT_ARGS, fixGuidance: { 3: 'Check shared geometry' } },
     answer: botAnswer([...waits, clean], {
-      'bot:judge:': () => ({ items: [{ key: 'thread:T' + ++i, severity: 'warning', verdict: 'fix', summary: 'trigger ' + i, rationale: 'new' }] }),
+      'bot:judge:': () => ({ items: [{ key: 'thread:T' + ++i, severity: 'warning', verdict: 'fix', file: 'map.js', line: i, summary: 'trigger ' + i, rationale: 'new' }] }),
       'compare:': { cycle: 0, matches: [] },
       'fix:review:': () => fixed({ commits: ['fix' + i], touchedFiles: ['a'], pushed: true,
         evidence: [{ symbol: 'liveWarm.holds', change: 'readiness', check: 'tiles' }] }),
@@ -1970,6 +2053,8 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   })
   check('the third and fourth repairs see evidence', result.stop === 'ready' &&
     calls.filter((c) => c.prompt.includes('liveWarm.holds')).map((c) => c.label).join() === 'fix:review:3,fix:review:4')
+  const design = promptAt(calls, 'simplify:3')
+  check('the design reader gets the location and explanation', design.includes('map.js:3') && design.includes('trigger 3. new'))
   check('the brief has a section of its own', calls.filter((c) => c.prompt.includes('\n\n## Earlier repairs and guidance for this fix\n'))
     .map((c) => c.label).join() === 'fix:review:3,fix:review:4')
   check('steering reaches just the next fixer', calls.filter((c) => c.prompt.includes('Check shared geometry')).map((c) => c.label).join() === 'fix:review:3')
@@ -1984,6 +2069,8 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   })
   check('an empty repair does not advance consolidation', skipped.result.repairBatches === 2 &&
     !skipped.calls.some((c) => c.prompt.includes('Remove superseded paths')))
+  check('bot findings get the same design check on the first repair',
+    promptAt(calls, 'fix:review:1').includes('redesigning the affected mechanism'))
   const fourth = promptAt(calls, 'fix:review:4')
   check('only two recent changes survive', !fourth.includes('fix1') && fourth.includes('fix2') && fourth.includes('fix3'))
   check('the brief preserves tests', fourth.includes('regression check') && fourth.includes('tiles'))
@@ -2558,16 +2645,21 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
           'fix:review:1': fixed({ needsInput: [{ finding, title: 'Requeue it?', question: 'Requeue?', why: 'w', options: [] }] }),
           'fix:decision:1': fixed({ skipped: [{ title: 'manki-review thread T1', reason: 'A lost write is harmless here.' }] }),
           'compare:bot:': DIFFERENT,
-          'fix:review:2': fixed({ addressed: ['coderabbitai thread T2'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
+          'fix:review:2': fixed({ addressed: ['coderabbitai thread T2'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true,
+            replyOwed: [{ title: 'manki-review thread T1 @c1.abc.v1', reason: 'Left as decided.' }] }),
           'gate:': GREEN,
         }
       ),
     })
     for (const label of ['bot:judge:2', 'fix:review:2']) {
       const p = promptAt(askedByFixer.calls, label)
-      check(label + ' gets the new item, not the one answered as ' + finding, /thread[: ]T2/.test(p) && !/manki-review thread T1|thread:T1 \(bot/.test(p), p)
+      const work = p.split('## Earlier user decisions')[0]
+      check(label + ' gets the new item, not the one answered as ' + finding, /thread[: ]T2/.test(work) && !/manki-review thread T1|thread:T1 \(bot/.test(work), p)
     }
-    check('leave it needs no reply for ' + finding, askedByFixer.result.stop === 'ready', askedByFixer.result.stop)
+    const earlier = promptAt(askedByFixer.calls, 'fix:review:2').split('## Earlier user decisions')[1] || ''
+    check('and the earlier answer says what it was about', earlier.includes('Why: fix T1. real') &&
+      earlier.includes('The answered question: Requeue?'), earlier.slice(0, 600))
+    check('leave it needs no reply for ' + finding + ', even when a later fixer lists one', askedByFixer.result.stop === 'ready', askedByFixer.result.stop)
   }
 
   const reviews = ['9', '99'].map((id) => ({ ...THREAD_BOT, key: 'review:' + id, kind: 'review' }))
