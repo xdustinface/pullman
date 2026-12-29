@@ -92,7 +92,8 @@ function canHand(pr) {
 /* The words and the hint on the button that moves a pull request to the other column. */
 function handWords(pr) {
   return coordinatedPRs().has(String(pr.number))
-    ? { label: "Take back", hint: "Move it to WIP, where the coordinator leaves it alone" }
+    ? { label: "Take back", hint: prNeed(pr) ? "Stop coordinating this pull request. It stays in Needs you."
+      : "Move it to WIP, where the coordinator leaves it alone" }
     : { label: "Hand over", hint: "Move it to Coordinated. The coordinator rebases and converges it from its next pass on" };
 }
 
@@ -200,7 +201,7 @@ function passTooOld(pr) {
     && pr.behind_trunk != null && warn != null && pr.behind_trunk >= warn;
 }
 
-function prCard(pr, extraClass) {
+function prCard(pr, extraClass, need) {
   // The whole card opens the pull request. Links inside it stop the click, so they
   // still go to GitHub.
   const pinned = PINS.has(String(pr.number));
@@ -241,7 +242,8 @@ function prCard(pr, extraClass) {
     ${cardChecks(pr)}
     ${strip ? wfStrip(pr.number) : ""}
     <div class="foot"><span class="age" title="Last updated">${CLOCK_ICON}${ageSpan(pr.updated_ts, "", true)}</span>
-      ${stalled ? idleChip(stalled, "Its sessions have all sat at their prompt this long.") : ""}
+      ${need ? `<span class="chip warn" title="${esc(needHint(need, pr))}">Needs you</span>`
+        : stalled ? idleChip(stalled, "Its sessions have all sat at their prompt this long.") : ""}
       ${(queueShows("labels") ? cardLabels(pr) : []).slice(0, 3).map(l => `<span class="label" data-tone="${labelTone(l)}">${esc(l)}</span>`).join("")}
       <span class="sp"></span>${extLink(pr.url, `class="ghlink" title="Open on GitHub"`, GITHUB_ICON, "")}${handButton(pr)}</div>
     ${foldedRows(pr.number)}</div>`;
@@ -694,9 +696,11 @@ function renderQueueColumns() {
     && !REMOVING.has(String(p.number)));
   // Merged pulls with live sessions are drawn as their own strip, never in the open buckets.
   const open = all.filter(p => !p.state || p.state === "OPEN");
-  // An open pull request that waits on the reader leaves its column for Needs you.
+  // Coordinated still shows what the coordinator owns while Needs you asks the reader.
+  const held = coordinating && coordinatedPRs();
+  const theirs = p => held && held.has(String(p.number));
   const needOf = new Map(open.map(p => [p.number, prNeed(p)]));
-  const pulls = open.filter(p => !needOf.get(p.number));
+  const pulls = open.filter(p => !needOf.get(p.number) || theirs(p));
   const readyNumbers = new Set(STATE.summary.ready || []);
   const scores = searchScores((el("mqq") || {}).value || "");
   const narrowed = list => !scores
@@ -733,8 +737,6 @@ function renderQueueColumns() {
   // and how far along it is only decides its place there.
   let shown = { settled: flowReady, green, rest: flowJudging, active, stale };
   if (coordinating) {
-    const held = coordinatedPRs();
-    const theirs = p => held.has(String(p.number));
     const yours = p => !theirs(p);
     shown = {
       settled: flowReady.filter(theirs),
@@ -754,6 +756,8 @@ function renderQueueColumns() {
 
   const wscores = todoScores((el("mqq") || {}).value || "");
   const needs = needItems(asking, ((STATE && STATE.todos) || []).filter(t => !wscores || wscores.has(t.id)), coordItems(scores));
+  // Include the coordinator's own questions, but never another repo's same-numbered pull request.
+  const cardNeeds = new Map(needs.filter(i => i.pr).map(i => [i.pr.number, i.need]));
   // The other repos' asks wait for this page's first snapshot, which the bar may have read before.
   if (HOSTED && REPO_READS.size && !REPO_NEEDS.size) takeRepoNeeds();
   const asks = needs.concat(otherRepoNeeds());
@@ -796,8 +800,8 @@ function renderQueueColumns() {
         : `<div class="note">No open pull request here matches that.</div>`;
     }
   } else {
-    // A pull request ready to merge now sits under Needs you, and can still land.
-    const landable = asking.filter(p => needOf.get(p.number).kind === "merge");
+    // A merge-ready pull request shown only in Needs you can still land.
+    const landable = asking.filter(p => !theirs(p) && needOf.get(p.number).kind === "merge");
     const why = cannotLandReason(flowReady.concat(landable), ready, green);
     if (why) readyHtml += `<div class="note"><b>No pull request can land as it stands.</b> ${esc(why)}</div>`;
   }
@@ -813,7 +817,7 @@ function renderQueueColumns() {
       // Only a pull request that passed is tinted green beside ones still being worked on.
       ...stableOrder("review", shown.rest).map(p => [p, coordinating ? "plain" : ""]),
     ],
-  ).map(([p, cls]) => prCard(p, cls)).join("");
+  ).map(([p, cls]) => prCard(p, cls, coordinating && cardNeeds.get(p.number))).join("");
   issueWrite(el("b-ready"), readyHtml, writeTexts);
   issueWrite(el("b-needs"), needsShowsAll() ? needsByRepo(asks) : needsColumn(asks));
   issueWrite(el("b-active"), shown.active.length
