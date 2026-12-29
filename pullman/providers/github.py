@@ -342,9 +342,8 @@ TIMELINE_QUERY = _pull_query(f"""{_OPENING}
           __typename
           ... on PullRequestCommit {{
             commit {{
-              oid messageHeadline committedDate
+              id oid messageHeadline committedDate
               author {{ name {_AVATAR} user {{ login {_AVATAR} }} }}
-              statusCheckRollup {{ state }}
             }}
           }}
           ... on IssueComment {{ {_COMMENT} author {_ACTOR} createdAt }}
@@ -364,6 +363,17 @@ TIMELINE_QUERY = _pull_query(f"""{_OPENING}
         }}
       }}
 """)
+# How the checks of commits stand. GitHub needs up to 10 seconds to work that out for 200 of
+# them, so the timeline is read without it.
+COMMIT_CHECKS_QUERY = """
+query($ids: [ID!]!) {
+  nodes(ids: $ids) { ... on Commit { oid statusCheckRollup { state } } }
+}
+"""
+# How many commits one of those queries asks for, and how many run at once. Smaller queries
+# side by side answer sooner than one large one.
+COMMIT_CHECKS_BATCH = 50
+COMMIT_CHECKS_READERS = 4
 # How `gh` reports a query GitHub cut off.
 CUT_OFF = re.compile(r"HTTP 50[234]|may be the result of a timeout")
 # One description, comment or review by node id, with the pull request it belongs to.
@@ -555,6 +565,8 @@ class GitHubPRProvider:
         self._lookups: dict[str, dict] = {}
         # Each pull request's conversation as (head, read at, conversation).
         self._conversations: dict[str, tuple[str, float, dict]] = {}
+        # The node id of each commit in a pull request's last timeline, by its hash.
+        self._commit_ids: dict[str, dict[str, str]] = {}
         self._watch = ConversationWatch(cfg.repo, pulls=True)
         # When each pull request was last written to from the board, and one tick at a time.
         self._wrote: dict[str, float] = {}
@@ -1289,6 +1301,7 @@ class GitHubPRProvider:
             ) as pool:
                 rest, threads = pool.map(lambda query: self._pull(query, number), queries)
             out = to_conversation({**rest, **threads}, self._page(number))
+            self._commit_ids[number] = commit_ids(rest)
         except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError):
             return None
         name_reactors(conversation_texts(out))
@@ -1296,6 +1309,29 @@ class GitHubPRProvider:
         if self._wrote.get(number, 0.0) < now:
             self._conversations[number] = (head, now, out)
         return out
+
+    def commit_checks(self, number: str) -> dict[str, str | None] | None:
+        """Returns how the checks of each commit in the last timeline read stand, by hash.
+
+        A commit without checks has None, and one GitHub did not answer for is left out.
+        Returns None when no timeline was read or GitHub answered for no commit.
+        """
+        ids = self._commit_ids.get(number)
+        if ids is None:
+            return None
+        nodes = list(ids.values())
+        batches = [
+            nodes[at : at + COMMIT_CHECKS_BATCH] for at in range(0, len(nodes), COMMIT_CHECKS_BATCH)
+        ]
+        with ThreadPoolExecutor(
+            max_workers=COMMIT_CHECKS_READERS, thread_name_prefix="board-commit-checks"
+        ) as pool:
+            answers = [
+                found for found in pool.map(read_commit_checks, batches) if found is not None
+            ]
+        if batches and not answers:
+            return None
+        return {sha: state for found in answers for sha, state in found.items()}
 
     def _page(self, number: str) -> str:
         return f"https://github.com/{self.cfg.repo}/pull/{number}"
@@ -1953,6 +1989,33 @@ def reactions(node: dict) -> list[dict]:
     return out
 
 
+def commit_ids(pull: dict) -> dict[str, str]:
+    """Returns the node id of each commit in a `TIMELINE_QUERY` answer, by its hash."""
+    commits = [n.get("commit") or {} for n in _nodes(pull.get("timelineItems"))]
+    return {c["oid"]: c["id"] for c in commits if c.get("oid") and c.get("id")}
+
+
+def read_commit_checks(ids: list[str]) -> dict[str, str | None] | None:
+    """Returns how the checks of the commits with these node ids stand, or None on failure."""
+    failed = set()
+    try:
+        try:
+            nodes = _graphql(COMMIT_CHECKS_QUERY, ids=ids)["nodes"]
+        except CommandFailed as exc:
+            # GitHub answers what it can beside its errors, and `gh` then exits 1.
+            answer = json.loads(exc.stdout)
+            nodes = answer["data"]["nodes"]
+            failed = {error["path"][1] for error in answer["errors"]}
+        found = {
+            node["oid"]: ROLLUP_STATES.get((node["statusCheckRollup"] or {}).get("state"))
+            for at, node in enumerate(nodes)
+            if node and at not in failed
+        }
+        return found or None
+    except (RuntimeError, ValueError, OSError, LookupError, TypeError, AttributeError):
+        return None
+
+
 def name_reactors(texts: list[dict]) -> None:
     """Adds who reacted to each of `texts`, as `written` returned them.
 
@@ -2196,13 +2259,11 @@ def timeline_entry(node: dict, page: str) -> dict | None:
     if kind == "PullRequestCommit":
         commit = node.get("commit") or {}
         who = commit.get("author") or {}
-        rollup = (commit.get("statusCheckRollup") or {}).get("state")
         return {
             "kind": "commit",
             "sha": commit.get("oid") or "",
             "subject": commit.get("messageHeadline") or "",
             "author": (who.get("user") or {}).get("login") or who.get("name") or "",
-            "checks": ROLLUP_STATES.get(rollup),
             "at": parse_ts(commit.get("committedDate")),
         }
     if kind == "IssueComment":

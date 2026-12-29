@@ -179,7 +179,8 @@ const commit = (sha, over = {}) => ({ sha, subject: `fix: ${sha[0]}`, body: "", 
 const patch = "@@ -1,2 +1,2 @@\n-a\n+b\n c";
 const urls = [];
 let commits = [commit(A), commit(B), commit(C)];
-let listStatus = 502, listDown = false, listError = "", filesDown = false, held = null, timeline = [{ kind: "commit", sha: A, subject: "", author: "octo", checks: "failed", at: 1 }];
+let listStatus = 502, listDown = false, listError = "", filesDown = false, held = null, timeline = [{ kind: "commit", sha: A, subject: "", author: "octo", at: 1 }];
+let landChecks;
 fetch = async url => {
   urls.push(url);
   const json = body => ({ ok: true, status: 200, json: async () => body });
@@ -191,6 +192,10 @@ fetch = async url => {
   }
   if (url.startsWith("/api/pr-conversation?")) return json({ author: "dev", bot: false, description: { body: "" }, reviewers: [], issues: [], timeline,
     avatars: { octo: "https://avatars.githubusercontent.com/u/1" } });
+  if (url.startsWith("/api/pr-commit-checks?")) {
+    if (!landChecks) await new Promise(land => { landChecks = land; });
+    return json({ checks: { [A]: "failed" } });
+  }
   return { ok: false, status: 404, json: async () => ({}) };
 };
 const asked = what => urls.filter(u => u.startsWith(`/api/${what}?`)).map(u => u.replace(/^[^?]*\?number=412&?/, "").replace(/sha=(\w)\w+/, "$1")).join(",");
@@ -210,6 +215,12 @@ const pane = () => text(el("pv-commits").innerHTML);
   console.log("waiting", /Reading the commit's files/.test(el("cm-diffs").innerHTML));
   await settle();
   console.log("files asked", asked("pr-commit"), /src\/a\.rs/.test(el("cm-diffs").innerHTML));
+  console.log("unmarked", /title="octo"/.test(el("cm-rows").innerHTML), /Checks failing/.test(el("cm-rows").innerHTML));
+  // The timeline is only built once the Conversation tab was opened.
+  const element = document.getElementById;
+  document.getElementById = id => (id === "pv-timeline" ? null : element(id));
+  landChecks();
+  await settle();
   // GitHub's login, picture and checks replace the name git holds, for a commit it knows.
   const row = el("cm-rows").innerHTML;
   console.log("joined", /title="octo">O<img src="https:\/\/avatars\.githubusercontent\.com\/u\/1"/.test(row), /Checks failing/.test(row),
@@ -339,6 +350,7 @@ OUT=$(read_commits)
 expect "list asked true 1 true 3" "the commits are read once per head, without the files of any"
 expect "waiting true" "opening the tab waits for the newest commit's files"
 expect "files asked a true" "and reads those alone"
+expect "unmarked true false" "a commit GitHub knows shows its author while its checks are still read"
 expect "joined true true 4 true" "a commit GitHub knows shows its author's login and picture and its checks"
 expect "by author a abc abc" "the filter finds a commit by that login and by the name git holds"
 expect "link https://github.com/mintkite/rocket/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "the link opens the commit's own page"
