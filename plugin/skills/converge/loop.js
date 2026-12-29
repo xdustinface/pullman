@@ -54,13 +54,16 @@ const BOT = (() => {
   const also = Array.isArray(b.also) ? b.also : []
   const ciSkip = Array.isArray(b.ci_skip) ? b.ci_skip : []
   const request = b.request || null
+  // The request the run may post itself. A missing Manki check can mean its review budget was spent,
+  // and a request resets it, so only the user posts that one.
+  const ask = /^\s*\/manki\s+review\b/i.test(request || '') ? null : request
   const words = [b.repo, b.login, b.check, ...also, ...ciSkip, ...(request ? [request] : [])]
   if (!b.repo || !b.login || !b.check || !(Number(b.pr) > 0) || words.some((w) => !w || /['\n]/.test(String(w)))) {
     throw new Error(
       'converge: reviewBot needs repo, pr, login and check, none holding a quote or a newline, got ' + JSON.stringify(b)
     )
   }
-  return { repo: b.repo, pr: Number(b.pr), login: b.login, check: b.check, also, ciSkip, request }
+  return { repo: b.repo, pr: Number(b.pr), login: b.login, check: b.check, also, ciSkip, request, ask }
 })()
 
 // The CI gate a review-bot run uses when the caller passes `gate: 'ci'`: GitHub's own checks on the
@@ -69,7 +72,7 @@ const CI_GATE = BOT
   ? `python3 ${sh(BIN + '/converge-ci')} --repo ${BOT.repo} --pr ${BOT.pr} --root ${CWD}` +
     [BOT.check, ...BOT.ciSkip].map((c) => ` --skip '${c}'`).join('')
   : null
-const gateCmd = A.gate === 'ci' && CI_GATE ? CI_GATE : A.gate
+const gateCmd = BOT && (!A.gate || A.gate === 'none' || A.gate === 'ci') ? CI_GATE : A.gate
 
 const blockersOnly = A.blockersOnly !== false
 
@@ -440,6 +443,15 @@ const FIXED = {
       properties: { symbol: { type: 'string' }, change: { type: 'string' }, check: { type: 'string' } },
     } },
     skipped: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['title', 'reason'],
+        properties: { title: { type: 'string' }, reason: { type: 'string' } },
+      },
+    },
+    // Replies the user's decision asked for that were not posted, each with its text as `reason`.
+    replyOwed: {
       type: 'array',
       items: {
         type: 'object',
@@ -1166,7 +1178,9 @@ const askedFor = new Map(
 )
 
 // What a decision key is really about: itself, or the finding whose question it answers.
-const decisionTitle = (k) => askedFor.get(norm(k)) || k
+const decisionTitle = (k) => BOT ? k : askedFor.get(norm(k)) || k
+const matchesDecision = (key, title) =>
+  BOT ? key === title : titlesMatch(norm(decisionTitle(key)), norm(title))
 
 // A title makes the round trip through an `AskUserQuestion` and back as text a caller retyped, so
 // exact equality alone would eventually miss and treat an answered question as undelivered. The
@@ -1178,18 +1192,15 @@ const titlesMatch = (a, b) =>
 const delivered = new Set()
 
 const answeredDecisionFor = (title) => {
-  const t = norm(title)
-  return (
-    Object.keys(decisions).find((k) => !isScopeDecision(k) && titlesMatch(norm(decisionTitle(k)), t)) || null
-  )
+  return Object.keys(decisions).find((k) => !isScopeDecision(k) && matchesDecision(k, title)) || null
 }
 
 // `items` is the batch this fixer is about to work, as plain strings: finding titles, verdict
 // blockers, or gate failures.
 const decisionBlock = (items) => {
-  const batch = (items || []).map(norm).filter(Boolean)
+  const batch = (items || []).filter(Boolean)
   const made = Object.entries(decisions).filter(
-    ([title]) => !isScopeDecision(title) && batch.some((t) => titlesMatch(norm(decisionTitle(title)), t))
+    ([title]) => !isScopeDecision(title) && batch.some((t) => matchesDecision(title, t))
   )
   if (made.length === 0) return ''
   made.forEach(([title]) => delivered.add(title))
@@ -1599,8 +1610,6 @@ somewhere the branch does not go is caught and put to the user.
 
 Report it even when you skipped every item, in which case it is empty.`
 
-// A bot item has the same title in every cycle, so its answer goes only where the user decided it.
-// Any earlier prompt must replay unchanged.
 const fixReviewPrompt = (items) => `Work in ${cwd}. Address these ${items.length} review findings, in order.
 
 ${items
@@ -1615,12 +1624,13 @@ ${items
    }
    Suggested: ${f.recommendation || '(none given, work out the smallest fix that enforces the rule yourself)'}${
      f.thread ? '\n   Thread: ' + f.thread + ' (' + f.source + ')' : ''
+   }${f.version ? '\n   Conversation version: ' + f.version : ''
    }`
   )
   .join('\n\n')}
 
 ${APPLY_RULES}${repairBrief()}
-${decisionBlock(items.filter((f) => !BOT || f.decided).map((f) => f.title))}${scopeBlock()}${ESCALATION_RULES}`
+${decisionBlock(items.map((f) => f.title))}${scopeBlock()}${ESCALATION_RULES}`
 
 const fixGatePrompt = (g) => `Work in ${cwd}. The verification gate FAILED and you are fixing it.
 
@@ -1677,8 +1687,13 @@ const BOT_READ = BOT
       BOT.login
     } --check '${BOT.check}'` +
     BOT.also.map((l) => ` --also ${l}`).join('') +
-    ` --root ${CWD}`
+    ` --root ${CWD}` +
+    (BOT.request ? ` --request '${BOT.request}'` : '')
   : null
+
+// Every item without its text, so the output stays small enough to copy. `--for-reply` keeps an item
+// listed after a push or a new review outdates it.
+const BOT_CHECK = BOT_READ + ' --for-reply --brief'
 
 // Reads per wait agent, each sleeping up to 270 seconds in the shell: about two hours, because a
 // bot's review can queue behind a full CI run on a busy runner pool.
@@ -1686,12 +1701,14 @@ const BOT_WAIT_REPEATS = 28
 
 const BOT_ITEM = {
   type: 'object',
-  required: ['key', 'source', 'author', 'kind'],
+  required: ['key', 'source', 'author', 'kind', 'version', 'outdated'],
   properties: {
     key: { type: 'string' },
     source: { enum: ['bot', 'also', 'maintainer'] },
     author: { type: 'string' },
     kind: { enum: ['thread', 'review'] },
+    version: { type: 'string' },
+    outdated: { type: 'boolean' },
   },
 }
 
@@ -1736,9 +1753,12 @@ const BOT_JUDGED = {
   },
 }
 
+const BOT_READ_FAILED = `Exit 1 means GitHub could not be read. Run it again, and after three failures in a row report
+\`state: "error"\`, \`head: ""\`, \`draft: false\` and no items.`
+
 // After the run asked the bot to review, a missing or unreviewed check is one the bot has not
 // replaced yet, so the wait goes on through it, on a draft too. The first wait also ends on any open
-// item.
+// current item. Even the first read includes old bodies for answers given on resume.
 const botWaitPrompt = (requested, first) => `Wait for ${BOT.login}'s review of pull request #${BOT.pr} in ${BOT.repo}, then
 report what it found. Your only job is to run one command and copy what it prints.
 
@@ -1746,11 +1766,11 @@ ${A.hostStamps ? `Run this with your shell tool.
 ${HOST_WAIT}
 Once it has exited, the rules below say whether to run it again.` : 'Run this in ONE Bash call, in the foreground (do NOT use `run_in_background`), with `timeout: 600000`:'}
 
-  ${BOT_READ} --wait 270${first ? ' --open-items' : ''}${requested ? ' --requested' : ''}
+  ${BOT_CHECK} --wait 270${first ? ' --open-items' : ''}${requested ? ' --requested' : ''}
 
 It sleeps inside the shell until the review settles or about four and a half minutes pass, then
 prints one JSON object. Read its \`state\`, \`draft\`${first ? ' and \`items\`' : ''}:
-${first ? '\n- \`items\` not empty, and \`state\` anything but \`unpushed\`: stop and report.' : ''}
+${first ? '\n- \`items\` contains a current item or a maintainer item, and \`state\` anything but \`unpushed\`: stop and report.' : ''}
 - ${
   requested
     ? '\`waiting\`, \`missing\` or \`absent\`: a review was asked for and has not landed yet'
@@ -1759,11 +1779,10 @@ ${first ? '\n- \`items\` not empty, and \`state\` anything but \`unpushed\`: sto
   again, up to ${BOT_WAIT_REPEATS} calls in all.
 - anything else: stop and report.
 
-Exit 1 means GitHub could not be read. Run it again, and after three failures in a row report
-\`state: "error"\`, \`head: ""\`, \`draft: false\` and no items.
+${BOT_READ_FAILED}
 
 Report \`state\`, \`head\` and \`draft\` from the last call, and for every entry of its \`items\` array its
-\`key\`, \`source\`, \`author\` and \`kind\`, copied exactly. Copy nothing else.
+\`key\`, \`source\`, \`author\`, \`kind\`, \`version\` and \`outdated\`, copied exactly. Copy nothing else.
 
 Run nothing else. Do not read code, do not edit, do not commit, do not push, do not comment.`
 
@@ -1775,7 +1794,7 @@ Diff: git -C ${CWD} diff ${RANGE}
 
 Read the items with this command, which prints JSON:
 
-  ${BOT_READ}
+  ${BOT_READ} --for-reply${items.map((it) => ' --key ' + sh(it.key)).join('')}
 
 Its \`items\` array holds each item's \`key\`, \`source\`, \`author\`, \`kind\`, \`path\`, \`line\`, \`body\` and the
 \`replies\` already in its thread. Judge exactly these keys and return one entry for each:
@@ -1812,18 +1831,24 @@ ${BATCH_TOOLS}
 
 Never build, never run tests, never edit anything, and never post anything.`
 
-// Appended to a bot-run fixer after its push. Replies wait for the push, so a fix that never reached
-// GitHub is never announced there.
+// Appended to a bot-run fixer after its push. A failed push blocks every reply, so a fix that never
+// reached GitHub is never announced there.
 // The body goes through a quoted heredoc, so an apostrophe or a backtick in it reaches GitHub as written.
 const BOT_REPLY = `gh api graphql -f query='mutation($t: ID!, $b: String!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $t, body: $b}) { comment { url } } }' -f t=<thread id> -F b=@- <<'REPLY'
 <reply>
 REPLY`
 
+const refreshThreads = `Immediately before each reply, run ${BOT_CHECK} again. Only post if
+the intended thread remains open, unchanged and unanswered on the expected pushed head.
+Otherwise skip it with a reason.`
+
 const botReplyRules = (rejects) => `
 
 ## Replies on GitHub
 
-Do this last, and only when the push above exited 0. With no push, post nothing.
+Do this last, and only when the push above exited 0, or when you committed nothing and the read below
+does not report \`state: "unpushed"\`. After a failed push, post nothing.
+${refreshThreads}
 
 ${
   rejects.length
@@ -1836,10 +1861,13 @@ ${rejects.map((r, i) => `${i + 1}. thread ${r.thread}: ${JSON.stringify(r.reply)
     : ''
 }For each numbered item above that has a \`Thread:\` line and that you fixed and committed, reply once
 in that thread: "Fixed in <short sha>." and at most one more plain sentence on what changed. Never
-reply for an item you skipped or put in \`needsInput\`, and never in a \`maintainer\` thread unless the
-user's decision above tells you to. A \`maintainer\` review has no thread to answer in. When the
-decision asks for an answer to one, list it in \`skipped\` with that answer, as you would post it, as
-its \`reason\`.
+reply for an item you skipped or put in \`needsInput\`, and never in a \`maintainer\` thread. The one
+exception: when the user's decision above asks for a reply, post it in the item's thread whatever its
+source, also when the item needed no code change.
+
+A review has no thread to answer in. For that or any other reply the decision asks for and you did not
+post, list the item in \`replyOwed\` under its exact title, with the reply as you would post it as its
+\`reason\`. List it in \`skipped\` too when you changed no code for it.
 
 Post with one Bash call per reply, the body between the heredoc markers exactly as written:
 
@@ -1851,14 +1879,16 @@ Never resolve a thread, never submit a review, and never comment on the pull req
 const botRequestPrompt = () => `Ask ${BOT.login} to review pull request #${BOT.pr} in ${BOT.repo} by posting
 one comment, with exactly this command:
 
-  gh pr comment ${BOT.pr} --repo ${BOT.repo} --body '${BOT.request}'
+  gh pr comment ${BOT.pr} --repo ${BOT.repo} --body '${BOT.ask}'
 
 Run nothing else. Report the comment as \`addressed\`, or the error in \`skipped\`.`
 
 // Posts the reject replies when no fixer runs in the cycle to carry them.
-const botReplyPrompt = (rejects) => `Post ${rejects.length} reply(ies) on pull request #${BOT.pr} in ${
+const botReplyPrompt = (rejects, read) => `Post ${rejects.length} reply(ies) on pull request #${BOT.pr} in ${
   BOT.repo
-}, exactly as written, one Bash call each:
+}, exactly as written, one Bash call each. Require head ${read.head} and unchanged versions
+${JSON.stringify(read.items.map(({ key, version }) => [key, version]))}.
+${refreshThreads}
 
 ${rejects.map((r, i) => `${i + 1}. thread ${r.thread}: ${JSON.stringify(r.reply)}`).join('\n')}
 
@@ -1866,7 +1896,7 @@ Post each with this command, the body between the heredoc markers exactly as wri
 
 ${BOT_REPLY}
 
-Never resolve a thread, never edit or commit anything. Report the titles you posted as \`addressed\`
+Never resolve a thread, never edit or commit anything. Report one thread ID per posted reply in \`addressed\`
 and any that failed in \`skipped\` with the error.`
 
 // The id in a review item's `<kind>:<id>` key.
@@ -1874,7 +1904,11 @@ const githubId = (it) => String(it.key).replace(/^[a-z]+:/, '')
 
 // A review item's title, made from its GitHub id so it reads the same on every run. A decision is
 // keyed on it, and a title the judge wrote fresh each time would match nothing on a resume.
-const botTitle = (it) => it.author + ' ' + it.kind + ' ' + githubId(it)
+// The cycle keeps an answer out of the replayed prompts of earlier cycles that handled the same item.
+// Keep the board's `_bot_verdict` in step.
+const botTitle = (it) => it.author + ' ' + it.kind + ' ' + githubId(it) +
+  ' @c' + cycle + '.' + it.head + '.' + it.version
+const itemName = (title) => title.split(' @')[0]
 
 // The question an `ask` item puts to the user. The judge's own question when it wrote one, and a
 // plain fix, answer or leave choice otherwise, as for a maintainer's item it was told to assess.
@@ -1903,14 +1937,14 @@ const BOT_SILENT = {
     (BOT ? BOT.login : 'the bot') +
     ' has not started a review of ' +
     h +
-    (BOT && BOT.request ? ', even after ' + BOT.request : '') +
+    (BOT && BOT.ask ? ', even after ' + BOT.ask : '') +
     (draft ? '. The pull request is a draft, and a bot that skips drafts reviews it only when asked to' : ''),
   absent: (h) =>
     (BOT ? BOT.login : 'the bot') +
     "'s check on " +
     h +
     ' ended without a review' +
-    (BOT && BOT.request ? ', even after ' + BOT.request : '. Re-run it on GitHub, then start converge again'),
+    (BOT && BOT.ask ? ', even after ' + BOT.ask : '. Re-run it on GitHub, then start converge again'),
   unpushed: (h) => 'the worktree HEAD is not ' + h + ', the head on GitHub, so the review would be of other code. Push first',
   error: () => 'GitHub could not be read, so the review is unknown',
 }
@@ -2311,6 +2345,8 @@ const itemNamed = (text, items) => {
   const said = String(text || '')
   const named = items.filter((f) => norm(f.title) && norm(said).includes(norm(f.title)))
   if (!named.length) {
+    const short = items.filter((f) => f.key && norm(said.split(/ @| \(/)[0]) === norm(itemName(f.title)))
+    if (short.length === 1) return short[0]
     const ids = said.match(/(?<=^|\s|thread:|review:)[\w-]+/g) || []
     const byId = items.filter((f) => ids.includes(f.id))
     return byId.length === 1 ? byId[0] : null
@@ -2357,11 +2393,9 @@ const record = async (answer, stage, items) => {
   // A new agent works these, so each carries its item's own text and what the options meant.
   const pendingItems = questions.map((q, i) => {
     const item = itemNamed(asked[i].finding || asked[i].title, items)
-    // The answer can leave the item open on GitHub, and a later cycle must not judge it again.
-    if (item?.source && !botDecided.has(item.title)) botDecided.set(item.title, '')
     const options = (q.options || []).map((o) => '\n   - ' + o.label + ': ' + o.consequence).join('')
     return {
-      file: '', ...item, title: q.finding, severity: 'decision', triage: 'answered', decided: true,
+      file: '', ...item, title: q.finding, severity: 'decision', triage: 'answered',
       rationale: [item?.rationale, q.why].filter(Boolean).join('\n   '),
       recommendation: [item?.recommendation, 'The answered question: ' + q.question + options + '\n   The answer: ' + answers[q.finding]].filter(Boolean).join('\n   '),
     }
@@ -2372,6 +2406,8 @@ const record = async (answer, stage, items) => {
   const next = await agent(
     stampFirst('fix', cycle) +
       fixReviewPrompt(pendingItems) +
+      (BOT ? `\nRead ${BOT_CHECK} first. Skip an item with a \`Conversation version\` when it is missing or
+changed there. Work every other item. Never repeat a reply.\n` : '') +
       fixerBaseCheck + (BOT ? botReplyRules([]) : '') +
       stampLast('review', cycle + 1, 'once the answered items are done and committed,'),
     { label: 'fix:decision:' + cycle, phase: 'Fix', schema: FIXED, model: 'opus' }
@@ -2380,6 +2416,7 @@ const record = async (answer, stage, items) => {
     history.push('cycle ' + cycle + ': the fix agent died on the answered questions')
     return 'fix-failed'
   }
+  if (BOT) bot.remember(pendingItems, next)
   const after = await record(next, stage, pendingItems)
   return conflicted(next, 'after the decision') ? 'base-conflict' : after
 }
@@ -2399,12 +2436,6 @@ const recordBatch = (fixed, stage, items) => {
   applied.push(...(fixed.addressed || []))
   skipped.push(...(fixed.skipped || []))
   commits.push(...(fixed.commits || []))
-  const decided = [...botDecided.keys()].map((title) => ({ title, id: title.split(' ').pop() }))
-  for (const { title, reason } of fixed.skipped || []) {
-    const about = itemNamed(title, decided) || decided.find((d) => titlesMatch(norm(title), norm(d.title)))
-    if (about && reason) botDecided.set(about.title, reason)
-  }
-
   // What a fixer actually did is the most useful per-cycle signal there is, and it was the one
   // thing the run never reported: the loop logged how many blockers went IN and nothing about what
   // came out. `/workflows` is the only live view of a background run, so a stage that reports
@@ -2447,6 +2478,7 @@ const recordBatch = (fixed, stage, items) => {
     pending = ['the fixes were not pushed, so ' + BOT.login + ' cannot review them: ' + (fixed.pushNote || 'no reason given')]
     return 'bot-silent'
   }
+  if (stop === 'bot-pending') return stop
   if (again.length > 0) return 'decision-unapplied'
   return raised.length > 0 ? 'needs-input' : null
 }
@@ -2571,10 +2603,11 @@ const gateOpening = (cycle) => stampFirst('gate', cycle)
 // came back, and a shrinking list is progress. Keep prior work out of the reviewers' prompts.
 const attempts = []
 let repeatReason
-const repeated = async (kind, items, summary = '') => {
+// An `answered` batch is recorded but never a repeat: the earlier attempt did not have the answer.
+const repeated = async (kind, items, summary = '', answered = false) => {
   const prior = attempts.filter((a) => a.kind === kind && a.items.length === items.length)
   attempts.push({ kind, cycle, items, summary })
-  if (!prior.length) return false
+  if (!prior.length || answered) return false
 
   // An empty blocker or failure list falls back to the summary. Even an identical
   // summary ("One blocker") may say nothing about the underlying problem.
@@ -2609,23 +2642,44 @@ const repeated = async (kind, items, summary = '') => {
 // 'gate' after a gate failure the fixer left the tree unchanged for (see that branch below).
 let entry = 'review'
 
-// What the bot said on the lap that reached the verdict, in place of a verdict agent's summary.
-let botApproval = null
-// Whether the next bot wait carries the review stamp: the first does, and one after a lap with no fixer.
-let botStampWait = true
-// Answered decisions a fixer has carried out, by item title, with its skip note when it left one. Such
-// an item stays open on GitHub until someone answers it there, which this run may not do for a review
-// body, so it is owed a reply rather than counted as a repeat.
-const botDecided = new Map()
-// The decided items still open at the last read.
-let botOwed = []
+// The native workflow loads one file. Keep the GitHub lifecycle here, outside the local review loop.
+const bot = BOT && (() => {
+  let approvedHead
+  let botStampWait = true
+  let open = null
+  // One disposition per GitHub item. A new conversation invalidates it, a line move does not.
+  const handled = new Map()
+  const disposition = (it) => {
+    const seen = handled.get(it.key)
+    return seen && seen.version === it.version ? seen : null
+  }
+  const hasAnswer = (it) => Object.keys(decisions).some((t) =>
+    t.startsWith(itemName(botTitle(it)) + ' @c' + cycle + '.'))
+  const relevant = (it) => !it.outdated || it.source === 'maintainer' || handled.has(it.key) ||
+    hasAnswer(it)
+  const owed = () => (open || []).map(disposition).filter((d) => d?.owed)
+  const remember = (items, fixed) => {
+    for (const f of items.filter((i) => i.key && answeredDecisionFor(i.title))) {
+      const before = disposition(f)
+      const note = (fixed.skipped || []).find((x) => itemNamed(x.title, items) === f)
+      const reply = f.source === 'maintainer' || /^Answer in the thread/i.test(decisions[f.title] || '')
+      if (!before?.owed || note?.reason) handled.set(f.key, {
+        version: f.version, title: f.title, owed: reply, draft: note?.reason,
+      })
+    }
+    for (const entry of fixed.replyOwed || []) {
+      const f = itemNamed(entry.title, items)
+      if (!f?.key) {
+        pending = [...(pending || []), 'Verify reply for ' + entry.title + ': ' + entry.reason]
+        stop = 'bot-pending'
+        continue
+      }
+      const draft = [disposition(f)?.draft, entry.reason].filter(Boolean).join('\n')
+      handled.set(f.key, { version: f.version, title: f.title, owed: true, draft })
+    }
+  }
 
-while (cycle < budget) {
-  cycle++
-  const startAt = entry
-  entry = 'review'
-
-  if (startAt === 'review' && BOT) {
+  const review = async () => {
     // --- 1. Review, by the bot on GitHub ----------------------------------
     phase('Review')
     log('Cycle ' + cycle + '/' + budget + ': waiting for ' + BOT.login + "'s review of the pushed head")
@@ -2641,11 +2695,10 @@ while (cycle < budget) {
     // Items open when the run starts are acted on before the bot has reviewed the head, since neither
     // a request nor the bot's review of this head answers them. Only the first read: a later one would
     // bring back the earlier review this run has just fixed.
-    const early = cycle === 1 && !!read && BOT_UNREVIEWED.has(read.state) && (read.items || []).some((it) => it && it.key)
-    // A head the bot has not reviewed on its own, as a draft or a paused pull request, is asked for
-    // once per cycle when the config names how.
-    if (!early && read && (read.state === 'missing' || read.state === 'absent') && BOT.request) {
-      log('Cycle ' + cycle + ': ' + BOT.login + ' has not reviewed the head, asking with ' + BOT.request)
+    const early = cycle === 1 && !!read && BOT_UNREVIEWED.has(read.state) && (read.items || []).some(relevant)
+    // Do not automatically restart a review that may have hit a bot's round limit.
+    if (!early && read && (read.state === 'missing' || read.state === 'absent') && BOT.ask) {
+      log('Cycle ' + cycle + ': ' + BOT.login + ' has not reviewed the head, asking with ' + BOT.ask)
       const asked = await agent(botRequestPrompt(), {
         label: 'bot:request:' + cycle,
         phase: 'Review',
@@ -2653,7 +2706,7 @@ while (cycle < budget) {
         model: 'haiku',
       })
       if (asked && (asked.addressed || []).length) {
-        history.push('cycle ' + cycle + ': asked ' + BOT.login + ' to review with ' + BOT.request)
+        history.push('cycle ' + cycle + ': asked ' + BOT.login + ' to review with ' + BOT.ask)
         read = await waitFor(true)
       } else {
         log('Cycle ' + cycle + ': the request could not be posted')
@@ -2664,14 +2717,19 @@ while (cycle < budget) {
     if (!early && BOT_SILENT[state]) {
       stop = 'bot-silent'
       pending = [BOT_SILENT[state](head, !!(read && read.draft))]
+      if (BOT.request && !BOT.ask) pending.push('Withheld /manki review to avoid restarting a paused review budget.')
       history.push('cycle ' + cycle + ': no review from ' + BOT.login + ' to act on (' + state + ')')
       log('Cycle ' + cycle + ': ' + pending[0])
-      break
+      return
     }
-    const open = (read.items || []).filter((it) => it && it.key)
-    botOwed = open.map(botTitle).filter((t) => botDecided.has(t))
-    const items = open.filter((it) => !botDecided.has(botTitle(it)))
-    const clean = state === 'approved' || (state === 'held' && read.draft)
+    if (!read.head || !read.items?.every((it) => it.key && it.version)) {
+      stop = 'bot-pending'
+      pending = ['GitHub did not identify the head or every conversation.']
+      return
+    }
+    open = read.items.filter(relevant).map((it) => ({ ...it, head: read.head }))
+    const items = open.filter((it) => !disposition(it))
+    const clean = state === 'approved' && !!read.head && !owed().length
     log('Cycle ' + cycle + ': ' + BOT.login + ' ' + state + ' on ' + head + ', ' + items.length + ' open item(s)')
 
     const fixes = []
@@ -2688,7 +2746,7 @@ while (cycle < budget) {
       if (!judged) {
         stop = 'verdict-failed'
         history.push('cycle ' + cycle + ': the agent judging the review items died')
-        break
+        return
       }
       // A key judged twice keeps the answer that loses least: a question, then a fix.
       const calls = ['ask', 'fix', 'reject']
@@ -2701,8 +2759,10 @@ while (cycle < budget) {
         const title = botTitle(it)
         const j = byKey.get(it.key)
         if (!j) {
-          defer([title + ' — the judge returned nothing for it'])
-          continue
+          stop = 'bot-pending'
+          pending = [title + ' — the judge returned nothing for it']
+          history.push('cycle ' + cycle + ': the judge returned nothing for ' + title)
+          return
         }
         const f = {
           severity: j.severity || 'warning',
@@ -2715,31 +2775,38 @@ while (cycle < budget) {
           recommendation: j.recommendation,
           id: githubId(it),
           thread: it.kind === 'thread' ? githubId(it) : null,
+          version: it.version,
+          key: it.key,
           source: it.source,
         }
         // A maintainer's item is never acted on without the user's answer, whatever the judge said.
-        const asking = it.source === 'maintainer' || j.verdict === 'ask'
-        const call = asking ? (answeredDecisionFor(title) ? 'fix' : 'ask') : j.verdict
-        f.decided = asking && call === 'fix'
+        const asking = it.source === 'maintainer' || j.verdict === 'ask' || hasAnswer(it)
+        const call = asking ? (read.head && it.version && answeredDecisionFor(title) ? 'fix' : 'ask') : j.verdict
         if (call === 'fix') fixes.push(f)
         else if (call === 'ask') asks.push(botQuestion(it, j, title))
-        else if (f.thread && j.reply) rejects.push({ title, thread: f.thread, reply: j.reply })
-        else log('  left alone: ' + title + ' — ' + j.summary)
+        else if (f.thread && j.reply) rejects.push({ title, thread: f.thread, reply: j.reply, key: it.key, version: it.version })
+        else {
+          handled.set(it.key, { version: it.version, title, owed: false })
+          log('  left alone: ' + title + ' — ' + j.summary)
+        }
       }
     }
 
-    // No write in a mixed batch until the review questions have answers.
+    // Resolve choices before mutating a mixed batch. A resumed answer must never
+    // change a prompt that already committed work or posted a reply.
     if (asks.length) {
       pending = [...fixes, ...rejects].map((item) => item.title)
       needsInput.push(...asks)
-      history.push('cycle ' + cycle + ': ' + asks.length + ' review item(s) need your decision')
       stop = 'needs-input'
-      break
+      history.push('cycle ' + cycle + ': ' + asks.length + ' review item(s) need your decision')
+      return
     }
     if (fixes.length) {
-      if (await repeated('bot', fixes)) {
+      // Titles name the cycle, which would hide an identical report.
+      const reports = fixes.map((f) => ({ ...f, title: itemName(f.title) }))
+      if (await repeated('bot', reports, '', fixes.some((f) => answeredDecisionFor(f.title)))) {
         pending = fixes.map((f) => f.title + ' — ' + f.rationale)
-        break
+        return
       }
       outstanding = fixes.map((f) => f.title + ' — ' + f.rationale)
 
@@ -2748,6 +2815,10 @@ while (cycle < budget) {
       const fixed = await agent(
         stampFirst('fix', cycle) +
           fixReviewPrompt(fixes) +
+          `\nBefore editing, run ${BOT_CHECK}. Require head ${read.head}. Check each item's version
+individually against ${JSON.stringify(items.map(({ key, version }) => [key, version]))}.
+Skip changed or disappeared items. Continue unaffected items. Report stale items in skipped,
+never as user questions. A fresh review will reassess them.\n` +
           fixerBaseCheck +
           botReplyRules(rejects) +
           stampLast('review', cycle + 1, 'once every item above is done and committed,'),
@@ -2761,42 +2832,49 @@ while (cycle < budget) {
       if (!fixed) {
         stop = 'fix-failed'
         history.push('cycle ' + cycle + ': the fix agent died on review items from GitHub')
-        break
+        return
       }
-      fixes
-        .filter((f) => f.decided)
-        .forEach((f) => botDecided.set(f.title, ''))
+      remember(fixes, fixed)
+      // Owed until a read no longer lists the thread, which shows the reply was posted.
+      rejects.forEach((r) => handled.set(r.key, { ...r, draft: r.reply, owed: true }))
       const fixStop = await record(fixed, 'GitHub review', fixes)
-      if (conflicted(fixed, 'after the fix')) break
+      if (conflicted(fixed, 'after the fix')) return
       if (fixStop) {
         stop = fixStop
-        break
+        return
       }
-      continue // the push asks the bot for its next review
+      return // the push asks the bot for its next review
     }
 
     if (rejects.length) {
       phase('Fix')
       log('Cycle ' + cycle + ': replying to ' + rejects.length + ' review item(s) judged wrong')
-      const posted = await agent(botReplyPrompt(rejects), {
+      const posted = await agent(botReplyPrompt(rejects, read), {
         label: 'bot:reply:' + cycle,
         phase: 'Fix',
         schema: FIXED,
         model: 'haiku',
       })
+      if (!posted || posted.skipped?.length || rejects.some((r) => !posted.addressed?.includes(r.thread))) {
+        stop = 'bot-pending'
+        pending = rejects.map((r) => 'Verify reply on ' + r.title)
+        return
+      }
+      // The next read must confirm delivery. Do not count the pre-post snapshot as a failure.
+      for (const r of rejects) handled.set(r.key, { ...r, draft: r.reply, owed: true })
+      open = open.filter((it) => !rejects.some((r) => r.key === it.key))
       history.push('cycle ' + cycle + ': replied to ' + rejects.length + ' review item(s) judged wrong')
-      ;((posted && posted.skipped) || []).forEach((s) => log('    reply failed: ' + s.title + ' — ' + s.reason))
     }
     if (early) {
       // Nothing was pushed, so the bot's review of this same head comes next.
       botStampWait = true
       history.push('cycle ' + cycle + ': acted on the items open before ' + BOT.login + ' reviewed ' + head)
-      continue
+      return
     }
     if (!clean) {
-      stop = 'bot-held'
+      stop = owed().length ? 'bot-pending' : 'bot-held'
       pending = [
-        BOT.login +
+        owed().length ? 'A reply is still outstanding on ' + head : BOT.login +
           (state === 'held' ? ' holds its approval of ' : ' asks for changes on ') +
           head +
           ', and nothing it raised is left to act on' +
@@ -2805,11 +2883,37 @@ while (cycle < budget) {
             : ''),
       ]
       history.push('cycle ' + cycle + ': ' + BOT.login + ' still ' + state + ', nothing left to act on')
-      break
+      return
     }
-    botApproval =
-      BOT.login +
-      (state === 'approved' ? ' approved ' + head : ' holds its approval of ' + head + ' only because the pull request is a draft')
+    approvedHead = read.head
+    return { verdict: 'READY', summary: BOT.login + ' approved ' + head, blockers: [] }
+  }
+
+  const confirm = async () => {
+    const latest = await agent(
+      `Run only ${BOT_CHECK}. Once it exits 0, never run it again. Copy state, head, draft and
+each open item's key, source, author, kind, version and outdated. Make no changes.
+
+${BOT_READ_FAILED}`,
+      { label: 'bot:confirm:' + cycle, phase: 'Gate', schema: BOT_WAIT, model: 'haiku' }
+    )
+    return latest?.state === 'approved' && latest.head === approvedHead &&
+      latest.items?.filter(relevant).every((it) => it.version && disposition(it)?.owed === false)
+  }
+  const closed = (title) => title.includes(' @') && open !== null &&
+    !open.some((it) => itemName(botTitle(it)) === itemName(title))
+  return { review, remember, confirm, closed, owed }
+})()
+
+while (cycle < budget) {
+  cycle++
+  const startAt = entry
+  entry = 'review'
+
+  if (startAt === 'review' && BOT) {
+    verdict = await bot.review()
+    if (stop) break
+    if (!verdict) continue
   } else if (startAt === 'review') {
     // --- 1. Review ---------------------------------------------------------
     // No stamp agent here. Cycle 1's review stamp rode on the classifier, and every later one rides
@@ -2882,11 +2986,7 @@ while (cycle < budget) {
   // Skipped only when this lap entered at the gate, which means the tree has not changed since the
   // verdict that already cleared it. Re-reading an identical tree is the repetition the scoped
   // re-review exists to avoid, and a second cold pass could differ from the first only by chance.
-  if (startAt !== 'gate' && BOT) {
-    // The bot's approval is the verdict. It carries no prose for the pull request body, so a bot run
-    // leaves the body as it is.
-    verdict = { verdict: 'READY', summary: botApproval, blockers: [] }
-  } else if (startAt !== 'gate') {
+  if (startAt !== 'gate' && !BOT) {
     phase('Verdict')
     log('Cycle ' + cycle + ': review clean, taking the verdict')
 
@@ -2990,6 +3090,11 @@ while (cycle < budget) {
   if (conflicted(gate, 'before the gate')) break
 
   if (gate.passed) {
+    if (BOT && !(await bot.confirm())) {
+      stop = 'bot-pending'
+      pending = ['Recheck the current head, approval and open items after verification.']
+      break
+    }
     stop = 'ready'
     history.push('cycle ' + cycle + ': READY, gate green')
     log('Cycle ' + cycle + ': READY, gate green')
@@ -3093,24 +3198,27 @@ if (!stop) {
 // So READY is withheld. Not looping again, because the loop is not what failed: an answer that
 // matched no work item will not match one on the next lap either, and the run has no better brief to
 // hand a fixer than the question it already asked. It needs the human who answered it.
-const unapplied = [
-  ...reRaised,
-  ...Object.keys(decisions).filter(
-    (t) => !isScopeDecision(t) && !delivered.has(t) && !reRaised.includes(t)
-  ),
-]
+const undelivered = Object.keys(decisions).filter(
+  (t) => !isScopeDecision(t) && !delivered.has(t) && !reRaised.includes(t) &&
+    !(BOT && t.includes(' @') && [...delivered].some((d) => itemName(d) === itemName(t)))
+)
+// A review item can be resolved or replaced on GitHub before its answer is used. Nothing is left to do then.
+const closed = undelivered.filter((t) => BOT && bot.closed(t))
+closed.forEach((t) =>
+  history.push('cycle ' + cycle + ': your answer to ' + t + ' was not needed, the item is no longer open on GitHub')
+)
+const unapplied = [...reRaised, ...undelivered.filter((t) => !closed.includes(t))]
 if (unapplied.length && (stop === 'ready' || stop === 'decision-unapplied')) {
   stop = 'decision-unapplied'
   pending = unapplied.map((t) => t + ' => ' + decisions[t])
   history.push('cycle ' + cycle + ': ' + unapplied.length + ' answered decision(s) never reached a fixer')
 }
-if (botOwed.length) {
+if (BOT && bot.owed().length) {
   pending = [
     ...(pending || []),
-    ...botOwed.map(
-      (t) =>
-        'answer ' + t + ' on GitHub: your decision was applied, and the item stays open until someone replies there' +
-        (botDecided.get(t) ? '. The fixer drafted: ' + botDecided.get(t) : '')
+    ...bot.owed().map(
+      ({ title, draft }) =>
+        'answer ' + title + ' on GitHub: the item stays open until someone replies there' + (draft ? '. Reply drafted: ' + draft : '')
     ),
   ]
 }
@@ -3144,7 +3252,8 @@ const OUTCOMES = {
     'you answered a question and nothing acted on it, so the branch is NOT merge-ready',
   ],
   'bot-silent': ['WAITING', 'no review from the review bot to act on, see Outstanding'],
-  'bot-held': ['WAITING', 'the review bot has not approved, and nothing it raised is left for this run to act on'],
+  'bot-held': ['WAITING', 'the review bot has not approved'],
+  'bot-pending': ['WAITING', 'review items or replies still need confirmation'],
   'fix-failed': ['ERROR', 'the fixer agent died — check the worktree before anything else'],
   'gate-failed': ['ERROR', 'the gate agent died — check the worktree before anything else'],
   'verdict-failed': ['ERROR', 'the verdict agent died — check the worktree before anything else'],

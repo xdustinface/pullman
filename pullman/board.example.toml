@@ -160,7 +160,8 @@ check_noise_seconds = 5.0
 # they have spoken but never waited for. `ci_skip` names checks the CI gate
 # leaves out besides `check`, such as one that waits on a human. `request` is
 # the comment converge posts to ask for a review when the bot has not reviewed
-# the head on its own, as on a draft or a paused pull request.
+# the head on its own, as on a draft or a paused pull request. Converge withholds
+# `/manki review`, because it restarts paused reviews.
 # `pullman context` prints it for converge to read.
 # [github.review_bot]
 # login   = "kestrel-review"

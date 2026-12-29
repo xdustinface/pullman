@@ -831,6 +831,16 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         self.answers = {}
         self.scope, self.areas = None, None
         self.cache = self.saved.get("cache", [])
+        # Refresh only the read that asked the outstanding GitHub question. Earlier cycles and
+        # any request that preceded this wait must replay exactly, even when no fixer ran.
+        if (
+            args.get("reviewBot")
+            and self.saved.get("stop") == "needs-input"
+            and len(self.cache) >= 2
+            and self.cache[-1]["label"].startswith("bot:judge:")
+            and self.cache[-2]["label"].startswith("bot:wait:")
+        ):
+            self.cache = self.cache[:-2]
         if self.saved:
             # Written first, so a run that could not be saved never blocks the next attempt.
             saved = {**self.saved, "args": args, "stop": "running", "report": None}

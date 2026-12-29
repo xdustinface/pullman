@@ -51,8 +51,15 @@ def checks(repo, pr):
 
 
 def head(repo, pr):
-    done = gh("pr", "view", str(pr), "--repo", repo, "--json", "headRefOid", "--jq", ".headRefOid")
-    return done.stdout.strip() if done.returncode == 0 else None
+    for attempt in range(READ_TRIES):
+        if attempt:
+            time.sleep(POLL)
+        done = gh(
+            "pr", "view", str(pr), "--repo", repo, "--json", "headRefOid", "--jq", ".headRefOid"
+        )
+        if done.returncode == 0 and done.stdout.strip():
+            return done.stdout.strip()
+    return None
 
 
 def local_head(root):
@@ -81,7 +88,10 @@ def main():
 
     if args.root:
         remote, local = head(args.repo, args.pr), local_head(args.root)
-        if remote and local and remote != local:
+        if not remote or not local:
+            print("converge-ci: could not confirm the pushed head")
+            return 2
+        if remote != local:
             print(
                 f"converge-ci: GitHub's head {remote[:9]} is not the worktree's HEAD "
                 f"{local[:9]}, push first"
@@ -112,6 +122,15 @@ def main():
                     print(f"  pending: {r.get('name')}")
                 return 3
         time.sleep(POLL)
+
+    if args.root:
+        current, local = head(args.repo, args.pr), local_head(args.root)
+        if not current or not local:
+            print("converge-ci: could not confirm the head after checking CI")
+            return 2
+        if current != remote or local != remote:
+            print("converge-ci: head changed while checking CI")
+            return 4
 
     bad = [r for r in rows if r.get("bucket") in ("fail", "cancel")]
     print(f"converge-ci: {len(rows) - len(bad)} of {len(rows)} check(s) passed or skipped")

@@ -303,6 +303,11 @@ for order in (("fix", "reject"), ("reject", "fix")):
     again = run(("bot:wait:1", {"state": "changes", "items": [{}]}), ("bot:judge:1", {"items": twice}), ("fix:review:1", None), args={"reviewBot": {"login": "bot"}})
     same("one key judged twice", (states(again), results(again)[1][2]), ({"Fix this": "fixing"}, "1 confirmed"))
 same("the steps", (results(e)[:2], e["bot"]), ([(1, "Review", "2 to check"), (1, "Verify", "1 confirmed, 1 rejected")], True))
+for judged, said in (((), "Nothing open"), (("bot:judge:1", {"items": items[:1]}), "1 to check")):
+    e = run(("bot:wait:1", {"state": "changes", "items": [{"key": k, "outdated": True} for k in ("thread:1", "thread:9")]}), *([judged] if judged else []), args={"reviewBot": {"login": "bot"}})
+    same("an outdated item counts once judged", results(e)[0][2], said)
+e = run(("bot:wait:1", {"items": [{"key": "thread:9", "outdated": True, "source": "maintainer"}]}), args={"reviewBot": {"login": "bot"}})
+same("an outdated maintainer item counts before judgment", results(e)[0][2], "1 to check")
 nowhere = [{"key": "review:%d" % i, "verdict": "fix", "summary": "Do %d" % i, "rationale": "Right."} for i in (3, 4, 13)]
 e = run(("bot:wait:1", {"state": "changes", "items": [{"key": i["key"], "source": "bot"} for i in nowhere]}), ("bot:judge:1", {"items": nowhere}),
         ("fix:review:1", fixed("abcdef1 fix: it", skipped=[{"title": "bot review 3", "reason": "Out of scope."}],
@@ -354,6 +359,15 @@ same("decided by a fixer question", states(answered(None, fixDecisions={"1": {"a
 asked = [{"title": "Rename it?", "finding": "ann review 3"}]
 same("decided by its question", states(answered(fixed("abcdef1 fix: both"), decisions={"rename  it?": "Fix it"}, escalations=asked))["Rename it"], "fixed")
 same("another item decided", states(answered(None, decisions={"ann review 33": "Fix it"}))["Rename it"], "ask")
+waited["head"] = "abc"
+waited["items"][2].update(kind="review", version="v2")
+title = "ann review 3 @c1.abc.v2"
+for key in ("ann review 3", "ann review 3 @c1.abc.v1", "ann review 3 @c1.def.v2", "ann review 3 @c2.abc.v2", "Rename it?"):
+    e = answered(None, decisions={key: "Fix it"}, escalations=[{"title": "Rename it?", "finding": title}])
+    same("a fresh question " + key, (states(e)["Rename it"], results(e)[1][2]), ("ask", "1 confirmed, 1 rejected, 1 for you"))
+same("the exact decision", states(answered(None, decisions={title: "Fix it"}))["Rename it"], "fixing")
+waited["items"][1].update(author="bot", kind="thread", version="v1")
+same("a bot decision overrides rejection", states(answered(None, decisions={"bot thread 2 @c1.abc.v1": "Fix it"}))["Wrong"], "fixing")
 print("ok")'
 
 probe "the budget comes from the arguments, as an object or as JSON text, and another workflow shows its phases alone" '
