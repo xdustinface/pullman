@@ -2355,9 +2355,10 @@ const recordBatch = (fixed, stage, items) => {
   applied.push(...(fixed.addressed || []))
   skipped.push(...(fixed.skipped || []))
   commits.push(...(fixed.commits || []))
-  for (const title of botDecided.keys()) {
-    const note = (fixed.skipped || []).find((x) => titlesMatch(norm(x.title), norm(title)))
-    if (note && note.reason) botDecided.set(title, note.reason)
+  const decided = [...botDecided.keys()].map((title) => ({ title, id: title.split(' ').pop() }))
+  for (const { title, reason } of fixed.skipped || []) {
+    const about = itemNamed(title, decided) || decided.find((d) => titlesMatch(norm(title), norm(d.title)))
+    if (about && reason) botDecided.set(about.title, reason)
   }
 
   // What a fixer actually did is the most useful per-cycle signal there is, and it was the one

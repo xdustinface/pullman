@@ -2052,19 +2052,21 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
   check('an approving bot still finishes ready', approved.result.stop === 'ready', 'stop=' + approved.result.stop)
   check('with the owed reply outstanding', /Outstanding:[\s\S]*answer zoco review 99/.test(approved.result.summaryBlock), approved.result.summaryBlock)
 
-  const followedUp = await run({
-    args: { ...BOT_ARGS, decisions: { 'zoco review 99': 'Explain it' }, fixDecisions: { 1: { 'zoco review 99': 'Name the cases' } } },
-    answer: botAnswer([{ state: 'held', head: 'abc', draft: false, items: [REVIEW_MAINT] }], {
-      'bot:judge:': { items: [{ key: 'review:99', verdict: 'ask', summary: 'simplify the design', rationale: 'r' }] },
-      'fix:review:': fixed({ needsInput: [{ finding: 'zoco review 99', title: 'How much detail?', question: 'How much?', why: 'w', options: [] }] }),
-      'fix:decision:': fixed({ skipped: [{ title: 'zoco review 99', reason: 'It covers a lost peer.' }] }),
-    }),
-  })
-  check(
-    'a draft from the follow-up fixer is outstanding too',
-    followedUp.result.pending.some((p) => /^answer zoco review 99 on GitHub.*The fixer drafted: It covers a lost peer\./.test(p)),
-    JSON.stringify(followedUp.result.pending)
-  )
+  for (const title of ['zoco review 99', 'review:99', '99']) {
+    const followedUp = await run({
+      args: { ...BOT_ARGS, decisions: { 'zoco review 99': 'Explain it' }, fixDecisions: { 1: { 'zoco review 99': 'Name the cases' } } },
+      answer: botAnswer([{ state: 'held', head: 'abc', draft: false, items: [REVIEW_MAINT] }], {
+        'bot:judge:': { items: [{ key: 'review:99', verdict: 'ask', summary: 'simplify the design', rationale: 'r' }] },
+        'fix:review:': fixed({ needsInput: [{ finding: 'zoco review 99', title: 'How much detail?', question: 'How much?', why: 'w', options: [] }] }),
+        'fix:decision:': fixed({ skipped: [{ title, reason: 'It covers a lost peer.' }] }),
+      }),
+    })
+    check(
+      'a draft from the follow-up fixer is outstanding too, named ' + title,
+      followedUp.result.pending.some((p) => /^answer zoco review 99 on GitHub.*The fixer drafted: It covers a lost peer\./.test(p)),
+      JSON.stringify(followedUp.result.pending)
+    )
+  }
 
   // The judge would call the thread a fix again in cycle 2, without the user's answer.
   for (const finding of ['manki-review thread T1', 'T1', 'thread:T1']) {
