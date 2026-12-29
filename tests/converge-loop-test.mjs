@@ -687,6 +687,10 @@ console.log('\n17. A fixer gets one follow-up on an answered question, then the 
     /Suggested: Reject an empty list\n   The answered question: which way\?\n   - a: b\n/.test(prompt))
   check('with the first answer still in force', /Treat it as an error.*Use 20/.test(prompt))
 
+  const died = (await replay(answers, null)).result
+  check('a fixer that dies on the answer is named in the history',
+    died.stop === 'fix-failed' && died.history.some((h) => /the fix agent died on the answered questions/.test(h)), 'stop=' + died.stop)
+
   const scope = 'Scope: the parser takes too much'
   const scoped = await replay({ 1: { [scope]: 'Only lists' } }, fixed({ commits: ['h2'] }), scope)
   check('an answer reaches the fixer whatever its item is called',

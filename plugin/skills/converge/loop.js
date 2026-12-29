@@ -2346,7 +2346,10 @@ const record = async (answer, stage, items) => {
       stampLast('review', cycle + 1, 'once the answered items are done and committed,'),
     { label: 'fix:decision:' + cycle, phase: 'Fix', schema: FIXED, model: 'opus' }
   )
-  if (!next) return 'fix-failed'
+  if (!next) {
+    history.push('cycle ' + cycle + ': the fix agent died on the answered questions')
+    return 'fix-failed'
+  }
   const after = await record(next, stage, pendingItems)
   return conflicted(next, 'after the decision') ? 'base-conflict' : after
 }
