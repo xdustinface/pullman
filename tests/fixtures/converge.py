@@ -532,8 +532,11 @@ def failed_reply(provider):
     """A resume replays a thread reply that failed, and never posts it again."""
     parent = Parent(provider)
     workers = []
+    final = {}
 
     def worker(listener):
+        event = [e for e in parent.log.read() if e["type"] == "workflow"][-1]
+        final[host.current[-1]["label"]] = event["final_stop"]
         workers.append(Worker(listener, answers.pop(0)))
         return workers[-1]
 
@@ -542,11 +545,16 @@ def failed_reply(provider):
     host.stamp = lambda *_args, **_kwargs: None
     host.saved = {"conversation": "test", "run": provider}
     bot = {"repo": "o/r", "pr": 41, "login": "bot", "check": "Bot", "also": [], "ci_skip": []}
+    bot["request"] = "/review"
+    asked = {"addressed": ["/review"], "skipped": [], "commits": [], "needsInput": []}
+    asked["touchedFiles"] = []
     thread = {"key": "thread:T1", "source": "bot", "author": "bot", "kind": "thread"}
     wrong = {"key": "thread:T1", "verdict": "reject", "summary": "add a lock"}
     wrong.update(rationale="already locked", reply="It is locked.")
     busy = {"passed": False, "summary": "busy", "environment": True}
     answers = [
+        {"state": "missing", "head": "abc", "draft": False, "items": []},
+        asked,
         {"state": "approved", "head": "abc", "draft": False, "items": [thread]},
         {"items": [wrong]},
         ["no", "still no"],
@@ -558,9 +566,12 @@ def failed_reply(provider):
     assert not answers and host.saved["stop"] == "gate-blocked", host.saved["stop"]
     answers.append({"passed": True, "summary": "green"})
     host.run(host.arguments({}), "again")
-    assert host.saved["stop"] == "ready" and len(workers) == 6, host.saved["stop"]
-    reply = host.saved["cache"][2]
+    assert host.saved["stop"] == "ready" and len(workers) == 8, host.saved["stop"]
+    reply = host.saved["cache"][4]
     assert (reply["label"], reply["answer"]) == ("bot:reply:1", None), reply
+    # The page warns that a stop is final only during the steps that post.
+    changing = {label for label, value in final.items() if value}
+    assert changing == {"bot:request:1", "bot:reply:1"}, final
 
 
 for provider in (agents.CODEX, agents.ANTIGRAVITY):
@@ -1729,8 +1740,9 @@ def shut_down(provider, step):
     host.thread = threading.Thread(target=host.run, args=(args, "t"))
     host.thread.start()
     assert entered.wait(10)
+    assert last_run(parent)["final_stop"] == (step == "fix")
     board.stop_workflows()
-    assert last_run(parent)["status"] == "stopped"
+    assert last_run(parent)["status"] == "stopped" and not last_run(parent)["final_stop"]
     assert last_run(parent)["outcome"] == (INTERRUPTED if step == "fix" else None)
     first = last_run(parent)["run"]
     record = host.path.read_text()

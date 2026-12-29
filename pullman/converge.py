@@ -436,6 +436,7 @@ class Host:
             fields.update(
                 status="stopped",
                 outcome=INTERRUPTED,
+                final_stop=False,
                 ended=round(time.time(), 3),
                 steps=[
                     {**s, "state": "stopped"} if s["state"] == "running" else s
@@ -808,8 +809,16 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         if stamp.write_record(opts, self.root, stamp.checked_out(self.root), result=result):
             self.notice("Could not write the run record.")
 
+    def changing(self):
+        """Whether a step that commits or posts has no answer yet."""
+        return any(
+            "answer" not in entry and entry["label"].startswith(CHANGING_STEPS)
+            for entry in self.current
+        )
+
     def draw(self):
         event = self.flow.snapshot(self.answers)
+        event["final_stop"] = self.flow.ended is None and self.changing()
         self.parent._emit("workflow", **event)
         return event
 
@@ -865,10 +874,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             resume = status == "stopped" and self.ending == INTERRUPTED
             if result:
                 self.flow.outcome = result["stop"]
-            elif any(
-                "answer" not in entry and entry["label"].startswith(CHANGING_STEPS)
-                for entry in self.current
-            ):
+            elif self.changing():
                 self.flow.outcome = INTERRUPTED
                 self.notice(HALF_DONE)
             elif status == "stopped" and not resume:
