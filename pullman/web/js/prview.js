@@ -1494,7 +1494,8 @@ async function refreshCommitChecks(number) {
   Object.assign(read, { busy: false, at: Date.now() });
   const changed = Object.keys(checks).filter(sha => COMMIT_CHECKS.get(sha) !== checks[sha]);
   for (const sha of changed) COMMIT_CHECKS.set(sha, checks[sha]);
-  if (!changed.length || String(PRVIEW) !== number) return;
+  if (!changed.length) return;
+  // Another pull request may be open by now, and it can list the same commits.
   // Only the marks, since a redraw of the timeline drops the focus and any selected text.
   for (const mark of el("pv-timeline")?.querySelectorAll("[data-commit-checks]") || []) {
     const sha = mark.dataset.commitChecks;
