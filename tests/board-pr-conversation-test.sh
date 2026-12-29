@@ -235,9 +235,12 @@ down = {"N2"}
 print("checks partly", g.commit_checks("7"))
 down = {"N1", "N2"}
 print("checks down", g.commit_checks("7"))
-g._commit_ids["9"] = {}
-print("checks of none", g.commit_checks("9"))
 gh.run = fake
+full, PULL = PULL, {**PULL, "timelineItems": {"nodes": []}}
+g.conversation("9", "h1")
+PULL = full
+calls.clear()
+print("checks of none", g.commit_checks("9"), len(calls))
 
 g = gh.GitHubPRProvider(Cfg())
 calls.clear()
@@ -342,7 +345,7 @@ for want in "checks unread None|no checks are read before a timeline named the c
     "checks run again {'abc': 'passed', 'def': None}|and are read anew each time, since a finished check can run again" \
     "checks partly {'abc': 'passed'}|a batch that fails leaves its commits out and keeps the others" \
     "checks down None|with no batch answered there is no answer" \
-    "checks of none {}|a timeline without commits needs no request"; do
+    "checks of none {} 0|a timeline without commits needs no request"; do
     echo "$out" | contains -xF "${want%%|*}" && pass "${want#*|}" || fail "${want%%|*}: $out"
 done
 echo "$out" | contains -xF "opening ['opening'] 0 False True" \
