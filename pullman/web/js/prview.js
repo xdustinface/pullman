@@ -1182,8 +1182,9 @@ function otherRepoClick(ev) {
 const LOOPBACK = /^(127\.0\.0\.1|localhost)$/;
 
 /* Opens a link to this board or a task on another repo tab. The desktop app hands every
-   other link to the browser, which has no cookie for the board. */
-function openBoardLink(href) {
+   other link to the browser, which has no cookie for the board. `otherRepos` false leaves out
+   the other tabs. */
+function openBoardLink(href, otherRepos = true) {
   let url;
   try { url = new URL(href); } catch { return false; }
   if (url.protocol !== "http:" || !LOOPBACK.test(url.hostname) || url.pathname !== "/" || url.search) return false;
@@ -1194,7 +1195,7 @@ function openBoardLink(href) {
   // Session names are unique to a board, so they hold when the app takes a new port at its next start.
   if (card) { todoAction("opensession", card.id); return true; }
   if (session && (isAskSession(session) || [names.coordinator, trunkRedLead()].includes(session))) { openViewForHash(hash, false); return true; }
-  if (session && openTaskInOtherRepo(session)) return true;
+  if (session && otherRepos && openTaskInOtherRepo(session)) return true;
   if (!LOOPBACK.test(location.hostname) || url.port !== location.port) return false;
   // Attaching to a session that is not there would create an empty one under its name.
   if (session) { toast("That task is not on this board.", null, true); return true; }

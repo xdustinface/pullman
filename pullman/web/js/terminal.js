@@ -216,11 +216,12 @@ function termReceive(bytes) {
 
 /* Opens a transcript link, for both bare URLs and OSC 8 hyperlinks: in this board or
    another repo's when it leads there, else in the real browser. `ev` is the click, if there was
-   one: a modifier key or a button other than the main one skips the other repo's board.
+   one: a modifier key or a button other than the main one skips the other repo's board. The
+   desktop app has no tabs, so a task link opens there all the same.
    No confirmation: it would spend the gesture the browser requires. */
 function openTranscriptLink(uri, ev = {}) {
-  if (openBoardLink(uri)) return;
   const modified = ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey;
+  if (openBoardLink(uri, !modified || document.documentElement.classList.contains("shell"))) return;
   if (!modified && openInOtherRepo(uri, true)) return;
   if (safeHref(uri)) window.open(uri, "_blank", "noopener");
 }

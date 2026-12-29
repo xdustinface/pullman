@@ -312,7 +312,10 @@ if (HOSTED) {
     }
     console.log("transcript", print(task.replace("127.0.0.1", "localhost")));
     await settle();
+    console.log("transcript key", print(task, { metaKey: true }));
+    await settle();
     document.documentElement.classList.remove("shell");
+    console.log("transcript new tab", print(task, { metaKey: true }), print(task, { button: 1 }));
     HOST_BOARDS.find(b => b.name === "old-site").running = true;
     console.log("external", follow(link(task), undefined, { metaKey: true }), follow(link(task.replace("shop-", "unknown-"))),
       follow(link(task.replace("shop-", "old-site-"))), follow(link(task.replace("127.0.0.1", "example.test"))));
@@ -351,6 +354,8 @@ else
         expect "$agent show_repo shop work=shop-work-abc123" "a task link from $agent opens in the other board"
     done
     expect "transcript show_repo shop work=shop-work-abc123" "a terminal link reaches the same task by localhost"
+    expect "transcript key show_repo shop work=shop-work-abc123" "a modified click on one still switches in the desktop app, which has no tabs"
+    expect "transcript new tab browser http://127.0.0.1:8702/#work=shop-work-abc123 browser http://127.0.0.1:8702/#work=shop-work-abc123" "but goes to a new tab in a browser"
     expect "external GitHub GitHub GitHub GitHub" "a browser shortcut, unknown or hidden board and external host keep their links"
     expect "new task handled show_repo rocket-lumen work=rocket-lumen-work-abc123" "a task created before the next poll opens on its exact board"
     expect "gone That task is not on this board." "a missing card never attaches an empty session"
