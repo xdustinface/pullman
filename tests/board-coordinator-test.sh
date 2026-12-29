@@ -616,6 +616,8 @@ renderMergeQueue();
 const column = () => el("b-needs").innerHTML;
 const rows = () => [...column().matchAll(/data-need-coord="([^"]*)"/g)].map(m => m[1]).join(" & ") || "none";
 console.log("rows", rows(), "|", (column().match(/data-need-pr="405"/g) || []).length, column().includes("<b>Docker"));
+const card = el("b-ready").innerHTML.split('<div class="card ').find(c => c.includes('data-pr-open="405"')) || "";
+console.log("chip", (card.match(/title="([^"]*)">Needs you</) || [, "none"])[1].replace("\n", " / "));
 console.log("title", column().includes('<span class="nm">Coordinator</span>'));
 el("mqq").value = "settings"; renderMergeQueue();
 console.log("search", rows());
@@ -692,6 +694,7 @@ expect "gone Split #405, Keep the redirect, Swap is full. Stop <b>Docker</b>" "a
 expect "count 2" "the Coordinator tab counts only what it asks itself"
 expect "tabs 1->0 2->2" "each tab keeps its question's place in the report, so an answer goes to the right one"
 expect "rows 405|Split #405? & null|Swap is full. Stop &lt;b&gt;Docker&lt;/b&gt;? | 1 false" "Needs you lists the coordinator's own questions, escaped, beside the session's own ask"
+expect "chip Keep the redirect? / Split #405?" "and the pull request's card in Coordinated names both"
 expect "title true" "and one about no pull request is titled as the coordinator's"
 expect "search 405|Split #405?" "a search leaves out the questions about no pull request"
 expect "off the board true" "a question about a pull request no longer on the board still has a title"

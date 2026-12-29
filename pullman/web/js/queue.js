@@ -201,7 +201,7 @@ function passTooOld(pr) {
     && pr.behind_trunk != null && warn != null && pr.behind_trunk >= warn;
 }
 
-function prCard(pr, extraClass, need) {
+function prCard(pr, extraClass, asks) {
   // The whole card opens the pull request. Links inside it stop the click, so they
   // still go to GitHub.
   const pinned = PINS.has(String(pr.number));
@@ -242,7 +242,7 @@ function prCard(pr, extraClass, need) {
     ${cardChecks(pr)}
     ${strip ? wfStrip(pr.number) : ""}
     <div class="foot"><span class="age" title="Last updated">${CLOCK_ICON}${ageSpan(pr.updated_ts, "", true)}</span>
-      ${need ? `<span class="chip warn" title="${esc(needHint(need, pr))}">Needs you</span>`
+      ${asks ? `<span class="chip warn" title="${esc(asks.map(need => needHint(need, pr)).join("\n"))}">Needs you</span>`
         : stalled ? idleChip(stalled, "Its sessions have all sat at their prompt this long.") : ""}
       ${(queueShows("labels") ? cardLabels(pr) : []).slice(0, 3).map(l => `<span class="label" data-tone="${labelTone(l)}">${esc(l)}</span>`).join("")}
       <span class="sp"></span>${extLink(pr.url, `class="ghlink" title="Open on GitHub"`, GITHUB_ICON, "")}${handButton(pr)}</div>
@@ -757,7 +757,8 @@ function renderQueueColumns() {
   const wscores = todoScores((el("mqq") || {}).value || "");
   const needs = needItems(asking, ((STATE && STATE.todos) || []).filter(t => !wscores || wscores.has(t.id)), coordItems(scores));
   // Include the coordinator's own questions, but never another repo's same-numbered pull request.
-  const cardNeeds = new Map(needs.filter(i => i.pr).map(i => [i.pr.number, i.need]));
+  const cardNeeds = new Map();
+  for (const { pr, need } of needs) if (pr) cardNeeds.set(pr.number, [...(cardNeeds.get(pr.number) || []), need]);
   // The other repos' asks wait for this page's first snapshot, which the bar may have read before.
   if (HOSTED && REPO_READS.size && !REPO_NEEDS.size) takeRepoNeeds();
   const asks = needs.concat(otherRepoNeeds());
