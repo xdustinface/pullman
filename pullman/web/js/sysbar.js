@@ -1020,6 +1020,14 @@ function cancelRepoSwitch(cancelMain = false) {
   el("switching").hidden = true;
 }
 
+// Drops a view still waiting on another repo once the reader opened something else here.
+function dropMovedRepoView() {
+  const asked = PENDING_REPO_VIEW;
+  if (!asked || location.hash === asked.at) return;
+  releaseRepo(asked);
+  cancelRepoSwitch();
+}
+
 /* Keep one fan up from starting a stopped board through loading its page. A kept
    page switches immediately, before the delayed fan can appear. */
 function showRepoWait(choice) {
@@ -1042,8 +1050,8 @@ function drawRepoWait(name) {
 async function prepareRepoView(name, hash, prepare) {
   if (PENDING_REPO_VIEW?.name === name && PENDING_REPO_VIEW.hash === hash) return;
   cancelRepoSwitch();
-  const asked = { name, hash }, at = location.hash;
-  const pending = () => PENDING_REPO_VIEW === asked && location.hash === at;
+  const asked = { name, hash, at: location.hash };
+  const pending = () => PENDING_REPO_VIEW === asked && location.hash === asked.at;
   PENDING_REPO_VIEW = asked;
   if (shellWindows() && window.__pullmanPrepareRepo) {
     asked.ticket = shellWindows().invoke("select_repo", { name });
@@ -1054,7 +1062,7 @@ async function prepareRepoView(name, hash, prepare) {
   const opens = await prepare(pending);
   if (PENDING_REPO_VIEW !== asked) return;
   cancelRepoSwitch();
-  const moved = location.hash !== at;
+  const moved = location.hash !== asked.at;
   if (moved || opens !== true) releaseRepo(asked);
   if (moved || !opens) return;
   if (typeof opens === "string") {

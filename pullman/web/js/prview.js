@@ -778,6 +778,7 @@ function setViewHash(hash, under = viewsUnder()) {
   const url = new URL(location.href);
   url.hash = hash || (REVIEW_ON ? "review" : PULLS_ON ? "pulls" : ISSUES_ON ? "issues" : WORK_ON ? "worktab" : "");
   history.replaceState({ ...history.state, under: under.filter(h => viewId(h) !== viewId(hash)) }, "", url);
+  dropMovedRepoView();
 }
 
 /* Sets the view-hash for a move the reader made, which drops an Ask or Coordinator answer

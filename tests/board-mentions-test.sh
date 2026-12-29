@@ -389,6 +389,23 @@ if (HOSTED) {
     document.hidden = false;
     document.listeners.visibilitychange.at(-1)();
     console.log("restored", went.at(-1));
+    renderSettings = () => {};
+    const board = fetch;
+    for (const [how, leave] of [["settings", () => openSettings()]]) {
+      let answer;
+      const answered = new Promise(resolve => { answer = resolve; });
+      fetch = async (...args) => { await answered; return board(...args); };
+      follow(link(newer.replace("abc123", "ended")));
+      await new Promise(resolve => setTimeout(resolve, 200));
+      const covered = !el("switching").hidden;
+      leave();
+      const uncovered = el("switching").hidden;
+      answer();
+      await settle();
+      console.log("waiting", how, covered, uncovered, went.join(" | "));
+      location.hash = "";
+    }
+    fetch = board;
     document.hidden = true;
     delete window.__TAURI__;
     openRepo = (name, hash) => went.push(`${name} ${hash}`);
@@ -431,6 +448,7 @@ else
     expect 'minimized select_repo rocket-lumen - | /b/rocket-lumen/api/todo {"action":"start","id":"running"} | show_repo rocket-lumen 1' "a minimized desktop window finishes the switch with the number reserved at the click"
     expect "minimized gone select_repo rocket-lumen - | select_repo cancel rocket-lumen 2" "a failed lookup there gives its number back and shows no message yet"
     expect "restored That task is not on this board." "which appears once the window is visible again"
+    expect "waiting settings true true select_repo rocket-lumen - | select_repo cancel rocket-lumen 3" "opening Settings during a slow lookup uncovers it at once, gives the number back and starts nothing"
     expect "hidden rocket-lumen work=rocket-lumen-work-abc123" "a hidden browser tab finishes the switch too"
     expect "down Could not check the tasks on rocket-lumen." "a failed read reports the problem in Pullman"
     WEB="https://github.com/oatandrye/shop"
