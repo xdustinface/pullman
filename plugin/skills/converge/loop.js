@@ -1164,6 +1164,9 @@ const blocksAt = (f, cyc) => f.category !== 'commit' && (f.severity === 'critica
 // recorded. Cycle 1's prompt then no longer moves when a cycle 3 question is answered, the resume
 // replays cleanly to the fixer that asked, and an answer that reaches nobody is caught below instead
 // of being mistaken for one that was applied.
+//
+// Once delivered, an answer also stays in every later fixer's and design reader's prompt, so a
+// redesign cannot undo it. Prompts before the delivery stay unchanged.
 
 // The scope guard resolves its own questions in `crossingDecision`, in plain code. They must not
 // reach a prompt at all: rendering them buys nothing and costs the cache the same way.
@@ -1199,26 +1202,36 @@ const answeredDecisionFor = (title) => {
   return Object.keys(decisions).find((k) => !isScopeDecision(k) && matchesDecision(k, title)) || null
 }
 
+const decisionLines = (titles) => titles
+  .map((title) => {
+    // Name the work item alongside the answer whenever the two read differently, so the fixer can see
+    // which of its numbered items the decision settles rather than having to infer it.
+    const item = decisionTitle(title)
+    return `- ${title} => ${decisions[title]}` + (norm(item) === norm(title) ? '' : `\n  (this settles: ${item})`)
+  })
+  .join('\n')
+
+const earlierDecisions = (titles) => titles.length ? `
+## Earlier user decisions (binding, already handed to a fixer, never undo or re-ask)
+
+Oldest first. Where two conflict, the newer one wins.
+${decisionLines(titles)}
+` : ''
+
 // `items` is the batch this fixer is about to work, as plain strings: finding titles, verdict
 // blockers, or gate failures.
 const decisionBlock = (items) => {
   const batch = (items || []).filter(Boolean)
-  const made = Object.entries(decisions).filter(
-    ([title]) => !isScopeDecision(title) && batch.some((t) => matchesDecision(title, t))
+  const made = Object.keys(decisions).filter(
+    (title) => !isScopeDecision(title) && batch.some((t) => matchesDecision(title, t))
   )
-  if (made.length === 0) return ''
-  made.forEach(([title]) => delivered.add(title))
-  // Name the work item alongside the answer whenever the two read differently, so the fixer can see
-  // which of its numbered items the decision settles rather than having to infer it.
-  return `
+  const earlier = earlierDecisions([...delivered].filter((title) => !made.includes(title)))
+  if (made.length === 0) return earlier
+  made.forEach((title) => delivered.add(title))
+  return earlier + `
 ## Decisions the user has already given (apply these, never re-ask)
 
-${made
-  .map(([title, choice]) => {
-    const item = decisionTitle(title)
-    return `- ${title} => ${choice}` + (norm(item) === norm(title) ? '' : `\n  (this settles: ${item})`)
-  })
-  .join('\n')}
+${decisionLines(made)}
 `
 }
 
@@ -1608,7 +1621,8 @@ Return at most one proposal. Choose simplify only with concrete symbols and evid
 design, the behaviours it must preserve and specific tests that would prove equivalence. Choose
 keep when the complexity earns its place, or uncertain if the objective or safety is unclear.
 Explain why in evidence. Keep each field to one sentence. Leave unused fields empty.
-Read only. Never edit, build, run tests, commit, push or contact a reviewer.`,
+Read only. Never edit, build, run tests, commit, push or contact a reviewer.
+${earlierDecisions([...delivered])}`,
     {
       label: 'simplify:' + cycle, phase: 'Verify', model: 'opus',
       schema: {

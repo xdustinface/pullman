@@ -1028,7 +1028,7 @@ console.log('\nDesign review before investing in a third change')
     tests: 'test_double_submit and test_retry_after_failure',
   }
   const drive = (assessment, count = 4, noop = false) => run({
-    args: { ...BASE_ARGS, depth: 'quick', strength: 'sonnet', objective },
+    args: { ...BASE_ARGS, depth: 'quick', strength: 'sonnet', objective, decisions: { 'failure 1': 'Keep the offline queue' } },
     assessment,
     answer(label, _, calls) {
       const n = calls.filter((c) => c.label.startsWith('fix:')).length
@@ -1049,6 +1049,9 @@ console.log('\nDesign review before investing in a third change')
   check('reads the whole diff against the objective without fixer history', role.prompt.includes(objective) &&
     role.prompt.includes('diff origin/dev...HEAD') && role.prompt.includes('unrelated expansion') &&
     role.prompt.includes('superseded') && role.prompt.includes('Read only') && !role.prompt.includes('repair1'))
+  check('a delivered answer binds later fixers and the design reader only',
+    growth.calls.filter((c) => c.prompt.includes('failure 1 => Keep the offline queue')).map((c) => c.label).join() ===
+      'fix:review:2,simplify:3,fix:review:3,fix:review:4')
   const third = growth.calls.find((c) => c.label === 'fix:review:3').prompt
   check('a supported alternative goes to one fixer and the operator', third.includes(proposal.preserve) &&
     third.includes(proposal.tests) && third.includes('retain safeguards') && growth.result.summaryBlock.includes(proposal.design) &&
@@ -2626,7 +2629,8 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
     })
     for (const label of ['bot:judge:2', 'fix:review:2']) {
       const p = promptAt(askedByFixer.calls, label)
-      check(label + ' gets the new item, not the one answered as ' + finding, /thread[: ]T2/.test(p) && !/manki-review thread T1|thread:T1 \(bot/.test(p), p)
+      const work = p.split('## Earlier user decisions')[0]
+      check(label + ' gets the new item, not the one answered as ' + finding, /thread[: ]T2/.test(work) && !/manki-review thread T1|thread:T1 \(bot/.test(work), p)
     }
     check('leave it needs no reply for ' + finding, askedByFixer.result.stop === 'ready', askedByFixer.result.stop)
   }

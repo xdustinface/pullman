@@ -250,7 +250,7 @@ The bar for asking lives in `ESCALATION_RULES` in the loop and is deliberately h
 
 ### An answer must reach the fixer that asked
 
-**An answer renders only into the one batch holding its work item**, matched on the finding title, and each delivery is recorded. A decision block shown to every fixer would change the first cycle's prompt with every answer and turn a resume into a full re-run.
+**An answer renders only into the one batch holding its work item**, matched on the finding title, and each delivery is recorded. After that, every later fixer and design reader gets it as a decision to preserve. Reviewers, judges, the verdict and the gate never see it. A decision block shown to every fixer from the start would change the first cycle's prompt with every answer and turn a resume into a full re-run.
 
 **An answer that reached no fixer blocks `READY`**, with `stop: 'decision-unapplied'`. A fixer can ask one follow-up about an answered item. A repeat after that stops the run. The result carries `decisionsApplied` and `decisionsUnapplied` either way.
 
