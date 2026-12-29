@@ -80,7 +80,7 @@ EOF
 HISTORIES=$(PYTHONPATH="$BOARD" python3 - <<'PY'
 import json
 import pathlib, tempfile
-from pullman.agent_driver import LogTail, earlier_history, is_step, trimmed_history
+from pullman.agent_driver import LogTail, earlier_history, trimmed_history
 
 log = []
 def add(type_, **fields):
@@ -123,6 +123,23 @@ add("tool.output", turn="t", item="end", text="1")
 add("notice", level="info", text="It was read back.")
 add("tool.output", turn="t", item="end", text="2")
 add("tool.end", turn="t", item="end", kind="command", title="wait", status="completed", output="12", backfill=True)
+# A step tells a note from a report, keeps a turn without a prompt, and tells a steering message from a prompt.
+def ran(turn, item):
+    add("tool.start", turn=turn, item=item, kind="command", title="make")
+    add("tool.end", turn=turn, item=item, kind="command", title="make", status="completed", output="ok")
+add("turn.start", turn="noted")
+add("message", turn="noted", item="ask", role="user", text="Build it")
+add("message", turn="noted", item="note", role="assistant", text="Building.")
+ran("noted", "build")
+add("message", turn="noted", item="report", role="assistant", text="Built.")
+add("turn.end", turn="noted", status="completed")
+add("turn.start", turn="alone")
+ran("alone", "check")
+add("turn.end", turn="alone", status="completed")
+add("turn.start", turn="steered")
+ran("steered", "look")
+add("message", turn="steered", item="steer", role="user", text="Also the docs")
+add("turn.end", turn="steered", status="completed")
 add("turn.start", turn="t2")
 trimmed = trimmed_history(log)
 sent = [e["seq"] for e in trimmed]
@@ -136,7 +153,7 @@ with tempfile.TemporaryDirectory() as folder:
     light, joined = [], []
     for n in range(1, len(lines)):
         until = sum(map(len, lines[:n]))
-        light.append(trimmed_history(LogTail(path, lambda line, start: start >= until or not is_step(line)).events()))
+        light.append(trimmed_history(LogTail(path, light_until=until).events()))
         earlier = earlier_history(path, until)
         joined.append(earlier + [e for e in light[-1] if e["seq"] > earlier[-1]["seq"]])
 print(json.dumps([[log, trimmed, *joined], light]))
@@ -147,11 +164,13 @@ const [same, light] = ${HISTORIES:-[[[]], []]};
 const [whole, ...others] = same.map(log => JSON.stringify(agentFold(log)));
 const odd = others.find(other => other !== whole);
 console.log(!odd && whole.includes("still running") ? "same" : whole + "\n" + odd);
-// Without the older steps every turn is there, and no subagent's step shows as the agent's own.
+// Without the details of the older steps each turn has its number, prompt, reports and first item, which
+// names its fold. The first message of "t" is the exception, since its pieces came before a step.
+const outline = m => JSON.stringify([m.state, m.turns.map(t => [t.id, t.n, t.prompt && t.prompt.id,
+  t.items.filter((it, i) => it.t === "msg" && agentIsReport(t.items, i)).map(it => it.id), t.id !== "t" && t.items[0] && t.items[0].id])]);
 const full = agentFold(same[0]);
-const wrong = light.map(log => agentFold(log)).find(m => m.state !== full.state || m.turns.map(t => t.id).join() !== full.turns.map(t => t.id).join()
-  || m.turns.some(t => t.items.some(it => it.id === "step")));
-if (wrong) console.log("without the older steps: " + JSON.stringify(wrong));
+const wrong = light.map(log => agentFold(log)).find(m => outline(m) !== outline(full) || m.turns.some(t => t.items.some(it => it.id === "step")));
+if (wrong) console.log("without the details of the older steps: " + outline(wrong) + "\n" + outline(full));
 EOF
 )
 [ "$SAME" = same ] && pass "a history without the replaced pieces, or sent in two parts, draws the same conversation" ||

@@ -4127,7 +4127,7 @@ conn.close()
 if ids != [pieces[1], end]:
     raise SystemExit("resumed with " + repr(ids))
 
-# A long history can come without the steps of its older part, which another route answers whole.
+# A long history can come without the details of the steps in its older part, which another route answers whole.
 def recent(session="rocket-pr-77", **headers):
     conn, res = get("/api/agent?session=" + session + "&after=0&recent=1", **headers)
     got, until = [], 0
@@ -4148,12 +4148,16 @@ if until or got != whole:
     raise SystemExit("a short history came in two parts: " + repr((until, [e["seq"] for e in got])))
 size = lambda: long.path.stat().st_size
 log("message", item="u2", role="user", text="Go on")
+log("tool.start", item="s1", kind="command", title="find", parent="a1")
+log("tool.start", item="c4", kind="command", title="x" * 300, cwd="/w")
 split = size()
 start = log("tool.start", item="c3", kind="command", title="make")
 server.recent_start = lambda path: split
 conn, res, got, until = recent()
 steps = [e for e in got if e["seq"] < start and e["type"].startswith("tool.") and e["kind"] != "agent"]
-if until != split or steps or [e["item"] for e in got] != ["a1", "a1", "u2", "c3"]:
+if until != split or any({"output", "cwd"} & set(e) or len(e["title"]) > 200 for e in steps) or [
+    e["item"] for e in got
+] != ["c1", "c1", "a1", "a1", "c2", "c2", "u2", "c4", "c3"]:
     raise SystemExit("the recent history holds " + repr((until, [(e["seq"], e["type"]) for e in got])))
 end = log("tool.end", item="c3", kind="command", title="make", status="completed", output="ok")
 if [e["seq"] for e in read_until(lambda e: e["seq"] == end, res)[0]] != [end]:

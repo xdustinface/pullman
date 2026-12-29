@@ -120,7 +120,6 @@ from .agent_driver import (
     LiveTail,
     code_changed,
     earlier_history,
-    is_step,
     log_path,
     logged_output,
     recent_start,
@@ -2299,8 +2298,9 @@ in <code>{path}</code>.</p></main>
         is in order and holds no event twice. The history is trimmed to what a page draws. A
         `ready` event follows it, even an empty one.
 
-        With `recent`, a long history from the start comes without the steps of its older part. A
-        `recent` event leads it with `until`, which `/api/agent/earlier` takes to answer them.
+        With `recent`, the older part of a long history from the start holds a tool call without
+        its details, and leaves out a subagent's steps. A `recent` event leads the history with
+        `until`, which `/api/agent/earlier` takes to answer that part whole.
         """
         name = self._wanted_session((query.get("session") or [""])[0])
         resume = self.headers.get("Last-Event-ID") or (query.get("after") or ["0"])[0]
@@ -2310,7 +2310,7 @@ in <code>{path}</code>.</p></main>
             raise ActionError("after must be a number") from exc
         path = log_path(name)
         until = recent_start(path) if query.get("recent") and not after else 0
-        tail = LiveTail(path, lambda line, start: start >= until or not is_step(line))
+        tail = LiveTail(path, light_until=until)
         board = self.server.drivers
         seen = board.version(name)
 

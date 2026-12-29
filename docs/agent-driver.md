@@ -200,7 +200,7 @@ So `seq` can skip numbers. Everything left out is replaced by an event with a hi
 
 ### The recent part
 
-Reading and drawing all of a long log takes many seconds, so the page asks for its history with `recent=1`. The last 2 MB of the log then come as usual. The lines before them come without the steps inside a turn: tool calls, pieces of messages and `workflow.now`. A subagent's own call stays, since its steps can come much later. So every turn, message, request, task and workflow is there from the start, and the page shows the session's state at once.
+Reading and drawing all of a long log takes many seconds, so the page asks for its history with `recent=1`. The last 2 MB of the log then come as usual. In the lines before them, a tool call keeps only what the page needs to place it and draw it closed: its ids, `kind`, `status`, the start of its `title`, and `detached`, `background` and `backfill`. A subagent's own call stays whole, since its steps can come much later. The steps with a `parent`, `tool.output`, `message.delta` and `workflow.now` are left out. So every turn, whole message, request, task and workflow is there from the start, notes read as notes, and the page shows the session's state at once. A message cut off before its end, which only its pieces hold, comes with the older part.
 
 An `event: recent` line with `{"until": <byte>}` leads such a history, before its first event. Two seconds after the page has drawn it, it fetches the older part whole from `/api/agent/earlier` and puts it in place of the events it holds up to there, keeping the reader's place. It tries again until the board answers. A stream resumed after a `seq` is never cut this way.
 

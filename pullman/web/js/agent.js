@@ -1693,7 +1693,7 @@ function mountAgentView(host, opts) {
     outputs: new Map(),
     statusWatch: null, statusChip: null, here: null, over: null, barTimer: null,
     rest: opts.rest || null, unshown: false,
-    // Where the part of the log starts that the view holds whole, while the steps before it are missing.
+    // Where the part of the log starts that the view holds whole, while the steps before it lack their details.
     until: 0, closing: new AbortController(),
   };
   AGENT_VIEW.inForce = { model: AGENT_VIEW.model, effort: AGENT_VIEW.effort, mode: AGENT_VIEW.mode };
@@ -2324,7 +2324,7 @@ function agentFollow(v) {
     agentRenderMayRun(v);
     upnextRefresh();
   }
-  // A long history comes without the steps of its older part.
+  // A long history comes without the details of the steps in its older part.
   stream.addEventListener("recent", ev => {
     if (AGENT_STREAM === stream) v.until = JSON.parse(ev.data).until;
   });
@@ -2364,7 +2364,7 @@ function agentRelease() {
   if (AGENT_VIEW.until) setTimeout(agentLoadEarlier, AGENT_RETRY_MS, AGENT_VIEW);
 }
 
-/* Fetches the older part of the history whole, with the steps it came without, and tries again
+/* Fetches the older part of the history whole, with the details it came without, and tries again
    until the board answers. */
 async function agentLoadEarlier(v) {
   if (AGENT_VIEW !== v) return;

@@ -746,10 +746,29 @@ def _parse_events(raw: bytes) -> list[dict]:
     return [event for line in raw.splitlines() if (event := _parse_event(line)) is not None]
 
 
-# The type and the kind of the event on a log line. Both come before the fields that hold text, and
-# text in quotes is escaped there.
+# The type, the kind and the caller of the event on a log line. Text in quotes is escaped there, and
+# the first two come before the fields that hold other objects.
 _LINE_TYPE = re.compile(rb'"type": ?"([^"]*)"')
 _LINE_KIND = re.compile(rb'"kind": ?"([^"]*)"')
+_LINE_PARENT = re.compile(rb'"parent": ?"')
+
+# What a page needs of a tool call to place it in its turn and to draw it closed.
+_CALL_FIELDS = (
+    "seq",
+    "at",
+    "session",
+    "type",
+    "turn",
+    "item",
+    "kind",
+    "status",
+    "detached",
+    "background",
+    "backfill",
+    "title",
+)
+# The most characters of a tool call's title that such a page gets.
+TITLE_PREVIEW = 200
 
 
 def line_type(line: bytes) -> str:
@@ -758,17 +777,28 @@ def line_type(line: bytes) -> str:
     return found[1].decode() if found else ""
 
 
-def is_step(line: bytes) -> bool:
-    """Whether a log line holds a piece of the work inside a turn, which is most of a long log.
+def _light_event(line: bytes) -> dict | None:
+    """Returns the event on a log line without the details of a step, or None for one left out.
 
-    That is a tool call other than a subagent's own, a piece of a message, or what a workflow does
-    now. A subagent's call is none, since its steps go under it and can come much later.
+    Left out are the steps of a subagent, the pieces of an output or a message, and what a workflow
+    does now, which is most of a long log. A tool call keeps only `_CALL_FIELDS` and the start of
+    its title. A subagent's call stays whole, since its steps go under it and can come much later.
     """
     kind = line_type(line)
-    if kind in ("tool.start", "tool.end"):
-        found = _LINE_KIND.search(line)
-        return not found or found[1] != b"agent"
-    return kind in ("tool.output", "message.delta", "workflow.now")
+    if kind in ("tool.output", "message.delta", "workflow.now"):
+        return None
+    if kind not in ("tool.start", "tool.end"):
+        return _parse_event(line)
+    called = _LINE_KIND.search(line)
+    if called and called[1] == b"agent":
+        return _parse_event(line)
+    event = None if _LINE_PARENT.search(line) else _parse_event(line)
+    if event is None:
+        return None
+    light = {field: event[field] for field in _CALL_FIELDS if field in event}
+    if light.get("title"):
+        light["title"] = light["title"][:TITLE_PREVIEW]
+    return light
 
 
 def read_events(path: Path, after: int = 0) -> list[dict]:
@@ -784,13 +814,20 @@ class LogTail:
 
     Only whole lines are taken, so a line still being written is read once it is complete.
     `wanted(line, start)` picks the lines to take, each with the byte it starts at. The others are
-    not parsed, which is what takes long in a long log.
+    not parsed, which is what takes long in a long log. The lines that start before byte
+    `light_until` are read without the details of their steps (see `_light_event`).
     """
 
-    def __init__(self, path: Path, wanted: Callable[[bytes, int], bool] | None = None):
+    def __init__(
+        self,
+        path: Path,
+        wanted: Callable[[bytes, int], bool] | None = None,
+        light_until: int = 0,
+    ):
         self.path = Path(path)
         self.offset = 0
         self._wanted = wanted
+        self._light_until = light_until
 
     def events(self, after: int = 0) -> Iterator[dict]:
         """Yields the events logged since the last read whose `seq` is above `after`."""
@@ -807,7 +844,7 @@ class LogTail:
                 self.offset += len(line)
                 if self._wanted and not self._wanted(line, start):
                     continue
-                event = _parse_event(line)
+                event = _light_event(line) if start < self._light_until else _parse_event(line)
                 if event is not None and event["seq"] > after:
                     yield event
 
@@ -823,8 +860,13 @@ class LiveTail(LogTail):
     lines of the file only.
     """
 
-    def __init__(self, path: Path, wanted: Callable[[bytes, int], bool] | None = None):
-        super().__init__(path, wanted)
+    def __init__(
+        self,
+        path: Path,
+        wanted: Callable[[bytes, int], bool] | None = None,
+        light_until: int = 0,
+    ):
+        super().__init__(path, wanted, light_until)
         self._shared = shared_log(self.path)
         # The last event read, and the last one read before the file had it.
         self._last = self._ahead = 0
