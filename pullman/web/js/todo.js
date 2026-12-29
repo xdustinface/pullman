@@ -918,6 +918,16 @@ async function postTodo(payload, repo = null) {
   } finally { TODO_POSTS--; }
 }
 
+/* Sends a card action like `postTodo`. When the board refuses because it would have to start
+   over, asks and sends it again. Returns null when the reader declines, or once `pending`
+   says that nobody waits for the action any more. */
+async function postTodoOrAgain(payload, repo = null, pending = () => true) {
+  const first = await postTodo(payload, repo);
+  if (first.res.ok || !first.body.retry) return first;
+  if (!pending() || !await askConfirm(first.body.error, { ok: "Start again" }) || !pending()) return null;
+  return postTodo({ ...payload, again: true }, repo);
+}
+
 async function todoAction(kind, id, confirmed = null) {
   if (kind === "workprs") { toggleWorkFold(WORK_UNFOLDED, id); return; }
   if (kind === "whatsleft") { askWhatsLeft(id); return; }
@@ -1051,11 +1061,9 @@ async function todoAction(kind, id, confirmed = null) {
   if (!payload) return;
   const from = repo ? `${repoLabel(repo)}: ` : "";
   try {
-    let { res, body } = await postTodo(payload, repo);
-    if (!res.ok && body.retry) {
-      if (!await askConfirm(body.error, { ok: "Start again" })) return;
-      ({ res, body } = await postTodo({ ...payload, again: true }, repo));
-    }
+    const answer = await postTodoOrAgain(payload, repo);
+    if (!answer) return;
+    const { res, body } = answer;
     const said = body.message || body.error || `that did not work (${res.status})`;
     if (kept && !res.ok) {
       // A start refused with 409 has usually saved the card, so a second press could save it twice.

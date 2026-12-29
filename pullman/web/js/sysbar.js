@@ -1066,16 +1066,18 @@ function openTaskInOtherRepo(session) {
   const opensAsIs = card => card?.running || card?.session_unknown;
   if (opensAsIs(cardIn(REPO_READS.get(name)))) openRepo(name, hash);
   else prepareRepoView(name, hash, async () => {
-    const asked = PENDING_REPO_VIEW;
+    const asked = PENDING_REPO_VIEW, pending = () => PENDING_REPO_VIEW === asked;
     const read = await readRepo(name);
     if (!read || !onBar()) return `Could not check the tasks on ${name}.`;
     const card = cardIn(read);
     if (!card) return "That task is not on this board.";
     if (opensAsIs(card)) return true;
     // A cancelled click must not start an agent.
-    if (PENDING_REPO_VIEW !== asked) return false;
+    if (!pending()) return false;
     try {
-      const { res, body } = await postTodo({ action: "start", id: card.id }, name);
+      const answer = await postTodoOrAgain({ action: "start", id: card.id }, name, pending);
+      if (!answer) return false;
+      const { res, body } = answer;
       return (res.ok && body.ok) || body.error || body.message || `The task on ${name} did not resume (${res.status}).`;
     } catch { return `Could not resume the task on ${name}.`; }
   });

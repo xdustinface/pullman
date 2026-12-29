@@ -321,10 +321,11 @@ if (HOSTED) {
       follow(link(task.replace("shop-", "old-site-"))), follow(link(task.replace("127.0.0.1", "example.test"))));
     const newer = task.replace("shop-work-abc123", "rocket-lumen-work-abc123");
     toast = msg => went.push(msg);
-    let refused = false;
+    let refused = false, lost = false;
     fetch = async (path, { method, body }) => {
       if (method === "POST") {
         went.push(`${path} ${body}`);
+        if (lost && !JSON.parse(body).again) return { ok: false, json: async () => ({ error: "Start over?", retry: true }) };
         return { ok: !refused, json: async () => refused ? { error: "The session is restarting." } : { ok: true } };
       }
       const state = { todos: [{ session: "rocket-lumen-work-abc123", running: true },
@@ -343,6 +344,18 @@ if (HOSTED) {
       await settle();
       console.log(what, went.join(" | "));
     }
+    [refused, lost] = [false, true];
+    const answers = { accepted: () => el("ask-ok").click(), declined: () => el("ask-cancel").click(),
+      outdated: () => { cancelRepoSwitch(); el("ask-ok").click(); } };
+    for (const [how, answer] of Object.entries(answers)) {
+      follow(link(newer.replace("abc123", "ended")));
+      await settle();
+      const asks = !el("askdim").hidden && el("ask-text").textContent;
+      answer();
+      await settle();
+      console.log("lost", how, asks, went.slice(1).join(" | ") || "-");
+    }
+    lost = false;
     follow(link(newer.replace("abc123", "ended")));
     cancelRepoSwitch();
     await settle();
@@ -388,6 +401,9 @@ else
     expect "gone That task is not on this board." "a missing card never attaches an empty session"
     expect 'ended /b/rocket-lumen/api/todo {"action":"start","id":"ended"} | show_repo rocket-lumen work=rocket-lumen-work-ended' "an ended task resumes on its board before that opens"
     expect 'refused /b/rocket-lumen/api/todo {"action":"start","id":"ended"} | The session is restarting.' "a refused resume says why and stays here"
+    expect 'lost accepted Start over? /b/rocket-lumen/api/todo {"action":"start","id":"ended","again":true} | show_repo rocket-lumen work=rocket-lumen-work-ended' "a task whose conversation is gone starts over after a question"
+    expect "lost declined Start over? -" "a declined question starts nothing and stays here"
+    expect "lost outdated Start over? -" "nor does an answer after the click was cancelled"
     expect "cancelled 0 0" "another choice cancels a pending task lookup, and an ended task is not started"
     expect "hidden - rocket-lumen work=rocket-lumen-work-abc123" "a hidden page drops the switch in the desktop app, but not in a browser, where only another tab is in front"
     expect "down Could not check the tasks on rocket-lumen." "a failed read reports the problem in Pullman"
