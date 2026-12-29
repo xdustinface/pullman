@@ -4152,7 +4152,7 @@ log("tool.start", item="s1", kind="command", title="find", parent="a1")
 log("tool.start", item="c4", kind="command", title="x" * 300, cwd="/w")
 split = size()
 start = log("tool.start", item="c3", kind="command", title="make")
-server.recent_start = lambda path: split
+agent_driver.RECENT_BYTES = size() - split
 conn, res, got, until = recent()
 steps = [e for e in got if e["seq"] < start and e["type"].startswith("tool.") and e["kind"] != "agent"]
 if until != split or any({"output", "cwd"} & set(e) or len(e["title"]) > 200 for e in steps) or [
