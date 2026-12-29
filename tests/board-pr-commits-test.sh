@@ -193,7 +193,7 @@ fetch = async url => {
   if (url.startsWith("/api/pr-conversation?")) return json({ author: "dev", bot: false, description: { body: "" }, reviewers: [], issues: [], timeline,
     avatars: { octo: "https://avatars.githubusercontent.com/u/1" } });
   if (url.startsWith("/api/pr-commit-checks?")) {
-    await new Promise(land => { landChecks = land; });
+    if (!landChecks) await new Promise(land => { landChecks = land; });
     return json({ checks: { [A]: "failed" } });
   }
   return { ok: false, status: 404, json: async () => ({}) };
