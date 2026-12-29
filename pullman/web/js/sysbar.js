@@ -1037,11 +1037,13 @@ function drawRepoWait(name) {
 
 /* Cover a slow lookup or restart. A later choice of tab or view cancels the switch.
    The shell numbers the choice at the click, so a newer one from any window wins.
-   `prepare` returns true to open the view, false to stay, or a message to show here. */
+   `prepare` returns true to open the view, false to stay, or a message to show here. It is
+   given `pending`, which tells whether the click still counts. */
 async function prepareRepoView(name, hash, prepare) {
   if (PENDING_REPO_VIEW?.name === name && PENDING_REPO_VIEW.hash === hash) return;
   cancelRepoSwitch();
   const asked = { name, hash }, at = location.hash;
+  const pending = () => PENDING_REPO_VIEW === asked && location.hash === at;
   PENDING_REPO_VIEW = asked;
   if (shellWindows() && window.__pullmanPrepareRepo) {
     asked.ticket = shellWindows().invoke("select_repo", { name });
@@ -1049,7 +1051,7 @@ async function prepareRepoView(name, hash, prepare) {
     asked.ticket.catch(() => {});
   }
   setTimeout(() => { if (PENDING_REPO_VIEW === asked) drawRepoWait(name); }, 150);
-  const opens = await prepare();
+  const opens = await prepare(pending);
   if (PENDING_REPO_VIEW !== asked) return;
   cancelRepoSwitch();
   const moved = location.hash !== at;
@@ -1079,8 +1081,7 @@ function openTaskInOtherRepo(session) {
   const onBar = () => barOrder().some(b => b.name === name && b.running);
   if (!onBar()) return false;
   const hash = `work=${session}`;
-  prepareRepoView(name, hash, async () => {
-    const asked = PENDING_REPO_VIEW, pending = () => PENDING_REPO_VIEW === asked;
+  prepareRepoView(name, hash, async pending => {
     const read = await readRepo(name);
     if (!read || !onBar()) return `Could not check the tasks on ${name}.`;
     const card = read.state.todos?.find(t => t.session === session);
