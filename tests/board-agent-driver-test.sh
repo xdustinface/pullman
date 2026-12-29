@@ -4127,6 +4127,48 @@ conn.close()
 if ids != [pieces[1], end]:
     raise SystemExit("resumed with " + repr(ids))
 
+# A long history can come without the steps of its older part, which another route answers whole.
+def recent(session="rocket-pr-77", **headers):
+    conn, res = get("/api/agent?session=" + session + "&after=0&recent=1", **headers)
+    got, until = [], 0
+    while (line := res.fp.readline()) != b"event: ready\n":
+        if line == b"event: recent\n":
+            until = json.loads(res.fp.readline()[6:])["until"]
+        elif line.startswith(b"data: "):
+            got.append(json.loads(line[6:]))
+    res.fp.readline()
+    return conn, res, got, until
+def earlier(until):
+    conn, res = get("/api/agent/earlier?session=rocket-pr-77&until=" + str(until))
+    return res.status, json.loads(res.read())
+whole = agent_driver.trimmed_history(long.read())
+conn, _, got, until = recent()
+conn.close()
+if until or got != whole:
+    raise SystemExit("a short history came in two parts: " + repr((until, [e["seq"] for e in got])))
+size = lambda: long.path.stat().st_size
+log("message", item="u2", role="user", text="Go on")
+split = size()
+start = log("tool.start", item="c3", kind="command", title="make")
+server.recent_start = lambda path: split
+conn, res, got, until = recent()
+steps = [e for e in got if e["seq"] < start and e["type"].startswith("tool.") and e["kind"] != "agent"]
+if until != split or steps or [e["item"] for e in got] != ["a1", "a1", "u2", "c3"]:
+    raise SystemExit("the recent history holds " + repr((until, [(e["seq"], e["type"]) for e in got])))
+end = log("tool.end", item="c3", kind="command", title="make", status="completed", output="ok")
+if [e["seq"] for e in read_until(lambda e: e["seq"] == end, res)[0]] != [end]:
+    raise SystemExit("the recent history was not followed by the live events")
+conn.close()
+status, answer = earlier(until)
+if status != 200 or answer != {"ok": True, "events": [e for e in agent_driver.trimmed_history(long.read()) if e["seq"] < start]}:
+    raise SystemExit("the older part reads " + repr((status, answer))[:400])
+if earlier(0) != (200, {"ok": True, "events": []}) or earlier("x")[0] != 400:
+    raise SystemExit("an odd start of the recent part answered " + repr((earlier(0), earlier("x"))))
+conn, _, got, until = recent(**{"Last-Event-ID": str(cut)})
+conn.close()
+if until or got[0]["seq"] != cut + 1 or not any(e["type"] == "tool.start" and e["kind"] == "command" for e in got):
+    raise SystemExit("a resumed stream left out steps: " + repr((until, [e["seq"] for e in got])))
+
 def output(seq):
     conn, res = get("/api/agent/output?session=rocket-pr-77&seq=" + str(seq))
     return res.status, json.loads(res.read())

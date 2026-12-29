@@ -1693,6 +1693,8 @@ function mountAgentView(host, opts) {
     outputs: new Map(),
     statusWatch: null, statusChip: null, here: null, over: null, barTimer: null,
     rest: opts.rest || null, unshown: false,
+    // Where the part of the log starts that the view holds whole, while the steps before it are missing.
+    until: 0, closing: new AbortController(),
   };
   AGENT_VIEW.inForce = { model: AGENT_VIEW.model, effort: AGENT_VIEW.effort, mode: AGENT_VIEW.mode };
   host.innerHTML = `<div class="agview">
@@ -1802,6 +1804,7 @@ function closeAgentView() {
   AGENT_VIEW.host.removeEventListener("keydown", agentFieldKey);
   AGENT_VIEW.host.removeEventListener("input", agentOwnInput);
   AGENT_VIEW.host.removeEventListener("compositionend", agentOwnInput);
+  AGENT_VIEW.closing.abort();
   AGENT_VIEW = null;
   asideDraw();
   labelBacklogToggle();
@@ -1868,6 +1871,12 @@ function agentUnhold(v, text) {
   return at >= 0;
 }
 
+/* Counts the turns there were when the message still waiting for its echo was sent, once the
+   history that came in since is held. */
+function agentCountSent(v) {
+  if (v.sent) v.sent.after = agentFold(v.events).turns.filter(t => t.at < v.sent.at).length;
+}
+
 /* Takes events from the driver. One already held, by `seq`, is skipped, so history
    and the live stream may overlap. `held` marks the history a new view held back. */
 function agentEvents(list, held) {
@@ -1902,7 +1911,7 @@ function agentEvents(list, held) {
     }
   }
   // `after` was counted while the view held no turns yet.
-  if (held && v.sent) v.sent.after = agentFold(v.events).turns.filter(t => t.at < v.sent.at).length;
+  if (held) agentCountSent(v);
   v.m = agentFold(v.events, v.sent);
   // The composer hides while the agent asks, so its caret goes too and single keys answer the
   // request. A reader who may be typing there has their next keys held first.
@@ -1999,7 +2008,8 @@ function agentDraw(v) {
   }
   if (!yours.length) from = Math.max(0, chunks.length - 1);
   // The notes from before the first turn come first.
-  patchHTML(el("agv-pastcol"), m.notes.map(agentNotice).join("") + chunks.slice(0, from).join(""));
+  const missing = v.until ? `<div class="agquiet">Loading the steps of earlier turns…</div>` : "";
+  patchHTML(el("agv-pastcol"), missing + m.notes.map(agentNotice).join("") + chunks.slice(0, from).join(""));
   patchHTML(el("agv-col"), chunks.slice(from).join("") + m.held.map(agentNotice).join("") + agentNowRow(m));
   const mine = yours.flatMap(agentMine);
   el("agv-jump").hidden = mine.length < 2;
@@ -2301,11 +2311,12 @@ function agentFollow(v) {
   if (!AGENT_HOLD) agentDrain();
   if (AGENT_STREAM) AGENT_STREAM.close();
   const { seq: last } = AGENT_INBOX.at(-1) || v.events.at(-1) || { seq: 0 };
-  const stream = new EventSource(`${API}agent?session=${encodeURIComponent(v.session)}&after=${last}`);
+  const recent = last ? "" : "&recent=1";
+  const stream = new EventSource(`${API}agent?session=${encodeURIComponent(v.session)}&after=${last}${recent}`);
   AGENT_STREAM = stream;
   // A view without its whole history keeps its transcript hidden until the board's `ready` ends
-  // the history, so the history is drawn once instead of scrolling past as it arrives. A long
-  // one takes the board many seconds to send, so no timer ends the wait.
+  // the history, so the history is drawn once instead of scrolling past as it arrives. A busy
+  // machine can take seconds to send it, so no timer ends the wait.
   if (!v.events.length) {
     v.host.classList.add("loading");
     AGENT_HOLD = true;
@@ -2313,6 +2324,10 @@ function agentFollow(v) {
     agentRenderMayRun(v);
     upnextRefresh();
   }
+  // A long history comes without the steps of its older part.
+  stream.addEventListener("recent", ev => {
+    if (AGENT_STREAM === stream) v.until = JSON.parse(ev.data).until;
+  });
   stream.addEventListener("ready", () => {
     if (AGENT_STREAM !== stream) return;
     agentRelease();
@@ -2345,6 +2360,44 @@ function agentRelease() {
   // Behind another tab the transcript has no height and takes no scroll.
   AGENT_VIEW.unshown = !AGENT_VIEW.host.clientHeight;
   agentShowLatest();
+  // Not at once, so a reader who only looks through sessions costs the board nothing.
+  if (AGENT_VIEW.until) setTimeout(agentLoadEarlier, AGENT_RETRY_MS, AGENT_VIEW);
+}
+
+/* Fetches the older part of the history whole, with the steps it came without, and tries again
+   until the board answers. */
+async function agentLoadEarlier(v) {
+  if (AGENT_VIEW !== v) return;
+  let earlier = null;
+  try {
+    const res = await fetch(`${API}agent/earlier?session=${encodeURIComponent(v.session)}&until=${v.until}`, { signal: v.closing.signal });
+    if (res.ok) earlier = (await res.json()).events;
+  } catch (err) { /* the board is away, or the view closed */ }
+  if (AGENT_VIEW !== v) return;
+  if (!earlier) {
+    setTimeout(agentLoadEarlier, AGENT_RETRY_MS, v);
+    return;
+  }
+  const last = earlier.length ? earlier.at(-1).seq : 0;
+  v.events = earlier.concat(v.events.filter(ev => ev.seq > last));
+  v.until = 0;
+  agentCountSent(v);
+  v.m = agentFold(v.events, v.sent);
+  agentKeepPlace(agentRender);
+}
+
+/* Runs `draw`, which changes the history above what is in sight, and keeps the reader's place: at
+   the end, else at their next message down, else as far from the end as before. */
+function agentKeepPlace(draw) {
+  const tx = el("agv-tx");
+  const atEnd = agentAtEnd(tx), below = tx.scrollHeight - tx.scrollTop;
+  const off = agentJumpOff(), next = agentMineRows().find(r => off(r) >= 0);
+  const id = next && next.dataset.msg, was = next && off(next);
+  draw();
+  if (atEnd) return;
+  const row = next && agentMineRows().find(r => r.dataset.msg === id);
+  if (row) tx.scrollTop += agentJumpOff()(row) - was;
+  else tx.scrollTop = tx.scrollHeight - below;
 }
 
 /* Scrolls to the history's end, or to the first line of its last report when that is too long to

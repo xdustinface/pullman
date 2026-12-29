@@ -22,7 +22,7 @@ let backlogReply = new Promise(resolve => { finishBacklog = resolve; });
 let answer = { ok: true, status: 200, body: { ok: true, result: null } };
 fetch = async (url, opts) => {
   if (url === "/api/backlog?subject=pr-7") return { ok: true, json: () => backlogReply };
-  if (url.startsWith("/api/agent/output")) gets.push(url);
+  if (/^\/api\/agent\/(output|earlier)/.test(url)) gets.push(url);
   else posts.push([url, JSON.parse(opts.body)]);
   const given = await answer;
   if (given instanceof Error) throw given;
@@ -63,7 +63,7 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   const first = streams[0];
   check("a driven session mounts the agent view and follows its events from the start",
     AGENT_VIEW && AGENT_VIEW.session === "rocket-pr-7" && AGENT_VIEW.agent === "codex" && !TERM_SESSION
-    && streams.length === 1 && first.url === "/api/agent?session=rocket-pr-7&after=0", [streams.map(s => s.url), TERM_SESSION]);
+    && streams.length === 1 && first.url === "/api/agent?session=rocket-pr-7&after=0&recent=1", [streams.map(s => s.url), TERM_SESSION]);
   // The fixture's board offers Claude's models only, so the session's own model is added.
   check("the view offers the agent's default and the session's model, never the other agent's",
     JSON.stringify(AGENT_VIEW.models.map(m => m[0])) === '["","codex:gpt-6-luna"]' && AGENT_VIEW.mode === "never|danger-full-access",
@@ -568,6 +568,68 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   mountAgentSession("rocket-pr-8");
   closeTerminal();
   check("closing a view whose history is held drops the hold", !AGENT_HOLD && !pane.classList.contains("loading"), [AGENT_HOLD, pane.className]);
+
+  // --- a long history comes without the steps of its older part -------------------------
+  const open = [slowEvent("turn.start", { turn: "l1" }), slowEvent("message", { turn: "l1", item: "ul1", role: "user", text: "Build it" })];
+  const step = slowEvent("tool.end", { turn: "l1", item: "cl1", kind: "command", title: "make", status: "completed", output: "built" });
+  const lately = [slowEvent("turn.end", { turn: "l1", status: "completed" }), slowEvent("turn.start", { turn: "l2" }),
+    slowEvent("message", { turn: "l2", item: "ul2", role: "user", text: "Test it" })];
+  const older = () => `${el("agv-pastcol").innerHTML}${el("agv-col").innerHTML}`;
+  const openLong = () => {
+    mountAgentSession("rocket-pr-8");
+    const long = streams[streams.length - 1];
+    long.listeners.recent({ data: '{"until":700}' });
+    deliver(long, ...open, ...lately);
+    long.listeners.ready();
+    return long;
+  };
+  gets.length = 0;
+  answer = { ok: false, status: 500, body: { error: "gone" } };
+  let long = openLong();
+  check("the conversation shows before its older steps are asked for", older().includes("Build it") && older().includes("Test it")
+    && older().includes("Loading the steps of earlier turns") && !gets.length, [older(), gets]);
+  await later(AGENT_RETRY_MS + 100);
+  check("the older steps are asked for once it shows", JSON.stringify(gets) === '["/api/agent/earlier?session=rocket-pr-8&until=700"]', gets);
+  answer = { ok: true, status: 200, body: { ok: true, events: [...open, step] } };
+  agentSubmit("And ship it");
+  deliver(long, slowEvent("message", { turn: "l2", item: "ml2", role: "assistant", text: "Testing." }));
+  await later(5);
+  tx.scrollHeight = 1000;
+  tx.clientHeight = 300;
+  tx.scrollTop = 200;
+  const drawAll = agentRender;
+  agentRender = () => { drawAll(); tx.scrollHeight = 1400; };
+  await later(AGENT_RETRY_MS + 100);
+  agentRender = drawAll;
+  check("a failed read is tried again, and the older steps join the turn they belong to", gets.length === 2 && !older().includes("Loading the steps")
+    && AGENT_VIEW.m.turns[0].items[0].output === "built", [gets, AGENT_VIEW.m.turns]);
+  check("what came in meanwhile stays, in order", AGENT_VIEW.events.every((ev, i, all) => !i || ev.seq > all[i - 1].seq)
+    && older().includes("Testing."), AGENT_VIEW.events.map(ev => ev.seq));
+  check("and so does a message sent meanwhile, as the newest turn", AGENT_VIEW.m.turns.length === 3 && AGENT_VIEW.sent.after === 2
+    && AGENT_VIEW.m.turns[2].prompt.text === "And ship it", [AGENT_VIEW.sent, AGENT_VIEW.m.turns.length]);
+  check("and the reader keeps their place", tx.scrollTop === 600, tx.scrollTop);
+  tx.scrollHeight = tx.clientHeight = tx.scrollTop = 0;
+  closeTerminal();
+  gets.length = 0;
+  openLong();
+  closeTerminal();
+  mountAgentSession("rocket-pr-8");
+  await later(AGENT_RETRY_MS + 100);
+  check("a view closed before then asks for nothing", !gets.length, gets);
+  closeTerminal();
+  let give;
+  answer = new Promise(done => { give = done; });
+  openLong();
+  const left = AGENT_VIEW;
+  await later(AGENT_RETRY_MS + 100);
+  closeTerminal();
+  mountAgentSession("rocket-pr-8");
+  give({ ok: true, status: 200, body: { ok: true, events: [...open, step] } });
+  await later(5);
+  check("an answer for a view closed since is dropped", gets.length === 1 && left.closing.signal.aborted && !AGENT_VIEW.events.length, [gets, AGENT_VIEW.events]);
+  closeTerminal();
+  answer = { ok: true, status: 200, body: { ok: true } };
+  gets.length = 0;
 
   // --- a message sent while the history loads ------------------------------------------
   const words = "Also the docs";

@@ -119,8 +119,11 @@ from .agent_driver import (
     AgentError,
     LiveTail,
     code_changed,
+    earlier_history,
+    is_step,
     log_path,
     logged_output,
+    recent_start,
     trimmed_history,
 )
 from .commits import (
@@ -644,6 +647,7 @@ PAUSE_READS = {
     "/api/workflow",
     "/api/sessions",
     "/api/agent",
+    "/api/agent/earlier",
     "/api/agent/output",
     "/api/term",  # A reader can stay attached for the session's entire lifetime.
     "/api/term/history",
@@ -2294,6 +2298,9 @@ in <code>{path}</code>.</p></main>
         got. The log is the source, with the events a full disk has not taken yet, so the stream
         is in order and holds no event twice. The history is trimmed to what a page draws. A
         `ready` event follows it, even an empty one.
+
+        With `recent`, a long history from the start comes without the steps of its older part. A
+        `recent` event leads it with `until`, which `/api/agent/earlier` takes to answer them.
         """
         name = self._wanted_session((query.get("session") or [""])[0])
         resume = self.headers.get("Last-Event-ID") or (query.get("after") or ["0"])[0]
@@ -2301,7 +2308,9 @@ in <code>{path}</code>.</p></main>
             after = max(0, int(resume))
         except ValueError as exc:
             raise ActionError("after must be a number") from exc
-        tail = LiveTail(log_path(name))
+        path = log_path(name)
+        until = recent_start(path) if query.get("recent") and not after else 0
+        tail = LiveTail(path, lambda line, start: start >= until or not is_step(line))
         board = self.server.drivers
         seen = board.version(name)
 
@@ -2315,6 +2324,8 @@ in <code>{path}</code>.</p></main>
         written = time.monotonic()
         backlog = True
         try:
+            if until:
+                self.wfile.write(f'event: recent\ndata: {{"until": {until}}}\n\n'.encode())
             while not self.server.closed.is_set():
                 events = trimmed_history(tail.events(after)) if backlog else tail.read(after)
                 for event in events:
@@ -2332,6 +2343,18 @@ in <code>{path}</code>.</p></main>
                 seen = board.wait(name, seen, AGENT_POLL_SECONDS)
         except OSError:
             pass
+
+    def _agent_earlier(self, query: dict) -> None:
+        """Answers the whole trimmed history of the log's lines that start before byte `until`."""
+        name = self._wanted_session((query.get("session") or [""])[0])
+        try:
+            until = int((query.get("until") or [""])[0])
+        except ValueError as exc:
+            raise ActionError("until must be a number") from exc
+        # Encoded one by one, since the board's other threads stand still during each `dumps`.
+        events = b",".join(json.dumps(e).encode() for e in earlier_history(log_path(name), until))
+        body = b'{"ok":true,"events":[' + events + b"]}"
+        self._send(HTTPStatus.OK, body, "application/json; charset=utf-8")
 
     def _agent_output(self, query: dict) -> None:
         """Answers the whole output of a tool call whose end, numbered `seq`, the history cut."""
@@ -2780,6 +2803,7 @@ in <code>{path}</code>.</p></main>
         "/api/term": _term_stream,
         "/api/term/history": _term_history,
         "/api/agent": _agent_stream,
+        "/api/agent/earlier": _agent_earlier,
         "/api/agent/output": _agent_output,
         "/api/state": _state,
         "/api/pause": _read_pause,

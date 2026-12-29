@@ -746,14 +746,29 @@ def _parse_events(raw: bytes) -> list[dict]:
     return [event for line in raw.splitlines() if (event := _parse_event(line)) is not None]
 
 
-# The type of the event on a log line. It comes before the fields that hold text.
+# The type and the kind of the event on a log line. Both come before the fields that hold text, and
+# text in quotes is escaped there.
 _LINE_TYPE = re.compile(rb'"type": ?"([^"]*)"')
+_LINE_KIND = re.compile(rb'"kind": ?"([^"]*)"')
 
 
 def line_type(line: bytes) -> str:
     """Returns the type of the event on a log line without parsing it, or "" when it names none."""
     found = _LINE_TYPE.search(line)
     return found[1].decode() if found else ""
+
+
+def is_step(line: bytes) -> bool:
+    """Whether a log line holds a piece of the work inside a turn, which is most of a long log.
+
+    That is a tool call other than a subagent's own, a piece of a message, or what a workflow does
+    now. A subagent's call is none, since its steps go under it and can come much later.
+    """
+    kind = line_type(line)
+    if kind in ("tool.start", "tool.end"):
+        found = _LINE_KIND.search(line)
+        return not found or found[1] != b"agent"
+    return kind in ("tool.output", "message.delta", "workflow.now")
 
 
 def read_events(path: Path, after: int = 0) -> list[dict]:
@@ -866,6 +881,23 @@ def trimmed_history(events: Iterable[dict], logged: int | None = None) -> list[d
                 event = {**event, "output": output[:OUTPUT_PREVIEW], "cut": len(output)}
         kept.append(event)
     return [event for event in kept if event is not None]
+
+
+# The bytes at the end of a log that a page gets whole at once, enough to fill it many times over.
+RECENT_BYTES = 2_000_000
+
+
+def recent_start(path: Path) -> int:
+    """Returns the byte where the recent part of a log starts, or 0 when all of it is recent."""
+    try:
+        return max(0, path.stat().st_size - RECENT_BYTES)
+    except FileNotFoundError:
+        return 0
+
+
+def earlier_history(path: Path, until: int) -> list[dict]:
+    """Returns the trimmed history of the lines that start before byte `until` of a log."""
+    return trimmed_history(LogTail(path, lambda _line, start: start < until).events())
 
 
 def logged_output(path: Path, seq: int) -> str | None:

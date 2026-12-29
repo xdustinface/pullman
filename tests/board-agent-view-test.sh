@@ -79,7 +79,8 @@ EOF
 # The board leaves events out of a history. The page must draw the same conversation without them.
 HISTORIES=$(PYTHONPATH="$BOARD" python3 - <<'PY'
 import json
-from pullman.agent_driver import trimmed_history
+import pathlib, tempfile
+from pullman.agent_driver import LogTail, earlier_history, is_step, trimmed_history
 
 log = []
 def add(type_, **fields):
@@ -127,15 +128,33 @@ trimmed = trimmed_history(log)
 sent = [e["seq"] for e in trimmed]
 if sent != [e["seq"] for e in log if e["seq"] not in out]:
     raise SystemExit("kept " + repr(sent))
-print(json.dumps([log, trimmed]))
+# Wherever the recent part starts, with the older one before it.
+with tempfile.TemporaryDirectory() as folder:
+    path = pathlib.Path(folder) / "log.ndjson"
+    lines = [json.dumps(e) + "\n" for e in log]
+    path.write_text("".join(lines))
+    light, joined = [], []
+    for n in range(1, len(lines)):
+        until = sum(map(len, lines[:n]))
+        light.append(trimmed_history(LogTail(path, lambda line, start: start >= until or not is_step(line)).events()))
+        earlier = earlier_history(path, until)
+        joined.append(earlier + [e for e in light[-1] if e["seq"] > earlier[-1]["seq"]])
+print(json.dumps([[log, trimmed, *joined], light]))
 PY
 ) || fail "the history was not trimmed as expected: $HISTORIES"
 SAME=$(page_js - <<EOF 2>&1
-const [whole, trimmed] = (${HISTORIES:-[[], []]}).map(log => JSON.stringify(agentFold(log)));
-console.log(whole === trimmed && whole.includes("still running") ? "same" : whole + "\n" + trimmed);
+const [same, light] = ${HISTORIES:-[[[]], []]};
+const [whole, ...others] = same.map(log => JSON.stringify(agentFold(log)));
+const odd = others.find(other => other !== whole);
+console.log(!odd && whole.includes("still running") ? "same" : whole + "\n" + odd);
+// Without the older steps every turn is there, and no subagent's step shows as the agent's own.
+const full = agentFold(same[0]);
+const wrong = light.map(log => agentFold(log)).find(m => m.state !== full.state || m.turns.map(t => t.id).join() !== full.turns.map(t => t.id).join()
+  || m.turns.some(t => t.items.some(it => it.id === "step")));
+if (wrong) console.log("without the older steps: " + JSON.stringify(wrong));
 EOF
 )
-[ "$SAME" = same ] && pass "a history without the replaced pieces draws the same conversation" ||
+[ "$SAME" = same ] && pass "a history without the replaced pieces, or sent in two parts, draws the same conversation" ||
   fail "the page draws a trimmed history differently: $SAME"
 
 FLOW=$(page_js "$FIXTURES/board-agent-flow-harness.js" --search '?fixture=1' 2>&1)
