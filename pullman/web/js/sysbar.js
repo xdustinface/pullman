@@ -1041,7 +1041,8 @@ async function prepareRepoView(name, hash, prepare) {
   const opens = await prepare();
   if (PENDING_REPO_VIEW !== asked) return;
   cancelRepoSwitch();
-  if (location.hash !== at || document.hidden) return;
+  // Only in the desktop app does a hidden page mean that another repo is shown.
+  if (location.hash !== at || (shellWindows() && document.hidden)) return;
   if (typeof opens === "string") { toast(opens, null, true); return; }
   if (!opens) return;
   hideTabCard();

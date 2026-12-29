@@ -336,6 +336,17 @@ if (HOSTED) {
     cancelRepoSwitch();
     await settle();
     console.log("cancelled", went.length);
+    document.hidden = true;
+    follow(link(newer.replace("abc123", "gone")));
+    await settle();
+    const inApp = went.join() || "-";
+    delete window.__TAURI__;
+    openRepo = (name, hash) => went.push(`${name} ${hash}`);
+    REPO_READS.delete("rocket-lumen");
+    follow(link(newer));
+    await settle();
+    console.log("hidden", inApp, went.join());
+    document.hidden = false;
     fetch = async () => ({ ok: false });
     follow(link(newer.replace("abc123", "down")));
     await settle();
@@ -360,6 +371,7 @@ else
     expect "new task handled show_repo rocket-lumen work=rocket-lumen-work-abc123" "a task created before the next poll opens on its exact board"
     expect "gone That task is not on this board." "a missing card never attaches an empty session"
     expect "cancelled 0" "another choice cancels a pending task lookup"
+    expect "hidden - rocket-lumen work=rocket-lumen-work-abc123" "a hidden page drops the switch in the desktop app, but not in a browser, where only another tab is in front"
     expect "down Could not check the tasks on rocket-lumen." "a failed read reports the problem in Pullman"
     WEB="https://github.com/oatandrye/shop"
     expect "pr shop pr=3 shop pr=3" "a pull request opens in its repo's board"
