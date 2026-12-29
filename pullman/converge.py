@@ -94,7 +94,9 @@ def _check(value, schema):
         )
     if kind == "array":
         return isinstance(value, list) and all(_check(v, schema["items"]) for v in value)
-    return type(value) is {"boolean": bool, "integer": int, "string": str}.get(kind)
+    if kind == "string":
+        return isinstance(value, str) and len(value.strip()) >= schema.get("minLength", 0)
+    return type(value) is {"boolean": bool, "integer": int}.get(kind)
 
 
 def _git(root, *args):

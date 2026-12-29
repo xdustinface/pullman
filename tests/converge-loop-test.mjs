@@ -1018,7 +1018,7 @@ console.log('\n28. A raised question names the key its answer must come back und
   check('printed the key in the summary', /answers: the empty case needs a product call/.test(result.summaryBlock), result.summaryBlock)
 }
 
-console.log('\nA single simplification review before investing in a third change')
+console.log('\nDesign review before investing in a third change')
 {
   const objective = 'Let a user retry a failed save without duplicating it'
   const proposal = {
@@ -1034,7 +1034,10 @@ console.log('\nA single simplification review before investing in a third change
       const n = calls.filter((c) => c.label.startsWith('fix:')).length
       if (label.startsWith('scan:')) return { findings: n < count ? [finding({ title: 'failure ' + n })] : [] }
       if (label.startsWith('compare:')) return DIFFERENT
-      if (label.startsWith('fix:')) return noop ? fixed() : fixed({ commits: ['repair' + n], touchedFiles: ['save.js'] })
+      if (label.startsWith('fix:')) return noop ? fixed() : fixed({
+        commits: ['repair' + n], touchedFiles: ['save.js'],
+        designChoice: 'retained', designReason: 'Offline retries require a separate persisted flag',
+      })
       if (label.startsWith('verdict:')) return READY_VERDICT
       if (label.startsWith('gate:')) return { passed: true, summary: "green" }
     },
@@ -1050,6 +1053,10 @@ console.log('\nA single simplification review before investing in a third change
   check('a supported alternative goes to one fixer and the operator', third.includes(proposal.preserve) &&
     third.includes(proposal.tests) && third.includes('retain safeguards') && growth.result.summaryBlock.includes(proposal.design) &&
     growth.calls.filter((c) => c.prompt.includes(proposal.design)).length === 1)
+  check('the writer owns implementation and must justify keeping a guard',
+    third.includes('You may replace earlier') && third.includes('Implement the simpler solution') &&
+    growth.calls.find((c) => c.label === 'fix:review:3').opts.schema.required.includes('designReason') &&
+    growth.result.summaryBlock.includes('retained — Offline retries require a separate persisted flag'))
   const keep = await drive({ ...proposal, decision: 'keep', evidence: 'The offline guard protects retries after restart' })
   check('justified complexity stays and the verdict and gate still run', keep.result.stop === 'ready' &&
     keep.result.simplification.includes('offline guard') && !keep.calls.some((c) => c.prompt.includes(proposal.design)) &&
@@ -1063,6 +1070,57 @@ console.log('\nA single simplification review before investing in a third change
   for (const small of [await drive(proposal, 2), await drive(proposal, 4, true)]) {
     check('no added reader for settled or unchanged work', !small.labels.some((l) => l.startsWith('simplify:')))
   }
+}
+
+console.log('\nReassess a growing repair without asking for an engineering decision')
+{
+  const drive = (sizes, symbols = [], verdicts = []) => run({
+    args: { ...BASE_ARGS, depth: 'quick', cycleCap: sizes.length, objective: 'Reclaim idle builds safely' },
+    assessment: {
+      decision: 'simplify', evidence: 'Repeated checks race deletion', design: 'Use the idle fallback',
+      preserve: 'Busy builds survive', tests: 'test_late_build_activity',
+    },
+    answer(label, _, calls) {
+      const n = calls.filter((c) => c.label.startsWith('fix:')).length
+      const flaw = 'new trigger ' + n
+      if (label.startsWith('scan:'))
+        return { findings: verdicts.includes(n + 1) || n === sizes.length - 1 ? [] : [finding({ title: flaw })] }
+      if (label.startsWith('compare:')) return DIFFERENT
+      if (label.startsWith('verdict:')) return n === sizes.length - 1
+        ? READY_VERDICT : { ...READY_VERDICT, verdict: 'ADDRESS_FIRST', blockers: [flaw] }
+      if (label.startsWith('fix:')) return fixed({
+        commits: ['commit' + n], addressed: [flaw], touchedFiles: ['janitor.sh', 'test.sh'],
+        evidence: [{ symbol: symbols[n - 1] || 'check' + n, change: 'guard' + n, check: 'test_idle' }],
+        productionBefore: sizes[n - 1], productionAfter: sizes[n],
+        designChoice: 'simplified', designReason: 'Reused idle fallback, test_late_build_activity passed',
+      })
+      if (label.startsWith('gate:')) return { passed: true, summary: 'green' }
+    },
+  })
+  const reads = (run) => run.result.designReviews.map((r) => r.cycle).join()
+  const repeat = await drive([10, 12, 14, 16, 18, 20], ['a', 'b', 'remove', 'remove'])
+  check('repeated repairs rearm after two changes', reads(repeat) === '3,5' &&
+    repeat.result.designReviews[1].reason.includes('same mechanism'))
+  const growth = await drive([90, 94, 100, 120, 150, 151, 160])
+  check('growth is measured cumulatively from the last assessment', reads(growth) === '3,5' &&
+    growth.result.designReviews[1].reason.includes('100 to 150'))
+  for (const sizes of [[10, 11, 12, 61, 61], [200, 210, 220, 329, 330], [-1, -1, -1, 100, 101]]) {
+    check('no review for small, low-percentage or unmeasured growth', reads(await drive(sizes)) === '3')
+  }
+  const blocked = await drive([75, 95, 117, 121, 135, 165, 180, 206, 229, 246, 270], [], [8, 9, 10])
+  const finalFix = blocked.calls.find((c) => c.label === 'fix:verdict:10')
+  check('third consecutive blocked verdict assigns redesign to the only writer',
+    blocked.result.designReviews.at(-1).reason.includes('three consecutive blocked verdicts') &&
+    blocked.labels.filter((l) => l === 'simplify:10').length === 1 &&
+    blocked.labels.filter((l) => l.startsWith('fix:')).length === 10 &&
+    finalFix.prompt.includes('Use the idle fallback') && finalFix.opts.schema.required.includes('designChoice') &&
+    blocked.result.summaryBlock.includes('simplified — Reused idle fallback'))
+  const lastVerdict = blocked.calls.find((c) => c.label === 'verdict:11').prompt
+  check('a redesign still faces cold review, verdict and gate', blocked.result.stop === 'ready' &&
+    blocked.labels.at(-3).startsWith('scan:') && blocked.labels.slice(-2).join() === 'verdict:11,gate:11' &&
+    lastVerdict.includes('maintainability and proportionality') && !lastVerdict.includes('Use the idle fallback'))
+  const interrupted = await drive([10, 11, 12, 13, 14, 15, 16], [], [1, 2, 4, 5])
+  check('intervening review failures break the verdict streak', reads(interrupted) === '3')
 }
 
 console.log('\n29. Running out of cycles names what is still outstanding')

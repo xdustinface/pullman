@@ -11,6 +11,10 @@ One fixer works at a time. Fixers never run in parallel: their commits all land 
 
 ## For each finding
 
+Own the smallest maintainable solution for the original objective. If a mechanism keeps
+failing, compare another patch with replacing it or using an existing safe fallback.
+Choose between equivalent implementations yourself. Stay within the requested behaviour.
+You may replace earlier fixes in a new commit when the current finding warrants it.
 Trace the failing input through the branch before adding a new path. Group findings that share
 a cause, retaining a result for each. Remove only workarounds the replacement makes redundant.
 Keep distinct safety checks and regression cases. Run focused tests for any behaviour whose

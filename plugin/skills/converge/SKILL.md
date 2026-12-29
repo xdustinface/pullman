@@ -130,7 +130,15 @@ An unspent cycle costs nothing, since the loop exits the moment the verdict is `
 
 After two batches changed the tree, each new fixer receives evidence from the last two changes. Reviewers, judges and the gate get none of that history. When requesting more cycles, explain which failure remains. If the operator steers the next repair, pass that guidance only to the next new fixer and report any unused guidance.
 
-If a third repair is needed, one independent reader first compares the whole branch diff to the original objective. It identifies a smaller design only with concrete evidence, behaviour to preserve and regression checks. The existing fixer evaluates at most one proposal within its current task. A keep or uncertain assessment creates no edits. Report the assessment and any unrelated expansion to the operator. It never authorizes wider scope, spends another cycle or replaces a verdict, bot approval or the gate.
+Before a third repair, an independent reader compares the whole diff with the original objective. The reader returns at most one smaller design, with evidence, safeguards and focused tests. The next fixer owns implementation. It can replace earlier repairs within scope and must explain what it simplified or why it kept the current approach. Report each assessment and outcome from `designReviews`.
+
+Reassess before a repair when any of these conditions hold, combining simultaneous triggers in one read.
+
+- Two changed batches since the previous assessment repaired the same qualified symbol.
+- The branch adds at least 50 more production lines and at least 50% more than at the start or last assessment. Counts come from the fixer’s before and after diff against the base. Exclude tests, fixtures, generated code and documentation. Unknown counts do not trigger a review.
+- Three consecutive cycles reached a blocking verdict. Each new group of three can trigger another assessment.
+
+These reviews run only when the tree has changed and a fix is already due. They consume no extra cycle and never relax scope, repeat checks, bot approval or the gate. The final local verdict weighs correctness, maintainability and proportionality. Size alone cannot block a merge.
 
 Approve more with `args.approvedCycles`, which **adds** to the cap rather than replacing it.
 
@@ -238,7 +246,7 @@ A hit changes the question. Build on it, or ask by number ("#N already does this
 - Each `needsInput` entry carries `finding`, the work item it is about. Keying `decisions` on that works directly, and the summary prints it under each question as an `answers:` line.
 - Passing `escalations` back lets the run resolve a question title to its finding itself.
 
-The bar for asking lives in `ESCALATION_RULES` in the loop and is deliberately high: a product or design decision, two defensible fixes with different trade-offs, a locked decision, scope the branch did not set out to widen, or code whose intent cannot be determined.
+The bar for asking lives in `ESCALATION_RULES` in the loop and is deliberately high: a product decision, incompatible user outcomes, a locked decision, wider scope or code whose intent cannot be determined. The fixer chooses between equivalent implementations.
 
 ### An answer must reach the fixer that asked
 
