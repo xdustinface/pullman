@@ -1098,6 +1098,7 @@ async function openRepo(name, hash = "", pick = null) {
       if (!takesPicks) main.cancelRepoSwitch?.();
     } catch { /* The main window left this host. */ }
     if (takesPicks) {
+      cancelRepoSwitch();
       main.focus();
       PICK_IN_OPENER = { name };
       return main.openRepo(name, hash, PICK_IN_OPENER);

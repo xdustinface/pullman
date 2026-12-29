@@ -5110,12 +5110,17 @@ window.opener = {
   openRepo(name, hash) { console.log("main", name, hash); },
 };
 fetchWithin = () => { console.log("started in pinned window"); throw new Error("unexpected start"); };
+let answer;
+const lookup = prepareRepoView("other", "work=older", () => new Promise(resolve => { answer = resolve; }));
 openRepo("slow", "issues");
+answer(true);
+lookup.then(() => console.log("lookup over"));
 JS
 )
 if [ "$OUT" = 'focus
-main slow issues' ]; then
-    pass "a pinned browser delegates even a stopped repo to its opener before startup"
+main slow issues
+lookup over' ]; then
+    pass "a pinned browser delegates even a stopped repo to its opener before startup, and drops an older lookup"
 else
     fail "pinned browser navigation: $OUT"
 fi
