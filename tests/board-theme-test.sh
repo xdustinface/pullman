@@ -215,6 +215,9 @@ print(("ok   " if strip in css else "FAIL ") + "a running converge's strip is in
 tick = re.search(r"^\.cbox svg \{[^}]*\bstroke: ([^;]+);", css, re.M)
 ok = tick is not None and tick[1] == "var(--accent-ink)"
 print(("ok   " if ok else "FAIL ") + f"a checkbox's tick is in the ink for its accent fill: {tick and tick[1]}")
+tab_lines = re.findall(r'\.mtabs button\[aria-selected="true"\][^{]*\{[^}]*border-bottom-color: ([^;]+);', css)
+ok = set(tab_lines) == {"var(--accent)"}
+print(("ok   " if ok else "FAIL ") + f"the selected board tab keeps its accent underline with a detail view open: {tab_lines}")
 ok = ".machinesum.bad { background: var(--bad-wash); color: var(--ink2); }\n.machinesum.bad :is(.wait, .cpu .k) { color: inherit; }" in css
 print(("ok   " if ok else "FAIL ") + "the status bar's quiet words take the stronger ink on its red wash")
 ok = "\n::placeholder { color: var(--faint); opacity: 1; }\n" in css

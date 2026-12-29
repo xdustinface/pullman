@@ -2313,10 +2313,8 @@ div.agworkh:hover { background: none; }
 #runner, #prview, #issueview { position: relative; inset: auto; z-index: 1; min-height: 0; min-width: 0; max-height: none;
   padding-top: 0; overflow: hidden; border: 1px solid var(--line2); border-top: 0; border-radius: 0 0 var(--r-lg) var(--r-lg); }
 .deck:has(> :is(#runner, #prview, #issueview):not([hidden])) .mq { visibility: hidden; }
-/* The tab a pull request, task or issue was opened from leads back to its list. Only the view's
-   own tabs carry the accent line. */
-.deck:has(> :is(#prview:not(.boardtool), #issueview):not([hidden])) .mtabs button[aria-selected="true"] { cursor: pointer; border-bottom-color: var(--line2); }
-.deck:has(> :is(#prview:not(.boardtool), #issueview):not([hidden])) .mtabs button[aria-selected="true"]:hover { border-bottom-color: var(--accent); }
+/* The selected board tab leads back to its list from a pull request, task or issue. */
+.deck:has(> :is(#prview:not(.boardtool), #issueview):not([hidden])) .mtabs button[aria-selected="true"] { cursor: pointer; }
 
 /* --- the machine drawer ------------------------------------------------
    The status bar's machine unit opens the full panel as a drawer, so nothing under it moves. */
