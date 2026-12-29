@@ -218,6 +218,7 @@ if not isinstance(ClaudeDriver("rocket-pr-1"), agent_driver.AgentDriver):
 print("ok")'
 
 probe "the event log numbers on across a restart, skips a torn line and refuses an unsafe name" '
+from unittest.mock import patch
 path = home / "log-probe" / "s.ndjson"
 log = agent_driver.EventLog(path)
 for n in range(3):
@@ -230,6 +231,37 @@ if event["seq"] != 4 or [e["seq"] for e in again.read()] != [1, 2, 3, 4]:
     raise SystemExit("numbered " + repr([e["seq"] for e in again.read()]))
 if [e["seq"] for e in again.read(after=2)] != [3, 4] or again.read()[-1]["state"] != "idle":
     raise SystemExit("read after 2: " + repr(again.read(after=2)))
+# Only the end of a long log is read, so its number, turn and state can lie further back than that.
+def lines(*events):
+    return "".join(json.dumps({"seq": n, "at": n, "session": "s", **e}) + "\n" for n, e in enumerate(events, 1))
+say = lambda text: {"type": "message", "role": "assistant", "text": text}
+filler = "x" * (agent_driver.TAIL_READ // 3)
+idle, start = {"type": "state", "state": "idle"}, {"type": "turn.start", "turn": "1"}
+for case, (what, text, seq, state, turn) in enumerate((
+    ("an empty log", "", 0, None, []),
+    ("only a torn line", "{\"seq\": 9, \"ty", 0, None, []),
+    ("a whole last line without its newline", lines(idle, start)[:-1], 2, "idle", [2]),
+    ("a torn line longer than one read", lines(idle, start) + "{\"seq\": 3, \"text\": \"" + filler * 4, 2, "idle", [2]),
+    ("a long latest turn", lines(idle, say("old"), start, *[say(filler)] * 9), 12, "idle", list(range(3, 13))),
+    ("a long log without a state or a turn", lines(*[say(filler)] * 9), 9, None, list(range(1, 10))),
+)):
+    path = home / "log-probe" / (str(case) + ".ndjson")
+    path.write_text(text)
+    opened = agent_driver.EventLog(path)
+    got = (opened.append("s", "notice", {"text": "next"})["seq"] - 1, agent_driver.last_state(agent_driver.newest_events(path, agent_driver.last_state)),
+           [e["seq"] for e in agent_driver.last_turn(path)][:-1])
+    if got != (seq, state, turn) or json.loads(path.read_text().splitlines()[-1])["seq"] != seq + 1:
+        raise SystemExit(what + " reads as " + repr(got))
+path = home / "log-probe" / "long.ndjson"
+path.write_text(lines(*[say(filler)] * 20, idle))
+with patch.object(agent_driver, "_parse_event", wraps=agent_driver._parse_event) as parsed:
+    agent_driver.EventLog(path)
+    if parsed.call_count > 4:
+        raise SystemExit("opening a long log parsed " + str(parsed.call_count) + " lines")
+path.write_text(lines(idle, say("\"type\":\"state\""), {"type": "tool.end", "output": "\"type\": \"state\""}, start))
+tail = agent_driver.LiveTail(path, lambda line, start: agent_driver.line_type(line) in ("state", "turn.start"))
+if [e["seq"] for e in tail.read()] != [1, 4] or tail.read():
+    raise SystemExit("a read of two types of event took others, or left some for the next read")
 for bad in ("../x", "", "a/b", ".hidden"):
     try:
         agent_driver.log_path(bad)
