@@ -13,13 +13,13 @@ import { fileURLToPath } from 'node:url'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SRC = fs.readFileSync(path.join(HERE, '..', 'plugin', 'skills', 'converge', 'loop.js'), 'utf8').replace(/^export const meta/m, 'const meta')
 
-const run = async ({ args, answer }) => {
+const run = async ({ args, answer, assessment = null }) => {
   const calls = []
   const logs = []
   const agent = async (prompt, opts = {}) => {
     const label = opts.label || '?'
     calls.push({ label, prompt, opts })
-    const reply = answer(label, prompt, calls)
+    const reply = label.startsWith('simplify:') ? assessment : answer(label, prompt, calls)
     if (reply === undefined) throw new Error('test: no scripted answer for label ' + label)
     return reply
   }
@@ -1016,6 +1016,53 @@ console.log('\n28. A raised question names the key its answer must come back und
   check('stopped for input', result.stop === 'needs-input', 'stop=' + result.stop)
   check('carried the finding back', (result.needsInput || [])[0].finding === ESCALATED, String((result.needsInput || [])[0]))
   check('printed the key in the summary', /answers: the empty case needs a product call/.test(result.summaryBlock), result.summaryBlock)
+}
+
+console.log('\nA single simplification review before investing in a third change')
+{
+  const objective = 'Let a user retry a failed save without duplicating it'
+  const proposal = {
+    decision: 'simplify', evidence: 'retrySave duplicates the pending check in enqueue',
+    design: 'Route retries through enqueue and remove the extra flag',
+    preserve: 'one write per pending save and retry after failure',
+    tests: 'test_double_submit and test_retry_after_failure',
+  }
+  const drive = (assessment, count = 4, noop = false) => run({
+    args: { ...BASE_ARGS, depth: 'quick', strength: 'sonnet', objective },
+    assessment,
+    answer(label, _, calls) {
+      const n = calls.filter((c) => c.label.startsWith('fix:')).length
+      if (label.startsWith('scan:')) return { findings: n < count ? [finding({ title: 'failure ' + n })] : [] }
+      if (label.startsWith('compare:')) return DIFFERENT
+      if (label.startsWith('fix:')) return noop ? fixed() : fixed({ commits: ['repair' + n], touchedFiles: ['save.js'] })
+      if (label.startsWith('verdict:')) return READY_VERDICT
+      if (label.startsWith('gate:')) return { passed: true, summary: "green" }
+    },
+  })
+  const growth = await drive(proposal)
+  const role = growth.calls.find((c) => c.label.startsWith('simplify:'))
+  check('one read before the third repair, no extra cycle', growth.labels.filter((l) => l.startsWith('simplify:')).join() === 'simplify:3' &&
+    growth.labels[growth.labels.indexOf('fix:review:3') - 1] === 'simplify:3' && growth.result.cycles === 5)
+  check('reads the whole diff against the objective without fixer history', role.prompt.includes(objective) &&
+    role.prompt.includes('diff origin/dev...HEAD') && role.prompt.includes('unrelated expansion') &&
+    role.prompt.includes('superseded') && role.prompt.includes('Read only') && !role.prompt.includes('repair1'))
+  const third = growth.calls.find((c) => c.label === 'fix:review:3').prompt
+  check('a supported alternative goes to one fixer and the operator', third.includes(proposal.preserve) &&
+    third.includes(proposal.tests) && third.includes('retain safeguards') && growth.result.summaryBlock.includes(proposal.design) &&
+    growth.calls.filter((c) => c.prompt.includes(proposal.design)).length === 1)
+  const keep = await drive({ ...proposal, decision: 'keep', evidence: 'The offline guard protects retries after restart' })
+  check('justified complexity stays and the verdict and gate still run', keep.result.stop === 'ready' &&
+    keep.result.simplification.includes('offline guard') && !keep.calls.some((c) => c.prompt.includes(proposal.design)) &&
+    keep.labels.slice(-2).join() === 'verdict:5,gate:5')
+  for (const report of [null, { ...proposal, tests: '' }, { ...proposal, decision: 'uncertain' }]) {
+    const unknown = await drive(report)
+    check('an incomplete assessment cannot direct deletion or add a retry', unknown.result.stop === 'ready' &&
+      unknown.result.simplification.startsWith('uncertain') && !unknown.calls.some((c) => c.prompt.includes(proposal.design)) &&
+      unknown.labels.filter((l) => l.startsWith('simplify:')).length === 1)
+  }
+  for (const small of [await drive(proposal, 2), await drive(proposal, 4, true)]) {
+    check('no added reader for settled or unchanged work', !small.labels.some((l) => l.startsWith('simplify:')))
+  }
 }
 
 console.log('\n29. Running out of cycles names what is still outstanding')

@@ -447,7 +447,13 @@ def extend(provider):
     host.model = agents.NEON if provider == agents.ANTIGRAVITY else "codex:gpt-5"
     host.stamp = lambda *_args, **_kwargs: None
     host.saved = {"conversation": "test", "run": provider}
-    args = {"cwd": str(root), "base": "origin/main", "gate": "none", "approvedCycles": 10}
+    args = {
+        "cwd": str(root),
+        "base": "origin/main",
+        "gate": "none",
+        "approvedCycles": 10,
+        "objective": "limit the input",
+    }
     question = {
         "finding": "pending",
         "title": "Limit?",
@@ -477,12 +483,24 @@ def extend(provider):
     assert host.saved["stop"] == "needs-input", host.saved["stop"]
     args = host.arguments({"decisions": {"pending": "Use 20"}, "guidance": "Keep the guard"})
     answers.append({**fix, "addressed": ["pending"]})
+    advice = {
+        "decision": "simplify",
+        "evidence": "same predicate in two places",
+        "design": "reuse the size check",
+        "preserve": "empty input handling",
+        "tests": "test_zero",
+    }
     for cycle in range(2, 16):
         answers.extend([clean, {**verdict, "blockers": [f"issue {cycle}"]}])
+        if cycle == 2:
+            answers.append(advice)
         if cycle > 2:
             answers.append({"cycle": 0, "matches": []})
         answers.append(fix)
     host.run(args, "answer")
+    assert sum("limit the input" in w.asked[0] for w in workers) == 1
+    assert sum("reuse the size check" in w.asked[0] for w in workers) == 1
+    assert sum(a["label"].startswith("simplify:") for a in host.flow.agents) == 1
     assert "Use 20" in workers[4].asked[0] and "1. done" not in workers[4].asked[0]
     assert [i for i, w in enumerate(workers) if "Keep the guard" in w.asked[0]] == [4]
     assert not answers and host.saved["stop"] == "needs-approval", host.saved["stop"]
@@ -980,12 +998,16 @@ def controls():
         args = host.arguments({"base": "origin/main"})
         assert args["branchFiles"] == ["a\r.py", "b\udcff.py"]
         assert args["territories"] == ["apps"]
+        targeted = host.arguments({"base": "origin/main", "objective": "keep the field order"})
+        assert targeted["objective"] == "keep the field order"
         host.launch("nope")
         refused(host, {"base": "origin/nope"}, "git diff failed: git -C root: fatal: bad revision")
         host.launch("release@2")
         assert host.arguments({"base": "origin/release@2"})["base"] == "origin/release@2"
         host.launch("release/2")
-        assert 'PULLMAN_CONVERGE {"base": "origin/release/2"}' in parent.sent[-1]
+        assert (
+            'PULLMAN_CONVERGE {"base": "origin/release/2", "objective": "..."}' in parent.sent[-1]
+        )
         refused(host, {"base": "origin/main"}, "origin/main, but this PR targets origin/release/2")
         assert host.arguments({"base": "origin/release/2"})["base"] == "origin/release/2"
         # The board supplies what step 2 reads, so a session without a `pullman` command converges.
