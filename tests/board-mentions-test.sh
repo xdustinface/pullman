@@ -317,7 +317,6 @@ if (HOSTED) {
         { id: "rejoining", session: `${name}-work-rejoining`, session_unknown: true }] };
       return { ok: true, headers: { get: () => null }, json: async () => part === "state" ? state : {} };
     };
-    document.documentElement.classList.add("shell");
     for (const agent of Object.keys(AGENT_SPECS)) {
       const before = follow(link(task), undefined, {}, agent);
       await settle();
@@ -329,11 +328,13 @@ if (HOSTED) {
     print(task, { metaKey: true });
     await settle();
     console.log("transcript key", went.join(" | "));
-    document.documentElement.classList.remove("shell");
+    const app = window.__TAURI__;
+    delete window.__TAURI__;
     console.log("transcript new tab", print(task, { metaKey: true }), print(task, { button: 1 }));
     HOST_BOARDS.find(b => b.name === "old-site").running = true;
     console.log("external", follow(link(task), undefined, { metaKey: true }), follow(link(task.replace("shop-", "unknown-"))),
       follow(link(task.replace("shop-", "old-site-"))), follow(link(task.replace("127.0.0.1", "example.test"))));
+    window.__TAURI__ = app;
     const newer = task.replace("shop-work-abc123", "rocket-lumen-work-abc123");
     toast = msg => went.push(msg);
     const before = follow(link(newer));

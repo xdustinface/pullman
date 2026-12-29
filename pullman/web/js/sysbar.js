@@ -97,6 +97,9 @@ function openPopup(name) {
   return win;
 }
 
+// Whether the desktop app shows this page. The `shell` class only marks its macOS title bar.
+function inDesktopApp() { return !!window.__TAURI__; }
+
 // The desktop app's commands, when it shows this host. It opens each repo's window itself,
 // since its windows share no storage and a page cannot reach another window there.
 function shellWindows() {

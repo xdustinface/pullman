@@ -221,7 +221,7 @@ function termReceive(bytes) {
    No confirmation: it would spend the gesture the browser requires. */
 function openTranscriptLink(uri, ev = {}) {
   const modified = ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey;
-  if (openBoardLink(uri, !modified || document.documentElement.classList.contains("shell"))) return;
+  if (openBoardLink(uri, !modified || inDesktopApp())) return;
   if (!modified && openInOtherRepo(uri, true)) return;
   if (safeHref(uri)) window.open(uri, "_blank", "noopener");
 }

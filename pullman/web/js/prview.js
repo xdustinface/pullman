@@ -1216,8 +1216,7 @@ function openBoardLink(href, otherRepos = true) {
 function boardLinkClick(ev) {
   const a = ev.target.closest("a[href]");
   if (!a || ev.button) return false;
-  const inApp = document.documentElement.classList.contains("shell");
-  if (!inApp && (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey)) return false;
+  if (!inDesktopApp() && (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey)) return false;
   // As written, so a relative link such as `#usage` in a description is not taken for the board.
   if (!openBoardLink(a.getAttribute("href"))) return false;
   ev.preventDefault();
