@@ -229,7 +229,7 @@ function agentFold(events, sent) {
       }
       if (ev.type === "tool.output") { tl.output += ev.text; continue; }
       const { type, seq, at, session, turn, item, parent, backfill, ...details } = ev;
-      Object.assign(tl, details);
+      Object.assign(tl, { light: false }, details);
       // `cut` is the full length of an output the history holds only the start of, and `seq`
       // names the event the board has the whole of.
       if (type === "tool.end") tl.end = at;
@@ -546,7 +546,8 @@ function agentSubRow(tl, m, dflt) {
   // end was never logged does not count.
   const running = agentToolRunning(tl, m) || agentInBackground(tl, m) || (tl.status === "completed" && tl.sub.some(s => s.status === "running"));
   const took = running ? (tl.at != null ? ageSpan(tl.at, "", true) : "") : tl.background ? "" : esc(agentToolMeta(tl, m));
-  const meta = [agentCount(tl.sub.length, "1 step", "# steps"), took].filter(Boolean).join(" · ");
+  const { until } = AGENT_VIEW;
+  const meta = [until ? "" : agentCount(tl.sub.length, "1 step", "# steps"), took].filter(Boolean).join(" · ");
   const state = running ? "running" : agentToolWaiting(tl, m) ? "pending"
     : { failed: "failed", declined: "skipped" }[tl.status] || (tl.background ? "background" : "passed");
   const steps = tl.sub.length > 1 ? agentGroup(tl.sub, `${tl.id}:steps`, m, false, running)
@@ -556,7 +557,7 @@ function agentSubRow(tl, m, dflt) {
     + `<button class="tlh" data-agact="fold" data-key="${esc(tl.id)}" data-open="${open ? 1 : 0}">`
     + `${checkGlyph(state)}<span class="t">${esc(tl.title)}</span>${running && !open ? agentStepNow(tl.sub, m) : ""}`
     + `<span class="m${tl.status === "failed" ? " bad" : ""}">${meta}</span><span class="chev">›</span></button>`
-    + `${open ? `<div class="agsub">${steps + answer || `<div class="agquiet">No steps yet.</div>`}</div>` : ""}</div>`;
+    + `${open ? `<div class="agsub">${steps + answer || `<div class="agquiet">${until ? "Loading the steps…" : "No steps yet."}</div>`}</div>` : ""}</div>`;
 }
 
 /* Says that a drawn output is cut, and notes it for `agentLoadOutputs`. */
@@ -607,7 +608,7 @@ function agentToolBody(tl, m) {
   if (tl.output) parts.push(`<pre class="agout">${esc(tl.output)}</pre>`);
   if (tl.cut) parts.push(agentCutNote(tl));
   if (tl.cwd) parts.push(`<div class="agcwd">in ${esc(tl.cwd)}</div>`);
-  return `<div class="tlb">${parts.join("") || `<div class="agquiet">No output.</div>`}</div>`;
+  return `<div class="tlb">${parts.join("") || `<div class="agquiet">${tl.light ? "Loading…" : "No output."}</div>`}</div>`;
 }
 
 /* One tool call. `dflt` is whether it starts open. */
@@ -1432,11 +1433,16 @@ function agentCommandHTML(r) {
 /* The files an edit request changes. Codex names them only on the call it asks about. */
 const agentChangesOf = r => r.changes || (r.tool && r.tool.changes) || [];
 
+/* Whether an edit request's changes may still come with the older part of the history. */
+const agentChangesLoading = r => r.kind === "file_change" && !agentChangesOf(r).length && !!AGENT_VIEW.until;
+/* Whether answer `d` to a request can be given now. An edit is never accepted unseen. */
+const agentMayAnswer = (r, d) => (r.choices || []).includes(d) && !(d.startsWith("accept") && agentChangesLoading(r));
+
 /* The changes an edit makes, as each file's diff, and the folder Codex asks to write to.
    Claude's edits count lines from the start of the text they replace, so no line numbers show. */
 function agentChangesHTML(r) {
   const changes = agentChangesOf(r), where = agentWhereHTML(r.grant_root);
-  if (!changes.length) return `<div class="apbox"><code class="apstep">${esc(r.title)}</code>${where}</div>`;
+  if (!changes.length) return `<div class="apbox"><code class="apstep">${agentChangesLoading(r) ? "Loading the changes…" : esc(r.title)}</code>${where}</div>`;
   return changes.map((c, i) => {
     const rows = parsePatch(c.diff || "").filter(x => x.type !== "hunk").map(x => Object.assign({ kind: x.type }, x));
     return `<div class="apdiff"><div class="apfile"><span>${esc(c.path)}</span>`
@@ -1483,7 +1489,7 @@ function agentApprovalBody(r, spec) {
   const keyOf = Object.fromEntries(Object.entries(AGENT_DECISION_KEYS).map(([k, d]) => [d, k]));
   const what = r.kind === "command" ? agentCommandHTML(r) : r.kind === "file_change" ? agentChangesHTML(r) : agentInputHTML(r);
   const ctx = [r.description ? esc(r.description) : "", agentWhy(r)].filter(Boolean);
-  const opts = (r.choices || []).map(d => `<button class="agopt ap${d === "accept" ? " go" : d === "decline" || d === "cancel" ? " no" : ""}"`
+  const opts = (r.choices || []).filter(d => agentMayAnswer(r, d)).map(d => `<button class="agopt ap${d === "accept" ? " go" : d === "decline" || d === "cancel" ? " no" : ""}"`
     + ` data-agact="approve" data-req="${esc(r.request)}" data-dec="${esc(d)}"><span class="mk">${agentKeycap(keyOf[d])}</span>`
     + `<span class="tx"><span class="l">${agentChoice(r, d, spec)}</span><span class="d">${esc(AGENT_DECISION_NOTES[d](spec, r))}</span></span>`
     + `<span class="end"></span></button>`).join("");
@@ -2161,7 +2167,7 @@ const agentTaskName = (task, call) => agentBareCommand(task.title || (call && ca
 
 /* The step a background task is on, or the command it runs unless its name already is that command. */
 function agentTaskNow(task, call, m) {
-  if (task.kind === "agent") return agentStepNow(call ? call.sub : [], m) || `<span class="t-faint">Starting</span>`;
+  if (task.kind === "agent") return agentStepNow(call ? call.sub : [], m) || `<span class="t-faint">${AGENT_VIEW.until ? "Loading its steps…" : "Starting"}</span>`;
   const command = agentBareCommand((call && call.title) || "");
   return command && command !== agentTaskName(task, call) ? `<code>${esc(command)}</code>` : "";
 }
@@ -2187,7 +2193,7 @@ function agentTaskRow(task, v) {
   const call = task.item != null ? agentCall(m, task.item) : null;
   const t = call && m.turns.find(x => x.items.includes(call));
   const steps = call && task.kind === "agent" ? call.sub : [];
-  const facts = [task.kind, t ? `Turn ${t.n}` : "", steps.length ? agentCount(steps.length, "1 step", "# steps") : ""].filter(Boolean).map(esc)
+  const facts = [task.kind, t ? `Turn ${t.n}` : "", steps.length && !v.until ? agentCount(steps.length, "1 step", "# steps") : ""].filter(Boolean).map(esc)
     .concat(task.started != null ? [ageSpan(task.started, "", true)] : []).join(" · ");
   const now = agentTaskNow(task, call, m);
   const title = esc(agentTaskName(task, call));
@@ -2360,8 +2366,10 @@ function agentRelease() {
   // Behind another tab the transcript has no height and takes no scroll.
   AGENT_VIEW.unshown = !AGENT_VIEW.host.clientHeight;
   agentShowLatest();
-  // Not at once, so a reader who only looks through sessions costs the board nothing.
-  if (AGENT_VIEW.until) setTimeout(agentLoadEarlier, AGENT_RETRY_MS, AGENT_VIEW);
+  // Not at once, so a reader who only looks through sessions costs the board nothing, unless an
+  // edit waits for its changes.
+  const wait = agentPending(AGENT_VIEW.m).some(agentChangesLoading) ? 0 : AGENT_RETRY_MS;
+  if (AGENT_VIEW.until) setTimeout(agentLoadEarlier, wait, AGENT_VIEW);
 }
 
 /* Fetches the older part of the history whole, with the details it came without, and tries again
@@ -2708,7 +2716,7 @@ function agentAct(act, data = {}) {
     v.open.delete(`-${data.key}`);
     v.open.add(data.open === "1" || data.open === 1 ? `-${data.key}` : data.key);
     agentRender(true);
-  } else if (act === "approve" && r && r.decision === undefined && (r.choices || []).includes(data.dec)) {
+  } else if (act === "approve" && r && r.decision === undefined && agentMayAnswer(r, data.dec)) {
     v.tab = null;
     agentCommand({ command: "approve", request: r.request, decision: data.dec });
   } else if (act === "apptab" && r) {

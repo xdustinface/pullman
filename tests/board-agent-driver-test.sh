@@ -4150,6 +4150,9 @@ size = lambda: long.path.stat().st_size
 log("message", item="u2", role="user", text="Go on")
 log("tool.start", item="s1", kind="command", title="find", parent="a1")
 log("tool.start", item="c4", kind="command", title="x" * 300, cwd="/w")
+log("tool.end", item="c4", kind="command", title="make", status="failed", output="no", exit_code=2)
+edits = [{"path": "a.rs", "change": "add", "added": 1, "removed": 0, "diff": "@@ -0,0 +1 @@\n+a\n"}]
+log("tool.start", item="e1", kind="file_change", title="a.rs", changes=edits)
 split = size()
 start = log("tool.start", item="c3", kind="command", title="make")
 agent_driver.RECENT_BYTES = size() - split
@@ -4157,8 +4160,10 @@ conn, res, got, until = recent()
 steps = [e for e in got if e["seq"] < start and e["type"].startswith("tool.") and e["kind"] != "agent"]
 if until != split or any({"output", "cwd"} & set(e) or len(e["title"]) > 200 for e in steps) or [
     e["item"] for e in got
-] != ["c1", "c1", "a1", "a1", "c2", "c2", "u2", "c4", "c3"]:
+] != ["c1", "c1", "a1", "a1", "c2", "c2", "u2", "c4", "c4", "e1", "c3"]:
     raise SystemExit("the recent history holds " + repr((until, [(e["seq"], e["type"]) for e in got])))
+if not all(e["light"] for e in steps) or steps[-2]["exit_code"] != 2 or steps[-1]["changes"] != edits:
+    raise SystemExit("an older call lost its exit code, its changes or its mark: " + repr(steps[-2:]))
 end = log("tool.end", item="c3", kind="command", title="make", status="completed", output="ok")
 if [e["seq"] for e in read_until(lambda e: e["seq"] == end, res)[0]] != [end]:
     raise SystemExit("the recent history was not followed by the live events")

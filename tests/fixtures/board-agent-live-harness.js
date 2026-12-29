@@ -575,11 +575,11 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   const lately = [slowEvent("turn.end", { turn: "l1", status: "completed" }), slowEvent("turn.start", { turn: "l2" }),
     slowEvent("message", { turn: "l2", item: "ul2", role: "user", text: "Test it" })];
   const older = () => `${el("agv-pastcol").innerHTML}${el("agv-col").innerHTML}`;
-  const openLong = () => {
+  const openLong = (history = [...open, ...lately]) => {
     mountAgentSession("rocket-pr-8");
     const long = streams[streams.length - 1];
     long.listeners.recent({ data: '{"until":700}' });
-    deliver(long, ...open, ...lately);
+    deliver(long, ...history);
     long.listeners.ready();
     return long;
   };
@@ -651,6 +651,34 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   await later(5);
   check("an answer for a view closed since is dropped", gets.length === 1 && left.closing.signal.aborted && !AGENT_VIEW.events.length
     && left.until === 700 && left.events.length === open.length + lately.length, [gets, AGENT_VIEW.events, left.until, left.events.length]);
+  closeTerminal();
+  const edit = (item, path, fields) => slowEvent("tool.start", { turn: "l3", item, kind: "file_change", title: path,
+    changes: [{ path, change: "add", added: 1, removed: 0, diff: "@@ -0,0 +1 @@\n+a\n" }], ...fields });
+  const asks = (request, item, fields) => slowEvent("approval.request", { turn: "l3", request, item, kind: "file_change",
+    title: "Apply file changes", choices: ["accept", "decline"], ...fields });
+  const begun = slowEvent("message", { turn: "l3", item: "ul3", role: "user", text: "Edit it" });
+  const command = slowEvent("tool.end", { turn: "l3", item: "cl3", kind: "command", title: "make", status: "completed" });
+  const agent = slowEvent("tool.start", { turn: "l3", item: "sl3", kind: "agent", title: "Look" });
+  const own = edit("el3", "own.rs"), hidden = edit("es3", "hidden.rs", { parent: "sl3" });
+  const requests = [asks("own", "el3"), asks("hidden", "es3", { parent: "sl3" })];
+  const stepRows = () => AGENT_VIEW.m.turns[0].items.filter(i => ["cl3", "sl3"].includes(i.id)).map(tl => agentToolRow(tl, AGENT_VIEW.m, true)).join("");
+  const card = () => older().slice(older().indexOf('<div class="agask apcard"'));
+  gets.length = posts.length = 0;
+  answer = new Promise(done => { give = done; });
+  openLong([begun, { ...command, light: true }, agent, { ...own, light: true }, ...requests]);
+  check("older steps read as loading, not as empty", stepRows().includes("Loading…") && stepRows().includes("Loading the steps…")
+    && !/No output|No steps|0 steps/.test(stepRows()), stepRows());
+  check("an edit in the older part shows its diff and can be accepted", card().includes('class="apdiff"') && card().includes('data-dec="accept"'), card());
+  agentAct("apptab", { req: "hidden" });
+  agentAct("approve", { req: "hidden", dec: "accept" });
+  await later(5);
+  check("a subagent's edit cannot be accepted before its changes show, only declined", card().includes("Loading the changes…")
+    && !card().includes('data-dec="accept"') && card().includes('data-dec="decline"') && !posts.length, [card(), posts]);
+  give({ ok: true, status: 200, body: { ok: true, events: [begun, command, agent, own, hidden, ...requests] } });
+  await later(5);
+  check("the older part is fetched at once for it, and then it can be accepted", gets.length === 1 && card().includes("hidden.rs")
+    && card().includes('class="apdiff"') && card().includes('data-dec="accept"'), [gets, card()]);
+  check("and a step without output says so again", stepRows().includes("No output.") && stepRows().includes("1 step"), stepRows());
   closeTerminal();
   answer = { ok: true, status: 200, body: { ok: true } };
   gets.length = 0;

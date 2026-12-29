@@ -2299,8 +2299,8 @@ in <code>{path}</code>.</p></main>
         `ready` event follows it, even an empty one.
 
         With `recent`, the older part of a long history from the start holds a tool call without
-        its details, and leaves out a subagent's steps. A `recent` event leads the history with
-        `until`, which `/api/agent/earlier` takes to answer that part whole.
+        its output and folder, and leaves out a subagent's steps. A `recent` event leads the
+        history with `until`, which `/api/agent/earlier` takes to answer that part whole.
         """
         name = self._wanted_session((query.get("session") or [""])[0])
         resume = self.headers.get("Last-Event-ID") or (query.get("after") or ["0"])[0]

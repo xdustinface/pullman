@@ -752,7 +752,8 @@ _LINE_TYPE = re.compile(rb'"type": ?"([^"]*)"')
 _LINE_KIND = re.compile(rb'"kind": ?"([^"]*)"')
 _LINE_PARENT = re.compile(rb'"parent": ?"')
 
-# What a page needs of a tool call to place it in its turn and to draw it closed.
+# What a page needs of a tool call to place it in its turn, to draw it closed and to show an edit
+# that waits for approval.
 _CALL_FIELDS = (
     "seq",
     "at",
@@ -766,6 +767,8 @@ _CALL_FIELDS = (
     "background",
     "backfill",
     "title",
+    "exit_code",
+    "changes",
 )
 # The most characters of a tool call's title that such a page gets.
 TITLE_PREVIEW = 200
@@ -782,7 +785,8 @@ def _light_event(line: bytes) -> dict | None:
 
     Left out are the steps of a subagent, the pieces of an output or a message, and what a workflow
     does now, which is most of a long log. A tool call keeps only `_CALL_FIELDS` and the start of
-    its title. A subagent's call stays whole, since its steps go under it and can come much later.
+    its title, and `light` marks it. A subagent's call stays whole, since its steps go under it and
+    can come much later.
     """
     kind = line_type(line)
     if kind in (*PIECES, "workflow.now"):
@@ -795,7 +799,7 @@ def _light_event(line: bytes) -> dict | None:
     event = None if _LINE_PARENT.search(line) else _parse_event(line)
     if event is None:
         return None
-    light = {field: event[field] for field in _CALL_FIELDS if field in event}
+    light = {field: event[field] for field in _CALL_FIELDS if field in event} | {"light": True}
     if light.get("title"):
         light["title"] = light["title"][:TITLE_PREVIEW]
     return light
