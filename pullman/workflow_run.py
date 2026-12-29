@@ -437,6 +437,7 @@ class Converge:
         self.agents = agents
         self.ended = ended
         every = args.get("blockersOnly") is False
+        self.weigh_suggestions = args.get("blockersOnly") is None
         self.blocking = ("critical", "warning") + (("suggestion",) if every else ())
         # What the person has decided, each keyed by its item or by the question asked about it.
         asked = {_norm(e.get("title")): e.get("finding") for e in _dicts(args.get("escalations"))}
@@ -645,14 +646,14 @@ class Converge:
             return
         read = wait["answer"] if wait else {}
         raised = {i.get("key"): i for i in _dicts(read.get("items"))}
-        states = {"fix": "open", "reject": "rejected", "ask": "ask"}
+        states = {"fix": "open", "reject": "rejected", "ask": "ask", "later": "later"}
         # Converge keeps one answer per key: a question over a fix, and a fix over a rejection.
         calls = ("ask", "fix", "reject")
         items: dict = {}
         for item in _dicts(judge["answer"].get("items")):
             item = {
                 **item,
-                "verdict": item.get("verdict") if item.get("verdict") in states else "fix",
+                "verdict": item.get("verdict") if item.get("verdict") in calls else "fix",
             }
             held = items.get(item.get("key"))
             if held is None or calls.index(item["verdict"]) < calls.index(held["verdict"]):
@@ -660,8 +661,24 @@ class Converge:
         kept, tally = [], dict.fromkeys(states, 0)
         for item in items.values():
             origin = raised.get(item.get("key"), {})
-            verdict = self._bot_verdict(cycle, origin, read.get("head"), item["verdict"])
-            if verdict == "reject" or any(_names(k, _github_id(origin)) for k in self.decisions):
+            verdict = item["verdict"]
+            # Old journals predate versioned items and can omit the grade on a valid fix.
+            severity = item.get("severity", None if "version" in origin else "warning")
+            worthwhile = (
+                self.weigh_suggestions
+                and severity == "suggestion"
+                and str(item.get("rationale") or "").strip()
+                and (
+                    item.get("value") == "simplifies"
+                    or (cycle <= FULL_BAR_CYCLES and item.get("value") == "improves")
+                )
+            )
+            if verdict == "fix" and severity not in self.blocking and not worthwhile:
+                verdict = "later"
+            verdict = self._bot_verdict(cycle, origin, read.get("head"), verdict)
+            if verdict in ("reject", "later") or any(
+                _names(k, _github_id(origin)) for k in self.decisions
+            ):
                 self.tracked.add(item.get("key"))
             tally[verdict] += 1
             state = states[verdict]
@@ -681,6 +698,7 @@ class Converge:
             (tally["fix"], "confirmed"),
             (tally["reject"], "rejected"),
             (tally["ask"], "for you"),
+            (tally["later"], "deferred"),
         ]
         said = ", ".join(f"{n} {word}" for n, word in parts if n)
         self.said[cycle, "Verify"] = (said or "Nothing to check", False)

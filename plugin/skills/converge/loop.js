@@ -1119,6 +1119,10 @@ const isBlocker = (f) =>
 // told only to report criticals, which is the bar it is held to.
 const FULL_BAR_CYCLES = 2
 
+// Keep explicit preferences. Otherwise, after two rounds only take suggestions that remove complexity.
+const worthFixing = (j) => isBlocker(j) || (A.blockersOnly == null && j.severity === 'suggestion' &&
+  !!j.rationale?.trim() && (j.value === 'simplifies' || (cycle <= FULL_BAR_CYCLES && j.value === 'improves')))
+
 // From cycle 3 the review is one Sonnet agent that reports criticals only and refutes its own
 // findings, the `quick` shape at Sonnet strength, whatever the run's depth. The verdict still reads the whole tree.
 const LATE_PACKS = EVERY_AREA.length
@@ -1672,7 +1676,17 @@ somewhere the branch does not go is caught and put to the user.
 
 Report it even when you skipped every item, in which case it is empty.`
 
-const fixReviewPrompt = (items) => `Work in ${cwd}. Address these ${items.length} review findings, in order.
+const fixReviewPrompt = (items) => `Work in ${cwd}. ${BOT ? `Independently verify each finding before editing.
+Try to disprove it against the current code, including earlier fixes in this batch.
+${BLOCKER_EVIDENCE}
+
+Follow explicit user decisions first. Fix confirmed defects. Independently weigh each suggestion.
+Would you make this change without the bot? Require a concrete benefit in this PR that outweighs
+the added code, maintenance and regression risk. Prefer deleting redundant paths to adding layers.
+${cycle > FULL_BAR_CYCLES ? 'This is a later round. Avoid polishing previous fixes. Prefer finishing unless the change removes complexity safely.' : ''}
+Choose the smallest sound fix, even if the bot proposes a larger one. Leave out optional
+extras bundled with a defect. For stale, unsupported or unnecessary work, put the exact title
+and a one-line reason in \`skipped\`. If a real defect needs a trade-off decided, use \`needsInput\`.` : `Address these ${items.length} review findings, in order.`}
 
 ${items
   .map(
@@ -1799,6 +1813,7 @@ const BOT_JUDGED = {
           verdict: { enum: ['fix', 'reject', 'ask'] },
           summary: { type: 'string' },
           severity: { enum: ['critical', 'warning', 'suggestion', 'nitpick'] },
+          value: { enum: ['simplifies', 'improves', 'minor'] },
           category: FINDINGS.properties.findings.items.properties.category,
           triage: { enum: ['mechanical', 'clear-bug', 'judgment'] },
           file: { type: 'string' },
@@ -1871,11 +1886,19 @@ Where an item comes from:
   where it reaches beyond this branch. Never decide it yourself: its verdict is always \`ask\`, with your
   assessment in \`rationale\`, so the user decides with it in front of them.
 
-For each item, read the real code at HEAD and decide:
+Read the code at HEAD. Grade each point independently of the bot's labels and approval status.
+${BLOCKER_EVIDENCE}
 
-- \`fix\`: it names a real problem in this branch worth fixing here. Fill \`severity\`, \`category\`,
-  \`triage\`, \`file\`, \`line\`, \`rationale\` and \`recommendation\` per ${R}/finding-format.md. A review body
-  holding several points is one item: put the points you uphold in \`recommendation\`.
+- \`fix\`: a valid finding. Fill \`severity\`, \`category\`, \`triage\`, \`file\`, \`line\`, \`rationale\` and
+  \`recommendation\` per ${R}/finding-format.md. Give the evidence in \`rationale\`. Grade optional
+  improvements as suggestion or nitpick. For each suggestion give \`value\` and justify it in
+  \`rationale\` against the cost, risk and scope. Use simplifies for a safe net reduction in
+  complexity, improves for a clear practical gain such as a realistic regression test or clearer
+  control flow, and minor for speculative benefits or disproportionate cost. Keep style as nitpick.
+  For a thread that will be deferred, write a public \`reply\` explaining why the change can wait.
+  ${A.blockersOnly === true ? 'Defer all suggestions.' : A.blockersOnly === false ? 'Pass suggestions to the fixer.' : cycle > FULL_BAR_CYCLES ? 'Defer suggestions unless they simplify.' : 'Defer minor suggestions.'} Always defer nitpicks.
+  For mixed reviews include every confirmed defect and omit optional extras.
+  Ask if a person joined the discussion.
 - \`reject\`: you are CERTAIN it is wrong or does not apply. The code already handles it, the case
   cannot occur, or it describes code this branch did not touch. For a thread, write \`reply\`: one to
   three plain sentences giving the reason on the merits and pointing at the code that covers it. It
@@ -1904,6 +1927,15 @@ const refreshThreads = `Immediately before each reply, run ${BOT_CHECK} again. O
 the intended thread remains open, unchanged and unanswered on the expected pushed head.
 Otherwise skip it with a reason.`
 
+const declineThread = `For declined bot threads only, use this command instead of a normal reply.
+It replies and then resolves the unchanged thread. Use its original conversation version.
+Never resolve a maintainer thread, a question or a fixed item. Never dismiss a review.
+On failure report the error, do not retry or resolve separately.
+
+${BOT_READ} --for-reply --decline <thread id> <version> <<'REPLY'
+<reason>
+REPLY`
+
 const botReplyRules = (rejects) => `
 
 ## Replies on GitHub
@@ -1914,8 +1946,7 @@ ${refreshThreads}
 
 ${
   rejects.length
-    ? `Post each of these replies, exactly as written. Each answers a thread whose item was judged
-wrong, so change no code for them:
+    ? `Decline these bot findings with the replies exactly as written. Change no code for them:
 
 ${rejects.map((r, i) => `${i + 1}. thread ${r.thread}: ${JSON.stringify(r.reply)}`).join('\n')}
 
@@ -1923,19 +1954,23 @@ ${rejects.map((r, i) => `${i + 1}. thread ${r.thread}: ${JSON.stringify(r.reply)
     : ''
 }For each numbered item above that has a \`Thread:\` line and that you fixed and committed, reply once
 in that thread: "Fixed in <short sha>." and at most one more plain sentence on what changed. Never
-reply for an item you skipped or put in \`needsInput\`, and never in a \`maintainer\` thread. The one
-exception: when the user's decision above asks for a reply, post it in the item's thread whatever its
-source, also when the item needed no code change.
+claim a fix for a skipped item. Leave questions and maintainer threads alone unless the user's
+decision asks for a reply. Post that reply also when the item needed no code change.
 
 A review has no thread to answer in. For that or any other reply the decision asks for and you did not
 post, list the item in \`replyOwed\` under its exact title, with the reply as you would post it as its
 \`reason\`. List it in \`skipped\` too when you changed no code for it.
 
-Post with one Bash call per reply, the body between the heredoc markers exactly as written:
+Post ordinary replies with this command:
 
 ${BOT_REPLY}
 
-Never resolve a thread, never submit a review, and never comment on the pull request itself.`
+${declineThread}
+
+Also decline a bot finding you independently disproved or found unnecessary. Give a concise
+public reason based on the code and record it in \`skipped\`. Leave changed or missing items,
+uncertain findings and user decisions alone. Report failed declines in \`replyOwed\`.
+Never submit a review or comment on the pull request itself.`
 
 // Asks the bot for a review of a head it has not reviewed on its own.
 const botRequestPrompt = () => `Ask ${BOT.login} to review pull request #${BOT.pr} in ${BOT.repo} by posting
@@ -1954,11 +1989,9 @@ ${refreshThreads}
 
 ${rejects.map((r, i) => `${i + 1}. thread ${r.thread}: ${JSON.stringify(r.reply)}`).join('\n')}
 
-Post each with this command, the body between the heredoc markers exactly as written:
+${declineThread}
 
-${BOT_REPLY}
-
-Never resolve a thread, never edit or commit anything. Report one thread ID per posted reply in \`addressed\`
+Never edit or commit anything. Report one thread ID per successful decline in \`addressed\`
 and any that failed in \`skipped\` with the error.`
 
 // The id in a review item's `<kind>:<id>` key.
@@ -2721,17 +2754,21 @@ const bot = BOT && (() => {
     hasAnswer(it)
   const owed = () => (open || []).map(disposition).filter((d) => d?.owed)
   const remember = (items, fixed) => {
-    for (const f of items.filter((i) => i.key && answeredDecisionFor(i.title))) {
+    for (const f of items.filter((i) => i.key)) {
       const before = disposition(f)
       const note = (fixed.skipped || []).find((x) => itemNamed(x.title, items) === f)
-      const reply = f.source === 'maintainer' || /^Answer in the thread/i.test(decisions[f.title] || '')
+      const decided = answeredDecisionFor(f.title)
+      if (!decided && !note) continue
+      const reply = decided
+        ? f.source === 'maintainer' || /^Answer in the thread/i.test(decisions[f.title] || '')
+        : !!f.thread
       if (!before?.owed || note?.reason) handled.set(f.key, {
         version: f.version, title: f.title, owed: reply, draft: note?.reason,
       })
     }
     for (const entry of fixed.replyOwed || []) {
       const f = itemNamed(entry.title, items)
-      if (!f?.key) {
+      if (!f?.key || !answeredDecisionFor(f.title)) {
         pending = [...(pending || []), 'Verify reply for ' + entry.title + ': ' + entry.reason]
         stop = 'bot-pending'
         continue
@@ -2843,8 +2880,20 @@ const bot = BOT && (() => {
         }
         // A maintainer's item is never acted on without the user's answer, whatever the judge said.
         const asking = it.source === 'maintainer' || j.verdict === 'ask' || hasAnswer(it)
+        const optional = !asking && j.verdict === 'fix' && !worthFixing(j)
+        if (optional && !['suggestion', 'nitpick'].includes(j.severity)) {
+          stop = 'bot-pending'
+          pending = [title + ' — missing severity, check the finding before acting']
+          return
+        }
+        if (optional) defer([title + ' — [' + j.severity + '] ' + f.rationale])
         const call = asking ? (read.head && it.version && answeredDecisionFor(title) ? 'fix' : 'ask') : j.verdict
-        if (call === 'fix') fixes.push(f)
+        if ((optional || call === 'reject') && f.thread && !j.reply?.trim()) {
+          stop = 'bot-pending'
+          pending = [title + ' — missing a public reason for declining the finding']
+          return
+        }
+        if (call === 'fix' && !optional) fixes.push(f)
         else if (call === 'ask') asks.push(botQuestion(it, j, title))
         else if (f.thread && j.reply) rejects.push({ title, thread: f.thread, reply: j.reply, key: it.key, version: it.version })
         else {
@@ -2910,7 +2959,7 @@ never as user questions. A fresh review will reassess them.\n` +
 
     if (rejects.length) {
       phase('Fix')
-      log('Cycle ' + cycle + ': replying to ' + rejects.length + ' review item(s) judged wrong')
+      log('Cycle ' + cycle + ': declining ' + rejects.length + ' bot finding(s)')
       const posted = await agent(botReplyPrompt(rejects, read), {
         label: 'bot:reply:' + cycle,
         phase: 'Fix',
@@ -2919,13 +2968,13 @@ never as user questions. A fresh review will reassess them.\n` +
       })
       if (!posted || posted.skipped?.length || rejects.some((r) => !posted.addressed?.includes(r.thread))) {
         stop = 'bot-pending'
-        pending = rejects.map((r) => 'Verify reply on ' + r.title)
+        pending = rejects.map((r) => 'Verify reply and resolution on ' + r.title)
         return
       }
       // The next read must confirm delivery. Do not count the pre-post snapshot as a failure.
       for (const r of rejects) handled.set(r.key, { ...r, draft: r.reply, owed: true })
       open = open.filter((it) => !rejects.some((r) => r.key === it.key))
-      history.push('cycle ' + cycle + ': replied to ' + rejects.length + ' review item(s) judged wrong')
+      history.push('cycle ' + cycle + ': declined ' + rejects.length + ' bot finding(s)')
     }
     if (early) {
       // Nothing was pushed, so the bot's review of this same head comes next.

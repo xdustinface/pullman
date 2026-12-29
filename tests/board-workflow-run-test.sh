@@ -298,6 +298,12 @@ items = [{"key": "thread:1", "verdict": "fix", "summary": "Fix this", "rationale
          {"key": "thread:2", "verdict": "reject", "summary": "Wrong", "rationale": "Handled."}]
 e = run(("bot:wait:1", {"state": "waiting", "items": [{}, {}]}), ("bot:judge:1", {"items": items}), ("fix:review:1", None), args={"reviewBot": {"login": "bot"}})
 same("the items", states(e), {"Fix this": "fixing", "Wrong": "rejected"})
+optional = {**items[0], "severity": "suggestion"}
+later = run(("bot:wait:1", {"items": [optional]}), ("bot:judge:1", {"items": [optional]}), args={"reviewBot": {"login": "bot"}})
+same("an optional improvement", (states(later), results(later)[1][2]), ({"Fix this": "later"}, "1 deferred"))
+useful = {**optional, "value": "improves"}
+early = run(("bot:wait:1", {"items": [useful]}), ("bot:judge:1", {"items": [useful]}), ("fix:review:1", None), args={"reviewBot": {"login": "bot"}})
+same("an improvement worth checking", states(early), {"Fix this": "fixing"})
 for order in (("fix", "reject"), ("reject", "fix")):
     twice = [{**items[0], "verdict": verdict} for verdict in order]
     again = run(("bot:wait:1", {"state": "changes", "items": [{}]}), ("bot:judge:1", {"items": twice}), ("fix:review:1", None), args={"reviewBot": {"login": "bot"}})

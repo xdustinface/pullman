@@ -1961,7 +1961,7 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   const { result, calls } = await run({
     args: { ...BOT_ARGS, fixGuidance: { 3: 'Check shared geometry' } },
     answer: botAnswer([...waits, clean], {
-      'bot:judge:': () => ({ items: [{ key: 'thread:T' + ++i, verdict: 'fix', summary: 'trigger ' + i, rationale: 'new' }] }),
+      'bot:judge:': () => ({ items: [{ key: 'thread:T' + ++i, severity: 'warning', verdict: 'fix', summary: 'trigger ' + i, rationale: 'new' }] }),
       'compare:': { cycle: 0, matches: [] },
       'fix:review:': () => fixed({ commits: ['fix' + i], touchedFiles: ['a'], pushed: true,
         evidence: [{ symbol: 'liveWarm.holds', change: 'readiness', check: 'tiles' }] }),
@@ -1976,7 +1976,7 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   const skipped = await run({
     args: BOT_ARGS, answer: botAnswer([...waits.slice(0, 3), clean], {
       'bot:judge:': (_, calls) => ({ items: [{ key: 'thread:T' + calls.filter((x) => x.label.startsWith('bot:judge')).length,
-        verdict: 'fix', summary: 's', rationale: 'r' }] }),
+        severity: 'warning', verdict: 'fix', summary: 's', rationale: 'r' }] }),
       'compare:': { cycle: 0, matches: [] },
       'fix:review:': (_, calls) => calls.at(-1).label.endsWith(':1') ? fixed() : fixed({ commits: ['x'], pushed: true }),
       'gate:': GREEN,
@@ -1996,10 +1996,10 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   })
   check('a failed gate fix push stops before a new review', failedPush.result.stop === 'bot-silent' &&
     failedPush.result.pending[0].includes('offline') && !failedPush.labels.includes('bot:wait:2'))
-  const dismissed = { ...clean, items: [{ ...THREAD_ALSO, version: 'seen' }] }
+  const dismissed = { ...clean, items: [{ ...THREAD_ALSO, key: 'review:2', kind: 'review', version: 'seen' }] }
   const ignored = await run({
     args: BOT_ARGS,
-    answer: botAnswer([dismissed], { 'bot:judge:': { items: [{ key: 'thread:T2', verdict: 'reject', summary: 'invalid' }] }, 'gate:': GREEN }),
+    answer: botAnswer([dismissed], { 'bot:judge:': { items: [{ key: 'review:2', verdict: 'reject', summary: 'invalid' }] }, 'gate:': GREEN }),
   })
   check('a deliberate rejection is stable through CI', ignored.result.stop === 'ready')
   for (const change of [{ head: 'moved' }, { state: 'held' }, { items: [THREAD_BOT] }]) {
@@ -2025,7 +2025,7 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   const replay = (extra, followUp) => run({
     args: { ...BOT_ARGS, ...extra },
     answer: botAnswer([first, { state: 'approved', head: 'h3', items: [] }], {
-      'bot:judge:': { items: first.items.map(({ key }) => ({ key, verdict: 'fix', summary: key })) },
+      'bot:judge:': { items: first.items.map(({ key }) => ({ key, severity: 'warning', verdict: 'fix', summary: key })) },
       'fix:review:': fixed({ commits: ['h2'], pushed: true, needsInput: [ask] }),
       'fix:decision:': fixed({ commits: ['h3'], pushed: true, ...followUp }),
       'gate:': GREEN,
@@ -2065,7 +2065,7 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   const replay = (extra) => run({
     args: { ...BOT_ARGS, ...extra },
     answer: botAnswer([{ state: 'changes', head: 'h1', items: [THREAD_ALSO] }, { state: 'approved', head: 'h2', items: [] }], {
-      'bot:judge:': { items: [{ key: 'thread:T2', verdict: 'fix', summary: 's', rationale: 'r' }] },
+      'bot:judge:': { items: [{ key: 'thread:T2', severity: 'warning', verdict: 'fix', summary: 's', rationale: 'r' }] },
       'fix:review:': fixed({ needsInput: questions }),
       'fix:decision:': fixed({ commits: ['h2'], pushed: true }),
       'gate:': GREEN,
@@ -2089,7 +2089,7 @@ for (const from of ['review', 'gate']) {
   const { result, calls } = await run({
     args: { ...BOT_ARGS, fixDecisions: { 1: { [finding]: 'Use 20' } } },
     answer: botAnswer([{ state: items.length ? 'changes' : 'approved', head: 'h1', items }, { state: 'approved', head: 'h2', items: [] }], {
-      'bot:judge:': { items: [{ key: 'review:8', verdict: 'fix', summary: 's', rationale: 'r' }] },
+      'bot:judge:': { items: [{ key: 'review:8', severity: 'warning', verdict: 'fix', summary: 's', rationale: 'r' }] },
       'fix:review:': asking,
       'fix:gate:': asking,
       'fix:decision:': fixed({ commits: ['h2'], pushed: true }),
@@ -2103,9 +2103,9 @@ for (const from of ['review', 'gate']) {
 }
 
 // Answered at a resume, after the item left the list of open ones on GitHub.
-for (const [now, stop] of [[[], 'ready'], [[{ ...REVIEW_MAINT, key: 'review:100' }], 'needs-input'], [[{ ...THREAD_BOT, version: 'v1' }], 'decision-unapplied']]) {
+for (const [now, stop] of [[[], 'ready'], [[{ ...REVIEW_MAINT, key: 'review:100' }], 'needs-input'], [[{ ...THREAD_BOT, key: 'review:1', kind: 'review' }], 'decision-unapplied']]) {
   const open = now[0]?.source === 'bot'
-  const gone = open ? 'manki-review thread T1 @c0' : 'zoco review 99 @c1.h1.abc123'
+  const gone = open ? 'manki-review review 1 @c0' : 'zoco review 99 @c1.h1.abc123'
   const { result } = await run({
     args: { ...BOT_ARGS, decisions: { [gone]: 'Fix it' } },
     answer: botAnswer([{ state: 'approved', head: 'h1', items: now }], {
@@ -2125,7 +2125,7 @@ for (const asker of ['judge', 'fixer']) {
   const { result, labels } = await run({
     args: { ...BOT_ARGS, ...(asker === 'judge' ? { decisions: { [title]: 'Leave it' } } : { fixDecisions: { 1: { [title]: 'Leave it' } } }) },
     answer: botAnswer([{ state: 'changes', head: 'h1', items: [item] }, { state: 'approved', head: 'h1', items: [item] }], {
-      'bot:judge:': { items: [{ key: item.key, verdict: asker === 'judge' ? 'ask' : 'fix', summary: 's', rationale: 'r' }] },
+      'bot:judge:': { items: [{ key: item.key, severity: 'warning', verdict: asker === 'judge' ? 'ask' : 'fix', summary: 's', rationale: 'r' }] },
       'fix:review:': asker === 'judge' ? left : fixed({ needsInput: [{ title: 'Keep it?', finding: title, why: 'w', question: 'Keep it?' }] }),
       'fix:decision:': left,
       'gate:': GREEN,
@@ -2163,7 +2163,7 @@ for (const posted of [true, false]) {
   const { result } = await run({
     args: { ...BOT_ARGS, fixDecisions: { 1: { [title]: 'Explain it', [title + ' (2)']: 'Leave it' } } },
     answer: botAnswer([{ state: 'changes', head: 'h1', items: [item] }, { state: 'approved', head: 'h1', items: [item] }], {
-      'bot:judge:': { items: [{ key: item.key, verdict: 'fix', summary: 's', rationale: 'r' }] },
+      'bot:judge:': { items: [{ key: item.key, severity: 'warning', verdict: 'fix', summary: 's', rationale: 'r' }] },
       'fix:review:': fixed({ needsInput: [{ ...question, title: 'First' }, { ...question, title: 'Second' }] }),
       'fix:decision:': fixed({ addressed: [title + ' (2)'], replyOwed: [{ title, reason: 'Kept on purpose.' }] }),
       'gate:': GREEN,
@@ -2217,7 +2217,7 @@ for (const seen of ['wait', 'confirm']) {
   const { result } = await run({
     args: BOT_ARGS,
     answer: botAnswer([{ state: 'changes', head: 'h1', items }, { state: 'approved', head: 'h2', items: [{ ...items[1], outdated: true }] }], {
-      'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 's', rationale: 'r' },
+      'bot:judge:': { items: [{ key: 'thread:T1', severity: 'warning', verdict: 'fix', summary: 's', rationale: 'r' },
         { key: 'thread:T2', verdict: 'reject', summary: 's', rationale: 'r', reply: 'Covered by `x`.' }] },
       'fix:review:': fixed({ commits: ['h2'], pushed: true }),
       'gate:': GREEN,
@@ -2257,7 +2257,7 @@ for (const seen of ['wait', 'confirm']) {
       { state: 'approved', head: 'h3', items: [] },
     ], {
       'bot:judge:': (_, calls) => ({ items: [{ key: 'thread:T1', summary: 's', rationale: 'r',
-        verdict: calls.at(-1).label.endsWith(':1') ? 'fix' : 'ask' }] }),
+        severity: 'warning', verdict: calls.at(-1).label.endsWith(':1') ? 'fix' : 'ask' }] }),
       'compare:': { cycle: 1, matches: [{ previous: 1, reason: 'the same defect' }] },
       'fix:review:': fixed({ commits: ['c'], pushed: true }),
       'gate:': GREEN,
@@ -2297,6 +2297,67 @@ for (const seen of ['wait', 'confirm']) {
     }),
   })
   check('an edit invalidates the answer even on an earlier bot body', stale.result.stop === 'needs-input')
+}
+
+for (const hostModel of [null, 'gpt-6.3-astra', 'Gemini 4 Neon']) {
+  const args = { ...BOT_ARGS, hostModel, hostStamps: !!hostModel }
+  const clean = { state: 'approved', head: 'h', items: [] }
+  const suggestion = { key: THREAD_ALSO.key, verdict: 'fix', severity: 'suggestion',
+    value: 'minor', summary: 'Add a cache', rationale: 'Optional optimization', reply: 'The only caller reads once.' }
+  const runBot = (item, extra = {}) => run({
+    args: { ...args, ...extra },
+    answer: botAnswer([{ ...clean, items: [THREAD_ALSO] }, clean], {
+      'bot:judge:': { items: [item] }, 'bot:reply:': fixed({ addressed: ['T2'] }),
+      'fix:review:': fixed({ skipped: [{ title: 'coderabbitai thread T2 @c1.h.v1', reason: 'One read.' }] }),
+      'gate:': GREEN,
+    }),
+  })
+  const later = await runBot(suggestion)
+  const reply = promptAt(later.calls, 'bot:reply:1')
+  check((hostModel || 'Claude') + ' declines a suggestion without editing, then verifies approval',
+    later.result.stop === 'ready' && later.result.followUps[0]?.includes('Add a cache') &&
+    !later.labels.includes('fix:review:1') && reply.includes(suggestion.reply) && reply.includes('--decline') &&
+    later.labels.includes('bot:confirm:1'), later.labels.join())
+  const opted = await runBot(suggestion, { blockersOnly: false })
+  const fix = promptAt(opted.calls, 'fix:review:1')
+  check('the fixer independently checks opted-in work and may decline it',
+    fix.includes('Try to disprove') && fix.includes('--decline') && opted.result.skipped.length === 1 &&
+    opted.result.stop === 'ready' && !opted.result.commits.length)
+  const useful = { ...suggestion, value: 'improves', summary: 'Test retry after a failed write',
+    rationale: 'A small fixture exercises the real retry path.' }
+  const early = await runBot(useful)
+  check('a concrete improvement gets an independent assessment by default',
+    promptAt(early.calls, 'fix:review:1').includes(useful.summary) && !early.result.followUps.length)
+  const strict = await runBot(useful, { blockersOnly: true })
+  check('explicit blockers only wins', strict.labels.includes('bot:reply:1'))
+  const nit = await runBot({ ...suggestion, severity: 'nitpick' }, { blockersOnly: false })
+  check('even an opt-in excludes nitpicks', nit.labels.includes('bot:reply:1') && !nit.labels.includes('fix:review:1'))
+  for (const bad of [{ severity: undefined }, { reply: '' }]) {
+    const incomplete = await runBot({ ...suggestion, ...bad })
+    check('an incomplete judgment cannot edit or resolve', incomplete.result.stop === 'bot-pending' &&
+      incomplete.labels.join() === 'bot:wait:1,bot:judge:1')
+  }
+}
+
+{
+  const heads = [1, 2, 3].map((i) => ({ state: 'changes', head: 'h' + i, items: [{ ...THREAD_BOT, key: 'thread:' + i }] }))
+  heads[2].items.push(THREAD_ALSO)
+  const improvement = (i) => ({ key: 'thread:' + i, verdict: 'fix', severity: 'suggestion', value: 'improves',
+    summary: 'Clarify path ' + i, rationale: 'Makes the retry limit explicit.', reply: 'The limit is already covered.' })
+  const { result, calls } = await run({
+    args: BOT_ARGS,
+    answer: botAnswer([...heads, { state: 'approved', head: 'h4', items: [] }], {
+      'bot:judge:1': { items: [improvement(1)] }, 'bot:judge:2': { items: [improvement(2)] },
+      'bot:judge:3': { items: [improvement(3), { ...improvement(4), key: THREAD_ALSO.key, value: 'simplifies',
+        summary: 'Remove duplicate retry', rationale: 'The shared loop covers both cases.' }] },
+      'compare:': DIFFERENT, 'gate:': GREEN,
+      'fix:review:': (_, calls) => fixed({ commits: [calls.at(-1).label], pushed: true }),
+    }),
+  })
+  const late = promptAt(calls, 'fix:review:3')
+  check('only safe simplification clears the higher bar for suggestions after two rounds',
+    result.stop === 'ready' && result.commits.length === 3 && late.includes('Remove duplicate retry') &&
+    !late.includes('Clarify path 3') && result.followUps[0]?.includes('Clarify path 3'), result.stop)
 }
 
 console.log('\n73. An approving bot skips every local reviewer, and CI is the gate')
@@ -2377,7 +2438,7 @@ console.log('\n74. A bot run fixes and replies to bot items, and asks before tou
       {
         'bot:judge:': {
           items: [
-            { key: 'thread:T1', verdict: 'fix', summary: 'requeue on a failed write', rationale: 'real' },
+            { key: 'thread:T1', verdict: 'fix', severity: 'warning', summary: 'requeue on a failed write', rationale: 'real' },
             { key: 'thread:T2', verdict: 'reject', summary: 'add a lock', rationale: 'already locked', reply: 'The map is behind `state` already.' },
           ],
         },
@@ -2389,14 +2450,14 @@ console.log('\n74. A bot run fixes and replies to bot items, and asks before tou
   const fix = promptAt(calls, 'fix:review:1')
   check('the fixer got the bot item with its thread', /manki-review thread T1[\s\S]*Thread: T1 \(bot\)/.test(fix), fix)
   check('the fixer posts the reject reply after its push', /thread T2: "The map is behind `state` already\."/.test(fix) && fix.indexOf('push origin HEAD') < fix.indexOf('thread T2'))
-  check('the fixer never resolves', /Never resolve a thread/.test(fix))
+  check('only declined bot threads can be resolved', fix.includes('--decline') && fix.includes('Never resolve a maintainer thread'))
 }
 
 {
   const { result, labels } = await run({
     args: BOT_ARGS,
     answer: botAnswer([{ state: 'changes', head: 'abc', draft: false, items: [THREAD_BOT, THREAD_ALSO] }], {
-      'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 's', rationale: 'r' }] },
+      'bot:judge:': { items: [{ key: 'thread:T1', severity: 'warning', verdict: 'fix', summary: 's', rationale: 'r' }] },
     }),
   })
   check('an item the judge left out needs a fresh check', result.stop === 'bot-pending' &&
@@ -2412,7 +2473,7 @@ for (const order of [['fix', 'reject'], ['reject', 'fix'], ['ask', 'fix'], ['fix
         { state: 'approved', head: 'abd', draft: false, items: [] },
       ],
       {
-        'bot:judge:': { items: order.map((verdict) => ({ key: 'thread:T1', verdict, summary: 's', rationale: 'r', reply: 'no' })) },
+        'bot:judge:': { items: order.map((verdict) => ({ key: 'thread:T1', severity: 'warning', verdict, summary: 's', rationale: 'r', reply: 'no' })) },
         'fix:review:': fixed({ addressed: ['manki-review thread T1'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
         'gate:': GREEN,
       }
@@ -2493,7 +2554,7 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
           { state: 'approved', head: 'abd', draft: false, items: [THREAD_BOT] },
         ],
         {
-          'bot:judge:': { items: ['T1', 'T2'].map((id) => ({ key: 'thread:' + id, verdict: 'fix', summary: 'fix ' + id, rationale: 'real' })) },
+          'bot:judge:': { items: ['T1', 'T2'].map((id) => ({ key: 'thread:' + id, verdict: 'fix', severity: 'warning', summary: 'fix ' + id, rationale: 'real' })) },
           'fix:review:1': fixed({ needsInput: [{ finding, title: 'Requeue it?', question: 'Requeue?', why: 'w', options: [] }] }),
           'fix:decision:1': fixed({ skipped: [{ title: 'manki-review thread T1', reason: 'A lost write is harmless here.' }] }),
           'compare:bot:': DIFFERENT,
@@ -2518,7 +2579,7 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
         { state: 'approved', head: 'abd', draft: false, items: [] },
       ],
       {
-        'bot:judge:': { items: reviews.map(({ key }) => ({ key, verdict: 'fix', summary: 'fix ' + key, rationale: 'real' })) },
+        'bot:judge:': { items: reviews.map(({ key }) => ({ key, verdict: 'fix', severity: 'warning', summary: 'fix ' + key, rationale: 'real' })) },
         'fix:review:1': fixed({ needsInput: [{ finding: 'review:99', title: 'Drop it?', question: 'Drop?', why: 'w', options: [] }] }),
         'fix:decision:1': fixed({ skipped: [{ title: 'manki-review review 99', reason: 'Left.' }] }),
         'gate:': GREEN,
@@ -2600,7 +2661,7 @@ console.log('\n79. After a fix the run waits for the new review, and a thread ba
         { state: 'changes', head: 'a2', draft: false, items: [THREAD_BOT] },
       ],
       {
-        'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 's', rationale: 'r', file: 'src/a.rs' }] },
+        'bot:judge:': { items: [{ key: 'thread:T1', severity: 'warning', verdict: 'fix', summary: 's', rationale: 'r', file: 'src/a.rs' }] },
         'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
       }
     ),
@@ -2615,7 +2676,7 @@ console.log('\n80. A fix that was not pushed stops, since the bot cannot review 
   const { result } = await run({
     args: BOT_ARGS,
     answer: botAnswer([{ state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] }], {
-      'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 's', rationale: 'r' }] },
+      'bot:judge:': { items: [{ key: 'thread:T1', severity: 'warning', verdict: 'fix', summary: 's', rationale: 'r' }] },
       'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: false, pushNote: 'hook refused' }),
     }),
   })
@@ -2628,7 +2689,7 @@ console.log('\n80a. A review-bot run pushes after each fix even with push: ready
   const { result, calls } = await run({
     args: { ...BOT_ARGS, push: 'ready' },
     answer: botAnswer([{ state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] }], {
-      'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 's', rationale: 'r' }] },
+      'bot:judge:': { items: [{ key: 'thread:T1', severity: 'warning', verdict: 'fix', summary: 's', rationale: 'r' }] },
       'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: false, pushNote: 'hook refused' }),
     }),
   })
@@ -2676,7 +2737,7 @@ console.log('\n83. Items open before the bot reviewed the head are fixed first, 
       {
         'bot:judge:': {
           items: [
-            { key: 'thread:T1', verdict: 'fix', summary: 'hedge with work queued', rationale: 'real', file: 'src/a.rs' },
+            { key: 'thread:T1', severity: 'warning', verdict: 'fix', summary: 'hedge with work queued', rationale: 'real', file: 'src/a.rs' },
             { key: 'review:41', verdict: 'reject', summary: 'the same warning', rationale: 'the thread carries it' },
           ],
         },
@@ -2706,7 +2767,7 @@ console.log('\n84. Open items on a head the bot skipped are judged before it is 
         { state: 'approved', head: 'b2', draft: true, items: [] },
       ],
       {
-        'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 's', rationale: 'r', file: 'src/a.rs' }] },
+        'bot:judge:': { items: [{ key: 'thread:T1', severity: 'warning', verdict: 'fix', summary: 's', rationale: 'r', file: 'src/a.rs' }] },
         'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
         'bot:request:': fixed({ addressed: ['/other review'] }),
         'gate:': GREEN,
@@ -2764,7 +2825,7 @@ console.log('\n86. Paths that hold a space are quoted in every command, and ordi
       { state: 'approved', head: 'c1', draft: false, items: [] },
     ],
     {
-      'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 's', rationale: 'r', file: 'src/a.rs' }] },
+      'bot:judge:': { items: [{ key: 'thread:T1', severity: 'warning', verdict: 'fix', summary: 's', rationale: 'r', file: 'src/a.rs' }] },
       'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
       'gate:': GREEN,
     }

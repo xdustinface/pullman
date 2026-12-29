@@ -114,7 +114,9 @@ A thread counts while it is unresolved and its last comment is not yours or the 
 
 **Use the exact `finding` field to answer a bot or maintainer question.** Each key binds the answer to the repository, PR, revision and original item. Preserve it verbatim. If an item changes, ask again. Resolve questions before editing a mixed batch. An outstanding reply to a maintainer, one your answer asked for, or one to a thread rejected beside a fix keeps readiness on hold.
 
-What it posts: after its push, the fixer replies "Fixed in `<sha>`" in each thread it fixed. It also posts any reply your answer asks for, even when it changed no code. A reject is answered in its thread only when the judge is certain, and anything less certain is asked. Threads are never resolved, and the only comment on the pull request itself is the table's `request`.
+The judge grades each bot finding against the code. Alongside confirmed defects, the first two cycles consider suggestions whose concrete benefit outweighs their cost and risk. From cycle three, only suggestions that safely reduce complexity qualify by default. The fixer independently checks that the change earns its place in this PR and records a reason for skipped work. Nitpicks stay out.
+
+For a declined bot thread, explain the decision in the thread and resolve it only after GitHub confirms the reply. Leave mixed discussions, maintainer threads and open questions for the user. A review body has no thread to resolve. After a push, reply "Fixed in `<sha>`" to fixed threads. Post any reply the user requests even if no code changed. Only the configured `request` goes on the pull request itself.
 
 **Open items come first.** Check the bot again after the gate. Require approval on the same head and no new or unresolved items. An unchanged item explicitly rejected without a reply stays dismissed. A neutral check on a draft does not prove why approval is held. A missing check can mean Manki paused, so never automatically send `/manki review`. Other configured requests still run when the check is missing or absent.
 
@@ -151,7 +153,7 @@ Resuming is cheap: relaunch with `resumeFromRunId` and the unchanged prefix repl
 | `fixDecisions` | For questions from a fixer, key answers by its `fixDispatches` number and exact finding. Preserve earlier entries. This continues pending work without replaying the completed batch. A board-hosted run takes every answer in `decisions` instead. |
 | `decisions` | Answers to a previous escalation, keyed by finding title (or by question title when `escalations` is passed alongside). Each is delivered to the fixer holding that finding, and one that reaches no fixer blocks `READY`. |
 | `escalations` | Questions without a `fixDispatch`. Preserve earlier entries across resumes. |
-| `blockersOnly` | Default true. False also treats suggestions as work. |
+| `blockersOnly` | Omit to weigh bot suggestions on their merits. Local review defaults to blockers only. True restricts both to blockers. False lets the fixer consider all suggestions. |
 | `depth` | Which apparatus: `standard` (finders and one judge), `quick` (one self-refuting agent), or `deep` (classifier, paired correctness, packed areas, per-area refuters). |
 | `paired` | Whether `standard` runs a second finder on a different model. A boolean pins it. Otherwise triage decides, and it fails towards `true`. Ignored at `quick`, `deep` and `sonnet` strength. |
 | `strength` | How strong the readers are: `sonnet` or `opus`. Ignored at `deep`, which is always Opus-tiered. Omit both this and `depth` and triage answers all three. |
