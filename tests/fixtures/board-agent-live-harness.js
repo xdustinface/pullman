@@ -694,7 +694,7 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   check("a subagent's settled request draws no line while its step loads, so the note before it stays a note",
     !older().includes(">Asked</span>") && !agentIsReport(items, items.findIndex(i => i.id === "nl3")), [older(), items]);
   check("but an answered question and a request that waits still show", older().includes(">Answered</span>Which one")
-    && card().includes("make deploy"), older());
+    && card().includes("<b>make</b> deploy"), [older(), card()]);
   closeTerminal();
   answer = { ok: true, status: 200, body: { ok: true } };
   gets.length = 0;
