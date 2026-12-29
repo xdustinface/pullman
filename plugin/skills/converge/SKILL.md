@@ -136,7 +136,7 @@ Reassess before a repair when any of these conditions hold, combining simultaneo
 
 - Two changed batches since the previous assessment repaired the same qualified symbol.
 - The branch adds at least 50 more production lines and at least 50% more than at the start or last assessment. Counts come from the fixer’s before and after diff against the base. Exclude tests, fixtures, generated code and documentation. Unknown counts do not trigger a review.
-- Three consecutive cycles reached a blocking verdict. Each new group of three can trigger another assessment.
+- Three consecutive cycles reached a blocking local verdict. Each new group of three can trigger another assessment. A run reviewed by a bot takes no local verdict, so only the other triggers apply there.
 
 These reviews run only when the tree has changed and a fix is already due. They consume no extra cycle and never relax scope, repeat checks, bot approval or the gate. The final local verdict weighs correctness, maintainability and proportionality. Size alone cannot block a merge.
 
