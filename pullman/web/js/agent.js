@@ -830,10 +830,12 @@ function agentPause(sec, before) {
 }
 
 /* The items of a turn that draw something. A settled request shows as its step, and a
-   message without words shows nothing. */
+   message without words shows nothing. A subagent's step can still be loading (see `_light_event`). */
 function agentTurnItems(t, m) {
   const asked = new Set(t.items.flatMap(i => (i.t === "tool" ? [i, ...i.sub] : [])).map(tl => tl.asked));
-  return t.items.filter(it => !(it.t === "req" && m.reqs[it.request].decision !== undefined && asked.has(it.request))
+  const loading = r => !!AGENT_VIEW?.until && r.parent != null && r.kind !== "question" && !r.tool;
+  const inStep = r => r.decision !== undefined && (asked.has(r.request) || loading(r));
+  return t.items.filter(it => !(it.t === "req" && inStep(m.reqs[it.request]))
     && !(it.t === "msg" && !it.live && !String(it.text || "").trim()));
 }
 

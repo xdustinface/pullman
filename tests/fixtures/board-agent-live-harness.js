@@ -685,6 +685,17 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   check("and a step without output says so again", stepRows().includes("No output.") && stepRows().includes("1 step"), stepRows());
   check("and the subagent's steps count", facts().every(f => f.includes("4 tools")), facts());
   closeTerminal();
+  const settled = request => slowEvent("approval.resolved", { turn: "l3", request, decision: "accept" });
+  const run = (request, title) => asks(request, `step-${request}`, { parent: "sl3", kind: "command", title });
+  openLong([begun, agent, slowEvent("message", { turn: "l3", item: "nl3", role: "assistant", text: "Looking around." }),
+    run("ran", "make lint"), settled("ran"), { ...command, light: true },
+    asks("which", "step-which", { parent: "sl3", kind: "question", title: "Which one" }), settled("which"), run("waits", "make deploy")]);
+  const items = agentTurnItems(AGENT_VIEW.m.turns[0], AGENT_VIEW.m);
+  check("a subagent's settled request draws no line while its step loads, so the note before it stays a note",
+    !older().includes(">Asked</span>") && !agentIsReport(items, items.findIndex(i => i.id === "nl3")), [older(), items]);
+  check("but an answered question and a request that waits still show", older().includes(">Answered</span>Which one")
+    && card().includes("make deploy"), older());
+  closeTerminal();
   answer = { ok: true, status: 200, body: { ok: true } };
   gets.length = 0;
 
