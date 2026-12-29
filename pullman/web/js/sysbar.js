@@ -1054,19 +1054,30 @@ function askInRepo(name, hash, pr) {
 }
 
 /* The link names a board by its task session, even when its port has changed. Only open
-   a session the board lists. An agent can link a new card before the next repo poll. */
+   a session the board lists. An agent can link a new card before the next repo poll. An
+   ended session is resumed first, as opening its card on that board does. */
 function openTaskInOtherRepo(session) {
   const [, name] = (HOSTED && /^([a-z0-9-]+)-work-[a-z0-9]+$/.exec(session)) || [];
   if (!name || name === HOSTED.name) return false;
   const onBar = () => barOrder().some(b => b.name === name && b.running);
   if (!onBar()) return false;
   const hash = `work=${session}`;
-  const hasCard = read => read?.state?.todos?.some(t => t.session === session);
-  if (hasCard(REPO_READS.get(name))) openRepo(name, hash);
+  const cardIn = read => read?.state?.todos?.find(t => t.session === session);
+  const opensAsIs = card => card?.running || card?.session_unknown;
+  if (opensAsIs(cardIn(REPO_READS.get(name)))) openRepo(name, hash);
   else prepareRepoView(name, hash, async () => {
+    const asked = PENDING_REPO_VIEW;
     const read = await readRepo(name);
     if (!read || !onBar()) return `Could not check the tasks on ${name}.`;
-    return hasCard(read) || "That task is not on this board.";
+    const card = cardIn(read);
+    if (!card) return "That task is not on this board.";
+    if (opensAsIs(card)) return true;
+    // A cancelled click must not start an agent.
+    if (PENDING_REPO_VIEW !== asked) return false;
+    try {
+      const { res, body } = await postTodo({ action: "start", id: card.id }, name);
+      return (res.ok && body.ok) || body.error || body.message || `The task on ${name} did not resume (${res.status}).`;
+    } catch { return `Could not resume the task on ${name}.`; }
   });
   return true;
 }

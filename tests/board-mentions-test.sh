@@ -304,7 +304,7 @@ if (HOSTED) {
     const settle = () => new Promise(resolve => setTimeout(resolve, 0));
     openRepo = switchRepo;
     window.__TAURI__ = { core: { invoke: async (command, args) => went.push(`${command} ${args.name} ${args.hash}`) } };
-    REPO_READS.set("shop", { state: { todos: [{ session: "shop-work-abc123" }] }, workflow: {}, tags: {} });
+    REPO_READS.set("shop", { state: { todos: [{ session: "shop-work-abc123", running: true }] }, workflow: {}, tags: {} });
     document.documentElement.classList.add("shell");
     for (const agent of Object.keys(AGENT_SPECS)) {
       console.log(agent, follow(link(task), undefined, {}, agent));
@@ -321,8 +321,14 @@ if (HOSTED) {
       follow(link(task.replace("shop-", "old-site-"))), follow(link(task.replace("127.0.0.1", "example.test"))));
     const newer = task.replace("shop-work-abc123", "rocket-lumen-work-abc123");
     toast = msg => went.push(msg);
-    fetch = async path => {
-      const state = { todos: [{ session: "rocket-lumen-work-abc123" }] };
+    let refused = false;
+    fetch = async (path, { method, body }) => {
+      if (method === "POST") {
+        went.push(`${path} ${body}`);
+        return { ok: !refused, json: async () => refused ? { error: "The session is restarting." } : { ok: true } };
+      }
+      const state = { todos: [{ session: "rocket-lumen-work-abc123", running: true },
+        { id: "ended", session: "rocket-lumen-work-ended", running: false }] };
       return { ok: true, headers: { get: () => null }, json: async () => path === "/b/rocket-lumen/api/state" ? state : {} };
     };
     const before = follow(link(newer));
@@ -331,11 +337,21 @@ if (HOSTED) {
     follow(link(newer.replace("abc123", "gone")));
     await settle();
     console.log("gone", went.join());
+    for (const what of ["ended", "refused"]) {
+      refused = what === "refused";
+      follow(link(newer.replace("abc123", "ended")));
+      await settle();
+      console.log(what, went.join(" | "));
+    }
+    follow(link(newer.replace("abc123", "ended")));
+    cancelRepoSwitch();
+    await settle();
+    const dropped = went.length;
     REPO_READS.delete("rocket-lumen");
     follow(link(newer));
     cancelRepoSwitch();
     await settle();
-    console.log("cancelled", went.length);
+    console.log("cancelled", dropped, went.length);
     document.hidden = true;
     follow(link(newer.replace("abc123", "gone")));
     await settle();
@@ -370,7 +386,9 @@ else
     expect "external GitHub GitHub GitHub GitHub" "a browser shortcut, unknown or hidden board and external host keep their links"
     expect "new task handled show_repo rocket-lumen work=rocket-lumen-work-abc123" "a task created before the next poll opens on its exact board"
     expect "gone That task is not on this board." "a missing card never attaches an empty session"
-    expect "cancelled 0" "another choice cancels a pending task lookup"
+    expect 'ended /b/rocket-lumen/api/todo {"action":"start","id":"ended"} | show_repo rocket-lumen work=rocket-lumen-work-ended' "an ended task resumes on its board before that opens"
+    expect 'refused /b/rocket-lumen/api/todo {"action":"start","id":"ended"} | The session is restarting.' "a refused resume says why and stays here"
+    expect "cancelled 0 0" "another choice cancels a pending task lookup, and an ended task is not started"
     expect "hidden - rocket-lumen work=rocket-lumen-work-abc123" "a hidden page drops the switch in the desktop app, but not in a browser, where only another tab is in front"
     expect "down Could not check the tasks on rocket-lumen." "a failed read reports the problem in Pullman"
     WEB="https://github.com/oatandrye/shop"
