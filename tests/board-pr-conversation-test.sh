@@ -59,9 +59,8 @@ PULL = {
             {**comment("zed", "2026-12-01T12:05:00Z", "R6"), "state": "PENDING"}]}},
     ]},
     "timelineItems": {"nodes": [
-        {"__typename": "PullRequestCommit", "commit": {"oid": "abc", "messageHeadline": "feat: a",
-         "committedDate": "2026-12-01T10:05:00Z", "author": {"name": "Dev", "user": {"login": "dev"}, "avatarUrl": "https://evil.test/a"},
-         "statusCheckRollup": {"state": "FAILURE"}}},
+        {"__typename": "PullRequestCommit", "commit": {"id": "N1", "oid": "abc", "messageHeadline": "feat: a",
+         "committedDate": "2026-12-01T10:05:00Z", "author": {"name": "Dev", "user": {"login": "dev"}, "avatarUrl": "https://evil.test/a"}}},
         {"__typename": "ReviewRequestedEvent", "actor": who("dev"), "createdAt": "2026-12-01T10:10:00Z",
          "requestedReviewer": {"__typename": "Team", "name": "core"}},
         {"__typename": "IssueComment", "id": "C1", "author": who("ci", True), "body": "hi", "bodyHTML": "<p>hi</p>", "createdAt": "2026-12-01T11:00:00Z"},
@@ -80,7 +79,7 @@ PULL = {
         {"__typename": "ReviewDismissedEvent", "previousReviewState": "APPROVED", "review": {"id": "R3"}},
         {"__typename": "ReviewDismissedEvent", "previousReviewState": "APPROVED", "review": None},
         {"__typename": "SomethingNew"},
-        {"__typename": "PullRequestCommit", "commit": {"oid": "def", "messageHeadline": "fix: b",
+        {"__typename": "PullRequestCommit", "commit": {"id": "N2", "oid": "def", "messageHeadline": "fix: b",
          "committedDate": "2026-12-01T14:00:02Z",
          "author": {"name": "dev", "user": None, "avatarUrl": "https://avatars.githubusercontent.com/u/e"}}},
     ]},
@@ -115,7 +114,7 @@ print("avatars", c["avatars"]["dev"], c["avatars"]["ci[bot]"], "ci" in c["avatar
 print("kinds", " ".join(e["kind"] + (":" + e["id"] if e["kind"] in ("thread", "review") else "") for e in c["timeline"]))
 print("was", [(e["id"], e.get("was")) for e in c["timeline"] if e["kind"] == "review"], "previousReviewState" in gh.TIMELINE_QUERY)
 commit = c["timeline"][0]
-print("commit", commit["sha"], commit["subject"], commit["author"], commit["checks"], commit["at"] is not None)
+print("commit", commit["sha"], commit["subject"], commit["author"], commit["at"] is not None, "statusCheckRollup" in gh.TIMELINE_QUERY)
 req = c["timeline"][1]
 print("requested", req["author"], req["who"])
 ci = next(e for e in c["timeline"] if e["kind"] == "comment")
@@ -214,6 +213,32 @@ gh.run = together
 print("parallel", gh.GitHubPRProvider(Cfg()).conversation("7", "h1") == c)
 gh.run = fake
 
+# The checks of the commits are read apart from the timeline, in batches side by side.
+g = gh.GitHubPRProvider(Cfg())
+print("checks unread", g.commit_checks("7"))
+g.conversation("7", "h1")
+g.comment("7", "hi")
+gh.COMMIT_CHECKS_BATCH = 1
+ROLLUPS = {"N1": ("abc", {"state": "FAILURE"}), "N2": ("def", None)}
+batches, down = threading.Barrier(2, timeout=5), set()
+def rollups(argv, timeout=None, stdin=None):
+    batches.wait()
+    ids = json.loads(stdin)["variables"]["ids"]
+    if down & set(ids):
+        raise CUT
+    return json.dumps({"data": {"nodes": [{"oid": ROLLUPS[i][0], "statusCheckRollup": ROLLUPS[i][1]} for i in ids]}})
+gh.run = rollups
+print("checks", g.commit_checks("7"))
+ROLLUPS["N1"] = ("abc", {"state": "SUCCESS"})
+print("checks run again", g.commit_checks("7"))
+down = {"N2"}
+print("checks partly", g.commit_checks("7"))
+down = {"N1", "N2"}
+print("checks down", g.commit_checks("7"))
+g._commit_ids["9"] = {}
+print("checks of none", g.commit_checks("9"))
+gh.run = fake
+
 g = gh.GitHubPRProvider(Cfg())
 calls.clear()
 early = g.opening("7")
@@ -259,8 +284,8 @@ echo "$out" | contains -xF "was [('R3', 'APPROVED')] True" \
 echo "$out" | contains -x "kinds commit review_requested thread:T3 comment review:R3 thread:T1 thread:T2 force_pushed draft ready closed reopened merged commit" \
     && pass "the timeline runs oldest first, threads under their review by time, a stray one by its own time, a pending review and its thread, a merge's own close and an unknown item left out" \
     || fail "kinds: $out"
-echo "$out" | contains -x "commit abc feat: a dev failed True" \
-    && pass "a commit carries its subject, author and checks in the page's words" || fail "commit: $out"
+echo "$out" | contains -x "commit abc feat: a dev True False" \
+    && pass "a commit carries its subject and author, without waiting for its checks" || fail "commit: $out"
 echo "$out" | contains -x "requested dev core" \
     && pass "a review request names a team by its name" || fail "request: $out"
 echo "$out" | contains -xF "comment ci True C1 <p>hi</p> False" \
@@ -312,6 +337,14 @@ for name in reviewThreads timelineItems; do
 done
 echo "$out" | contains -x "parallel True" \
     && pass "the threads and the rest are read at the same time" || fail "parallel: $out"
+for want in "checks unread None|no checks are read before a timeline named the commits" \
+    "checks {'abc': 'failed', 'def': None}|the checks come in the page's words, in batches read at the same time, also after a write" \
+    "checks run again {'abc': 'passed', 'def': None}|and are read anew each time, since a finished check can run again" \
+    "checks partly {'abc': 'passed'}|a batch that fails leaves its commits out and keeps the others" \
+    "checks down None|with no batch answered there is no answer" \
+    "checks of none {}|a timeline without commits needs no request"; do
+    echo "$out" | contains -xF "${want%%|*}" && pass "${want#*|}" || fail "${want%%|*}: $out"
+done
 echo "$out" | contains -xF "opening ['opening'] 0 False True" \
     && pass "the opening is the description, reviewers and linked issues alone, the same as in the whole read, and is not cached" || fail "opening: $out"
 echo "$out" | contains -xF "issues [{'number': '3', 'url': 'https://github.com/o/r/issues/3', 'title': 'broken'}]" \
@@ -691,6 +724,9 @@ class Gh:
     def opening(self, number, held=False):
         self.asked.append(number)
         return self.conv
+    def commit_checks(self, number):
+        self.asked.append(number)
+        return self.conv
 
 def ask(gh, query, route=server.BoardHandler._pr_conversation):
     got = []
@@ -715,6 +751,10 @@ opening = server.BoardHandler._pr_opening
 gh = Gh({"author": "dev"})
 print("opening", ask(gh, {"number": ["5"]}, opening), ask(gh, {"number": ["5;rm"]}, opening)[0], gh.asked,
       ask(Gh(None), {"number": ["5"]}, opening)[0], ask(None, {"number": ["5"]}, opening)[0])
+checks = server.BoardHandler._pr_commit_checks
+gh = Gh({"abc": None})
+print("commit checks", ask(gh, {"number": ["5"]}, checks), ask(gh, {"number": ["5;rm"]}, checks)[0], gh.asked,
+      ask(Gh(None), {"number": ["5"]}, checks)[0], ask(None, {"number": ["5"]}, checks)[0])
 
 class Tasks:
     def __init__(self, answer):
@@ -758,6 +798,8 @@ echo "$out" | contains -xF "down (502, 'GitHub did not answer')" \
     && pass "GitHub not answering is an error the page shows" || fail "down: $out"
 echo "$out" | contains -xF "opening (200, {'ok': True, 'author': 'dev'}) refused ['5'] 502 502" \
     && pass "the opening has its own route, with the same checks" || fail "opening: $out"
+echo "$out" | contains -xF "commit checks (200, {'ok': True, 'checks': {'abc': None}}) refused ['5'] 502 502" \
+    && pass "so do the checks of the commits" || fail "commit checks: $out"
 
 echo "$out" | contains -xF "task ok (200, {'ok': True, 'text': {'id': 'N1'}}) [('5', 'N1', 0, True, 'd')]" \
     && pass "a tick is passed on and answers with the text as rewritten" || fail "task: $out"
@@ -1294,7 +1336,7 @@ JS
     draw_opening() {
         page_js - 2>&1 <<'JS'
 let asked = [];
-fetchWithin = url => new Promise(land => asked.push({ url, kind: url.match(/pr-(\w+)\?|pr\/(task)/).slice(1).find(Boolean), land }));
+fetchWithin = url => new Promise(land => asked.push({ url, kind: url.match(/pr-([\w-]+)\?|pr\/(task)/).slice(1).find(Boolean), land }));
 renderPRTabs = renderPRFiles = () => {};
 toast = () => {};
 const turn = () => new Promise(r => setTimeout(r, 0));
@@ -1397,6 +1439,45 @@ const open = () => {
   };
   console.log("timer", [tick(), tick({ hidden: true }), tick({ age: 0 }), tick({ view: "work:x" })].join(", "), PR_CONV.has("work:x"));
 
+  // The marks beside the commits come after the timeline.
+  const commits = [{ kind: "commit", sha: "aaa", subject: "one", at: 1 }, { kind: "commit", sha: "bbb", subject: "two", at: 2 }];
+  const long = { ...whole, timeline: [...whole.timeline, ...commits] };
+  const spans = commits.map(c => ({ dataset: { commitChecks: c.sha }, innerHTML: "" }));
+  el("pv-timeline").querySelectorAll = sel => (sel === "[data-commit-checks]" ? spans : []);
+  const word = html => (html.match(/Checks \w+|Checks/) || html.match(/--(ok|bad|warn)/) || ["none"])[0];
+  const marks = () => spans.map(s => word(s.innerHTML)).join(" ");
+  const inTimeline = () => { drawConversation("412"); return [...el("pv-timeline").innerHTML.matchAll(/data-commit-checks="\w+">(.*?)<\/span><span/g)].map(m => word(m[1])).join(" "); };
+  const later = () => { COMMIT_CHECKS_READ.get("412").at -= COMMIT_CHECKS_EVERY_MS; };
+  const waiting = () => asked.map(a => a.kind).join(" ") || "nothing";
+  open();
+  await answer("opening", opening);
+  await answer("conversation", long);
+  console.log("marks waited for", drawn(), "|", inTimeline(), "|", waiting());
+  el("pv-timeline").innerHTML = "as drawn";
+  await answer("commit-checks", { checks: { aaa: "failed" } });
+  console.log("marks", marks(), "|", el("pv-timeline").innerHTML, "|", inTimeline());
+  refreshCommitChecks("412");
+  console.log("marks soon", waiting());
+  later(); PR_TAB = "files";
+  refreshCommitChecks("412");
+  console.log("marks unseen", waiting());
+  PR_TAB = "commits";
+  refreshCommitChecks("412"); refreshCommitChecks("412");
+  console.log("marks later", waiting());
+  await answer("commit-checks", { checks: { aaa: "running", bbb: "passed" } });
+  console.log("marks run again", marks());
+  later(); refreshCommitChecks("412");
+  await answer("commit-checks", { error: "GitHub did not answer" }, false);
+  console.log("marks failed", marks(), PR_CONV.get("412").error, waiting());
+  long.timeline.push({ kind: "commit", sha: "ccc", subject: "three", at: 3 });
+  refreshCommitChecks("412");
+  console.log("marks pushed", waiting());
+  PRVIEW = "9";
+  await answer("commit-checks", { checks: { aaa: null, bbb: null, ccc: "passed" } });
+  console.log("marks left", marks(), COMMIT_CHECKS.get("ccc"));
+  PRVIEW = "412"; PR_TAB = "conversation";
+  console.log("marks back", inTimeline());
+
   // Read ahead while the pointer rests on a card or row.
   const timers = new Map();
   const real = { setTimeout, clearTimeout };
@@ -1465,6 +1546,16 @@ JS
     expect "reopened conversation held | ann | timeline | Reading what is new" "a page that read it long ago draws that at once, and says so too"
     expect "reopened then whole | ann | timeline | settled" "until the new read lands"
     expect "timer conversation, nothing, nothing, nothing false" "the timer reads the open pull request once it is due, but not in a hidden window, just after a read or for a task session"
+    expect "marks waited for whole | ann | timeline | none none | commit-checks" "the timeline shows while the checks of its commits are still read"
+    expect "marks --bad none | as drawn | --bad none" "their marks are then filled in without drawing the timeline again, and later redraws keep them"
+    expect "marks soon nothing" "they are not asked for again right away, even when one is missing"
+    expect "marks unseen nothing" "nor in a tab that shows none"
+    expect "marks later commit-checks" "but once a minute is over, one read at a time"
+    expect "marks run again --warn --ok" "a check that runs again changes its mark"
+    expect "marks failed --warn --ok null nothing" "a failed read keeps the marks and says nothing"
+    expect "marks pushed commit-checks" "a new commit is asked about at once"
+    expect "marks left --warn --ok passed" "an answer after another pull request was opened draws nothing there"
+    expect "marks back none none --ok" "but is kept, and a commit whose checks are gone loses its mark"
     expect "crossed 1 0 nothing" "a pointer that only crosses a card reads nothing"
     expect "moved inside 1" "moving inside it does not start the wait again"
     expect "rested opening conversation" "one that rests on it reads the conversation before the click"

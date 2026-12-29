@@ -1912,6 +1912,16 @@ in <code>{path}</code>.</p></main>
             return
         self._json(HTTPStatus.OK, {"ok": True, **found})
 
+    def _pr_commit_checks(self, query: dict) -> None:
+        """Returns how the checks of each commit in a pull request's timeline stand."""
+        number = github_pr_number((query.get("number") or [""])[0])
+        provider = self.server.board.github
+        checks = provider.commit_checks(number) if provider is not None else None
+        if checks is None:
+            self._error(HTTPStatus.BAD_GATEWAY, "GitHub did not answer")
+            return
+        self._json(HTTPStatus.OK, {"ok": True, "checks": checks})
+
     def _pr_files(self, query: dict) -> None:
         """Returns a pull request's changed files from GitHub, at its pushed head."""
         # Validated as a number because it reaches a `gh` argument.
@@ -2762,6 +2772,7 @@ in <code>{path}</code>.</p></main>
         "/api/pr-detail": _pr_detail,
         "/api/pr-opening": _pr_opening,
         "/api/pr-conversation": _pr_conversation,
+        "/api/pr-commit-checks": _pr_commit_checks,
         "/api/pr-files": _pr_files,
         "/api/pr-file": _pr_file,
         "/api/devices": _devices,

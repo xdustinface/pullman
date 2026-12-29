@@ -55,6 +55,7 @@ ROUTE_FEATURES = {
     "/api/pr-detail": "github",
     "/api/pr-opening": "github",
     "/api/pr-conversation": "github",
+    "/api/pr-commit-checks": "github",
     "/api/pr-files": "github",
     "/api/pr-file": "github",
     "/api/pr/viewed": "github",

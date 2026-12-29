@@ -1461,6 +1461,48 @@ function keepAvatars(answer) {
   for (const [who, url] of Object.entries((answer && answer.avatars) || {})) PR_AVATARS.set(who, url);
 }
 
+// How the checks of each commit stand, by hash. `/api/pr-commit-checks` brings them after the
+// timeline, since GitHub needs many seconds for a long one.
+const COMMIT_CHECKS = new Map();
+// The last read of them for each pull request: when it ended and which commits it was for.
+const COMMIT_CHECKS_READ = new Map();
+const COMMIT_CHECKS_EVERY_MS = 60000;
+// The sample data has the state on the commit itself.
+const commitChecks = e => (COMMIT_CHECKS.has(e.sha) ? COMMIT_CHECKS.get(e.sha) : e.checks);
+
+/* Reads how the checks of the open pull request's commits stand: at once for a commit not
+   asked about yet, and every minute while a tab showing them is open. A failure stays silent
+   and keeps the marks drawn. */
+async function refreshCommitChecks(number) {
+  if (FIXTURE || document.hidden || String(PRVIEW) !== number) return;
+  const { data } = PR_CONV.get(number) || {};
+  const shas = ((data && data.timeline) || []).filter(e => e.kind === "commit" && e.sha).map(e => e.sha);
+  if (!shas.length) return;
+  const last = COMMIT_CHECKS_READ.get(number);
+  if (last && last.busy) return;
+  const old = last && ["conversation", "commits"].includes(PR_TAB) && Date.now() - last.at >= COMMIT_CHECKS_EVERY_MS;
+  if (last && !old && shas.every(sha => last.shas.has(sha))) return;
+  const read = { shas: new Set(shas), busy: true, at: 0 };
+  COMMIT_CHECKS_READ.set(number, read);
+  let checks = {};
+  try {
+    const res = await fetchWithin(`${API}pr-commit-checks?number=${encodeURIComponent(number)}`, { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
+    if (res.ok) checks = (await res.json()).checks || {};
+  } catch {
+    // The next read tries again.
+  }
+  Object.assign(read, { busy: false, at: Date.now() });
+  const changed = Object.keys(checks).filter(sha => COMMIT_CHECKS.get(sha) !== checks[sha]);
+  for (const sha of changed) COMMIT_CHECKS.set(sha, checks[sha]);
+  if (!changed.length || String(PRVIEW) !== number) return;
+  // Only the marks, since a redraw of the timeline drops the focus and any selected text.
+  for (const mark of el("pv-timeline").querySelectorAll("[data-commit-checks]")) {
+    const sha = mark.dataset.commitChecks;
+    if (changed.includes(sha)) mark.innerHTML = checks[sha] ? checkGlyph(checks[sha]) : "";
+  }
+  drawCommits();
+}
+
 /* Reads the description, reviewers and linked issues for `entry`, whose whole read can take
    many seconds. A board that read this pull request before answers with that whole read. A
    failure stays silent, since the whole read reports its own. */
@@ -1482,11 +1524,13 @@ async function readOpening(number, entry) {
   if (String(PRVIEW) !== number) return;
   drawConversation(number);
   renderPRTabs(viewPull(number));
+  refreshCommitChecks(number);
 }
 
 /* Reads the conversation when the head moved, when a write asks with `force`, or when a
    tab showing it is open and the last read is a few seconds old. Never on every render. */
 async function refreshConversation(number, pr, force = false) {
+  refreshCommitChecks(number);
   const head = (pr && pr.head_sha) || "";
   const held = PR_CONV.get(number);
   // Without its details a pull request has no head yet, which is no push.
@@ -1535,6 +1579,7 @@ async function refreshConversation(number, pr, force = false) {
     renderPRTabs(viewPull(number));
     renderPRFiles();
     drawCommits();
+    refreshCommitChecks(number);
   }
   if (entry.again) refreshConversation(number, viewPull(number), true);
   showLinkedThread(number);
@@ -1732,9 +1777,10 @@ function pvThread(t, inFiles = false) {
 
 function pvTimelineItem(e, pr) {
   if (e.kind === "commit") {
+    const checks = commitChecks(e);
     return `<div class="pvev commit"><span class="pvbadge min">${pvIcon(PV_GLYPH.commit)}</span>${pvAvatar(e.author, false, "xs")}
       <span class="pvev-subj" title="${esc(e.subject)}">${esc(e.subject)}</span><span class="sp"></span>
-      ${e.checks ? checkGlyph(e.checks) : ""}${pvAgo(e.at)}${pvSha(e.sha, pr)}</div>`;
+      <span class="pvck" data-commit-checks="${esc(e.sha)}">${checks ? checkGlyph(checks) : ""}</span>${pvAgo(e.at)}${pvSha(e.sha, pr)}</div>`;
   }
   if (e.kind === "review") {
     const r = PV_REVIEW[e.state] || PV_REVIEW.COMMENTED;

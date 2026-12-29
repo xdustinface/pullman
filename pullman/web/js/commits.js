@@ -132,7 +132,7 @@ function commitProse(body) {
 /* What GitHub knows of each pushed commit, by hash: who wrote it and how its checks stand. */
 function commitFacts() {
   const conv = (PR_CONV.get(String(PRVIEW)) || {}).data;
-  return new Map(((conv && conv.timeline) || []).filter(e => e.kind === "commit" && e.sha).map(e => [e.sha, e]));
+  return new Map(((conv && conv.timeline) || []).filter(e => e.kind === "commit" && e.sha).map(e => [e.sha, { ...e, checks: commitChecks(e) }]));
 }
 
 /* The commits the filter leaves, newest first. */
