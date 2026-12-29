@@ -235,6 +235,16 @@ down = {"N2"}
 print("checks partly", g.commit_checks("7"))
 down = {"N1", "N2"}
 print("checks down", g.commit_checks("7"))
+gh.COMMIT_CHECKS_BATCH = 2
+def one_failed(node, *path):
+    nodes = [{"oid": "abc", "statusCheckRollup": {"state": "SUCCESS"}}, node]
+    answer = {"data": {"nodes": nodes}, "errors": [{"message": "no", "path": ["nodes", 1, *path]}]}
+    def refuse(argv, timeout=None, stdin=None):
+        raise CommandFailed("gh api graphql: gh: no", json.dumps(answer))
+    gh.run = refuse
+    return g.commit_checks("7")
+print("commit unread", one_failed(None))
+print("state unread", one_failed({"oid": "def", "statusCheckRollup": None}, "statusCheckRollup"))
 gh.run = fake
 full, PULL = PULL, {**PULL, "timelineItems": {"nodes": []}}
 g.conversation("9", "h1")
@@ -345,6 +355,8 @@ for want in "checks unread None|no checks are read before a timeline named the c
     "checks run again {'abc': 'passed', 'def': None}|and are read anew each time, since a finished check can run again" \
     "checks partly {'abc': 'passed'}|a batch that fails leaves its commits out and keeps the others" \
     "checks down None|with no batch answered there is no answer" \
+    "commit unread {'abc': 'passed'}|a commit GitHub cannot read leaves out no other of its batch" \
+    "state unread {'abc': 'passed'}|nor does one whose checks alone failed, which is not shown as having none" \
     "checks of none {} 0|a timeline without commits needs no request"; do
     echo "$out" | contains -xF "${want%%|*}" && pass "${want#*|}" || fail "${want%%|*}: $out"
 done

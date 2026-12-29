@@ -1997,14 +1997,22 @@ def commit_ids(pull: dict) -> dict[str, str]:
 
 def read_commit_checks(ids: list[str]) -> dict[str, str | None] | None:
     """Returns how the checks of the commits with these node ids stand, or None on failure."""
+    failed = set()
     try:
-        nodes = _graphql(COMMIT_CHECKS_QUERY, ids=ids)["nodes"]
-        return {
+        try:
+            nodes = _graphql(COMMIT_CHECKS_QUERY, ids=ids)["nodes"]
+        except CommandFailed as exc:
+            # GitHub answers what it can beside its errors, and `gh` then exits 1.
+            answer = json.loads(exc.stdout)
+            nodes = answer["data"]["nodes"]
+            failed = {error["path"][1] for error in answer["errors"]}
+        found = {
             node["oid"]: ROLLUP_STATES.get((node["statusCheckRollup"] or {}).get("state"))
-            for node in nodes
-            if node
+            for at, node in enumerate(nodes)
+            if node and at not in failed
         }
-    except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError):
+        return found or None
+    except (RuntimeError, ValueError, OSError, LookupError, TypeError, AttributeError):
         return None
 
 
