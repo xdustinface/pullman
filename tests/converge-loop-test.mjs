@@ -2025,7 +2025,7 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   const { result, calls } = await run({
     args: { ...BOT_ARGS, fixGuidance: { 3: 'Check shared geometry' } },
     answer: botAnswer([...waits, clean], {
-      'bot:judge:': () => ({ items: [{ key: 'thread:T' + ++i, severity: 'warning', verdict: 'fix', summary: 'trigger ' + i, rationale: 'new' }] }),
+      'bot:judge:': () => ({ items: [{ key: 'thread:T' + ++i, severity: 'warning', verdict: 'fix', file: 'map.js', line: i, summary: 'trigger ' + i, rationale: 'new' }] }),
       'compare:': { cycle: 0, matches: [] },
       'fix:review:': () => fixed({ commits: ['fix' + i], touchedFiles: ['a'], pushed: true,
         evidence: [{ symbol: 'liveWarm.holds', change: 'readiness', check: 'tiles' }] }),
@@ -2034,6 +2034,8 @@ const promptAt = (calls, label) => (calls.find((c) => c.label === label) || {}).
   })
   check('the third and fourth repairs see evidence', result.stop === 'ready' &&
     calls.filter((c) => c.prompt.includes('liveWarm.holds')).map((c) => c.label).join() === 'fix:review:3,fix:review:4')
+  const design = promptAt(calls, 'simplify:3')
+  check('the design reader gets the location and explanation', design.includes('map.js:3') && design.includes('trigger 3. new'))
   check('the brief has a section of its own', calls.filter((c) => c.prompt.includes('\n\n## Earlier repairs and guidance for this fix\n'))
     .map((c) => c.label).join() === 'fix:review:3,fix:review:4')
   check('steering reaches just the next fixer', calls.filter((c) => c.prompt.includes('Check shared geometry')).map((c) => c.label).join() === 'fix:review:3')
