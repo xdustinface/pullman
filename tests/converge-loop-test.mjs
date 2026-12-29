@@ -2642,7 +2642,8 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
           'fix:review:1': fixed({ needsInput: [{ finding, title: 'Requeue it?', question: 'Requeue?', why: 'w', options: [] }] }),
           'fix:decision:1': fixed({ skipped: [{ title: 'manki-review thread T1', reason: 'A lost write is harmless here.' }] }),
           'compare:bot:': DIFFERENT,
-          'fix:review:2': fixed({ addressed: ['coderabbitai thread T2'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
+          'fix:review:2': fixed({ addressed: ['coderabbitai thread T2'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true,
+            replyOwed: [{ title: 'manki-review thread T1 @c1.abc.v1', reason: 'Left as decided.' }] }),
           'gate:': GREEN,
         }
       ),
@@ -2655,7 +2656,7 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
     const earlier = promptAt(askedByFixer.calls, 'fix:review:2').split('## Earlier user decisions')[1] || ''
     check('and the earlier answer says what it was about', earlier.includes('Why: fix T1. real') &&
       earlier.includes('The answered question: Requeue?'), earlier.slice(0, 600))
-    check('leave it needs no reply for ' + finding, askedByFixer.result.stop === 'ready', askedByFixer.result.stop)
+    check('leave it needs no reply for ' + finding + ', even when a later fixer lists one', askedByFixer.result.stop === 'ready', askedByFixer.result.stop)
   }
 
   const reviews = ['9', '99'].map((id) => ({ ...THREAD_BOT, key: 'review:' + id, kind: 'review' }))

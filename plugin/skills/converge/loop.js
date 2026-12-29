@@ -2068,9 +2068,11 @@ ${rejects.map((r, i) => `${i + 1}. thread ${r.thread}: ${JSON.stringify(r.reply)
 }For each numbered item above that has a \`Thread:\` line and that you fixed and committed, reply once
 in that thread: "Fixed in <short sha>." and at most one more plain sentence on what changed. Never
 claim a fix for a skipped item. Leave questions and maintainer threads alone unless the user's
-decision asks for a reply. Post that reply also when the item needed no code change.
+decision on that numbered item asks for a reply. Post that reply also when the item needed no code change.
+\`Earlier user decisions\` only constrain the code. Their replies are already tracked, so never post
+them again or list them in \`replyOwed\`.
 
-A review has no thread to answer in. For that or any other reply the decision asks for and you did not
+A review has no thread to answer in. For that or any other reply such a decision asks for and you did not
 post, list the item in \`replyOwed\` under its exact title, with the reply as you would post it as its
 \`reason\`. List it in \`skipped\` too when you changed no code for it.
 
@@ -2888,6 +2890,9 @@ const bot = BOT && (() => {
     }
     for (const entry of fixed.replyOwed || []) {
       const f = itemNamed(entry.title, items)
+      // An earlier batch's decision, whose reply `handled` already tracks. The match is exact, so a
+      // failed decline still stops the run.
+      if (!f && delivered.has(entry.title)) continue
       if (!f?.key || !answeredDecisionFor(f.title)) {
         pending = [...(pending || []), 'Verify reply for ' + entry.title + ': ' + entry.reason]
         stop = 'bot-pending'
