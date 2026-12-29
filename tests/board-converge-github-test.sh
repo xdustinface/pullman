@@ -13,7 +13,8 @@ from unittest.mock import patch
 
 scripts = Path(sys.argv[1])
 comment = {"author": {"login": "bot"}, "body": "fix"}
-thread = dict(id="t", line=3, path="a", isResolved=False, isOutdated=False, comments={"nodes": [comment]})
+thread = dict(id="t", line=3, path="a", isResolved=False, isOutdated=False,
+              comments={"nodes": [comment], "pageInfo": {"hasNextPage": False}})
 pull = dict(headRefOid="a", isDraft=False, reviewThreads={"nodes": [thread]},
             reviews={"nodes": []}, comments={"nodes": []})
 data = {"viewer": {"login": "me"}, "repository": {"pullRequest": pull}}
@@ -35,6 +36,25 @@ local = None
 assert read()["state"] == "unpushed"
 local = "a"
 version = read()["items"][0]["version"]
+# With no mock response left, any unexpected write fails the test.
+def decline(*writes, expected=1, seen=version):
+    outputs = [json.dumps({"data": data}), '{"check_runs":[]}', local, *writes]
+    with patch.object(sys, "stdin", io.StringIO("The caller already checks.")):
+        rc, out = run("converge-bot-review", outputs, "--bot", "bot", "--check", "Bot", "--decline", "t", seen)
+    assert rc == expected
+    return out
+
+posted = '{"data":{"addPullRequestReviewThreadReply":{"comment":{"url":"u"}}}}'
+resolved = '{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}'
+assert json.loads(decline(posted, resolved, expected=0)) == {"reply":"u", "resolved":"t"}
+decline(None)
+decline(posted, None)
+thread["comments"]["nodes"].append({"author":{"login":"ann"},"body":"wait"})
+decline()
+decline(seen=read()["items"][0]["version"])
+thread["comments"]["nodes"].pop()
+local = "not-pushed"
+decline()
 local = pull["headRefOid"] = "b"
 thread.update(line=7, isOutdated=True)
 assert not read()["items"]
@@ -52,6 +72,7 @@ assert read("--for-reply")["items"][0]["version"] != version
 # A maintainer's outdated thread counts in every read until someone answers it.
 comment.update(author={"login": "ann", "__typename": "User"}, authorAssociation="MEMBER")
 assert read()["items"][0]["outdated"]
+decline(seen=read()["items"][0]["version"])
 thread["comments"]["nodes"].append({"author": {"login": "me"}, "body": "fixed"})
 assert not read("--for-reply")["items"]
 

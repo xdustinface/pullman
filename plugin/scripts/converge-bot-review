@@ -4,7 +4,10 @@
     converge-bot-review --repo <owner/name> --pr <n> --bot <login> --check <check name>
                            [--also <login>]... [--root <worktree>] [--wait <seconds>] [--requested]
                            [--open-items] [--for-reply] [--request <text>]
-                           [--key <item key>]... [--brief]
+                           [--key <item key>]... [--brief] [--decline <thread id> <version>]
+
+With --decline, read a reason on stdin and reply to the unchanged bot thread on the pushed
+head. Resolve it only after GitHub confirms the reply. Requires --root.
 
 Prints one JSON object:
 
@@ -76,6 +79,7 @@ query($owner: String!, $name: String!, $number: Int!) {
         nodes {
           id isResolved isOutdated path line originalLine
           comments(first: 50) {
+            pageInfo { hasNextPage }
             nodes { author { login __typename } authorAssociation body url createdAt }
           }
         }
@@ -266,6 +270,44 @@ def local_head(root):
     return done.stdout.strip() if done.returncode == 0 else None
 
 
+def decline(args, reading, pull):
+    thread, version = args.decline
+    item = next((i for i in reading["items"] if i["key"] == "thread:" + thread), None)
+    if (
+        not args.root
+        or reading["state"] == "unpushed"
+        or not item
+        or item["version"] != version
+        or item["source"] not in ("bot", "also")
+    ):
+        raise RuntimeError("Expected an unchanged bot thread on the pushed head")
+    comments = next(t["comments"] for t in pull["reviewThreads"]["nodes"] if t["id"] == thread)
+    if comments["pageInfo"]["hasNextPage"] or any(
+        r["author"] not in (args.bot, *args.also) for r in item["replies"]
+    ):
+        raise RuntimeError("Leave a mixed or incomplete conversation open")
+    reason = sys.stdin.read().strip()
+    if not reason:
+        raise RuntimeError("A reply needs a reason")
+    reply = """mutation($t: ID!, $b: String!) {
+      addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $t, body: $b}) {
+        comment { url }
+      }
+    }"""
+    resolve = """mutation($t: ID!) {
+      resolveReviewThread(input: {threadId: $t}) { thread { isResolved } }
+    }"""
+    target = ("api", "graphql", "-f", "t=" + thread)
+    posted = gh(*target, "-f", "query=" + reply, "-f", "b=" + reason)
+    url = posted["data"]["addPullRequestReviewThreadReply"]["comment"]["url"]
+    if not url:
+        raise RuntimeError("Reply unconfirmed, leaving thread open")
+    result = gh(*target, "-f", "query=" + resolve)
+    if not result["data"]["resolveReviewThread"]["thread"]["isResolved"]:
+        raise RuntimeError(f"Replied at {url} but thread is still open")
+    return {"resolved": thread, "reply": url}
+
+
 def read(args):
     owner, name = args.repo.split("/", 1)
     data = gh(
@@ -287,7 +329,7 @@ def read(args):
     state = state_of(check)
     if args.root and local_head(args.root) != head:
         state = "unpushed"
-    return {
+    reading = {
         "state": state,
         "head": head,
         "draft": bool(pull["isDraft"]),
@@ -305,6 +347,7 @@ def read(args):
             args.request,
         ),
     }
+    return decline(args, reading, pull) if args.decline else reading
 
 
 def settled(reading, requested, open_items):
@@ -336,6 +379,7 @@ def main():
     parser.add_argument("--request", default="")
     parser.add_argument("--key", action="append", default=[])
     parser.add_argument("--brief", action="store_true")
+    parser.add_argument("--decline", nargs=2, metavar=("THREAD", "VERSION"))
     args = parser.parse_args()
     if "/" not in args.repo:
         parser.error("--repo must be owner/name")
@@ -344,6 +388,9 @@ def main():
     while True:
         try:
             reading = read(args)
+            if args.decline:
+                print(json.dumps(reading))
+                return 0
         except (RuntimeError, KeyError, TypeError, ValueError) as err:
             print(f"converge-bot-review: {err}", file=sys.stderr)
             return 1
