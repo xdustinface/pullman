@@ -303,8 +303,8 @@ function otherView(pr, work, need) {
 
 // The row and its card in Coordinated explain the same request.
 function needHint(need, pr) {
-  const ask = need.kind === "merge" ? mergeHolds(pr) || need.ask : need.ask;
-  return [ask, need.reason].filter(Boolean).join("\n");
+  const ask = need.kind === "merge" ? mergeHolds(pr) || need.ask : need.path ? `Edit ${need.ask}` : need.ask;
+  return [ask && need.more ? `${ask} +${need.more} more` : ask, need.reason].filter(Boolean).join("\n");
 }
 
 /* One row of Needs you. All of it is the button that opens the session that asks, or the pull

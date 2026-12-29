@@ -2263,7 +2263,11 @@ const words = need => text(needLine(need));
 console.log("approve", words(prNeed({ number: 407 })), "|", rowOf("#407").includes("It connects to a host outside this machine"), Math.round((STATE.now - prNeed({ number: 407 }).since) / 60));
 for (const asked of [{ kind: "command", text: "rm -f *.tmp && echo <b>`x`</b>", titled: true }, { kind: "file_change", text: "/a/b/app.py", titled: true },
   { kind: "permissions", text: "Grant permissions", titled: true, reason: "needs <net>" },
-  { kind: "question", text: "Both change it. Rebase **first**?", more: 2 }, { at: 5 }]) console.log("words", words(choiceNeed(asked)));
+  { kind: "question", text: "Both change it. Rebase **first**?", more: 2 }, { at: 5 }]) {
+  const need = choiceNeed(asked);
+  console.log("words", words(need));
+  console.log("hint", needHint(need));
+}
 const line = (need, said) => { WORK_CARDS = { x: { facts: { said } } }; return JSON.stringify(text(needLine(need, "x"))); };
 const plan = { kind: "plan", since: 5, ask: "The plan is written" };
 console.log("bare plan", line(plan, ""), line({ ...plan, since: null }, "Building."), line(plan, "**Branch:** `feat/x` Task: y"),
@@ -2385,6 +2389,8 @@ JS
 	expect "words Edit app.py" "an edit names its file"
 	expect "words Grant permissions · needs &lt;net&gt;" "a grant says why it is asked"
 	expect "words Rebase <strong>first</strong>?+2 more" "a question is its asking sentence, with the others counted"
+	expect "hint Edit app.py" "a hint names an edit as its row does"
+	expect "hint Rebase **first**? +2 more" "and counts the other questions"
 	expect "words Its session stopped on a menu, an approval or a question." "a terminal's menu keeps the general words"
 	expect 'line <b class="t-warn">Approve a command:</b> Run it' "a task card in Tasks says it too, in place of what the session said last"
 	expect "left true false" "a waiting pull request stays in Coordinated but still leaves WIP"
