@@ -1563,6 +1563,9 @@ let growthBase = null
 let production = null
 let lastAssessment = 0
 let lastVerdictReview = 0
+// Symbols repaired since the last assessment, and whether a later batch repaired one again.
+const repairedSymbols = new Set()
+let repeatedSymbol = false
 let simplification = null
 const designReviews = []
 const objective = JSON.stringify(A.objective || 'Recover the objective from the original change and its tests. If unclear, report uncertain.')
@@ -1579,10 +1582,7 @@ const designReason = (kind) => {
   }
   if (growthBase !== null && production !== null && production - growthBase >= Math.max(50, growthBase / 2))
     reasons.push('production additions grew from ' + growthBase + ' to ' + production)
-  if (repairBatches - lastAssessment >= 2) {
-    const symbols = new Set(repairs[0].evidence.map((e) => e.symbol.trim()).filter(Boolean))
-    if (repairs[1].evidence.some((e) => symbols.has(e.symbol.trim()))) reasons.push('same mechanism repaired twice')
-  }
+  if (repeatedSymbol) reasons.push('same mechanism repaired twice')
   return reasons.join(', ')
 }
 
@@ -1659,6 +1659,8 @@ const runFix = async (kind, items, prompt) => {
   let review
   if (reason) {
     lastAssessment = repairBatches
+    repairedSymbols.clear()
+    repeatedSymbol = false
     growthBase = production
     review = await assessDesign(reason, items)
     opening += `
@@ -2603,6 +2605,9 @@ const recordBatch = (fixed, stage, items) => {
     repairBatches++
     if (growthBase === null && fixed.productionBefore >= 0) growthBase = fixed.productionBefore
     production = fixed.productionAfter >= 0 ? fixed.productionAfter : null
+    const symbols = (fixed.evidence || []).map((e) => e.symbol.trim()).filter(Boolean)
+    if (symbols.some((s) => repairedSymbols.has(s))) repeatedSymbol = true
+    symbols.forEach((s) => repairedSymbols.add(s))
     if (repairs.length === 2) repairs.shift()
     repairs.push({
       cycle, commits: (fixed.commits || []).slice(0, 8), files: (fixed.touchedFiles || []).slice(0, 12),

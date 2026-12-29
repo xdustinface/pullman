@@ -1101,6 +1101,9 @@ console.log('\nReassess a growing repair without asking for an engineering decis
   const repeat = await drive([10, 12, 14, 16, 18, 20], ['a', 'b', 'remove', 'remove'])
   check('repeated repairs rearm after two changes', reads(repeat) === '3,5' &&
     repeat.result.designReviews[1].reason.includes('same mechanism'))
+  const apart = await drive([10, 12, 14, 16, 18, 20, 22], ['a', 'b', 'c', 'd', 'c'])
+  check('a repeat counts with another repair in between', reads(apart) === '3,6' &&
+    apart.result.designReviews[1].reason.includes('same mechanism'))
   const growth = await drive([90, 94, 100, 120, 150, 151, 160])
   check('growth is measured cumulatively from the last assessment', reads(growth) === '3,5' &&
     growth.result.designReviews[1].reason.includes('100 to 150'))
