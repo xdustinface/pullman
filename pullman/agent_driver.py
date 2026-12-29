@@ -785,7 +785,7 @@ def _light_event(line: bytes) -> dict | None:
     its title. A subagent's call stays whole, since its steps go under it and can come much later.
     """
     kind = line_type(line)
-    if kind in ("tool.output", "message.delta", "workflow.now"):
+    if kind in (*PIECES, "workflow.now"):
         return None
     if kind not in ("tool.start", "tool.end"):
         return _parse_event(line)
