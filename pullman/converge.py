@@ -947,7 +947,11 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
 
         Raises `AgentError` when resuming would repeat a changing step.
         """
-        key = hashlib.sha256(json.dumps(msg, sort_keys=True).encode()).hexdigest()
+        # The board can restart from another folder, which changes no step.
+        prompt = msg.get("prompt", "").replace(str(PLUGIN), "<plugin>")
+        key = hashlib.sha256(
+            json.dumps({**msg, "prompt": prompt}, sort_keys=True).encode()
+        ).hexdigest()
         i = len(self.current)
         cached = self.cache[i] if i < len(self.cache) else None
         if not cached or cached["key"] != key or "answer" not in cached:

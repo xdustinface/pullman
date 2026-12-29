@@ -1419,7 +1419,7 @@ def reordered_replay():
     """No resume may repeat an edit or a GitHub write on a changed prefix."""
     from unittest.mock import Mock
 
-    def replay(order, cache):
+    def replay(order, cache, task="Review"):
         host = converge.Host(Parent(agents.CODEX), root, "41", None, None)
         host.flow = WorkflowRun("w1", "t1", {"workflowName": "converge"}, {}, 100.0)
         host.flow.phases = CONVERGE_PHASES
@@ -1428,7 +1428,8 @@ def reordered_replay():
         pool = Mock()
         for i, label in enumerate(order):
             phase = "Fix" if label.startswith("fix:") else "Verify"
-            host.schedule(pool, {"id": i, "label": label, "phase": phase})
+            prompt = f"{task} with {converge.PLUGIN}/scripts/push"
+            host.schedule(pool, {"id": i, "label": label, "phase": phase, "prompt": prompt})
         return host.current, pool.submit.call_count
 
     for label in ("fix:review:1", "bot:reply:1", "bot:request:1"):
@@ -1438,12 +1439,14 @@ def reordered_replay():
         for entry in cache:
             entry["answer"] = {}
         assert replay(asked, cache)[1] == 0
+        with patch.object(converge, "PLUGIN", Path("/elsewhere/plugin")):
+            assert replay(asked, cache)[1] == 0
         swapped = [asked[1], asked[0], asked[2]]
-        for order in (swapped, asked):
-            if order == asked:
+        for order, task in ((swapped, "Review"), (asked, "Check"), (asked, "Review")):
+            if (order, task) == (asked, "Review"):
                 del cache[-1]["answer"]
             try:
-                replay(order, cache)
+                replay(order, cache, task)
             except AgentError as error:
                 assert str(error) == converge.HALF_DONE, error
             else:
