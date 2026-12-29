@@ -2628,6 +2628,8 @@ changed there. Work every other item. Never repeat a reply.\n` : '') +
     history.push('cycle ' + cycle + ': the fix agent died on the answered questions')
     return 'fix-failed'
   }
+  // `decisionBlock` leaves out a finding titled `Scope: ...` and keeps the text from before a follow-up.
+  pendingItems.forEach((f) => delivered.set(f.title, decisionContext(f)))
   if (BOT) bot.remember(pendingItems, next)
   const after = await record(next, stage, pendingItems)
   return conflicted(next, 'after the decision') ? 'base-conflict' : after

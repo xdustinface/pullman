@@ -661,7 +661,7 @@ console.log('\n16. An answered decision that reaches no fixer cannot finish READ
 console.log('\n17. A fixer gets one follow-up on an answered question, then the run stops')
 {
   const ask = (title) => ({ title, question: 'which way?', why: 'because', options: [{ label: 'a', consequence: 'b' }] })
-  const replay = (fixDecisions, followUp, title = ESCALATED) => run({
+  const replay = (fixDecisions, followUp, title = ESCALATED, passed = true) => run({
     args: { ...BASE_ARGS, decisions: { [ESCALATED]: 'Treat it as an error' }, fixDecisions },
     answer: (label, _, calls) => {
       if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
@@ -671,7 +671,8 @@ console.log('\n17. A fixer gets one follow-up on an answered question, then the 
       if (label.startsWith('fix:review:')) return fixed({ needsInput: [ask(title)] })
       if (label.startsWith('fix:decision:')) return followUp
       if (label.startsWith('verdict:')) return READY_VERDICT
-      if (label.startsWith('gate:')) return { passed: true, summary: 'green', failures: [] }
+      if (label.startsWith('gate:')) return { passed, summary: 'done', failures: [] }
+      if (label.startsWith('fix:gate:')) return null
       return undefined
     },
   })
@@ -694,9 +695,11 @@ console.log('\n17. A fixer gets one follow-up on an answered question, then the 
     died.stop === 'fix-failed' && died.history.some((h) => /the fix agent died on the answered questions/.test(h)), 'stop=' + died.stop)
 
   const scope = 'Scope: the parser takes too much'
-  const scoped = await replay({ 1: { [scope]: 'Only lists' } }, fixed({ commits: ['h2'] }), scope)
+  const scoped = await replay({ 1: { [scope]: 'Only lists' } }, fixed({ commits: ['h2'] }), scope, false)
   check('an answer reaches the fixer whatever its item is called',
     scoped.calls.find((c) => c.label === 'fix:decision:1')?.prompt.includes('\n   The answer: Only lists\n'))
+  check('and every later fixer', (scoped.calls.find((c) => c.label.startsWith('fix:gate:'))?.prompt.split('## Earlier user decisions')[1] || '')
+    .includes('- ' + scope + ' => Only lists\n'))
 
   const again = (await replay(answers, fixed({ needsInput: [ask(ESCALATED), ask('a wholly separate call')] }))).result
   check('a second one stops as unapplied', again.stop === 'decision-unapplied', 'stop=' + again.stop)
