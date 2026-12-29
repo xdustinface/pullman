@@ -948,7 +948,10 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         Raises `AgentError` when resuming would repeat a changing step.
         """
         # The board can restart from another folder, which changes no step.
-        prompt = msg.get("prompt", "").replace(str(PLUGIN), "<plugin>")
+        # `sh` in loop.js quotes a path only when the folder needs it.
+        quoted = re.escape(str(PLUGIN).replace("'", "'\\''"))
+        prompt = re.sub(rf"'{quoted}(/[\w./-]*)'", r"<plugin>\1", msg.get("prompt", ""))
+        prompt = prompt.replace(str(PLUGIN), "<plugin>")
         key = hashlib.sha256(
             json.dumps({**msg, "prompt": prompt}, sort_keys=True).encode()
         ).hexdigest()

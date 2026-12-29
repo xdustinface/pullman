@@ -1428,7 +1428,10 @@ def reordered_replay():
         pool = Mock()
         for i, label in enumerate(order):
             phase = "Fix" if label.startswith("fix:") else "Verify"
-            prompt = f"{task} with {converge.PLUGIN}/scripts/push"
+            script = f"{converge.PLUGIN}/scripts/push"
+            # `sh` in loop.js escapes an apostrophe differently.
+            word = shlex.quote(script).replace("'\"'\"'", r"'\''")
+            prompt = f"{task} with {script}, run bash {word} --wait"
             host.schedule(pool, {"id": i, "label": label, "phase": phase, "prompt": prompt})
         return host.current, pool.submit.call_count
 
@@ -1439,8 +1442,9 @@ def reordered_replay():
         for entry in cache:
             entry["answer"] = {}
         assert replay(asked, cache)[1] == 0
-        with patch.object(converge, "PLUGIN", Path("/elsewhere/plugin")):
-            assert replay(asked, cache)[1] == 0
+        for folder in ("/elsewhere/plugin", "/else where/plugin", "/else'where/plugin"):
+            with patch.object(converge, "PLUGIN", Path(folder)):
+                assert replay(asked, cache)[1] == 0, folder
         swapped = [asked[1], asked[0], asked[2]]
         for order, task in ((swapped, "Review"), (asked, "Check"), (asked, "Review")):
             if (order, task) == (asked, "Review"):
