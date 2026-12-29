@@ -1195,8 +1195,8 @@ const matchesDecision = (key, title) =>
 const titlesMatch = (a, b) =>
   !!a && !!b && (a === b || (a.length >= 12 && b.includes(a)) || (b.length >= 12 && a.includes(b)))
 
-// Answered decisions a fixer has actually been handed alongside their work item.
-const delivered = new Set()
+// Answered decisions a fixer has actually been handed, each with the text of its work item.
+const delivered = new Map()
 
 const answeredDecisionFor = (title) => {
   return Object.keys(decisions).find((k) => !isScopeDecision(k) && matchesDecision(k, title)) || null
@@ -1211,23 +1211,36 @@ const decisionLines = (titles) => titles
   })
   .join('\n')
 
+// A bot item's title is only a GitHub id, and an answer can be only an option's label. Neither says
+// what was decided. A verdict blocker or gate failure is a plain string, which already says it.
+const decisionContext = (f) => typeof f === 'string' ? '' : [
+  f.file && 'At: ' + at(f),
+  f.rationale && 'Why: ' + f.rationale,
+  f.recommendation && 'Suggested: ' + f.recommendation,
+].filter(Boolean).map((line) => '\n   ' + line).join('')
+
 const earlierDecisions = (titles) => titles.length ? `
 ## Earlier user decisions (binding, already handed to a fixer, never undo or re-ask)
 
-Oldest first. Where two conflict, the newer one wins.
-${decisionLines(titles)}
+Oldest first. Where two conflict, the newer one wins. Only the answers are binding. The finding
+under an answer is context, and the answer overrides what it suggested.
+${titles.map((title) => decisionLines([title]) + delivered.get(title)).join('\n')}
 ` : ''
 
-// `items` is the batch this fixer is about to work, as plain strings: finding titles, verdict
-// blockers, or gate failures.
+// `items` is the batch this fixer is about to work: findings, or verdict blockers and gate failures
+// as plain strings.
 const decisionBlock = (items) => {
   const batch = (items || []).filter(Boolean)
+  const titleOf = (f) => typeof f === 'string' ? f : f.title
   const made = Object.keys(decisions).filter(
-    (title) => !isScopeDecision(title) && batch.some((t) => matchesDecision(title, t))
+    (title) => !isScopeDecision(title) && batch.some((f) => matchesDecision(title, titleOf(f)))
   )
-  const earlier = earlierDecisions([...delivered].filter((title) => !made.includes(title)))
+  const earlier = earlierDecisions([...delivered.keys()].filter((title) => !made.includes(title)))
   if (made.length === 0) return earlier
-  made.forEach((title) => delivered.add(title))
+  for (const title of made) {
+    const item = batch.find((f) => titleOf(f) === title) || batch.find((f) => matchesDecision(title, titleOf(f)))
+    delivered.set(title, delivered.get(title) || decisionContext(item))
+  }
   return earlier + `
 ## Decisions the user has already given (apply these, never re-ask)
 
@@ -1622,7 +1635,7 @@ design, the behaviours it must preserve and specific tests that would prove equi
 keep when the complexity earns its place, or uncertain if the objective or safety is unclear.
 Explain why in evidence. Keep each field to one sentence. Leave unused fields empty.
 Read only. Never edit, build, run tests, commit, push or contact a reviewer.
-${earlierDecisions([...delivered])}`,
+${earlierDecisions([...delivered.keys()])}`,
     {
       label: 'simplify:' + cycle, phase: 'Verify', model: 'opus',
       schema: {
@@ -1806,7 +1819,7 @@ ${items
   .join('\n\n')}
 
 ${APPLY_RULES}${repairBrief()}
-${decisionBlock(items.map((f) => f.title))}${scopeBlock()}${ESCALATION_RULES}`
+${decisionBlock(items)}${scopeBlock()}${ESCALATION_RULES}`
 
 const fixGatePrompt = (g) => `Work in ${cwd}. The verification gate FAILED and you are fixing it.
 
@@ -3390,7 +3403,7 @@ if (!stop) {
 // hand a fixer than the question it already asked. It needs the human who answered it.
 const undelivered = Object.keys(decisions).filter(
   (t) => !isScopeDecision(t) && !delivered.has(t) && !reRaised.includes(t) &&
-    !(BOT && t.includes(' @') && [...delivered].some((d) => itemName(d) === itemName(t)))
+    !(BOT && t.includes(' @') && [...delivered.keys()].some((d) => itemName(d) === itemName(t)))
 )
 // A review item can be resolved or replaced on GitHub before its answer is used. Nothing is left to do then.
 const closed = undelivered.filter((t) => BOT && bot.closed(t))
@@ -3591,7 +3604,7 @@ return {
   // Which answered escalations a fixer was actually handed, and which reached nobody. The caller
   // reports the second list rather than resuming into it: passing the same decision back a third
   // time changes nothing on its own, since the run has no work item to attach it to.
-  decisionsApplied: [...delivered],
+  decisionsApplied: [...delivered.keys()],
   decisionsUnapplied: unapplied,
   pending,
   gate,

@@ -2652,6 +2652,9 @@ console.log('\n75. An answered maintainer question goes to the fixer, and its re
       const work = p.split('## Earlier user decisions')[0]
       check(label + ' gets the new item, not the one answered as ' + finding, /thread[: ]T2/.test(work) && !/manki-review thread T1|thread:T1 \(bot/.test(work), p)
     }
+    const earlier = promptAt(askedByFixer.calls, 'fix:review:2').split('## Earlier user decisions')[1] || ''
+    check('and the earlier answer says what it was about', earlier.includes('Why: fix T1. real') &&
+      earlier.includes('The answered question: Requeue?'), earlier.slice(0, 600))
     check('leave it needs no reply for ' + finding, askedByFixer.result.stop === 'ready', askedByFixer.result.stop)
   }
 
