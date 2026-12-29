@@ -389,9 +389,9 @@ if (HOSTED) {
     document.hidden = false;
     document.listeners.visibilitychange.at(-1)();
     console.log("restored", went.at(-1));
-    renderSettings = () => {};
+    renderSettings = drawSysbar = () => {};
     const board = fetch;
-    for (const [how, leave] of [["settings", () => openSettings()]]) {
+    for (const [how, leave] of [["settings", () => openSettings()], ["popped", () => popOut("rocket-lumen")]]) {
       let answer;
       const answered = new Promise(resolve => { answer = resolve; });
       fetch = async (...args) => { await answered; return board(...args); };
@@ -449,6 +449,7 @@ else
     expect "minimized gone select_repo rocket-lumen - | select_repo cancel rocket-lumen 2" "a failed lookup there gives its number back and shows no message yet"
     expect "restored That task is not on this board." "which appears once the window is visible again"
     expect "waiting settings true true select_repo rocket-lumen - | select_repo cancel rocket-lumen 3" "opening Settings during a slow lookup uncovers it at once, gives the number back and starts nothing"
+    expect "waiting popped true true select_repo rocket-lumen - | pop_out rocket-lumen -" "so does popping out that repo, whose window then opens once"
     expect "hidden rocket-lumen work=rocket-lumen-work-abc123" "a hidden browser tab finishes the switch too"
     expect "down Could not check the tasks on rocket-lumen." "a failed read reports the problem in Pullman"
     WEB="https://github.com/oatandrye/shop"

@@ -952,7 +952,7 @@ function cancelInOpener(name) {
 }
 
 function cancelBrowserPick(pick, name) {
-  const pending = OPENING_REPO || REPO_NAVIGATION;
+  const pending = OPENING_REPO || PENDING_REPO_VIEW || REPO_NAVIGATION;
   if (pending && (name ? pending.name === name : pick && pending.pick === pick)) cancelRepoSwitch();
 }
 
@@ -1322,7 +1322,7 @@ function takeHandoff() {
 function popOut(name, hash = "", selection, keepPick) {
   if (!keepPick) {
     if (PINNED && !shellWindows()) cancelInOpener(name);
-    if (OPENING_REPO?.name === name || REPO_NAVIGATION?.name === name) cancelRepoSwitch();
+    cancelBrowserPick(null, name);
   }
   const shell = shellWindows();
   // A direct pop-out replaces a pick of this repo made earlier in any window.
