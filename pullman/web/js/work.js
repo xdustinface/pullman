@@ -844,7 +844,7 @@ function workMenuHTML() {
   const park = t.running && !t.session_unknown ? `<button role="menuitem" data-todo="park" data-id="${esc(t.id)}"`
     + ` title="${PARK_TASK_HINT}">`
     + `Park<span class="hint">frees its memory</span></button><hr>` : "";
-  return park + [["pin", t.pinned ? "Unpin" : "Pin to the top"], ["rename", "Name…"], ["edit", "Edit the prompt…"],
+  return park + [["pin", t.pinned ? "Unpin" : workBy() === "time" ? "Pin" : "Pin to the top"], ["rename", "Name…"], ["edit", "Edit the prompt…"],
     canAskWhatsLeft(t) && ["whatsleft", "What's left?"], canMoveCard(t) && ["move", "Move to repo…"], ["remove", "Remove"]].filter(Boolean)
     .map(([act, name]) => `<button role="menuitem" data-todo="${act}" data-id="${esc(t.id)}">${name}</button>`).join("")
     + (workCategories().length ? `<hr>${[...workCategories(), { id: "", name: "Unsorted" }].map(c =>

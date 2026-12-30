@@ -2575,6 +2575,8 @@ keepWorkView({ by: "time" });
 console.log("unfolded opened", groups(), rows());
 press("menu", { workMenu: "card", id: "5e6f708192a3" });
 console.log("card menu", [...el("work-menu").innerHTML.matchAll(/data-todo="(\w+)" data-id="5e6f708192a3"/g)].map(m => m[1]).join(" "));
+const pinLabel = by => { keepWorkView({ by }); return workMenuHTML().match(/data-todo="pin"[^>]*>([^<]*)/)[1]; };
+console.log("pin label", pinLabel("stage"), "|", pinLabel("time"));
 press("menu", { workMenu: "card", id: "1a2b3c4d5e6f" });
 console.log("park menu", [...el("work-menu").innerHTML.matchAll(/data-todo="(\w+)" data-id="1a2b3c4d5e6f"/g)].map(m => m[1]).join(" "));
 press("menu", { workMenu: "card", id: "4d5e6f708192" });
@@ -2690,6 +2692,7 @@ JS
 	expect "folded created created/Today/saved:false:1|created/This month/done:true:1" "a group folds under Created"
 	expect "unfolded opened none 56" "Last opened still shows a saved task folded away in Created"
 	expect "card menu pin rename edit remove" "a card's own menu has the rest of its actions"
+	expect "pin label Pin to the top | Pin" "and offers the top only in a view where a pin moves the card"
 	expect "park menu park pin rename edit whatsleft remove" "and a running card's menu leads with Park"
 	expect "left offered true true" "What's left? is offered for a session with a conversation, not for a card never started or a lost one"
 	expect "left busy false" "nor while a turn is under way"
