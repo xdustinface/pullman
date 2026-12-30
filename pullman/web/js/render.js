@@ -176,6 +176,7 @@ function reloadForNewPage() {
   if (STATE.page_version === PAGE_VERSION || RELOADING || isWriting()) return false;
   RELOADING = true;
   connection(true, "the board was updated, reloading", "");
+  try { sessionStorage.setItem(RELOADED_KEY, "1"); } catch { /* storage may be blocked */ }
   setTimeout(() => location.reload(), 250);
   return true;
 }

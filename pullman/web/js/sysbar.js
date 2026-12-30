@@ -19,6 +19,8 @@ const POPPED_KEY = "pullman-popped";
 const HANDOFF_KEY = "pullman-handoff";
 // What each repo had open when its page was left in this window, read once by that repo's next page.
 const VIEWS_KEY = "pullman-views";
+// Set when a page reloads itself for a new version, read once by the page that follows.
+const RELOADED_KEY = "pullman-reloaded";
 const HOST_POLL_MS = 10000;
 const START_POLL_MS = 1000;
 const MACHINE_POLL_MS = 2000;
@@ -28,6 +30,9 @@ const ACCOUNTS_POLL_MS = 5000;
 const SIGN_IN_POLL_MS = 1000;
 // The boards the host knows, as `/host/api/boards` lists them.
 let HOST_BOARDS = [];
+// The hidden repo with a tab for now, in every window, as `{ name, from }`, or null. `from` is
+// the repo closing it goes back to.
+let HOST_PEEK = null;
 let SEGS_DRAWN = "";
 // Each other running repo's last answers through the host: `{ state, workflow, tags }`.
 const REPO_READS = new Map();
@@ -161,8 +166,10 @@ function startSysbar() {
   }
   el("repo-segs").addEventListener("click", ev => {
     const pop = ev.target.closest("[data-pop]"), seg = ev.target.closest("[data-repo]");
-    const pause = ev.target.closest("[data-pause]");
+    const pause = ev.target.closest("[data-pause]"), keep = ev.target.closest("[data-keep]"), close = ev.target.closest("[data-unpeek]");
     if (pause) changePause(pause);
+    else if (keep) showOnBar(keep.dataset.keep, true);
+    else if (close) closePeek(close.dataset.unpeek);
     else if (ev.target.closest(".pause-wait, .paused-mark")) return;
     else if (pop) popOut(pop.dataset.pop);
     else if (seg) { dismissTabCard(seg.dataset.repo); openRepo(seg.dataset.repo); }
@@ -177,15 +184,16 @@ function startSysbar() {
   mountTabOrder();
   el("repos-btn").addEventListener("click", () => (el("repo-menu").hidden ? openRepoMenu() : closeRepoMenu()));
   el("repo-menu").addEventListener("click", ev => {
-    const row = ev.target.closest("[data-repo-shown]");
-    if (row) showOnBar(row.dataset.repoShown, row.getAttribute("aria-checked") !== "true");
+    const pin = ev.target.closest("[data-repo-shown]"), row = ev.target.closest("[data-repo-open]");
+    if (pin) showOnBar(pin.dataset.repoShown, pin.getAttribute("aria-pressed") !== "true");
+    else if (row) { closeRepoMenu(); openFromList(row.dataset.repoOpen); }
   });
-  document.addEventListener("click", ev => { if (!ev.target.closest("#repos-btn, #repo-menu")) closeRepoMenu(); });
-  document.addEventListener("keydown", ev => { if (ev.key === "Escape") closeRepoMenu(); });
+  // By the path, since a pin's own click can have redrawn it by now.
+  document.addEventListener("click", ev => { if (!ev.composedPath().some(n => n.id === "repos-btn" || n.id === "repo-menu")) closeRepoMenu(); });
   // ⌘1 to ⌘9 do what a click on the tab does, in the bar's order and from any view.
   document.addEventListener("keydown", ev => {
     const at = REPO_KEYS.findIndex(id => shortcutIs(id, ev));
-    const board = barOrder()[at];
+    const board = barOrder().filter(b => !openForNow(b))[at];
     if (at < 0 || !board) return;
     ev.preventDefault();
     // Over the New task dialog they pick its tabs, which carry the same keys.
@@ -269,6 +277,15 @@ async function readAccounts() {
   renderSettings();
 }
 
+/* Whether this page follows one that reloaded itself for a new version. Says so once. */
+function reloadedItself() {
+  try {
+    const was = sessionStorage.getItem(RELOADED_KEY) !== null;
+    sessionStorage.removeItem(RELOADED_KEY);
+    return was;
+  } catch { return false; } // storage may be blocked
+}
+
 /* A hidden page reads the host's list only for its first tabs or while a repo it started comes up.
    Only a visible page polls other boards. */
 async function readBoards() {
@@ -279,7 +296,13 @@ async function readBoards() {
     try {
       const res = await fetchWithin(`${HOSTED.root}host/api/boards`, { cache: "no-store" }, POLL_TIMEOUT_MS);
       if (!res.ok) return;
-      HOST_BOARDS = (await res.json()).boards || [];
+      const read = await res.json(), first = !HOST_BOARDS.length;
+      HOST_BOARDS = read.boards || [];
+      HOST_PEEK = read.peek || null;
+      // A hidden repo opened by its address. A page that reloaded itself must not bring its closed
+      // tab back.
+      const here = first && !reloadedItself() && !PINNED && HOST_BOARDS.find(b => b.name === HOSTED.name);
+      if (here && here.hidden && HOST_PEEK?.name !== here.name) setPeek({ name: here.name, from: null });
     } catch { return; }
   }
   if (PAUSE_READY && pauseTargets().some(name => !PAUSES.has(name))) readPauses();
@@ -292,8 +315,8 @@ async function readBoards() {
     if (slug && label) label.textContent = `Opening ${slug}`;
   }
   if (document.hidden) return;
-  // A hidden repo is not read at all, so its asks leave Needs you and the counts with it.
-  const others = HOST_BOARDS.filter(b => b.running && !b.hidden && b.name !== HOSTED.name).map(b => b.name);
+  // A repo off the bar is not read at all, so its asks leave Needs you and the counts with it.
+  const others = barOrder().filter(b => b.running && b.name !== HOSTED.name).map(b => b.name);
   for (const name of REPO_READS.keys()) if (!others.includes(name)) REPO_READS.delete(name);
   if (FIXTURE) {
     for (const [name, read] of Object.entries((FIXTURE_STATE && FIXTURE_STATE.host_repos) || {})) {
@@ -470,20 +493,28 @@ function knownRepos() {
   return HOST_BOARDS.some(b => b.name === HOSTED.name) ? HOST_BOARDS : [{ name: HOSTED.name, running: true }, ...HOST_BOARDS];
 }
 
-/* The repos on the bar, in the order their tabs and their ⌘ digits follow. */
+/* Whether a repo on the bar has its tab only for now. A window of its own shows its repo for good. */
+const openForNow = board => Boolean(board.hidden) && !(PINNED && board.name === HOSTED.name);
+
+/* The repos on the bar, in the order their tabs and their ⌘ digits follow, with the one open for
+   now last. A hidden repo on screen counts as open for now. */
 function barOrder() {
-  // The repo on screen stays on its own bar while hidden, since it is the one being shown.
-  const boards = knownRepos().filter(b => !b.hidden || b.name === HOSTED.name);
-  // A pinned window leads with its own repo, so the one it shows is always first.
-  return PINNED ? [...boards.filter(b => b.name === HOSTED.name), ...boards.filter(b => b.name !== HOSTED.name)] : boards;
+  const boards = knownRepos().filter(b => !b.hidden || b.name === HOSTED.name || (HOST_PEEK && b.name === HOST_PEEK.name));
+  const first = b => (PINNED && b.name === HOSTED.name ? -1 : openForNow(b) ? 1 : 0);
+  return boards.sort((a, b) => first(a) - first(b));
 }
 
-/* The repos on the bar as tabs, each with the shortcut that shows it. Two boards of one repo get
-   their board's name too (`clash`), so the two can be told apart. */
+/* Whether another of `boards` has the same `org/repo`, so only their own names tell them apart. */
+const sharesRepo = (board, boards) => boards.filter(b => (repoSlug(b) || b.name) === (repoSlug(board) || board.name)).length > 1;
+
+/* The board's own name where another board has the same repo. */
+const ownName = board => (sharesRepo(board, knownRepos()) ? `<span class="xst">${esc(board.name)}</span>` : "");
+
+/* The repos on the bar as tabs, each with the shortcut that shows it, which one open for now has
+   none of. Two boards of one repo get their board's name too (`clash`), so the two can be told apart. */
 function repoTabs() {
   const ordered = barOrder();
-  const texts = ordered.map(b => repoSlug(b) || b.name);
-  return ordered.map((board, i) => ({ board, key: REPO_KEYS[i], clash: texts.filter(t => t === texts[i]).length > 1 }));
+  return ordered.map((board, i) => ({ board, key: openForNow(board) ? undefined : REPO_KEYS[i], clash: sharesRepo(board, ordered) }));
 }
 
 /* Puts repo `name`'s tab right before or after `beside`'s, in every window. */
@@ -517,6 +548,10 @@ function mountTabOrder() {
   });
 }
 
+/* The button in `box` with every `data-` value of `wanted`. */
+const buttonLike = (box, wanted) => [...box.querySelectorAll("button")]
+  .find(b => Object.keys(wanted).every(k => b.dataset[k] === wanted[k]));
+
 /* Draws the tabs, and gives the focus back to the control that had it, or to its tab once that
    control is gone. */
 function writeTabs(html) {
@@ -526,12 +561,21 @@ function writeTabs(html) {
   // The open repo's tab is the one without `data-repo`.
   const now = tab && [...segs.children].find(t => t.dataset.repo === tab.dataset.repo);
   if (!now) return;
-  const same = had !== tab && [...now.querySelectorAll("button")]
-    .find(b => Object.keys(had.dataset).every(k => b.dataset[k] === had.dataset[k]));
+  const same = had !== tab && buttonLike(now, had.dataset);
   // Losing and taking the focus both forget a dismissed card, which would open it again.
   TAB_CARD.dismissed = dismissed;
   (same || now).focus({ preventScroll: true });
   TAB_CARD.dismissed = dismissed;
+}
+
+/* Draws the open repo menu again, and keeps the focus on the same repo's button when its row
+   moves. Without that button the focus goes to the one that opens the menu. */
+function redrawRepoMenu() {
+  const menu = el("repo-menu"), had = document.activeElement;
+  // A copy, because the patch can turn the focused button into another repo's.
+  const wanted = menu.contains(had) ? { ...had.dataset } : null;
+  patchHTML(menu, repoMenuHTML());
+  if (wanted) (buttonLike(menu, wanted) || el("repos-btn")).focus({ preventScroll: true });
 }
 
 function drawSysbar() {
@@ -541,8 +585,8 @@ function drawSysbar() {
   const hidden = knownRepos().length - tabs.length;
   el("repos-hidden").textContent = hidden ? `+${hidden}` : "";
   el("repos-hidden").hidden = !hidden;
-  el("repos-btn").title = `Choose the repos on this bar${hidden ? ` (${hidden} hidden)` : ""}`;
-  if (!el("repo-menu").hidden) el("repo-menu").innerHTML = repoMenuHTML();
+  el("repos-btn").title = `Open a repo${hidden ? ` (${hidden} not on the bar)` : ""}`;
+  if (!el("repo-menu").hidden) redrawRepoMenu();
   drawNeedsScope();
   const popped = poppedRepos();
   const html = tabs.map(tab => segment(tab, popped)).join("");
@@ -588,34 +632,53 @@ function tabKey({ key }) {
   return cap ? `<span class="kcap" aria-hidden="true">${esc(cap)}</span>` : "";
 }
 
+/* The dot of a repo with `n` sessions at work. A paused repo has none. */
+function workingDot(name, n) {
+  const held = PAUSES.get(name);
+  return n && (!held?.phase || held.phase === "running")
+    ? `<span class="sdot run" title="${n} session${n === 1 ? "" : "s"} at work"><i></i></span>` : "";
+}
+
 /* One repo's tab on one line: a dot while a session works in it, its `org/repo`, how much waits
    for you in it, its state in a word where it has one, and the key that shows it. The open tab goes back to the
    board, and also holds the button for a window of its own. */
 function segment(tab, popped) {
   const { board } = tab;
+  const forNow = openForNow(board);
   const name = esc(board.name);
   const here = board.name === HOSTED.name;
   const starting = STARTING.has(board.name);
   const { n, stopped: asks, working } = needCount(board.name);
   const pause = board.running ? pauseButton(board.name) : "";
-  const held = PAUSES.get(board.name);
-  const dot = working && (!held?.phase || held.phase === "running") ? `<span class="sdot run" title="${working} session${working === 1 ? "" : "s"} at work"><i></i></span>` : "";
   const count = n ? `<span class="c ${asks ? "warn" : "ok"}">${n}</span>` : "";
-  const label = dot + tabName(tab), kbd = tabKey(tab);
-  const drag = here && PINNED ? "" : ` draggable="true" data-tab="${name}"`;
+  const label = workingDot(board.name, working) + tabName(tab), kbd = tabKey(tab);
+  const drag = forNow ? ` title="Open for now. It is not kept on the bar."` : here && PINNED ? "" : ` draggable="true" data-tab="${name}"`;
+  const keep = forNow ? pinAndClose(board) : "";
   if (here) {
-    return `<span class="seg${PINNED ? " pinned" : ""}" role="tab" tabindex="0" aria-selected="true" aria-current="page"${drag}>`
+    return `<span class="seg${PINNED ? " pinned" : ""}${forNow ? " fornow" : ""}" role="tab" tabindex="0" aria-selected="true" aria-current="page"${drag}>`
       + `${label}${count}${PINNED ? `<span class="this">this window</span>` : ""}${kbd}`
       + `${PINNED ? "" : `<button class="pop" data-pop="${name}" aria-label="Open in its own window"`
-        + ` title="Open this repo in a window of its own, for another screen">${OWN_WINDOW_SVG}</button>`}${pause}</span>`;
+        + ` title="Open this repo in a window of its own, for another screen">${OWN_WINDOW_SVG}</button>`}${pause}${keep}</span>`;
   }
   const away = !PINNED && popped.has(board.name);
-  const tag = pause ? "span" : "button";
-  return `<${tag} class="seg${PINNED ? " other" : ""}${board.running ? "" : " stopped"}" role="tab" aria-selected="false"`
-    + (pause ? ' tabindex="0"' : "")
+  const tag = pause || keep ? "span" : "button";
+  return `<${tag} class="seg${PINNED ? " other" : ""}${board.running ? "" : " stopped"}${forNow ? " fornow" : ""}" role="tab" aria-selected="false"`
+    + (tag === "span" ? ' tabindex="0"' : "")
     + ` data-repo="${name}" aria-controls="tabcard"${drag}${starting ? ` aria-busy="true"` : ""}>`
     + `${label}${count}${starting ? `<span class="sw">starting…</span>` : !board.running ? `<span class="sw">stopped</span>` : ""}`
-    + `${away ? `<span class="away" aria-hidden="true">⧉</span>` : ""}${kbd}${pause}</${tag}>`;
+    + `${away ? `<span class="away" aria-hidden="true">⧉</span>` : ""}${kbd}${pause}${keep}</${tag}>`;
+}
+
+const BAR_ICON = d => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const PIN_SVG = BAR_ICON("M5.5 2h5M6.2 2v4.2L4 8.8v.7h8v-.7L9.8 6.2V2M8 9.5V14");
+const CLOSE_SVG = BAR_ICON("M4.5 4.5l7 7M11.5 4.5l-7 7");
+
+/* The two ways out of a tab that is open for now. The last repo left on screen has nowhere to go
+   back to, so it cannot be closed. */
+function pinAndClose(board) {
+  const name = esc(board.name), stuck = board.name === HOSTED.name && !peekBack(board.name);
+  return `<button class="tb" data-keep="${name}" aria-label="Keep on the bar" title="Keep on the bar">${PIN_SVG}</button>`
+    + (stuck ? "" : `<button class="tb" data-unpeek="${name}" aria-label="Close this tab" title="Close this tab">${CLOSE_SVG}</button>`);
 }
 
 /* The card under another repo's tab: what waits for you there, as Needs you lists it, and its
@@ -727,10 +790,23 @@ function watchTabCard() {
   });
 }
 
+/* What goes on in a repo, in the marks its tab uses. */
+function repoMarks(board) {
+  const { n, stopped, working } = needCount(board.name);
+  return workingDot(board.name, working)
+    + (n ? `<span class="xcnt ${stopped ? "warn" : "ok"}">${n}</span>` : "")
+    + (STARTING.has(board.name) ? `<span class="xst">starting…</span>` : board.running ? "" : `<span class="xst">stopped</span>`);
+}
+
 function repoMenuHTML() {
-  const names = Object.fromEntries(knownRepos().map(b => [b.name, [b.name]]));
-  const shown = name => !knownRepos().some(b => b.name === name && b.hidden);
-  return `<div class="ipop-h">Show on the bar</div>${showRows(names, shown, "data-repo-shown")}`;
+  const row = board => {
+    const name = esc(board.name), on = !board.hidden, label = on ? "Take off the bar" : "Keep on the bar";
+    return `<div class="xrow${board.name === HOSTED.name ? " here" : ""}"><button class="xgo" data-repo-open="${name}">`
+      + `<span class="xpn">${repoIdent(board)}</span>${ownName(board)}${repoMarks(board)}</button>`
+      + `<button class="ptog" data-repo-shown="${name}" aria-pressed="${on}" aria-label="${label}, ${name}" title="${label}">${PIN_SVG}</button></div>`;
+  };
+  const group = (title, boards) => (boards.length ? `<div class="ipop-h">${title}</div>${boards.map(row).join("")}` : "");
+  return group("On the bar", knownRepos().filter(b => !b.hidden)) + group("Not on the bar", knownRepos().filter(b => b.hidden));
 }
 
 function openRepoMenu() {
@@ -741,22 +817,87 @@ function openRepoMenu() {
   placeMenu(pop, el("repos-btn"));
 }
 
+/* Returns whether it was open. */
 function closeRepoMenu() {
+  if (el("repo-menu").hidden) return false;
   el("repo-menu").hidden = true;
   el("repos-btn").setAttribute("aria-expanded", "false");
+  return true;
 }
 
-/* Puts repo `name` on the bar or takes it off, in every window, until shown again. */
+/* Puts repo `name` on the bar or takes it off, in every window, until shown again. The repo on
+   screen keeps a tab for now. */
 async function showOnBar(name, shown) {
   const board = HOST_BOARDS.find(b => b.name === name);
   if (!board) return;
   board.hidden = !shown;
+  if (shown && HOST_PEEK && HOST_PEEK.name === name) HOST_PEEK = null;
   drawSysbar();
-  if (!FIXTURE) {
-    await postJson(`${HOSTED.root}host/api/hidden`, { name, hidden: !shown }, `${name} could not be ${shown ? "shown" : "hidden"}`);
-  }
+  renderSettings();
+  const set = FIXTURE
+    || await postJson(`${HOSTED.root}host/api/hidden`, { name, hidden: !shown }, `${name} could not be ${shown ? "shown" : "hidden"}`);
+  if (set && !shown && name === HOSTED.name && !PINNED) await setPeek({ name, from: null });
   await readBoards();
 }
+
+/* Gives the hidden repo `peek` names the one tab for now, in every window, or closes it for null. */
+async function setPeek(peek) {
+  HOST_PEEK = peek;
+  drawSysbar();
+  if (FIXTURE) return;
+  try {
+    // The page may be on its way to that repo, which must not cut this off.
+    const res = await fetch(`${HOSTED.root}host/api/peek`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ peek }), keepalive: true,
+    });
+    if (!res.ok) toast(`the tab could not be ${peek ? "opened" : "closed"} (${res.status})`, null, true);
+  } catch (err) {
+    toast(`the tab could not be ${peek ? "opened" : "closed"}: ${err}`, null, true);
+  }
+}
+
+/* The repo that closing `name`'s tab for now goes back to: the one it was opened from while that
+   is on the bar, else the first running one there, else the first. */
+function peekBack(name) {
+  const others = barOrder().filter(b => b.name !== name && !b.hidden);
+  return others.find(b => HOST_PEEK && HOST_PEEK.name === name && b.name === HOST_PEEK.from)
+    || others.find(b => b.running) || others[0];
+}
+
+async function closePeek(name) {
+  const back = name === HOSTED.name && peekBack(name);
+  hideTabCard();
+  // Before `setPeek`, whose request the stop of a navigation could cut off.
+  if (PINNED && !shellWindows()) cancelInOpener(name);
+  if ([OPENING_REPO, REPO_NAVIGATION, ASKING_REPO].some(pending => pending?.name === name)) cancelRepoSwitch(true);
+  // The hidden repo on screen has a tab even while the one for now is another repo's.
+  if (HOST_PEEK && HOST_PEEK.name === name) await setPeek(null);
+  // As a pick, so a repo with a window of its own still replaces the closed tab here.
+  if (back) openRepo(back.name, "", { name: back.name }); else readBoards();
+}
+
+/* Shows the repo picked in a list, which may be the one on screen under another view. */
+function openFromList(name) {
+  if (name === HOSTED.name) returnToBoard(); else openRepo(name);
+}
+
+/* The Repos page of Settings: every repo, and whether it keeps a tab. */
+function reposPane() {
+  const row = board => {
+    const name = esc(board.name), here = board.name === HOSTED.name;
+    const pick = (on, label) => `<button class="rtab" role="radio" data-on-bar="${on}" data-name="${name}" aria-checked="${on === !board.hidden}" aria-selected="${on === !board.hidden}">${label}</button>`;
+    return `<div class="srow prepo"><div><div class="lbl"><span class="xpn">${repoIdent(board)}</span>${ownName(board)}${repoMarks(board)}</div><div class="help mono">${esc(board.root || "")}</div></div>`
+      + `<div class="ctl">${here ? `<span class="detail">open now</span>` : `<button class="linkbtn" data-repo-open="${name}">Open</button>`}`
+      + `<div class="choices" role="radiogroup" aria-label="${name} on the bar">${pick(true, "On the bar")}${pick(false, "Off")}</div></div></div>`;
+  };
+  return `<div class="rows">${knownRepos().map(row).join("")}</div>`;
+}
+
+el("settings-pane").addEventListener("click", ev => {
+  const open = ev.target.closest("[data-repo-open]"), bar = ev.target.closest("[data-on-bar]");
+  if (open) openFromList(open.dataset.repoOpen);
+  else if (bar && bar.getAttribute("aria-checked") !== "true") showOnBar(bar.dataset.name, bar.dataset.onBar === "true");
+});
 
 /* A click back to a still-starting repo joins its first request. The last choice
    decides where to go when it answers. */
@@ -948,6 +1089,7 @@ async function openRepo(name, hash = "", pick = null) {
     return;
   }
   cancelRepoSwitch();
+  if (board && board.hidden) setPeek({ name, from: PINNED ? null : HOSTED.name });
   const choice = { name, hash, pick };
   OPENING_REPO = choice;
   if (main) notePick(main, choice);
@@ -1002,7 +1144,7 @@ async function openRepo(name, hash = "", pick = null) {
 }
 
 /* Opens the pull request or issue a GitHub link names in the board of its repo, and returns whether
-   another repo on the bar has it. A link to a comment or a page under it is left to GitHub.
+   another repo with a tab has it. A link to a comment or a page under it is left to GitHub.
    `written` is whether the link's author chose its address. A mention such as `web#3` gets an
    issue's address either way, so its status has to say which one it is. */
 function openInOtherRepo(href, written = false) {

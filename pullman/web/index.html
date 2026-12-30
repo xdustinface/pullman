@@ -24,8 +24,8 @@
   <!-- The repos as tabs, shown only when one host serves every repo (`sysbar.js`). -->
   <div class="sysbar" id="sysbar" hidden>
     <nav class="repotabs" id="repo-segs" role="tablist" aria-label="Repos"></nav>
-    <button class="popbtn reposbtn" id="repos-btn" aria-haspopup="menu" aria-expanded="false"
-      aria-controls="repo-menu" aria-label="Repos on the bar"><span class="hid" id="repos-hidden" hidden></span><svg
+    <button class="popbtn reposbtn" id="repos-btn" aria-haspopup="dialog" aria-expanded="false"
+      aria-controls="repo-menu" aria-label="Open a repo"><span class="hid" id="repos-hidden" hidden></span><svg
       viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path
       d="M4 6.5l4 4 4-4"/></svg></button>
     <span class="sp"></span>
@@ -239,7 +239,7 @@
   <div class="ipop" id="issue-menu" role="menu" hidden></div>
   <div class="ipop" id="work-menu" role="menu" hidden></div>
   <!-- Which repos the system bar shows. -->
-  <div class="ipop" id="repo-menu" role="menu" hidden></div>
+  <div class="ipop repomenu" id="repo-menu" role="dialog" aria-label="Repos" hidden></div>
   <!-- The "⋯" menu of a comment, review or description. -->
   <div class="ipop" id="text-menu" role="menu" hidden></div>
   <!-- The "⋯" menu of a file in the Artifacts panel. -->

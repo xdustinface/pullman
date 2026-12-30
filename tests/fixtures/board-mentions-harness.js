@@ -236,7 +236,7 @@ fetchWithin = async url => {
   const hover = async a => { fire("mouseover", a); tick(); await settled(); };
   REFS.clear();
   pop.hidden = true;
-  el("update-panel").hidden = true;
+  el("update-panel").hidden = el("repo-menu").hidden = true;
 
   const one = mention("up/x#1");
   fire("mouseover", one);

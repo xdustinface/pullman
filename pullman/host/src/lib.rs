@@ -101,6 +101,7 @@ pub async fn claim(
         bundled,
         logs: dir,
         started: Mutex::new(HashMap::new()),
+        peek: Mutex::new(None),
     });
     Ok(Claim::Serving(Started {
         url,

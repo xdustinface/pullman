@@ -656,7 +656,7 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   box.focus = () => { document.activeElement = box; };
   box.blur = () => { document.activeElement = null; };
   // The page's own markup starts this panel hidden. Open, it would take the Escape below.
-  el("update-panel").hidden = true;
+  el("update-panel").hidden = el("repo-menu").hidden = true;
   // As in a browser, a key stopped in the capture phase reaches no listener after it.
   const press = (key, target = document.body) => {
     let on = true;
