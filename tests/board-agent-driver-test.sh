@@ -4721,9 +4721,10 @@ try:
 except ActionError as exc:
     if not exc.retry or board.running(name) is not None:
         raise SystemExit("the start after park was refused as " + str(exc))
+before = todos.load()[0]["started_at"]
 working.todo_action(WORK, {"action": "start", "id": item["id"], "again": True}, drivers=board)
-if board.running(name) is None:
-    raise SystemExit("a confirmed start after park did not reopen the session")
+if board.running(name) is None or not todos.load()[0]["started_at"] > before:
+    raise SystemExit("a confirmed start after park did not reopen the session, or kept the time of the first")
 working.todo_action(WORK, {"action": "remove", "id": item["id"], "end": True}, drivers=board)
 if board.running(name) is not None or any(i["id"] == item["id"] for i in todos.load()):
     raise SystemExit("remove with end left the session or the card behind")
@@ -5233,7 +5234,10 @@ working.todo_action(WORK, {"action": "park", "id": card["id"]}, drivers=board)
 ran = workflow.claude_id(card["id"], "work")
 launching._conversation_path(WORK, ran).write_text(json.dumps({"cwd": str(WORK)}) + "\n")
 agent_driver.save_meta(work, {**agent_driver.load_meta(work), "mode": {"permission_mode": "plan"}})
+before = todos.load()[0]["started_at"]
 working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board)
+if not todos.load()[0]["started_at"] > before:
+    raise SystemExit("a reopened task card kept the time of its first start")
 if [e["type"] for e in agent_driver.read_events(agent_driver.log_path(work))].count("queued") != 1:
     raise SystemExit("a resumed task card shows its first prompt as waiting again")
 args = started()[-1]["argv"]

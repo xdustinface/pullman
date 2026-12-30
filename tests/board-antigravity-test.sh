@@ -410,6 +410,7 @@ with patch.object(todos, "main_checkout", return_value=home):
     board.end(name)
     os.environ["AGY_CASE"] = "resume"
     work.todo_action(home, {"action":"start","id":item["id"]}, drivers=board)
+    assert next(t for t in todos.load() if t["id"] == item["id"])["started_at"] > item["started_at"]
     until(lambda: board.get(name).state() == "idle")
     assert len([e for e in board.get(name).history() if e.get("role")=="user"]) == 1
     board.command(name, {"command":"send", "text":"next"})

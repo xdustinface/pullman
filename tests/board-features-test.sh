@@ -2537,16 +2537,9 @@ WORK_CARDS[todo("2").id].facts.at = now();
 press("by", { workBy: "time" });
 console.log("time", cols(), groups(), card("2").includes('title="Pinned"'), card("2").includes(`data-since="${todo("2").started_at}"`));
 todo("2").pinned = false;
-const facts = WORK_CARDS[four.id].facts;
-facts.at = now() - 40 * 86400;
-for (const agent of ["claude", "codex", "antigravity"]) {
-  WORK_CARDS[four.id].facts = { ...facts, agent };
-  four.started_at = now(); renderWork();
-  console.log("reopened", agent, cols());
-  four.started_at = yesterday / 1000;
-}
-WORK_CARDS[four.id].facts = facts;
-four.started_at = now();
+WORK_CARDS[four.id].facts.at = now() - 40 * 86400;
+four.started_at = now(); renderWork();
+console.log("reopened", cols());
 press("menu", { workMenu: "show" });
 console.log("menu", el("work-menu").hidden, (el("work-menu").innerHTML.match(/aria-checked="true"/g) || []).length);
 for (const part of ["context", "subagents", "files", "turns", "prs", "said", "branch", "model", "prompt"]) press("show", { workShow: part });
@@ -2681,9 +2674,7 @@ JS
 	expect "open In review:3" "the cards with an open pull request can be shown alone"
 	expect "all 5" "and all of them again"
 	expect "time Yesterday:63214|This week:5 none true true" "Last opened keeps finished rows in order, shows pins and ignores running status, questions and background replies"
-	for agent in claude codex antigravity; do
-		expect "reopened $agent Today:4|Yesterday:6321|This week:5" "a reopened $agent card moves to Today even with an old last message"
-	done
+	expect "reopened Today:4|Yesterday:6321|This week:5" "a reopened card moves to Today even with an old last message"
 	expect "menu false 6" "a menu lists what cards show"
 	expect "parts true false false false false false" "and each part can be turned on and off"
 	expect "queue menu false true true true" "the merge queue's own menu opens with its parts on"
