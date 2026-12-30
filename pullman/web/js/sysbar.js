@@ -19,6 +19,8 @@ const POPPED_KEY = "pullman-popped";
 const HANDOFF_KEY = "pullman-handoff";
 // What each repo had open when its page was left in this window, read once by that repo's next page.
 const VIEWS_KEY = "pullman-views";
+// Set when a page reloads itself for a new version, read once by the page that follows.
+const RELOADED_KEY = "pullman-reloaded";
 const HOST_POLL_MS = 10000;
 const START_POLL_MS = 1000;
 const MACHINE_POLL_MS = 2000;
@@ -275,6 +277,15 @@ async function readAccounts() {
   renderSettings();
 }
 
+/* Whether this page follows one that reloaded itself for a new version. Says so once. */
+function reloadedItself() {
+  try {
+    const was = sessionStorage.getItem(RELOADED_KEY) !== null;
+    sessionStorage.removeItem(RELOADED_KEY);
+    return was;
+  } catch { return false; } // storage may be blocked
+}
+
 /* A hidden page reads the host's list only for its first tabs or while a repo it started comes up.
    Only a visible page polls other boards. */
 async function readBoards() {
@@ -288,9 +299,9 @@ async function readBoards() {
       const read = await res.json(), first = !HOST_BOARDS.length;
       HOST_BOARDS = read.boards || [];
       HOST_PEEK = read.peek || null;
-      // A hidden repo opened by its address. A page kept in the background can reload itself, which
-      // must not bring its closed tab back.
-      const here = first && !PINNED && !document.hidden && HOST_BOARDS.find(b => b.name === HOSTED.name);
+      // A hidden repo opened by its address. A page that reloaded itself must not bring its closed
+      // tab back.
+      const here = first && !reloadedItself() && !PINNED && HOST_BOARDS.find(b => b.name === HOSTED.name);
       if (here && here.hidden && HOST_PEEK?.name !== here.name) setPeek({ name: here.name, from: null });
     } catch { return; }
   }

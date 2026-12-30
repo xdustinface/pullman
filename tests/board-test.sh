@@ -5608,7 +5608,7 @@ fi
 section "the system bar: one host's repos, then the machine"
 SYSBAR_JS='
 setInterval = () => 0;
-if (location.search === "?background") { document.hidden = true; window.__pullmanPrepareRepo = () => {}; }
+if (location.search === "?reloaded") sessionStorage.setItem(RELOADED_KEY, "1");
 const asked = [];
 // A host whose list the hide route changes. The repo on screen is hidden too.
 const listed = [{ name: "<i>", running: false, hidden: true }, { name: "acme-web", running: true },
@@ -5765,9 +5765,8 @@ expect_bar "escaped true true" "a repo's name is escaped in the menu"
 expect_bar 'unhid /host/api/hidden {"name":"old","hidden":false} true true old is back on the bar' \
     "ticking a repo asks the host to show it, which puts it back on the bar, reads it, and says so"
 expect_bar "popped pullman-acme-web /b/acme-web/?window=pinned true" "and one in its own window brings that window forward"
-OUT=$(printf '%s' "$SYSBAR_JS" | page_js - --search 'b/rocket/?background' 2>&1)
-expect_bar "asked /host/api/boards" "a page in the background reads its first tabs"
-expect_bar "by address -" "and takes no tab for now, which would bring a closed one back when it reloads itself"
+OUT=$(printf '%s' "$SYSBAR_JS" | page_js - --search 'b/rocket/?reloaded' 2>&1)
+expect_bar "by address -" "a page that reloaded itself for a new version takes no tab for now, which would bring a closed one back"
 OUT=$(printf '%s' "$SYSBAR_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
 expect_bar "shown true true false" "a window of its own keeps the bar, without the pop-out button"
 expect_bar "by address -" "and gives its repo no tab for now in the others"
@@ -7055,6 +7054,7 @@ const press = inside => document.listeners.keydown.filter(fn => String(fn).inclu
   boxes = [field(""), field("shut", { shown: false }), field("kept", { drafts: true })];
   unchanged = true;
   console.log("done", await ask(), await ask());
+  console.log("marked", reloadedItself(), reloadedItself());
 })();
 JS
 )
@@ -7066,6 +7066,7 @@ expect_bar "uploading 0" "nor one with a file on its way"
 expect_bar "attaching 0" "nor one with a file on its way into a terminal"
 expect_bar "chat 0" "nor one with an unsent Chat question, on screen or not"
 expect_bar "done 1 1" "it reloads once when the writing is done, even if the board has nothing new to say"
+expect_bar "marked true false" "and the page that follows knows it, once"
 
 section "the repo tabs stay above every view, in an order of the reader's own"
 grep -qF '.runner { position: fixed; inset: var(--tabs-h) 0 var(--sb-h); max-height: calc(100dvh - var(--sb-h) - var(--tabs-h));' "$PKG/web/board.css" &&
