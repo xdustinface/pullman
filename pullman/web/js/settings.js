@@ -441,7 +441,7 @@ function settingsSections() {
     { id: "shortcuts", label: "Shortcuts", keywords: "keyboard bindings keys",
       blurb: "Every key the board answers to. The terminal and system shortcuts are fixed."
         + (keysFrom ? ` They apply in every repo, ${keysFrom}.` : ""), pane: shortcutsPane },
-    ...(HOSTED ? [{ id: "repos", group: "Machine", label: "Repos", keywords: "checkout folder tab hide pin bar", pane: reposPane,
+    ...(HOSTED ? [{ id: "repos", group: "Machine", label: "Repos", keywords: "add checkout folder tab hide pin bar", pane: reposPane,
       blurb: "The repos Pullman runs a board for, and which of them keep a tab on the bar." }] : []),
     feature("accounts")
       ? { id: "accounts", group: "Machine", label: "Accounts", keywords: "claude codex google add account sign in usage limits", pane: accountsPane,
