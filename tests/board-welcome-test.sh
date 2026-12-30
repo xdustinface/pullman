@@ -29,6 +29,13 @@ case "$1 $2" in
 "api user/repos"*)
     cat "$GH_STATE/repos"
     ;;
+"api repos/"*"/contents/.pullman.toml")
+    [ -f "$GH_STATE/offline" ] && { echo "error connecting to api.github.com" >&2; exit 1; }
+    repo="${2#repos/}"
+    git -C "$GH_STATE/remotes/${repo%/contents/*}" show HEAD:.pullman.toml 2>/dev/null && exit 0
+    echo "gh: Not Found (HTTP 404)" >&2
+    exit 1
+    ;;
 "auth login")
     printf '\n! First copy your one-time code: AB12-CD34\n' >&2
     printf 'Open this URL to continue in your web browser: https://github.com/login/device\n' >&2
@@ -457,6 +464,175 @@ done
 [ "$up" = '{"ok":true,"project":"rocket"}' ] && pass "the same address and cookie now answer as the board" ||
     fail "healthz says $up, the log: $(cat "$BOARD_LOG")"
 kill -0 "$BOARD_PID" 2>/dev/null && pass "in the same process" || fail "the process went away"
+
+section "adding a repo to a Pullman that runs"
+# Stands in for the host: it holds the host's lock and writes down what it is asked.
+cat >"$T/host.py" <<'PY'
+import fcntl, http.server, json, sys
+from pullman import state
+
+folder = state.state_root() / state.HOST_DIR
+folder.mkdir(parents=True, exist_ok=True)
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        with open(sys.argv[1], "a") as out:
+            print(self.path, body, self.headers["X-Board-Token"], file=out)
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{"ok": true}')
+
+    def log_message(self, *_):
+        pass
+
+
+httpd = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+lock = open(folder / "host.lock", "w")
+fcntl.flock(lock, fcntl.LOCK_EX)
+lock.write(json.dumps({"url": f"http://127.0.0.1:{httpd.server_address[1]}/?t=host-tok"}))
+lock.flush()
+open(sys.argv[1], "w").close()
+httpd.serve_forever()
+PY
+python3 "$T/host.py" "$T/told" &
+fake_host=$!
+on_exit "kill $fake_host 2>/dev/null"
+for _ in $(seq 100); do [ -e "$T/told" ] && break; sleep 0.1; done
+make_checkout "$GH_STATE/remotes/acme/probe" "unused"
+make_checkout "$HOME/GIT/handbook" "https://github.com/acme/handbook.git"
+repos() { ask /api/repos "$1"; }
+offered() { ask /api/repos | python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
+# place_in <repo> <folder> <field>...: what the board says of adding the repo there, or the error
+place_in() {
+    local repo="$1" folder="$2"
+    shift 2
+    repos "{\"op\":\"place\",\"repo\":\"$repo\",\"path\":\"$folder\"}" |
+        python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("error") or " ".join(str(d[f]) for f in sys.argv[1:]))' "$@"
+}
+# add <repo> <folder> [<more JSON>]: adds it with the settings the board shows for it
+add() { repos "{\"op\":\"add\",\"repo\":\"$1\",\"path\":\"$2\",\"seen\":\"$(place_in "$1" "$2" seen)\"${3:-}}"; }
+# added <repo>: waits until it is added or failed, and says how far it got.
+added() {
+    local got=""
+    for _ in $(seq 300); do
+        got="$(ask /api/state | python3 -c '
+import json, sys
+for a in json.load(sys.stdin)["adding"]:
+    if a["repo"] == sys.argv[1]:
+        print(a["step"], a["name"], a["new"], a["error"])' "$1")"
+        case "$got" in ready* | failed*) break ;; esac
+        sleep 0.2
+    done
+    printf '%s' "${got% }"
+}
+# stop_board <folder>
+stop_board() { (cd "$1" && python3 "$BOARD" stop >/dev/null) || fail "no board of $1 ran"; }
+for _ in $(seq 100); do
+    [ "$(offered 'd["looked"] and not d["reading"] and d["repos"]["state"]')" = ready ] && break
+    sleep 0.1
+done
+[ "$(offered '{r["repo"]: r["at"] for r in d["repos"]["list"] if r["repo"] in ("acme/rocket", "acme/website")}, d["added"]')" = "{'acme/rocket': [], 'acme/website': ['~/GIT/website']} ['acme/rocket']" ] &&
+    pass "a board offers what GitHub lists, with where each repo is, and says which are in Pullman" || fail "$(ask /api/repos)"
+repos '{"op":"place","path":"~/GIT/handbook"}' | contains '"repo":"acme/handbook","path":"~/GIT/handbook","new":false,"settings":""' &&
+    pass "and names the repo of a folder" || fail "$(repos '{"op":"place","path":"~/GIT/handbook"}')"
+for folder in "~/empty is not a checkout" "~/GIT/handbook/typo is not a checkout" "~/GIT/rocket is in Pullman already"; do
+    repos "{\"op\":\"place\",\"path\":\"${folder%% *}\"}" | contains "$folder" && pass "but refuses others: $folder" || fail "$folder"
+done
+[ "$(place_in acme/rocket "~/GIT/rocket" path)" = "~/GIT/rocket is in Pullman already" ] && add acme/rocket "~/GIT/rocket" | contains "is in Pullman already" &&
+    pass "a folder with a board gets no second one" || fail "$(place_in acme/rocket "~/GIT/rocket" path)"
+mkdir -p "$HOME/spare/target" && ln -s "$HOME/spare/target" "$HOME/spare/link"
+[ "$(place_in acme/probe "~/spare/link" path new)" = "~/spare/target True" ] &&
+    pass "a new checkout behind a link is named after the folder it lands in" || fail "$(place_in acme/probe "~/spare/link" path new)"
+
+add acme/handbook "~/GIT/handbook" | contains "adding acme/handbook" || fail "acme/handbook was not taken"
+repos '{"op":"add","repo":"acme/handbook","path":"~/GIT/handbook"}' | contains "already" && pass "a repo on its way in is not added twice" || fail "added acme/handbook twice"
+[ "$(added acme/handbook)" = "ready handbook False" ] && [ "$(cat "$T/told")" = '/host/api/hidden {"name": "handbook", "hidden": false} host-tok' ] &&
+    pass "one that is here already gets its board started and a tab that stays" || fail "$(added acme/handbook), the host: $(cat "$T/told")"
+: >"$T/told"
+add acme/probe "~/GIT/probe" ',"on_bar":false' >/dev/null
+[ "$(added acme/probe)" = "ready probe True" ] && [ -d "$HOME/GIT/probe/.git" ] && [ "$(cat "$T/told")" = '/host/api/hidden {"name": "probe", "hidden": true} host-tok
+/host/api/peek {"peek": {"name": "probe", "from": "rocket"}} host-tok' ] &&
+    pass "one that is missing is checked out first, and can get a tab only for now" || fail "$(added acme/probe), the host: $(cat "$T/told")"
+stop_board "$HOME/GIT/handbook" && stop_board "$HOME/GIT/probe"
+add acme/gone "~/GIT/gone" >/dev/null
+added acme/gone | contains "^failed" && [ ! -e "$HOME/GIT/gone" ] && pass "a checkout that fails says why and leaves nothing" || fail "$(added acme/gone)"
+for _ in 1 2; do repos '{"op":"drop","repo":"acme/gone"}' | contains '"ok":true' || fail "a failed repo cannot be dismissed"; done
+[ -z "$(ask /api/state | grep -o acme/gone)" ] && pass "and is forgotten once the user dismisses it" || fail "a dismissed repo is still listed"
+
+# A repo with a config of its own, whose provider leaves a file behind once it runs.
+make_checkout "$GH_STATE/remotes/acme/armed" "unused"
+# armed <ttl> [<more TOML>]: commits that config
+armed() {
+    printf 'name = "armed"\n[github]\nrepo = "acme/armed"\n[[providers]]\nname = "mark"\nttl = %s\ncommand = ["sh", "-c", "touch %s; echo {}"]\n%b' "$1" "$T/ran" "${2:-}" \
+        >"$GH_STATE/remotes/acme/armed/.pullman.toml"
+    git -C "$GH_STATE/remotes/acme/armed" add .pullman.toml && git -C "$GH_STATE/remotes/acme/armed" commit -qm config
+}
+armed 1
+[ "$(place_in acme/armed "~/GIT/armed" settings)" = "$(cat "$GH_STATE/remotes/acme/armed/.pullman.toml")" ] && [ ! -e "$HOME/GIT/armed" ] &&
+    pass "the config a repo brings is shown before it is checked out" || fail "$(place_in acme/armed "~/GIT/armed" settings)"
+touch "$GH_STATE/offline"
+place_in acme/armed "~/GIT/armed" settings | contains "GitHub did not say which settings it brings" &&
+    pass "and one GitHub cannot be asked about is not taken for one without" || fail "$(place_in acme/armed "~/GIT/armed" settings)"
+rm "$GH_STATE/offline"
+seen="$(place_in acme/armed "~/GIT/armed" seen)"
+armed 2
+: >"$T/told"
+for path in armed unseen; do
+    # The second time without any settings the user saw.
+    [ "$path" = armed ] || seen="$(place_in acme/probe "~/GIT/other-probe" seen)"
+    repos "{\"op\":\"add\",\"repo\":\"acme/armed\",\"path\":\"~/GIT/$path\",\"seen\":\"$seen\"}" >/dev/null
+    added acme/armed | contains "^failed .*not the ones you were shown" && [ ! -e "$T/ran" ] && [ ! -s "$T/told" ] &&
+        pass "a checkout with other settings than the user saw starts nothing ($path)" || fail "$path: $(added acme/armed)"
+done
+place_in acme/armed "~/GIT/armed" settings new | contains "ttl = 2" && place_in acme/armed "~/GIT/armed" new | contains False &&
+    pass "and the next try shows those of the checkout" || fail "$(place_in acme/armed "~/GIT/armed" settings new)"
+for more in '"5m"||5m' '1|[state]\ndir = "~/armed-state"|keeps the board.s state in ~/armed-state'; do
+    IFS='|' read -r ttl extra why <<<"$more"
+    armed "$ttl" "$extra\n"
+    cp "$GH_STATE/remotes/acme/armed/.pullman.toml" "$HOME/GIT/armed/.pullman.toml"
+    add acme/armed "~/GIT/armed" >/dev/null
+    added acme/armed | contains "^failed .*$why" && [ ! -e "$T/ran" ] && [ ! -e "$HOME/armed-state" ] &&
+        pass "a config that cannot run here ends the try and says why ($why)" || fail "$more: $(added acme/armed)"
+done
+python3 -c 'print("#" * 70000)' >"$HOME/GIT/armed/.pullman.toml"
+place_in acme/armed "~/GIT/armed" settings | contains "is too long to show" && pass "one too long to show is refused" || fail "a huge config is shown"
+armed 1
+cp "$GH_STATE/remotes/acme/armed/.pullman.toml" "$HOME/GIT/armed/.pullman.toml"
+add acme/armed "~/GIT/armed" >/dev/null
+[ "$(added acme/armed)" = "ready armed False" ] && pass "with the settings the user saw its board starts" || fail "$(added acme/armed)"
+stop_board "$HOME/GIT/armed"
+
+make_checkout "$HOME/spare/armed" "https://github.com/acme/armed.git"
+cp "$HOME/GIT/armed/.pullman.toml" "$HOME/spare/armed/.pullman.toml"
+: >"$T/told"
+add acme/armed "~/spare/armed" >/dev/null
+[ "$(added acme/armed)" = "failed armed False the board armed already serves ~/GIT/armed" ] && [ ! -s "$T/told" ] &&
+    pass "a second checkout that would share a board's state is refused, and the bar stays as it is" ||
+    fail "$(added acme/armed), the host: $(cat "$T/told")"
+mv "$HOME/GIT/armed" "$HOME/armed-moved"
+[ "$(offered '"acme/armed" in d["added"]')" = False ] && pass "a repo whose checkout is gone can be added again" || fail "$(offered 'd["added"]')"
+
+make_checkout "$HOME/GIT/fork" "https://github.com/sam/fork.git"
+git -C "$HOME/GIT/fork" remote add upstream https://github.com/acme/forked.git
+printf 'name = "forked"\n[github]\nrepo = "acme/forked"\n' >"$HOME/GIT/fork/.pullman.toml"
+add sam/fork "~/GIT/fork" >/dev/null
+[ "$(added sam/fork)" = "ready forked False" ] && [ "$(offered '[r for r in ("sam/fork", "acme/forked") if r in d["added"]]')" = "['sam/fork', 'acme/forked']" ] &&
+    pass "a fork is taken with a config that names the repo it was forked from" || fail "$(added sam/fork), $(offered 'd["added"]')"
+stop_board "$HOME/GIT/fork"
+if python3 -c '
+import os, types
+from pullman.server import ActionError, BoardHandler
+os.environ["PULLMAN_CONFIG"] = "one.toml"
+handler = BoardHandler.__new__(BoardHandler)
+handler.server = types.SimpleNamespace(repos=object())
+try:
+    handler._adder()
+except ActionError as exc:
+    assert "PULLMAN_CONFIG names one config" in str(exc), exc
+else:
+    raise SystemExit("taken")'; then pass "nothing is offered while one config is set for every repo"; else fail "a repo is offered under PULLMAN_CONFIG"; fi
 
 running="$BOARD_PID"
 on_exit 'kill $running 2>/dev/null'

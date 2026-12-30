@@ -6,6 +6,8 @@ Each repo gets a personal config, so nothing is written into the repo.
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
 import os
 import re
@@ -16,10 +18,10 @@ import threading
 import time
 import tomllib
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import checkouts, commands, config, github_login, restart, state
+from . import agents, checkouts, commands, config, github_login, hosting, restart, state
 from .actions.common import ActionError, ActionResult
 from .providers import CommandFailed, run
 
@@ -32,6 +34,10 @@ REPO_PAGE_SIZE = 100
 MAX_PICKED = 20
 CLONE_SECONDS = 1800.0
 START_SECONDS = 60.0
+# How old the list of repos may be when the page asks for it.
+OFFER_SECONDS = 60.0
+# The longest config of a repo that the page shows, in characters.
+SETTINGS_MAX = 64 * 1024
 REPO_QUERY = (
     "user/repos?affiliation=owner,collaborator,organization_member&sort=pushed"
     f"&per_page={REPO_PAGE_SIZE}&page="
@@ -44,17 +50,26 @@ LOADING = "loading"
 READY = "ready"
 FAILED = "failed"
 CLONING = "cloning"
+STARTING = "starting"
+UNDER_WAY = (CLONING, STARTING)
 
 
 @dataclass
 class Setup:
-    """One repo being set up. `step` is `CLONING`, `READY` or `FAILED`, with the `error`."""
+    """One repo being set up. `step` is `CLONING`, `STARTING`, `READY` or `FAILED`.
+
+    A repo with a checkout at `path` already is `CLONING` too while its config is written, and
+    is not `new`. `name` is its board's name, once it has one. `at` is when it was asked for.
+    """
 
     repo: str
     path: str
     step: str
+    new: bool = False
     error: str = ""
     name: str = ""
+    on_bar: bool = True
+    at: float = field(default_factory=time.time)
 
 
 def shown(path: Path | str) -> str:
@@ -236,16 +251,16 @@ class RepoSetup:
                         continue
                     if held.step == CLONING:
                         raise ActionError(f"{repo} is still being checked out", 409)
-                setups[repo] = Setup(repo, str(path), CLONING)
-                started.append((setups[repo], path, new))
+                setups[repo] = Setup(repo, str(path), CLONING, new)
+                started.append((setups[repo], path))
             self._setups = setups
         if started:
             background(lambda: [self._set_up_one(*job) for job in started])
         return done("setting up")
 
-    def _set_up_one(self, one: Setup, path: Path, new: bool) -> None:
+    def _set_up_one(self, one: Setup, path: Path) -> None:
         try:
-            if new:
+            if one.new:
                 _clone(one.repo, path)
             one.name = self._configure(one.repo, path)
         except (RuntimeError, OSError, config.ConfigError) as exc:
@@ -262,8 +277,12 @@ class RepoSetup:
         held = commands.config_read(path)
         if held is not None:
             cfg = config.load(None, path)
+            serves = {repo.lower()}
+            if held.resolve() == (path / config.DEFAULT_FILENAME).resolve():
+                # The config a fork brings can name the repo it was forked from.
+                serves.update(map(str.lower, checkouts.repos_of(path)))
             if cfg.repo_root.resolve() != path.resolve() or (
-                cfg.github is not None and cfg.github.repo.lower() != repo.lower()
+                cfg.github is not None and cfg.github.repo.lower() not in serves
             ):
                 raise RuntimeError(
                     f"{shown(held)} already sets up another repo named like this one"
@@ -305,7 +324,7 @@ class RepoSetup:
         path = Path(one.path)
         held = await_board(path, 0.0)
         if held is None:
-            subprocess.Popen(  # noqa: S603 - this Pullman, on an argv list
+            proc = subprocess.Popen(  # noqa: S603 - this Pullman, on an argv list
                 [*launcher(), "--no-open"],
                 cwd=path,
                 stdin=subprocess.DEVNULL,
@@ -313,10 +332,235 @@ class RepoSetup:
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
+            # Reaps the board whenever it exits, since this process can outlive it.
+            background(proc.wait)
             held = await_board(path, START_SECONDS)
         if held is None:
             raise ActionError(f"the board of {one.repo} did not start. Run `pullman` there", 409)
         return held
+
+
+class RepoAdder(RepoSetup):
+    """Adds repos to a Pullman that runs already, and starts the board of each.
+
+    A folder has one board, so a checkout with a board is in Pullman already. A repo's own config
+    can run commands, so the page shows it before anything is checked out, and `add` takes only
+    the config the user saw.
+    """
+
+    def __init__(self, here: Path, board: str) -> None:
+        super().__init__(here)
+        self._board = board
+        self._read_at: float | None = None
+        self._reading = False
+
+    def offer(self) -> dict:
+        """Returns what the page can add, and reads it again where the last reading is old.
+
+        `added` names the repos that are in Pullman, in lower case. `reading` says that a read
+        still runs, so the page has to ask again.
+        """
+        now = time.monotonic()
+        with self._lock:
+            old = self._read_at is None or now - self._read_at > OFFER_SECONDS
+            if old and not self._reading:
+                self._read_at, self._reading = now, True
+                background(self._read_again)
+            # Before the snapshot, so a read that ends in between is asked about once more.
+            reading = self._reading
+        added = {repo.lower() for board in _boards() for repo in _served(board)}
+        return {**self.snapshot(), "reading": reading, "added": sorted(added)}
+
+    def _rows(self, listed: list[dict], found: list[checkouts.Checkout]) -> list[dict]:
+        """Offers no checkout that has a board, also not for the repo it was forked from."""
+        return super()._rows(listed, [one for one in found if not _has_board(one.path)])
+
+    def _read_again(self) -> None:
+        try:
+            self.read_checkouts()
+            self.read_github()
+        finally:
+            self._reading = False
+
+    def refresh(self) -> ActionResult:
+        """Has the next `offer` read everything again."""
+        self._read_at = None
+        return done("asking GitHub again")
+
+    def adding(self) -> list[dict]:
+        """Returns each repo added since the board started, with how far it got."""
+        with self._lock:
+            return [{**asdict(one), "path": shown(one.path)} for one in self._setups.values()]
+
+    def busy(self) -> bool:
+        return any(one["step"] in UNDER_WAY for one in self.adding())
+
+    def place(self, payload: dict) -> dict:
+        """Returns the folder a repo would use, and the `settings` in the config it brings.
+
+        Without a repo, it is the one checked out in the folder. `seen` stands for the settings
+        when the page asks to add the repo.
+        """
+        folder = _folder(payload.get("path"))
+        repo = _repo(payload["repo"]) if payload.get("repo") else None
+        if repo is None:
+            repo, folder = _checked_out(folder)
+        path, new = self._free_place(repo, folder)
+        text = _settings_on_github(repo) if new else _settings_in(path)
+        return {
+            "ok": True,
+            "repo": repo,
+            "path": shown(path),
+            "new": new,
+            "settings": text,
+            "seen": _seen(text),
+        }
+
+    def _free_place(self, repo: str, folder: Path) -> tuple[Path, bool]:
+        path, new = _placed(repo, folder)
+        if _has_board(path):
+            raise ActionError(f"{shown(path)} is in Pullman already", 409)
+        return path, new
+
+    def add(self, payload: dict) -> ActionResult:
+        """Starts adding a repo, whose settings the user has `seen`.
+
+        `on_bar` says that it gets a tab that stays.
+        """
+        repo, seen = _repo(payload.get("repo")), payload.get("seen")
+        path, new = self._free_place(repo, _folder(payload.get("path")))
+        on_bar = payload.get("on_bar") is not False
+        with self._lock:
+            for held in self._setups.values():
+                same = held.repo.lower() == repo.lower() or held.path == str(path)
+                if same and held.step in UNDER_WAY:
+                    raise ActionError(f"{held.repo} is already being added", 409)
+            one = self._setups[repo] = Setup(repo, str(path), CLONING, new, on_bar=on_bar)
+        background(lambda: self._add_one(one, path, seen))
+        return done(f"adding {repo}")
+
+    def drop(self, payload: dict) -> ActionResult:
+        """Forgets a repo that could not be added."""
+        repo = _repo(payload.get("repo"))
+        with self._lock:
+            if repo in self._setups and self._setups[repo].step == FAILED:
+                del self._setups[repo]
+        return done(f"{repo} was not added")
+
+    def _add_one(self, one: Setup, path: Path, seen: object) -> None:
+        try:
+            if one.new:
+                _clone(one.repo, path)
+            # Before the config is read for anything else.
+            if _seen(_settings_in(path)) != seen:
+                raise RuntimeError("its settings are not the ones you were shown. Look again")
+            one.name = self._configure(one.repo, path)
+            _refuse_other_state(path)
+            one.step = STARTING
+            self.start_board(one)
+            self._show(one.name, one.on_bar)
+        except Exception as exc:  # noqa: BLE001 - a repo left under way could not be tried again
+            one.error = str(exc) or type(exc).__name__
+            one.step = FAILED
+        else:
+            one.step = READY
+
+    def _show(self, name: str, on_bar: bool) -> None:
+        """Puts the new board on the host's bar, or gives it a tab for now."""
+        url = hosting.host_url()
+        if url is None:
+            return
+        asks = [("/host/api/hidden", {"name": name, "hidden": not on_bar})]
+        if not on_bar:
+            asks.append(("/host/api/peek", {"peek": {"name": name, "from": self._board}}))
+        for route, body in asks:
+            ok, said, _ = commands.post(url, route, body)
+            if not ok:
+                raise RuntimeError(f"{name} runs, but its tab could not be set: {said}")
+
+
+def _checked_out(folder: Path) -> tuple[str, Path]:
+    """Returns the repo of the checkout `folder` is in, and that checkout."""
+    # `main_of` also takes a folder that is gone, which here is a typo below a checkout.
+    main = checkouts.main_of(folder) if folder.is_dir() else None
+    repos = checkouts.repos_of(main) if main else ()
+    if main is None or not repos:
+        raise ActionError(f"{shown(folder)} is not a checkout of a GitHub repo", 409)
+    return repos[0], main
+
+
+def _has_board(path: Path) -> bool:
+    return any(_same_folder(board["root"], path) for board in _boards())
+
+
+def _boards() -> list[dict]:
+    """Returns what `board.lock` says of each board, running or not, whose checkout is there."""
+    held = []
+    for lock in state.state_root().glob(f"*/{state.LOCK_FILE}"):
+        with contextlib.suppress(OSError, ValueError):
+            held.append(state.last_record(lock.parent))
+    return [one for one in held if isinstance(one.get("root"), str) and os.path.isdir(one["root"])]
+
+
+def _served(board: dict) -> list[str]:
+    """Returns the repos a board stands for: the one it serves and its checkout's `origin`."""
+    repos = [board.get("repo"), *checkouts.repos_of(Path(board["root"]))[:1]]
+    return [repo for repo in repos if isinstance(repo, str)]
+
+
+def _same_folder(one: Path | str, other: Path | str) -> bool:
+    """Whether both exist and are one folder, also on a file system that ignores case."""
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        return False
+
+
+def _seen(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _settings_in(path: Path) -> str:
+    """Returns the text of the config the checkout at `path` brings, "" when it brings none."""
+    return _short(agents.config_bytes(path / config.DEFAULT_FILENAME), path)
+
+
+def _settings_on_github(repo: str) -> str:
+    """Returns the text of the config `repo` would bring, before it is checked out."""
+    route = f"repos/{repo}/contents/{config.DEFAULT_FILENAME}"
+    try:
+        text = run(
+            ["gh", "api", route, "-H", "Accept: application/vnd.github.raw+json"], exact=True
+        )
+    except CommandFailed as exc:
+        if "HTTP 404" in str(exc):
+            return ""
+        raise ActionError(f"GitHub did not say which settings it brings: {exc}", 409) from exc
+    return _short(text.encode(), repo)
+
+
+def _short(data: bytes | None, where: Path | str) -> str:
+    text = None if data is None else data.decode("utf-8", "replace")
+    if text is None or len(text) > SETTINGS_MAX:
+        name = f"the {config.DEFAULT_FILENAME} of {shown(where)}"
+        raise ActionError(f"{name} is too long to show. Run `pullman` in its checkout", 409)
+    return text
+
+
+def _refuse_other_state(path: Path) -> None:
+    """Raises `RuntimeError` when the board of `path` would share or hide its state.
+
+    Two checkouts can name the same board. The host lists only the boards under the state root.
+    """
+    cfg = config.load(None, path)
+    if cfg.state_dir.resolve() != state.default_dir(cfg.name).resolve():
+        raise RuntimeError(
+            f"its config keeps the board's state in {shown(cfg.state_dir)}, where the tab bar does"
+            f" not find it. Run `pullman` in {shown(path)} instead"
+        )
+    root = state.last_root(cfg.name)
+    if root and os.path.isdir(root) and not _same_folder(root, path):
+        raise RuntimeError(f"the board {cfg.name} already serves {shown(root)}")
 
 
 def done(message: str) -> ActionResult:
@@ -324,7 +568,7 @@ def done(message: str) -> ActionResult:
 
 
 def background(work: Callable[[], object]) -> None:
-    threading.Thread(target=work, name="welcome", daemon=True).start()
+    threading.Thread(target=work, name="repo-setup", daemon=True).start()
 
 
 def _repo(value: object) -> str:
@@ -354,11 +598,11 @@ def _placed(repo: str, path: Path) -> tuple[Path, bool]:
                 raise ActionError(f"{shown(folder)} is a checkout of something else", 409)
             return main.resolve(), False
         if not folder.exists():
-            return folder, True
+            return folder.resolve(), True
         if not folder.is_dir():
             raise ActionError(f"{shown(folder)} is not a folder", 409)
         if not any(folder.iterdir()):
-            return folder, True
+            return folder.resolve(), True
     raise ActionError(f"{shown(inside)} already holds something else", 409)
 
 
@@ -425,7 +669,7 @@ def launcher() -> list[str]:
     Not the words it was launched with, which can be relative to the folder it started in.
     It runs in the repo's folder, and `-P` keeps the modules there from being imported.
     """
-    home = restart.home()
+    home = restart.launch_home()
     if (home / "__main__.py").is_file():
         return restart.launcher(home)
     return [sys.executable, "-P", "-m", "pullman"]
