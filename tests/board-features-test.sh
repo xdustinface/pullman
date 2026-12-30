@@ -2450,6 +2450,9 @@ const quietRow = id => html().split('<div class="wrow"').slice(1).find(r => r.sp
 console.log("groups", groups().replaceAll(/[^|]*\//g, ""), rows());
 console.log("partway", /<b>While building<\/b> Two queries have no index/.test(quietRow("4")), /data-todo="opensession" data-id="4d5e6f708192">Resume</.test(quietRow("4")),
   quietRow("5").includes('data-todo="start" data-id="5e6f708192a3">Start<'), quietRow("4").startsWith(' draggable="true"'));
+keepWorkView({ by: "time" });
+console.log("whole state", quietRow("4").includes("<b>Stopped while building</b>"), quietRow("5").includes("<b>Not started</b>"));
+keepWorkView({ by: "category" });
 el("wq").value = "changelog"; renderWork();
 console.log("found", rows(), / disabled>/.test(html()));
 el("wq").value = ""; renderWork();
@@ -2652,6 +2655,7 @@ JS
 	expect "quiet shown 65" "and shows them again"
 	expect "groups part:true:1|saved:true:1|done:false:1 45" "what is unfinished comes first, and Finished starts folded beside other cards"
 	expect "partway true true true true" "a row says where it stopped and what its session said last, with the button that goes on"
+	expect "whole state true true" "and in Last opened, which has no group headings, that it stopped or was never started"
 	expect "found 6 true" "a search opens every group, so a match in Finished shows"
 	expect "gone true true false" "a session whose conversation is gone says so and offers no Resume"
 	expect "gone unsaid false true false" "and with that part turned off, its hover title still says why"

@@ -289,11 +289,15 @@ const WORK_GROUPS_OPEN = new Map();
 
 const workGroup = t => (WORK_HALTED[workStage(t)] ? "part" : t.session ? "done" : "saved");
 
-/* How far a quiet card got, in the words its group's heading leaves open. */
+/* How far a quiet card got, in the words its group's heading leaves open. Last opened has no
+   group headings, so its rows say the whole state. */
 function workGot(t) {
-  const group = workGroup(t), prs = (WORK_CARDS[t.id] || {}).prs || [];
-  if (group === "saved") return workQueued(t) && `<b title="${WORK_QUEUED}">${workQueued(t)}</b>`;
-  if (group === "part") return `<b>${WORK_HALTED[workStage(t)]}</b>`;
+  const group = workGroup(t), prs = (WORK_CARDS[t.id] || {}).prs || [], whole = workBy() === "time";
+  if (group === "saved") {
+    const queued = workQueued(t), got = [whole && WORK_GROUPS.saved, queued].filter(Boolean).join(", ");
+    return got && `<b${queued ? ` title="${WORK_QUEUED}"` : ""}>${got}</b>`;
+  }
+  if (group === "part") return `<b>${whole ? `Stopped ${WORK_HALTED[workStage(t)].toLowerCase()}` : WORK_HALTED[workStage(t)]}</b>`;
   if (!prs.length) return "<b>Answered</b>";
   const state = prs.some(p => p.state === "merged") ? "merged" : "closed", those = prs.filter(p => p.state === state);
   return `<b class="s-${state}">${refIcon(state)}${those.length === 1 ? `#${those[0].number}` : `${those.length} pull requests`} ${state}</b>`;
