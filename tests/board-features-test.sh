@@ -2292,8 +2292,6 @@ for (const query of ["slow queries", "changelog into the docs"]) {
 }
 el("mqq").value = ""; renderMergeQueue();
 WORK_CARDS = api.work_cards;
-// Old enough to have a column to itself in every timezone, since Finished starts folded beside other cards.
-STATE.todos.find(t => t.id === "6f708192a3b4").started_at = now() - 10 * 86400;
 keepWorkView({ by: "time" });
 const row = id => el("work").innerHTML.split(/<div class="(?:wc |wrow")/).find(r => r.includes(`data-id="${id}"`)) || "";
 const prs = id => [...row(id).matchAll(/class="wpr2?"[^>]*data-mention="(\d+)"/g)].map(m => m[1]).join(",") || "none";
@@ -2529,11 +2527,23 @@ yesterday.setHours(0, 0, 0, 0);
 yesterday.setDate(yesterday.getDate() - 1);
 todo("4").started_at = WORK_CARDS[todo("4").id].facts.at = yesterday / 1000;
 todo("5").created_at = yesterday / 1000 - 1;
+// The newest card yesterday is finished. The others include a pin, a question and a background reply.
+["1", "2", "3", "6"].forEach((c, i) => { todo(c).started_at = yesterday / 1000 + i + 1; });
+todo("2").pinned = true;
+WORK_CARDS[todo("2").id].facts.at = now();
 press("by", { workBy: "time" });
-console.log("time", cols());
-WORK_CARDS[STATE.todos[3].id].facts.at = now() - 40 * 86400;
-STATE.todos[3].started_at = now(); renderWork();
-console.log("reopened", cols());
+console.log("time", cols(), groups(), card("2").includes('title="Pinned"'), card("2").includes(`data-since="${todo("2").started_at}"`));
+todo("2").pinned = false;
+const facts = WORK_CARDS[four.id].facts;
+facts.at = now() - 40 * 86400;
+for (const agent of ["claude", "codex", "antigravity"]) {
+  WORK_CARDS[four.id].facts = { ...facts, agent };
+  four.started_at = now(); renderWork();
+  console.log("reopened", agent, cols());
+  four.started_at = yesterday / 1000;
+}
+WORK_CARDS[four.id].facts = facts;
+four.started_at = now();
 press("menu", { workMenu: "show" });
 console.log("menu", el("work-menu").hidden, (el("work-menu").innerHTML.match(/aria-checked="true"/g) || []).length);
 for (const part of ["context", "subagents", "files", "turns", "prs", "said", "branch", "model", "prompt"]) press("show", { workShow: part });
@@ -2558,12 +2568,11 @@ console.log("created", cols(), el("work-by").innerHTML.includes('data-work-by="c
   card("3").includes(`data-since="${todo("3").created_at}"`), workView().by);
 todo("1").pinned = true; renderWork();
 console.log("created pinned", cols());
-todo("1").pinned = false; keepWorkView({ by: "time" });
-press("group", { workGroup: "time/Today/saved", open: "true" });
-console.log("folded opened", groups());
-keepWorkView({ by: "created" });
+todo("1").pinned = false;
+press("group", { workGroup: "created/Today/saved", open: "true" });
 console.log("folded created", groups());
 keepWorkView({ by: "time" });
+console.log("unfolded opened", groups(), rows());
 press("menu", { workMenu: "card", id: "5e6f708192a3" });
 console.log("card menu", [...el("work-menu").innerHTML.matchAll(/data-todo="(\w+)" data-id="5e6f708192a3"/g)].map(m => m[1]).join(" "));
 press("menu", { workMenu: "card", id: "1a2b3c4d5e6f" });
@@ -2665,8 +2674,10 @@ JS
 	expect "clear true true 5" "can be cleared"
 	expect "open In review:3" "the cards with an open pull request can be shown alone"
 	expect "all 5" "and all of them again"
-	expect "time Now:123|Yesterday:4|This week:5" "by when they were last opened, running ones under Now, and yesterday from its midnight"
-	expect "reopened Now:123|Today:4|This week:5" "a parked card opened today is in Today, however old its last message"
+	expect "time Yesterday:63214|This week:5 none true true" "Last opened keeps finished rows in order, shows pins and ignores running status, questions and background replies"
+	for agent in claude codex antigravity; do
+		expect "reopened $agent Today:4|Yesterday:6321|This week:5" "a reopened $agent card moves to Today even with an old last message"
+	done
 	expect "menu false 6" "a menu lists what cards show"
 	expect "parts true false false false false false" "and each part can be turned on and off"
 	expect "queue menu false true true true" "the merge queue's own menu opens with its parts on"
@@ -2676,8 +2687,8 @@ JS
 	expect "created Today:5|Yesterday:4|This week:21|This month:6|Older:3 true true created" \
 		"by when they were made, newest first even before a running or asking card, each aged from its making"
 	expect "created pinned Today:5|Yesterday:4|This week:12|This month:6|Older:3" "though a pinned card still leads its column"
-	expect "folded opened time/Today/saved:false:1|time/This week/done:true:1" "a group folds in one view"
-	expect "folded created created/Today/saved:true:1|created/This month/done:true:1" "and stays open in another view's column of the same name"
+	expect "folded created created/Today/saved:false:1|created/This month/done:true:1" "a group folds under Created"
+	expect "unfolded opened none 56" "Last opened still shows a saved task folded away in Created"
 	expect "card menu pin rename edit remove" "a card's own menu has the rest of its actions"
 	expect "park menu park pin rename edit whatsleft remove" "and a running card's menu leads with Park"
 	expect "left offered true true" "What's left? is offered for a session with a conversation, not for a card never started or a lost one"

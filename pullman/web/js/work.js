@@ -163,10 +163,14 @@ const keepWorkView = change => setBoardSetting("work_view", { ...workView(), ...
 
 const workFacts = t => (WORK_CARDS[t.id] || {}).facts || {};
 const workOpenPRs = t => ((WORK_CARDS[t.id] || {}).prs || []).filter(isOpenPR);
-/* When a card was last opened or its conversation last written to, whichever is later. */
-const workUsed = t => Math.max(workFacts(t).at || 0, t.started_at || 0) || t.created_at || 0;
-/* The time a card's columns sort by and its age counts from: when it was made, or last used. */
-const workAt = t => (workBy() === "created" ? t.created_at || 0 : workUsed(t));
+/* Use the same time for the column, order and age. Opening a task updates started_at
+   even on reattach. Background replies count as activity only in Stage and Category. */
+function workAt(t) {
+  const by = workBy();
+  if (by === "created") return t.created_at || 0;
+  if (by === "time") return t.started_at || t.created_at || 0;
+  return Math.max(workFacts(t).at || 0, t.started_at || 0) || t.created_at || 0;
+}
 const workCount = (n, word) => (n ? `<span>${n} ${word}${n === 1 ? "" : "s"}</span>` : "");
 
 /* What the card's session asks or said last. A working session always says it, since the state
@@ -308,10 +312,13 @@ function workRow(t) {
     + `${act ? `<button class="rbtn tiny" data-todo="${act[0]}" data-id="${id}">${act[1]}</button>` : ""}</div></div>`;
 }
 
-/* A column's cards: the ones that need something in full, then the quiet ones as rows in a group
-   each for what is left to do. Finished starts folded, unless the column holds nothing else. A
-   search opens every group, so no match is hidden. */
+/* Last opened keeps quiet rows in time order among the full cards. Other views group
+   them at the foot of the column. Finished starts folded unless it is the only group of
+   cards in the column. A search opens every group, so no match is hidden. */
 function workColumnList(name, cards, category) {
+  if (workBy() === "time") {
+    return cards.map(t => workQuiet(t) ? `<div class="wrows ${workGroup(t)}">${workRow(t)}</div>` : workCard(t)).join("");
+  }
   const full = cards.filter(t => !workQuiet(t)), quiet = cards.filter(workQuiet), searching = !!(el("wq").value || "").trim();
   return full.map(workCard).join("") + Object.entries(WORK_GROUPS).map(([group, title]) => {
     const rows = quiet.filter(t => workGroup(t) === group), key = `${workBy()}/${category || name}/${group}`;
@@ -327,9 +334,8 @@ function workColumnList(name, cards, category) {
 
 const WORK_DAYS = ["Today", "Yesterday", "This week", "This month", "Older"];
 
-/* The column for a card's time. Under Last opened a running session is in use, so it is Now. */
+/* The date column for a card in Last opened or Created. */
 function workWhen(t) {
-  if (t.running && workBy() === "time") return "Now";
   const at = workAt(t), midnight = new Date(now() * 1000);
   midnight.setHours(0, 0, 0, 0);
   if (at >= midnight / 1000) return "Today";
@@ -340,18 +346,23 @@ function workWhen(t) {
   return days < 7 ? "This week" : days < 30 ? "This month" : "Older";
 }
 
-/* The columns as `[name, cards, category]`. Pinned cards lead a column, then those that ask,
-   then running ones, then the last used. Under Created the rest go newest first, whatever
-   they are doing. An empty column is left out, unless it is a category with `all` cards shown,
-   which a card can be dropped on. */
+/* The columns as `[name, cards, category]`. Last opened is strictly newest first. Pins
+   lead the other views, with questions and running sessions next in Stage and Category.
+   Keep empty categories when showing all cards so they can take a drop. */
 function workColumns(cards, all) {
   const by = workBy();
-  const [keys, of] = by === "time" ? [["Now", ...WORK_DAYS], workWhen] : by === "created" ? [WORK_DAYS, workWhen]
+  const dated = by === "time" || by === "created";
+  const [keys, of] = dated ? [WORK_DAYS, workWhen]
     : by === "category" ? [[...workCategories().map(c => c.id), ""], workCategory]
     : [Object.keys(WORK_STAGES), workStage];
-  const name = key => (by === "time" || by === "created" ? key : by === "stage" ? WORK_STAGES[key]
+  const name = key => (dated ? key : by === "stage" ? WORK_STAGES[key]
     : key ? workCategories().find(c => c.id === key).name : "Unsorted");
-  const rank = t => (t.pinned ? 0 : by === "created" ? 3 : workAsk(t) ? 1 : t.running ? 2 : 3);
+  const rank = t => {
+    if (by === "time") return 0;
+    if (t.pinned) return 0;
+    if (by === "created") return 1;
+    return workAsk(t) ? 1 : t.running ? 2 : 3;
+  };
   const sorted = cards.slice().sort((a, b) => rank(a) - rank(b) || workAt(b) - workAt(a));
   return keys.map(key => [name(key), sorted.filter(t => of(t) === key), by === "category" ? key : null])
     .filter(([, list, category]) => list.length || (category && all));
