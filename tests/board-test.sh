@@ -5608,6 +5608,7 @@ fi
 section "the system bar: one host's repos, then the machine"
 SYSBAR_JS='
 setInterval = () => 0;
+if (location.search === "?background") { document.hidden = true; window.__pullmanPrepareRepo = () => {}; }
 const asked = [];
 // A host whose list the hide route changes. The repo on screen is hidden too.
 const listed = [{ name: "<i>", running: false, hidden: true }, { name: "acme-web", running: true },
@@ -5764,6 +5765,9 @@ expect_bar "escaped true true" "a repo's name is escaped in the menu"
 expect_bar 'unhid /host/api/hidden {"name":"old","hidden":false} true true old is back on the bar' \
     "ticking a repo asks the host to show it, which puts it back on the bar, reads it, and says so"
 expect_bar "popped pullman-acme-web /b/acme-web/?window=pinned true" "and one in its own window brings that window forward"
+OUT=$(printf '%s' "$SYSBAR_JS" | page_js - --search 'b/rocket/?background' 2>&1)
+expect_bar "asked /host/api/boards" "a page in the background reads its first tabs"
+expect_bar "by address -" "and takes no tab for now, which would bring a closed one back when it reloads itself"
 OUT=$(printf '%s' "$SYSBAR_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
 expect_bar "shown true true false" "a window of its own keeps the bar, without the pop-out button"
 expect_bar "by address -" "and gives its repo no tab for now in the others"

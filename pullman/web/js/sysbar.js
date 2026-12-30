@@ -288,8 +288,9 @@ async function readBoards() {
       const read = await res.json(), first = !HOST_BOARDS.length;
       HOST_BOARDS = read.boards || [];
       HOST_PEEK = read.peek || null;
-      // A hidden repo opened by its address. Only on the first read, or a closed tab would come back.
-      const here = first && !PINNED && HOST_BOARDS.find(b => b.name === HOSTED.name);
+      // A hidden repo opened by its address. A page kept in the background can reload itself, which
+      // must not bring its closed tab back.
+      const here = first && !PINNED && !document.hidden && HOST_BOARDS.find(b => b.name === HOSTED.name);
       if (here && here.hidden && HOST_PEEK?.name !== here.name) setPeek({ name: here.name, from: null });
     } catch { return; }
   }
