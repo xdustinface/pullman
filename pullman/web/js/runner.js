@@ -495,7 +495,7 @@ document.addEventListener("keyup", ev => {
 window.addEventListener("blur", () => showBoardKeys(false));
 
 document.addEventListener("keydown", ev => {
-  if (ev.key === "Escape" && (closeViewMenu() || closeArtifactMenu() || closeRelatedFiles() || leaveUpdate())) return;
+  if (ev.key === "Escape" && (closeViewMenu() || closeArtifactMenu() || closeRelatedFiles() || leaveUpdate() || closeRepoMenu())) return;
   if (ev.key === "Escape" && ev.target && (ev.target.id === "mqq" || ev.target.id === "rq") && ev.target.value) {
     ev.target.value = "";
     renderMergeQueue();

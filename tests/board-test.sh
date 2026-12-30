@@ -5627,7 +5627,7 @@ fetchWithin = async (url, init) => {
   return { ok: true, json: async () => ({ boards: listed.map(b => ({ ...b })), peek }) };
 };
 const posted = [];
-let peek = null;
+let peek = { name: "old", from: null };
 fetch = async (url, opts) => {
   posted.push(`${url} ${opts.body}`);
   const { name, hidden, peek: wanted } = JSON.parse(opts.body);
@@ -5750,7 +5750,7 @@ expect_bar 'data-repo-shown="acme-web" aria-pressed="true" aria-label="Take off 
 expect_bar 'data-repo-shown="rocket" aria-pressed="false"' "the repo on screen stays on its own bar while hidden, and the menu says it is hidden"
 expect_bar "groups true" "the repos on the bar come first, then the others"
 expect_bar 'peeked /host/api/peek {"peek":{"name":"old","from":"rocket"}} /b/old/#pr=4 true' "opening a hidden repo gives it a tab for now, and leaves it hidden"
-expect_bar 'by address /host/api/peek {"peek":{"name":"rocket","from":null}}' "a hidden repo opened by its address gets it too, so it stays on the way to another repo"
+expect_bar 'by address /host/api/peek {"peek":{"name":"rocket","from":null}}' "a hidden repo opened by its address gets it too, in place of another one"
 expect_bar 'data-keep="old" aria-label="Keep on the bar"' "with a pin that keeps it"
 expect_bar 'data-unpeek="old" aria-label="Close this tab"' "and a way to close it"
 expect_bar "read true acme-web:key sandbox:key zz:key old:- rocket:-" "it is read like a repo on the bar, comes last and takes no key"
@@ -5836,6 +5836,14 @@ const click = async (box, attr, dataset, pressed = "false") => {
   console.log("settings same", await click("settings-pane", "on-bar", { name: "web", onBar: "true" }, "true"));
   ok = false;
   console.log("refused", await click("repo-menu", "repo-shown", { repoShown: "rocket" }, "true"));
+  for (const id of ["update-panel", ...FRONT_VIEWS.map(([, id]) => id)]) el(id).hidden = true;
+  el("settings").hidden = false;
+  openRepoMenu();
+  const escape = () => {
+    document.listeners.keydown.forEach(fn => fn({ key: "Escape", target: document.body, preventDefault() {} }));
+    return `${el("repo-menu").hidden} ${el("settings").hidden}`;
+  };
+  console.log("escape", escape(), escape());
   clearTimeout(toastTimer);
 })();
 JS
@@ -5849,6 +5857,7 @@ printf '%s\n' "$OUT" | contains -xF 'refused hidden {"name":"rocket","hidden":tr
     && pass "but not when the host refuses that" || fail "a refused change took the tab: $OUT"
 expect_bar 'settings off hidden {"name":"web","hidden":true}' "the Repos page takes a repo off the bar"
 expect_bar "settings same nothing" "and asks nothing for a choice that is set already"
+expect_bar "escape true false true true" "Escape closes only the menu, and what is behind it with the next press"
 
 OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
 STATE = { project: { repo: "acme/rocket" }, pulls: [], todos: [] };

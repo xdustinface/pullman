@@ -188,7 +188,6 @@ function startSysbar() {
   });
   // By the path, since a pin's own click can have redrawn it by now.
   document.addEventListener("click", ev => { if (!ev.composedPath().some(n => n.id === "repos-btn" || n.id === "repo-menu")) closeRepoMenu(); });
-  document.addEventListener("keydown", ev => { if (ev.key === "Escape") closeRepoMenu(); });
   // ⌘1 to ⌘9 do what a click on the tab does, in the bar's order and from any view.
   document.addEventListener("keydown", ev => {
     const at = REPO_KEYS.findIndex(id => shortcutIs(id, ev));
@@ -291,7 +290,7 @@ async function readBoards() {
       HOST_PEEK = read.peek || null;
       // A hidden repo opened by its address. Only on the first read, or a closed tab would come back.
       const here = first && !PINNED && HOST_BOARDS.find(b => b.name === HOSTED.name);
-      if (here && here.hidden && read.peek === null) setPeek({ name: here.name, from: null });
+      if (here && here.hidden && HOST_PEEK?.name !== here.name) setPeek({ name: here.name, from: null });
     } catch { return; }
   }
   if (PAUSE_READY && pauseTargets().some(name => !PAUSES.has(name))) readPauses();
@@ -806,9 +805,12 @@ function openRepoMenu() {
   placeMenu(pop, el("repos-btn"));
 }
 
+/* Returns whether it was open. */
 function closeRepoMenu() {
+  if (el("repo-menu").hidden) return false;
   el("repo-menu").hidden = true;
   el("repos-btn").setAttribute("aria-expanded", "false");
+  return true;
 }
 
 /* Puts repo `name` on the bar or takes it off, in every window, until shown again. The repo on
