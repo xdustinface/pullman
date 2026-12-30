@@ -286,9 +286,12 @@ async function readBoards() {
     try {
       const res = await fetchWithin(`${HOSTED.root}host/api/boards`, { cache: "no-store" }, POLL_TIMEOUT_MS);
       if (!res.ok) return;
-      const read = await res.json();
+      const read = await res.json(), first = !HOST_BOARDS.length;
       HOST_BOARDS = read.boards || [];
       HOST_PEEK = read.peek || null;
+      // A hidden repo opened by its address. Only on the first read, or a closed tab would come back.
+      const here = first && !PINNED && HOST_BOARDS.find(b => b.name === HOSTED.name);
+      if (here && here.hidden && read.peek === null) setPeek({ name: here.name, from: null });
     } catch { return; }
   }
   if (PAUSE_READY && pauseTargets().some(name => !PAUSES.has(name))) readPauses();
@@ -492,6 +495,9 @@ function barOrder() {
 
 /* Whether another of `boards` has the same `org/repo`, so only their own names tell them apart. */
 const sharesRepo = (board, boards) => boards.filter(b => (repoSlug(b) || b.name) === (repoSlug(board) || board.name)).length > 1;
+
+/* The board's own name where another board has the same repo. */
+const ownName = board => (sharesRepo(board, knownRepos()) ? `<span class="xst">${esc(board.name)}</span>` : "");
 
 /* The repos on the bar as tabs, each with the shortcut that shows it, which one open for now has
    none of. Two boards of one repo get their board's name too (`clash`), so the two can be told apart. */
@@ -784,9 +790,8 @@ function repoMarks(board) {
 function repoMenuHTML() {
   const row = board => {
     const name = esc(board.name), on = !board.hidden, label = on ? "Take off the bar" : "Keep on the bar";
-    const own = sharesRepo(board, knownRepos()) ? `<span class="xst">${name}</span>` : "";
     return `<div class="xrow${board.name === HOSTED.name ? " here" : ""}"><button class="xgo" data-repo-open="${name}">`
-      + `<span class="xpn">${repoIdent(board)}</span>${own}${repoMarks(board)}</button>`
+      + `<span class="xpn">${repoIdent(board)}</span>${ownName(board)}${repoMarks(board)}</button>`
       + `<button class="ptog" data-repo-shown="${name}" aria-pressed="${on}" aria-label="${label}, ${name}" title="${label}">${PIN_SVG}</button></div>`;
   };
   const group = (title, boards) => (boards.length ? `<div class="ipop-h">${title}</div>${boards.map(row).join("")}` : "");
@@ -815,10 +820,9 @@ async function showOnBar(name, shown) {
   if (shown && HOST_PEEK && HOST_PEEK.name === name) HOST_PEEK = null;
   drawSysbar();
   renderSettings();
-  if (!FIXTURE) {
-    await postJson(`${HOSTED.root}host/api/hidden`, { name, hidden: !shown }, `${name} could not be ${shown ? "shown" : "hidden"}`);
-  }
-  if (!shown && name === HOSTED.name && !PINNED) await setPeek({ name, from: null });
+  const set = FIXTURE
+    || await postJson(`${HOSTED.root}host/api/hidden`, { name, hidden: !shown }, `${name} could not be ${shown ? "shown" : "hidden"}`);
+  if (set && !shown && name === HOSTED.name && !PINNED) await setPeek({ name, from: null });
   await readBoards();
 }
 
@@ -868,7 +872,7 @@ function reposPane() {
   const row = board => {
     const name = esc(board.name), here = board.name === HOSTED.name;
     const pick = (on, label) => `<button class="rtab" role="radio" data-on-bar="${on}" data-name="${name}" aria-checked="${on === !board.hidden}" aria-selected="${on === !board.hidden}">${label}</button>`;
-    return `<div class="srow prepo"><div><div class="lbl"><span class="xpn">${repoIdent(board)}</span>${repoMarks(board)}</div><div class="help mono">${esc(board.root || "")}</div></div>`
+    return `<div class="srow prepo"><div><div class="lbl"><span class="xpn">${repoIdent(board)}</span>${ownName(board)}${repoMarks(board)}</div><div class="help mono">${esc(board.root || "")}</div></div>`
       + `<div class="ctl">${here ? `<span class="detail">open now</span>` : `<button class="linkbtn" data-repo-open="${name}">Open</button>`}`
       + `<div class="choices" role="radiogroup" aria-label="${name} on the bar">${pick(true, "On the bar")}${pick(false, "Off")}</div></div></div>`;
   };
@@ -1126,7 +1130,7 @@ async function openRepo(name, hash = "", pick = null) {
 }
 
 /* Opens the pull request or issue a GitHub link names in the board of its repo, and returns whether
-   another repo on the bar has it. A link to a comment or a page under it is left to GitHub.
+   another repo with a tab has it. A link to a comment or a page under it is left to GitHub.
    `written` is whether the link's author chose its address. A mention such as `web#3` gets an
    issue's address either way, so its status has to say which one it is. */
 function openInOtherRepo(href, written = false) {

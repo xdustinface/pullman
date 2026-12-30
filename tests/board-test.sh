@@ -5648,6 +5648,8 @@ el("sysbar").hidden = true;
   console.log("moved", el("settingsbtn").parentNode === el("sysbar"));
   console.log("asked", asked.join(" "));
   console.log("html", html);
+  console.log("by address", posted.join(" ") || "-");
+  posted.length = 0;
   if (HOSTED && !PINNED) {
     console.log("hid", html.includes("data-repo=\"old\""), el("repos-hidden").textContent, asked.some(u => u.includes("b/old/")));
     openRepoMenu();
@@ -5748,6 +5750,7 @@ expect_bar 'data-repo-shown="acme-web" aria-pressed="true" aria-label="Take off 
 expect_bar 'data-repo-shown="rocket" aria-pressed="false"' "the repo on screen stays on its own bar while hidden, and the menu says it is hidden"
 expect_bar "groups true" "the repos on the bar come first, then the others"
 expect_bar 'peeked /host/api/peek {"peek":{"name":"old","from":"rocket"}} /b/old/#pr=4 true' "opening a hidden repo gives it a tab for now, and leaves it hidden"
+expect_bar 'by address /host/api/peek {"peek":{"name":"rocket","from":null}}' "a hidden repo opened by its address gets it too, so it stays on the way to another repo"
 expect_bar 'data-keep="old" aria-label="Keep on the bar"' "with a pin that keeps it"
 expect_bar 'data-unpeek="old" aria-label="Close this tab"' "and a way to close it"
 expect_bar "read true acme-web:key sandbox:key zz:key old:- rocket:-" "it is read like a repo on the bar, comes last and takes no key"
@@ -5763,6 +5766,7 @@ expect_bar 'unhid /host/api/hidden {"name":"old","hidden":false} true true old i
 expect_bar "popped pullman-acme-web /b/acme-web/?window=pinned true" "and one in its own window brings that window forward"
 OUT=$(printf '%s' "$SYSBAR_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
 expect_bar "shown true true false" "a window of its own keeps the bar, without the pop-out button"
+expect_bar "by address -" "and gives its repo no tab for now in the others"
 expect_bar '<span class="seg pinned" role="tab" tabindex="0" aria-selected="true" aria-current="page"><span class="id"><span class="nm">rocket</span></span><span class="this">this window</span><span class="kcap" aria-hidden="true">⌘1</span></span>' \
     "and leads with its repo, pinned"
 expect_bar '<button class="seg other" role="tab" aria-selected="false" data-repo="acme-web"' "with the others shown in the main window"
@@ -5804,6 +5808,49 @@ else
 fi
 
 OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+setInterval = () => 0;
+const boards = [{ name: "rocket", running: true }, { name: "web", running: true }, { name: "docs", running: true, hidden: true }];
+let asked = [], ok = true, peek = { name: "docs", from: "web" };
+readBoards = async () => { HOST_BOARDS = boards.map(b => ({ ...b })); HOST_PEEK = peek; };
+fetch = async (url, init) => {
+  asked.push(`${url.replace("/host/api/", "")} ${init.body}`);
+  return { ok, status: ok ? 200 : 409, json: async () => ({ ok }) };
+};
+const settle = () => new Promise(r => setTimeout(r, 0));
+const click = async (box, attr, dataset, pressed = "false") => {
+  await readBoards();
+  asked = [];
+  const button = { dataset, getAttribute: () => pressed };
+  for (const fn of el(box).listeners.click) fn({ target: { closest: sel => (sel === `[data-${attr}]` ? button : null) } });
+  await settle();
+  return asked.join(" ") || "nothing";
+};
+(async () => {
+  startSysbar();
+  await settle();
+  console.log("tab pin", await click("repo-segs", "keep", { keep: "docs" }));
+  console.log("tab close", await click("repo-segs", "unpeek", { unpeek: "docs" }));
+  console.log("menu pin", await click("repo-menu", "repo-shown", { repoShown: "docs" }));
+  console.log("menu here", await click("repo-menu", "repo-shown", { repoShown: "rocket" }, "true"));
+  console.log("settings off", await click("settings-pane", "on-bar", { name: "web", onBar: "false" }));
+  console.log("settings same", await click("settings-pane", "on-bar", { name: "web", onBar: "true" }, "true"));
+  ok = false;
+  console.log("refused", await click("repo-menu", "repo-shown", { repoShown: "rocket" }, "true"));
+  clearTimeout(toastTimer);
+})();
+JS
+)
+expect_bar 'tab pin hidden {"name":"docs","hidden":false}' "the pin on a tab keeps its repo on the bar"
+expect_bar 'tab close peek {"peek":null}' "and the × beside it closes the tab"
+expect_bar 'menu pin hidden {"name":"docs","hidden":false}' "a pin in the menu puts its repo on the bar"
+expect_bar 'menu here hidden {"name":"rocket","hidden":true} peek {"peek":{"name":"rocket","from":null}}' \
+    "the repo on screen gets the tab for now when it is taken off"
+printf '%s\n' "$OUT" | contains -xF 'refused hidden {"name":"rocket","hidden":true}' \
+    && pass "but not when the host refuses that" || fail "a refused change took the tab: $OUT"
+expect_bar 'settings off hidden {"name":"web","hidden":true}' "the Repos page takes a repo off the bar"
+expect_bar "settings same nothing" "and asks nothing for a choice that is set already"
+
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
 STATE = { project: { repo: "acme/rocket" }, pulls: [], todos: [] };
 HOST_BOARDS = [{ name: "rocket", running: true }, { name: "web", running: true },
   { name: "rocket-lumen", running: true }, { name: "cursors", running: false, repo: "upstream/cursors" },
@@ -5826,6 +5873,8 @@ console.log("clash", tab("rocket-2").includes('<span class="nm">rocket</span></s
 {
   const row = name => repoMenuHTML().split('<div class="xrow').find(html => html.includes(`data-repo-open="${name}"`));
   console.log("menu clash", row("rocket-2").includes('<span class="xst">rocket-2</span>'), row("web").includes('class="xst"'));
+  const setting = name => reposPane().split('<div class="srow').find(html => html.includes(`data-name="${name}"`));
+  console.log("settings clash", setting("rocket-2").includes('<span class="xst">rocket-2</span>'), setting("web").includes('class="xst"'));
 }
 console.log("count", tab("web").includes('<span class="c ok">1</span>'), tab("rocket-lumen").includes('<span class="c warn">2</span>'), tab("local").includes('class="c'));
 console.log("dot", tab("rocket-lumen").includes('"><span class="sdot run" title="2 sessions at work"><i></i></span><span class="id">'), tab("web").includes("sdot"));
@@ -5846,6 +5895,7 @@ expect_bar "stopped true" "a repo whose board is stopped shows the org the host 
 expect_bar "none true" "a board without a repo on GitHub shows its board's name"
 expect_bar "clash true false" "two boards of one repo show their board's name too, and no other tab does"
 expect_bar "menu clash true false" "and so do their rows in the repo menu"
+expect_bar "settings clash true false" "and on the Repos page"
 expect_bar "count true true false" "a tab counts what waits, green while only merges wait and amber once a session asks"
 expect_bar "dot true false" "a tab leads with a dot only while sessions work in its repo, whatever waits for you there"
 expect_bar "escaped true true" "a board's name and its repo are escaped on the tab and the card"

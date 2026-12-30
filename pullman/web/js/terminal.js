@@ -1053,8 +1053,8 @@ function pathLinks(row) {
   return links.length ? links : undefined;
 }
 
-/* Hands a path to one of the board's desktop actions and toasts its answer.
-   `failed` opens the toast when the board gives no reason of its own. */
+/* Hands a path to one of the board's desktop actions, toasts its answer and returns whether it
+   went through. `failed` opens the toast when the board gives no reason of its own. */
 async function postJson(route, payload, failed, quiet) {
   try {
     const res = await fetch(route, {
@@ -1063,11 +1063,15 @@ async function postJson(route, payload, failed, quiet) {
       body: JSON.stringify(payload),
     });
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) { if (!quiet) toast(body.message || "done"); }
-    else toast(body.error || `${failed} (${res.status})`, null, true);
+    if (res.ok && body.ok) {
+      if (!quiet) toast(body.message || "done");
+      return true;
+    }
+    toast(body.error || `${failed} (${res.status})`, null, true);
   } catch (err) {
     toast(`${failed}: ${err}`, null, true);
   }
+  return false;
 }
 
 function revealPath(path) {
