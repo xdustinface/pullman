@@ -5624,12 +5624,14 @@ fetchWithin = async (url, init) => {
   }
   asked.push(url);
   if (url.endsWith("host/api/boards") && coming > 0 && --coming === 0) listed.find(b => b.name === "sandbox").running = true;
-  return { ok: true, json: async () => ({ boards: listed.map(b => ({ ...b })) }) };
+  return { ok: true, json: async () => ({ boards: listed.map(b => ({ ...b })), peek }) };
 };
 const posted = [];
+let peek = null;
 fetch = async (url, opts) => {
   posted.push(`${url} ${opts.body}`);
-  const { name, hidden } = JSON.parse(opts.body);
+  const { name, hidden, peek: wanted } = JSON.parse(opts.body);
+  if (url.endsWith("host/api/peek")) { peek = wanted; return { ok: true, json: async () => ({ ok: true }) }; }
   listed.find(b => b.name === name).hidden = hidden;
   return { ok: true, json: async () => ({ ok: true, message: `${name} is back on the bar` }) };
 };
@@ -5652,6 +5654,23 @@ el("sysbar").hidden = true;
     const menu = el("repo-menu").innerHTML;
     console.log("menu", !el("repo-menu").hidden, el("repos-btn").getAttribute("aria-expanded"), menu);
     console.log("escaped", !menu.includes("<i>"), menu.includes("data-repo-shown=\"&lt;i&gt;\""));
+    console.log("groups", menu.indexOf("On the bar<") < menu.indexOf("data-repo-open=\"zz\"")
+      && menu.indexOf("data-repo-open=\"zz\"") < menu.indexOf("Not on the bar<") && menu.indexOf("Not on the bar<") < menu.indexOf("data-repo-open=\"old\""));
+    const went = location;
+    location = { href: "" };
+    await openRepo("old", "pr=4");
+    const peeked = el("repo-segs").innerHTML;
+    console.log("peeked", posted.join(" "), location.href, peeked.includes("data-repo=\"old\""));
+    location = went;
+    clearNavigation(false);
+    console.log("fornow", peeked.slice(peeked.indexOf("data-repo=\"old\"")));
+    await readBoards();
+    console.log("read", asked.some(u => u.includes("b/old/")), repoTabs().map(t => `${t.board.name}:${t.key ? "key" : "-"}`).join(" "));
+    posted.length = 0;
+    await closePeek("old");
+    console.log("closed", posted.join(" "), el("repo-segs").innerHTML.includes("data-repo=\"old\""), location === went);
+    posted.length = 0;
+    asked.length = 0;
     await showOnBar("old", true);
     console.log("unhid", posted.join(" "), el("repo-segs").innerHTML.includes("data-repo=\"old\""),
       asked.some(u => u.includes("b/old/")), el("toast-text").textContent);
@@ -5664,6 +5683,37 @@ el("sysbar").hidden = true;
     await opening;
     console.log("went", location.href, el("repo-segs").innerHTML.includes("starting…"));
     location = { href: "" };
+    await setPeek({ name: "rocket", from: "sandbox" });
+    notePopped("sandbox", true);
+    await closePeek("rocket");
+    console.log("back", location.href);
+    notePopped("sandbox", false);
+    clearNavigation(false);
+    const reopen = openRepo;
+    openRepo = () => {};
+    await setPeek({ name: "<i>", from: "sandbox" });
+    await closePeek("rocket");
+    console.log("spared", peek && peek.name);
+    const known = HOST_BOARDS, backs = [], closes = [];
+    openRepo = name => backs.push(name);
+    for (const others of [[{ name: "idle", running: false }, { name: "up", running: true }], [{ name: "idle", running: false }], []]) {
+      HOST_BOARDS = [known.find(b => b.name === "rocket"), ...others];
+      drawSysbar();
+      closes.push(el("repo-segs").innerHTML.includes("data-unpeek=\"rocket\""));
+      if (closes.at(-1)) await closePeek("rocket");
+    }
+    console.log("fell back", backs.join(" "), closes.join(" "));
+    HOST_BOARDS = known;
+    openRepo = reopen;
+    location = { href: "" };
+    const unwanted = openRepo("<i>");
+    await new Promise(r => setTimeout(r, 0));
+    const tab = () => el("repo-segs").innerHTML.includes("data-repo=\"&lt;i&gt;\"");
+    const during = tab();
+    await closePeek("<i>");
+    listed[0].running = true;
+    await unwanted;
+    console.log("gave up", during, location.href || "-", tab());
     await openRepo("zz");
     console.log("refused", location.href || "-", el("repo-segs").innerHTML.includes("starting…"), el("toast-text").textContent);
     openRepo("acme-web");
@@ -5681,9 +5731,9 @@ expect_bar() {
 expect_bar "shown true true true" "under a host the bar shows above the band, with the button that pops the open repo out"
 expect_bar "moved true" "and Settings moves to the end of the tabs, since they are every repo's"
 expect_bar "asked /host/api/boards" "the repos come from the host's list, beside the repo's path"
-expect_bar '<span class="seg" role="tab" tabindex="0" aria-selected="true" aria-current="page" draggable="true" data-tab="rocket"><span class="id"><span class="nm">rocket</span></span><span class="kcap" aria-hidden="true">⌘2</span><button class="pop" data-pop="rocket"' \
-    "the repo on screen is marked as the current one, with the key that shows it and the button for a window of its own"
-expect_bar 'data-repo="sandbox" aria-controls="tabcard" draggable="true" data-tab="sandbox"><span class="id"><span class="nm">sandbox</span></span><span class="sw">stopped</span><span class="kcap" aria-hidden="true">⌘3</span>' \
+expect_bar '<span class="seg fornow" role="tab" tabindex="0" aria-selected="true" aria-current="page" title="Open for now. It is not kept on the bar."><span class="id"><span class="nm">rocket</span></span><button class="pop" data-pop="rocket"' \
+    "a hidden repo on screen is marked as the current one and open for now, with no key and the button for a window of its own"
+expect_bar 'data-repo="sandbox" aria-controls="tabcard" draggable="true" data-tab="sandbox"><span class="id"><span class="nm">sandbox</span></span><span class="sw">stopped</span><span class="kcap" aria-hidden="true">⌘2</span>' \
     "a stopped repo says so on one line, with its key"
 expect_bar "starting - true true" "picking a stopped repo starts it through the host and marks it starting on its tab and its card, keeping this page and its bar"
 expect_bar "went /b/sandbox/ false" "and opens it once the host lists it running"
@@ -5693,11 +5743,20 @@ expect_bar 'class="seg stopped"' "and is drawn as stopped"
 expect_bar '<span class="away" aria-hidden="true">⧉</span>' "a repo open in its own window is marked"
 expect_bar "hid false +2 false" "a hidden repo is off the bar and never read, and the menu button counts the hidden"
 expect_bar "menu true true" "the menu button opens a list of every repo"
-expect_bar '<button role="menuitemcheckbox" aria-checked="false" data-repo-shown="old"><span class="tick"></span><span>old</span></button>' \
-    "with a hidden repo unticked"
-expect_bar '<button role="menuitemcheckbox" aria-checked="true" data-repo-shown="acme-web"><span class="tick">✓</span><span>acme-web</span></button>' \
-    "and a shown one ticked"
-expect_bar 'aria-checked="false" data-repo-shown="rocket"' "the repo on screen stays on its own bar while hidden, and the menu says it is hidden"
+expect_bar 'data-repo-shown="old" aria-pressed="false" aria-label="Keep on the bar, old"' "with a pin that puts a hidden repo on the bar"
+expect_bar 'data-repo-shown="acme-web" aria-pressed="true" aria-label="Take off the bar, acme-web"' "and one that takes a shown repo off"
+expect_bar 'data-repo-shown="rocket" aria-pressed="false"' "the repo on screen stays on its own bar while hidden, and the menu says it is hidden"
+expect_bar "groups true" "the repos on the bar come first, then the others"
+expect_bar 'peeked /host/api/peek {"peek":{"name":"old","from":"rocket"}} /b/old/#pr=4 true' "opening a hidden repo gives it a tab for now, and leaves it hidden"
+expect_bar 'data-keep="old" aria-label="Keep on the bar"' "with a pin that keeps it"
+expect_bar 'data-unpeek="old" aria-label="Close this tab"' "and a way to close it"
+expect_bar "read true acme-web:key sandbox:key zz:key old:- rocket:-" "it is read like a repo on the bar, comes last and takes no key"
+expect_bar 'closed /host/api/peek {"peek":null} false true' "closing it from another repo only takes the tab away"
+expect_bar "back /b/sandbox/" "and closing the one on screen goes back to the repo it was opened from, even one with a window of its own"
+expect_bar "spared <i>" "but never takes away the tab another repo has for now"
+expect_bar "fell back up idle true true false" \
+    "without that repo it goes to a running one first, and has no way to close when it is the only one"
+expect_bar "gave up true - false" "closing the tab of a repo that still starts keeps it from opening"
 expect_bar "escaped true true" "a repo's name is escaped in the menu"
 expect_bar 'unhid /host/api/hidden {"name":"old","hidden":false} true true old is back on the bar' \
     "ticking a repo asks the host to show it, which puts it back on the bar, reads it, and says so"
@@ -5713,6 +5772,36 @@ expect_bar "moved false" "a board on its own keeps Settings in its band"
 expect_bar "asked " "and never asks for a host's list"
 printf '%s\n' "$OUT" | contains -xF "asked " && ! printf '%s\n' "$OUT" | contains -F "shown true" \
     && pass "and shows no bar" || fail "a board on its own drew the bar: $OUT"
+
+if OUT=$(page_js "$FIXTURES/page-nodes.js" - --search 'b/rocket/?x=1' 2>&1 <<'JS'
+const check = (ok, msg) => { if (!ok) throw new Error(msg); };
+const menu = document.byId.set("repo-menu", new Node("DIV")).get("repo-menu");
+postJson = async () => null;
+readBoards = async () => {};
+renderSettings = () => {};
+HOST_BOARDS = [{ name: "rocket", running: true }, { name: "web", running: true }, { name: "api", running: true },
+  { name: "docs", running: true, hidden: true }];
+menu.innerHTML = repoMenuHTML();
+const focused = () => document.activeElement && document.activeElement.getAttribute("data-repo-shown");
+menu.querySelectorAll("button").find(b => b.getAttribute("data-repo-shown") === "web").focus();
+for (const shown of [false, true]) {
+  showOnBar("web", shown);
+  check(focused() === "web" && document.activeElement.getAttribute("aria-pressed") === String(shown), `the focus is on ${focused()}`);
+}
+let opener = 0;
+el("repos-btn").focus = () => { opener++; };
+HOST_BOARDS = HOST_BOARDS.filter(b => b.name !== "web");
+drawSysbar();
+check(opener === 1, "a repo that is gone leaves the focus on another one's pin");
+document.activeElement = null;
+showOnBar("api", false);
+check(!document.activeElement && opener === 1, "a redraw takes a focus the menu did not have");
+JS
+); then
+    pass "a pin pressed in the repo menu keeps the focus when its row moves"
+else
+    fail "repo menu focus: $OUT"
+fi
 
 OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
 STATE = { project: { repo: "acme/rocket" }, pulls: [], todos: [] };
@@ -5734,6 +5823,10 @@ console.log("every", tab("web").includes('<span class="org">acme/</span><span cl
 console.log("stopped", tab("cursors").includes('<span class="org">upstream/</span><span class="nm">cursors</span></span><span class="sw">stopped</span>'));
 console.log("none", tab("local").includes('<span class="id"><span class="nm">local</span></span><span class="kcap"'));
 console.log("clash", tab("rocket-2").includes('<span class="nm">rocket</span></span><span class="sw">rocket-2</span>'), tab("web").includes('class="sw"'));
+{
+  const row = name => repoMenuHTML().split('<div class="xrow').find(html => html.includes(`data-repo-open="${name}"`));
+  console.log("menu clash", row("rocket-2").includes('<span class="xst">rocket-2</span>'), row("web").includes('class="xst"'));
+}
 console.log("count", tab("web").includes('<span class="c ok">1</span>'), tab("rocket-lumen").includes('<span class="c warn">2</span>'), tab("local").includes('class="c'));
 console.log("dot", tab("rocket-lumen").includes('"><span class="sdot run" title="2 sessions at work"><i></i></span><span class="id">'), tab("web").includes("sdot"));
 console.log("escaped", !html.includes('"<i>"') && !html.includes("<img>") && html.includes('data-repo="&lt;i&gt;"'),
@@ -5752,6 +5845,7 @@ expect_bar "every true true" "and so does every other tab"
 expect_bar "stopped true" "a repo whose board is stopped shows the org the host read from its lock"
 expect_bar "none true" "a board without a repo on GitHub shows its board's name"
 expect_bar "clash true false" "two boards of one repo show their board's name too, and no other tab does"
+expect_bar "menu clash true false" "and so do their rows in the repo menu"
 expect_bar "count true true false" "a tab counts what waits, green while only merges wait and amber once a session asks"
 expect_bar "dot true false" "a tab leads with a dot only while sessions work in its repo, whatever waits for you there"
 expect_bar "escaped true true" "a board's name and its repo are escaped on the tab and the card"
@@ -6375,7 +6469,7 @@ const rowAt = html => {
   const row = { dataset: data, closest: sel => (sel === "button" || /^(\[data-[a-z-]+\])+$/.test(sel) && sel.match(/\[[^\]]+\]/g).every(has) ? row : null) };
   return row;
 };
-const click = async html => { (document.listeners.click || []).forEach(fn => fn({ target: rowAt(html), stopPropagation() {} })); await tick(); await tick(); };
+const click = async html => { (document.listeners.click || []).forEach(fn => fn({ target: rowAt(html), composedPath: () => [], stopPropagation() {} })); await tick(); await tick(); };
 (async () => {
   const pr = prByNumber(405);
   mountTerminal = name => opened.push(name);
@@ -6451,6 +6545,8 @@ const click = async html => { (document.listeners.click || []).forEach(fn => fn(
   console.log("slow refused", await slow(() => {}, false));
   console.log("slow twice", await slow(() => click(other.html)));
   console.log("slow left", await slow(() => cancelRepoSwitch(true)));
+  console.log("slow closed", await slow(() => closePeek("cursors")));
+  console.log("slow spared", await slow(() => closePeek("rocket-docs")));
   console.log("slow moved", await slow(() => { location.hash = "#pr=7"; }));
 })();
 '
@@ -6472,6 +6568,8 @@ expect_bar "slow asked bare covered bare 1 repo cursors pr=88" "the loader cover
 expect_bar "slow refused bare covered bare 1 -" "a slow refusal uncovers the row again"
 expect_bar "slow twice bare covered bare 1 repo cursors pr=88" "a second press while it waits asks nothing twice"
 expect_bar "slow left bare covered bare 1 -" "a reader who picked a tab meanwhile stays there"
+expect_bar "slow closed bare covered bare 1 -" "nor does the repo open once its tab was closed"
+expect_bar "slow spared bare covered bare 1 repo cursors pr=88" "which closing another repo's tab leaves alone"
 expect_bar "slow moved bare covered bare 1 -" "and so does one who opened another view"
 
 ASK_JS='

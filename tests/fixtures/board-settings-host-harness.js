@@ -47,13 +47,18 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
   STATE.project.accent = { day: "#2659b8", night: "#79aaf2" };
 
   openSettings("agents");
-  const order = ["Personal", ">Appearance<", ">Models<", ">Sessions<", ">Shortcuts<", "Machine", ">Accounts<", ">Build lanes<", "Repository", ">General<", ">Coordinator<", "Repo shortcuts", ">shop<", ">cursors<", ">mintkite/rocket<", ">sandbox<", ">lumen-labs/rocket<"].map(w => nav().indexOf(w));
+  const order = ["Personal", ">Appearance<", ">Models<", ">Sessions<", ">Shortcuts<", "Machine", ">Repos<", ">Accounts<", ">Build lanes<", "Repository", ">General<", ">Coordinator<", "Repo shortcuts", ">shop<", ">cursors<", ">mintkite/rocket<", ">sandbox<", ">lumen-labs/rocket<"].map(w => nav().indexOf(w));
   check("personal settings, machine, repository, then shortcuts to other boards",
     order.every((at, i) => at >= 0 && (!i || at > order[i - 1])) && !nav().includes("old-site"), order);
   check("a machine page names no repo's setting",
     !pane().includes("Permission prompts") && pane().includes("applies next session, in every repo"), null);
   check("a value the host took from one repo says so, with what the others had",
     pane().includes("taken from mintkite/rocket, shop had Haiku 5.5"), pane());
+  openSettings("repos");
+  const onBar = (name, on) => new RegExp(`data-on-bar="${on}" data-name="${name}" aria-checked="true"`).test(pane());
+  check("the Repos page lists every repo, on the bar or off, with its folder",
+    onBar("shop", true) && onBar("old-site", false) && pane().includes("/src/old-site")
+      && pane().includes('data-repo-open="old-site"') && !pane().includes('data-repo-open="rocket"'), pane());
   openSettings("appearance");
   check("themes lead Appearance with one personal scope",
     pane().includes('data-key="mode"') && pane().includes('class="swatch"')

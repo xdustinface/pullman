@@ -888,6 +888,15 @@ button { font: inherit; color: inherit; }
 .repotabs .seg .away { font-size: 11px; color: var(--faint); }
 /* The key that shows the tab, always in sight and quiet, as Ghostty prints it. */
 .repotabs .seg .kcap { font: 400 11px var(--ui); color: var(--faint); letter-spacing: .03em; }
+/* A tab that is there only for now, until it is pinned or closed. */
+.repotabs .seg.fornow { padding-right: 4px; gap: 7px; box-shadow: none; outline: 1px dashed color-mix(in srgb, var(--mut) 65%, transparent); outline-offset: -1px; }
+.repotabs .seg.fornow:focus-visible { outline: 2px solid var(--accent); }
+.repotabs .seg.fornow :is(.org, .nm) { font-style: italic; }
+.repotabs .seg .tb { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: var(--mut); cursor: pointer; }
+.repotabs .seg .tb + .tb { margin-left: -5px; }
+.repotabs .seg .tb:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
+.repotabs .seg .tb svg { width: 13px; height: 13px; }
 .repotabs .seg .pop, .popbtn { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0;
   border: 0; border-radius: 7px; background: none; color: var(--mut); cursor: pointer; }
 .repotabs .seg .pop { width: 24px; height: 24px; border-radius: 6px; }
@@ -895,6 +904,26 @@ button { font: inherit; color: inherit; }
 .repotabs .seg .pop svg, .popbtn svg { width: 14px; height: 14px; display: block; }
 .reposbtn { grid-auto-flow: column; gap: 4px; width: auto; min-width: 28px; padding: 0 6px; margin-left: 4px; }
 .reposbtn .hid { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+/* The menu of every repo: a click on a row opens it, and its pin keeps it on the bar. */
+.ipop.repomenu { min-width: 300px; max-height: calc(100vh - 100px); }
+.xrow { display: flex; align-items: center; gap: 2px; min-height: 34px; border-radius: var(--r-sm); color: var(--ink2); font: 13px var(--ui); }
+.xrow:hover { background: var(--surf3); }
+.ipop.repomenu button.xgo { flex: 1; display: flex; align-items: center; gap: 9px; width: 100%; min-width: 0; min-height: 34px; box-sizing: border-box; padding: 4px 9px;
+  border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.xgo:focus-visible, .ptog:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ptog svg { width: 14px; height: 14px; flex: none; color: var(--mut); }
+.xpn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xpn .org { font-weight: 400; color: var(--faint); }
+.xpn .nm { font-weight: 550; color: var(--ink); }
+.xrow.here .nm { font-weight: 650; color: var(--accent); }
+.xst { font-size: 11.5px; font-weight: 400; color: var(--faint); }
+.xcnt { box-sizing: border-box; min-width: 18px; padding: 0 6px; border-radius: 999px; text-align: center; font: 600 11px/18px var(--ui); }
+.xcnt.warn { background: var(--warn-wash); color: var(--warn); }
+.xcnt.ok { background: var(--ok-wash); color: var(--ok); }
+.ipop.repomenu button.ptog { flex: none; justify-content: center; width: 26px; height: 26px; margin-right: 6px; padding: 0; border-radius: 6px; }
+.ipop.repomenu button.ptog:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.ptog svg { opacity: .55; }
+.ptog[aria-pressed="true"] svg { color: var(--accent); fill: color-mix(in srgb, var(--accent) 35%, transparent); opacity: 1; }
 /* Pause shares an inactive tab's shortcut slot so revealing it never moves another tab. */
 #pause-controls { display: flex; gap: 6px; margin-inline: 6px; }
 #pause-controls:empty { display: none; }
@@ -3105,6 +3134,8 @@ div.agworkh:hover { background: none; }
 .srow .ctl .detail { font-size: 11px; color: var(--mut); }
 .srow .meta { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; font-size: 11px; color: var(--faint); }
 .srow .meta .grow { flex: 1; }
+.prepo .lbl { display: flex; align-items: center; gap: 7px; }
+.prepo .ctl { gap: 16px; }
 .srow.off .lbl { color: var(--mut); }
 .srow .rbtn:disabled { opacity: .45; cursor: default; }
 
