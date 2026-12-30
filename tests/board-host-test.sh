@@ -197,11 +197,26 @@ print("cold home", status, b"data-starting" in raw)
 for name in ("older", "stopped"):
     hide(name, True, headers={"Origin": base})
 status, headers, raw = call("GET", "/", headers={"Accept": "text/html"})
-print("all hidden", status, b"Every repo is hidden" in raw, b'href="/b/rocket/"' in raw, b"class=hostpage" in raw)
+print("all hidden", status, b"Every repo is off the bar" in raw, b'href="/b/rocket/"' in raw, b"class=hostpage" in raw)
 for name in ("older", "stopped"):
     hide(name, False, headers={"Origin": base})
 print("hidden page", call("GET", "/b/rocket/api/state")[0])
 print("show", hide("rocket", False, headers={"Origin": base}), call("GET", "/")[1].get("Location"))
+
+peek = lambda peek, **kw: call("POST", "/host/api/peek", json.dumps({"peek": peek}).encode(), **kw)[0]
+peeked = lambda: body("/host/api/boards")[1]["peek"]
+print("peek refused", peek({"name": "rocket"}, headers={"Origin": "http://evil.example"}),
+      call("POST", "/host/api/peek", b"peek=rocket", {"Content-Type": "application/x-www-form-urlencoded"})[0],
+      peek({"name": "nope"}), peeked())
+print("peek", peek({"name": "asleep", "from": "rocket"}, headers={"Origin": base}), peeked())
+print("peek replaced", peek({"name": "older"}, headers={"Origin": base}), peeked())
+hide("stopped", False, headers={"Origin": base})
+print("peek kept", peeked())
+hide("older", False, headers={"Origin": base})
+print("peek pinned", peeked())
+peek({"name": "asleep"}, headers={"Origin": base})
+print("peek closed", peek(None, headers={"Origin": base}), peeked(),
+      json.loads((state.state_root() / ".host" / "hidden.json").read_text()))
 
 order = lambda names, **kw: call("POST", "/host/api/order", json.dumps({"order": names}).encode(), **kw)[0]
 names = lambda: [b["name"] for b in body("/host/api/boards")[1]["boards"]]
@@ -286,6 +301,12 @@ expect "cold home 202 True" "following the home redirect reaches the splash when
 expect "all hidden 200 True True True" "with every repo hidden it links them all"
 expect "hidden page 200" "a hidden repo still answers at its own address"
 expect "show 200 /b/rocket/?launch=1" "showing it again puts it back"
+expect "peek refused 403 415 404 None" "a repo is opened for now only by a JSON POST from the host's page, and only one that ran here"
+expect "peek 200 {'name': 'asleep', 'from': 'rocket'}" "a hidden repo can have a tab for now, with the repo it was opened from"
+expect "peek replaced 200 {'name': 'older', 'from': None}" "and the next one takes its place"
+expect "peek kept {'name': 'older', 'from': None}" "putting another repo on the bar leaves it alone"
+expect "peek pinned None" "and putting it on the bar itself ends it"
+expect "peek closed 200 None {'hidden': ['asleep']}" "closing its tab leaves the repo hidden"
 expect "order refused 403 415" "the bar's order is set only by a JSON POST from the host's page"
 expect "order 200 ['stopped', 'rocket', 'asleep', 'older']" "the repos come in the order kept for the bar, any other after them by name"
 expect "order file {'order': ['stopped', 'rocket']}" "which the host keeps in a file of its own"
