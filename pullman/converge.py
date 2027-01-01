@@ -536,11 +536,11 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             kind == "message" and event.get("role") == "user"
         ):
             # `account_mover` imports the drivers, which import this module.
-            from .account_mover import CARRY_ON, REASK_PROMPT, RESUMED_PROMPT
+            from .account_mover import CARRY_ON, REASK_LEAD, RESUMED_PROMPT
 
             text, turn = event.get("prompt") or event.get("text") or "", event.get("turn")
             carried = self.report_turn and (CARRY_ON in text or RESUMED_PROMPT in text)
-            if text.startswith(REPORTED) or REASK_PROMPT in text or carried:
+            if text.startswith(REPORTED) or REASK_LEAD in text or carried:
                 self.report_turn = turn
             elif turn != self.report_turn:
                 self.report_turn = None
