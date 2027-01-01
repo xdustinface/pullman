@@ -11,7 +11,8 @@ PRVIEW = "431";
 for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
 
 let SEQ = 0;
-const E = (type, fields = {}) => Object.assign({ seq: ++SEQ, at: 1000 + SEQ, session: "s", type }, fields);
+// A tenth of a second apart, so however many there are, they all come before the runs end at 1600.
+const E = (type, fields = {}) => Object.assign({ seq: ++SEQ, at: 1000 + SEQ / 10, session: "s", type }, fields);
 const mount = (events, agent = "claude", session = "s") => {
   sent.length = 0;
   mountAgentView(el("pv-term"), { session, agent, events, model: "m1", models: [["m1", "One"]] });
@@ -162,6 +163,7 @@ for (const agent of ["claude", "codex", "antigravity"]) {
     ["an open question", [says("Hm."), ...asked(null)]],
     ["a declined question", asked("decline")],
     ["a question from before the run ended", asked("accept", 1500)],
+    ["an earlier question answered after the run ended", [...asked(null, 1500), E("approval.resolved", { request: "r1", decision: "accept", answers: {}, at: 1700 })]],
     ["an allowed command", asked("accept", 1700, "command")],
     ["a task's notice", [says("Command completed", { origin: "task" })]],
     ["another session's message", [says('<cross-session-message from-name="x">Go on.</cross-session-message>')]],
@@ -215,7 +217,7 @@ for (const agent of ["claude", "codex", "antigravity"]) {
 }
 // Claude joins the messages it takes together into one prompt, under the newest one's item.
 const waits = (at, ...texts) => E("queued", { messages: texts.map(text => ({ item: text, text })), at });
-const takes = prompt => [E("queued", { messages: [], at: 1690 }), E("turn.start", { turn: "b", prompt, at: 1690 })];
+const takes = prompt => [E("queued", { messages: [], at: 1690 }), E("turn.start", { turn: "b", prompt, item: prompt.split("\n").pop(), at: 1690 })];
 for (const [name, before, after, words, want] of [
   ["a message written before the run ended leaves the run waiting", [waits(1500, "How far?")], [], "How far?", "? Converge Waiting for your decision"],
   ["joined messages written before the run ended leave the run waiting", [waits(1500, "Hm.", "How far?")], [], "Hm.\nHow far?", "? Converge Waiting for your decision"],
