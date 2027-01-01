@@ -571,7 +571,9 @@ class ClaudeSession(Emitter):
             else:
                 self._settle()
             raise
-        self._emit("approval.resolved", request=request, decision=decision)
+        accepted = asked.get("tool_name") == QUESTION_TOOL and answer["behavior"] == "allow"
+        given = {"answers": answers} if accepted else {}
+        self._emit("approval.resolved", request=request, decision=decision, **given)
 
     def _answer_aside(self, text: str, before: list[tuple[str, str]]) -> str:
         request = {"subtype": "side_question", "question": text}

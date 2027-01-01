@@ -946,6 +946,21 @@ def earlier_history(path: Path, until: int) -> list[dict]:
     return trimmed_history(LogTail(path, lambda _line, start: start < until).events())
 
 
+def answered_since(session: str, at: float) -> bool:
+    """Whether the last question a driver session asked was answered after `at`."""
+
+    def asks(event: dict) -> bool:
+        return event.get("type") == "approval.request" and event.get("kind") == "question"
+
+    last, answered = None, False
+    for event in newest_events(log_path(session), lambda events: any(map(asks, events))):
+        if asks(event):
+            last, answered = event["request"], False
+        elif event.get("type") == "approval.resolved" and event["request"] == last:
+            answered = event.get("decision") in ("accept", "accept_session") and event["at"] > at
+    return answered
+
+
 def logged_output(path: Path, seq: int) -> str | None:
     """Returns the whole output the event numbered `seq` holds, or None when there is none."""
     for event in shared_log(path).after(seq - 1) or []:

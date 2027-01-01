@@ -497,6 +497,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             kind == "turn.end"
             and self.report_turn == event.get("turn")
             and event.get("status") == "completed"
+            and not self.last.startswith(MARK)
         ):
             self.ask_decisions()
         if exited:
@@ -536,11 +537,11 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             kind == "message" and event.get("role") == "user"
         ):
             # `account_mover` imports the drivers, which import this module.
-            from .account_mover import CARRY_ON, REASK_PROMPT, RESUMED_PROMPT
+            from .account_mover import CARRY_ON, REASK_LEAD, RESUMED_PROMPT
 
             text, turn = event.get("prompt") or event.get("text") or "", event.get("turn")
             carried = self.report_turn and (CARRY_ON in text or RESUMED_PROMPT in text)
-            if text.startswith(REPORTED) or REASK_PROMPT in text or carried:
+            if text.startswith(REPORTED) or REASK_LEAD in text or carried:
                 self.report_turn = turn
             elif turn != self.report_turn:
                 self.report_turn = None
@@ -619,6 +620,8 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 self.run(args, turn)
         except Exception as exc:  # noqa: BLE001 - surface a failed start on the card
             self.notice(str(exc))
+            if not self.cancel.is_set():
+                self.ask_decisions()
 
     def apply_decisions(self, args, decisions, done):
         if not isinstance(decisions, dict) or not decisions:

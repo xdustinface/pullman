@@ -55,10 +55,20 @@ CARRY_ON_PROMPT = (
     "Your last turn was cut off by the account's usage limit. You are on a fresh account"
     f" now. {CARRY_ON}"
 )
-# Sent to a session whose question or approval a restart closed unanswered.
+# Recognises `REASK_PROMPT` in any log, since older logs hold another wording after these words.
+REASK_LEAD = "The question or approval you last waited on is no longer open"
+# Sent to a session whose question or approval is closed with no answer on a card. The user may
+# have typed one, which only the session can tell.
 REASK_PROMPT = (
-    "The question or approval you last waited on is no longer open, and the user never"
-    " answered it. Ask the question again, or retry the step that needed the approval."
+    f"{REASK_LEAD}. If the user already answered the question in this conversation, carry on"
+    " with that answer. Otherwise ask the question again, or retry the step that needed the"
+    " approval."
+)
+# Sent in place of `REASK_PROMPT` when the user did answer the question.
+ANSWERED_PROMPT = (
+    "The user answered the question you last waited on, so do not ask it again. Check"
+    " whether you acted on that answer, and carry on with it if you have not."
+    " Retry any step whose approval was closed."
 )
 # Sent to a session whose turn a pause interrupted.
 RESUMED_PROMPT = (
@@ -67,7 +77,7 @@ RESUMED_PROMPT = (
     "Keep all existing approval requirements and ask again if a decision is pending."
 )
 # A message holding one of these comes from the board, not from the user.
-BOARD_PROMPTS = (CARRY_ON, REASK_PROMPT, RESUMED_PROMPT)
+BOARD_PROMPTS = (CARRY_ON, REASK_LEAD, ANSWERED_PROMPT, RESUMED_PROMPT)
 
 
 def advance_account_move(

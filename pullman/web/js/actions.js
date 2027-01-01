@@ -471,7 +471,8 @@ document.addEventListener("click", ev => {
     return;
   }
   // A Needs you row opens the pull request on the session that asked. One whose session no
-  // longer asks has it asked again first, so the view opens on the session that runs.
+  // longer asks has it asked again first, or carries on with an answer already given, so the
+  // view opens on the session that runs.
   const ask = ev.target.closest("[data-need-pr]");
   if (ask) {
     const { needPr, needSession, reask } = ask.dataset;
@@ -485,7 +486,8 @@ document.addEventListener("click", ev => {
     openCoordinator(false);
     return;
   }
-  // Another repo's question is asked again there through the host, then its row opens that repo.
+  // Another repo's question is asked again there through the host, or its session carries on
+  // with an answer already given. Then its row opens that repo.
   const elsewhere = ev.target.closest("[data-other-repo][data-reask]");
   if (elsewhere) {
     const { otherRepo, otherView, reask } = elsewhere.dataset;

@@ -33,6 +33,12 @@ root = Path.home()
 state.adopt(root / "state")
 sessions.adopt("rocket")
 
+# The wording of `REASK_PROMPT` that older logs hold.
+OLD_REASK_PROMPT = (
+    "The question or approval you last waited on is no longer open, and the user never"
+    " answered it. Ask the question again, or retry the step that needed the approval."
+)
+
 
 class Parent(Emitter):
     def __init__(self, agent):
@@ -366,17 +372,38 @@ def decision_card(provider):
         board, parent, host = connect(False)
         assert board.asked(parent.session)
     # Asked again, the question returns on a new card, even after it was dismissed.
-    for turn, dismissed in (("reask", False), ("reask-dismissed", True)):
+    for turn, dismissed, prompt in (
+        ("reask", False, OLD_REASK_PROMPT),
+        ("reask-dismissed", True, account_mover.REASK_PROMPT),
+    ):
         old = host.card["request"]
         if dismissed:
             decline = {"command": "approve", "request": old, "decision": "decline"}
             board.command(parent.session, decline)
-        parent._emit("turn.start", turn=turn, prompt=account_mover.REASK_PROMPT)
+        parent._emit("turn.start", turn=turn, prompt=prompt)
         assert not board.asked(parent.session)
         parent._emit("turn.end", turn=turn, status="completed")
         assert board.asked(parent.session) and host.card["request"] != old
         board, parent, host = connect(False)
         assert board.asked(parent.session)
+    # A turn that hands a typed answer to the run asks only when the run is refused.
+    for turn, refusal in (("handoff", None), ("handoff-refused", AgentError("no reply"))):
+        parent._emit("turn.start", turn="typed")
+        parent._emit("message", turn="typed", role="user", text="Keep it.")
+        parent._emit("turn.end", turn="typed", status="completed")
+        before = len(parent.log.read())
+        with (
+            patch.object(host, "arguments", side_effect=refusal, return_value={}),
+            patch.object(host, "run") as run,
+        ):
+            parent._emit("turn.start", turn=turn, prompt=account_mover.REASK_PROMPT)
+            parent._emit("message", turn=turn, role="assistant", text="PULLMAN_CONVERGE {}")
+            parent._emit("turn.end", turn=turn, status="completed")
+            host.thread.join(10)
+        logged = [e["type"] for e in parent.log.read()[before:]]
+        asked = ["notice", "approval.request"] if refusal else []
+        assert logged == ["turn.start", "message", "turn.end", *asked], logged
+        assert run.called != bool(refusal)
     # Once answered, a turn the board carries on asks nothing again.
     answer(host.card, picks)
     parent._emit("turn.start", turn="answered", prompt=account_mover.RESUMED_PROMPT)
@@ -901,7 +928,9 @@ def controls():
         assert board.facts(time.time())[parent.session][0] == "working", rest
         workers[0].listener({"type": "approval.request", **ask})
         assert board.facts(time.time())[parent.session][0] == "waiting_approval", rest
-        workers[0].listener({"type": "approval.resolved", "request": "r1", "decision": "accept"})
+        given = {"decision": "accept", "answers": {"q": "yes"}}
+        workers[0].listener({"type": "approval.resolved", "request": "r1", **given})
+        assert parent.log.read()[-1]["answers"] == {"q": "yes"}, rest
     # A pause also stops the session's own background commands, which are no part of the run.
     parent.stop_task = Mock()
     board.stop_task(parent.session, "exec-1")
@@ -945,7 +974,8 @@ def controls():
     host.saved = {"args": args, "stop": "needs-approval", "tree": "same"}
     with patch("pullman.converge.tree_hash", return_value="same"):
         refused(host, {"approvedCycles": 2}, "Reply to its report")
-        for by_board in (converge.REPORTED + " The board", *account_mover.BOARD_PROMPTS):
+        reported = converge.REPORTED + " The board"
+        for by_board in (reported, OLD_REASK_PROMPT, *account_mover.BOARD_PROMPTS):
             parent._emit("message", role="user", text=by_board)
             refused(host, {"approvedCycles": 2}, "Reply to its report")
         parent._emit("message", role="user", text="Yes, two more")
@@ -961,6 +991,9 @@ def controls():
         for unasked in ("Drop that?", "Keep", ""):
             decisions = {"Keep this?": "yes", unasked: "yes"}
             refused(host, {"decisions": decisions}, "never asked about")
+        # A typed reply still counts after the board's prompt about the closed question.
+        for text in (converge.REPORTED, "Yes, keep it", account_mover.REASK_PROMPT):
+            parent._emit("message", role="user", text=text)
         by_finding = host.arguments({"decisions": {"Old  flag": "yes"}})
         assert by_finding["decisions"] == {"Old  flag": "yes"}
         first = host.arguments({"decisions": {"Keep this?": "yes"}})

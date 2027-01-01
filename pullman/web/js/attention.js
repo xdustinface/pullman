@@ -119,8 +119,9 @@ function prNeed(pr) {
   const cv = wf.converge && !wf.converge.moved ? wf.converge : {};
   // The converge artifact's stamp dates only its own stop.
   const since = wf.attention || cv.at || null;
-  // A session that is not asking is told to ask again when the row is clicked. One working
-  // after the question closed is acting on the answer, so the row waits for its next stop.
+  // A session that is not asking is told to ask again, or to carry on with an answer already
+  // given, when the row is clicked. One working after the question closed is acting on the
+  // answer, so the row waits for its next stop.
   const asking = (wf.choosing || {}).session === "converge";
   if (cv.stop === "needs-input" && (asking || wf.converge_session !== "running")) {
     const asks = cv.questions || [];
@@ -303,7 +304,8 @@ function otherView(pr, work, need) {
 
 /* One row of Needs you. All of it is the button that opens the session that asks, or the pull
    request to merge. A coordinator's question opens on its page. A row from another repo opens it on that repo's page. A converge question
-   no session asks any more carries `data-reask`, so the click has it asked again. */
+   no session asks any more carries `data-reask`, so the click has it asked again, or has the session
+   carry on with an answer already given. */
 function needRow({ pr, todo, need, repo }) {
   const work = todo ? todo.id : need.todo;
   const reask = need.reask ? ` data-reask="${pr.number}"` : "";
@@ -322,9 +324,10 @@ function needRow({ pr, todo, need, repo }) {
 // When a busy session in the worktree refused `askAgain`, by its `api` and `pr`.
 const ASK_AGAIN_ARMED = new Map();
 
-/* Has pull request `pr`'s converge session ask its run's question again, through the board
-   whose API is at `api`. A second press within `VIEW_SWITCH_FORCE_MS` of a refusal forces it.
-   Returns false when that press is needed, so the row to press again stays in view. */
+/* Has pull request `pr`'s converge session ask its run's question again, or carry on with an
+   answer already given, through the board whose API is at `api`. A second press within
+   `VIEW_SWITCH_FORCE_MS` of a refusal forces it. Returns false when that press is needed, so
+   the row to press again stays in view. */
 async function askAgain(api, pr) {
   if (FIXTURE) return true;
   const key = `${api} ${pr}`;
