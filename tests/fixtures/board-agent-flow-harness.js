@@ -215,6 +215,13 @@ for (const agent of ["claude", "codex", "antigravity"]) {
   }
   BACKLOG_DATA = null;
 }
+v = mount([...turn("a", "/converge"), parked("needs-input"), E("turn.start", { turn: "b", prompt: "Go on.", item: "bu", at: 1700 })], "claude", "rocket-pr-431");
+BACKLOG_SUBJECT = "pr-431";
+BACKLOG_DATA = { items: [], sent: [{ id: "l", prompt: "Go on.", created_at: 1500, sent_at: 1700, message: "other" }] };
+upnextRefresh();
+check("claude: a typed message with the words of an old Later prompt ends the wait before Claude echoes it",
+  card(pin()).startsWith("Converge Stopped, you replied") && !upnextFrom(v.m.turns.find(t => t.id === "b")), card(pin()));
+BACKLOG_DATA = null;
 // Claude joins the messages it takes together into one prompt, under the newest one's item.
 const waits = (at, ...texts) => E("queued", { messages: texts.map(text => ({ item: text, text })), at });
 const takes = prompt => [E("queued", { messages: [], at: 1690 }), E("turn.start", { turn: "b", prompt, item: prompt.split("\n").pop(), at: 1690 })];
