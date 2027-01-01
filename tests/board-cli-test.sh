@@ -703,6 +703,9 @@ printf '%s' "$out" | contains -E "^on +extra_rules .*bare/check.md" && pass "doc
 printf '\377' >"$CTX/.pullman/rules/fix.md"
 out="$(cd "$CTX" && pullman doctor 2>&1 | grep extra_rules)"
 printf '%s' "$out" | contains -E "^broken +extra_rules .*fix.md could not be read" && pass "and one it cannot read" || fail "doctor unreadable: $out"
+out="$(cd "$CTX" && pullman context --rules fix 2>&1)"
+[ $? = 2 ] && printf '%s' "$out" | contains -F ".pullman/rules/fix.md" &&
+    pass "context --rules names the file it cannot read" || fail "context --rules unreadable: $out"
 rm "$CTX/.pullman/rules/fix.md"
 refused_rules() {
     out="$(cd "$CTX" && pullman context --rules fix 2>&1)"

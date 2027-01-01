@@ -636,7 +636,7 @@ def _rules_check(cfg: config.BoardConfig) -> dict:
     for path in used:
         try:
             extra_rules.read(path)
-        except (OSError, UnicodeDecodeError) as exc:
+        except OSError as exc:
             detail = f"{path} could not be read: {exc}"
             return {"name": "extra_rules", "state": "broken", "detail": detail}
     detail = ", ".join(map(str, used)) or "none"

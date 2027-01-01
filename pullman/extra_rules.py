@@ -60,8 +60,8 @@ def _refuse_broken_link(path: Path) -> None:
 def read(path: Path) -> str:
     """Returns the text of the rules file at `path`, or an empty string when there is none.
 
-    Raises `OSError` or `UnicodeDecodeError` for one that cannot be read. A device or a pipe is
-    refused unread, because reading it may never end.
+    Raises `OSError` for one that cannot be read. A device or a pipe is refused unread, because
+    reading it may never end.
     """
     try:
         mode = path.stat().st_mode
@@ -70,13 +70,16 @@ def read(path: Path) -> str:
         return ""
     if not stat.S_ISREG(mode):
         raise OSError(f"{path} is not a regular file")
-    return path.read_text("utf-8")
+    try:
+        return path.read_text("utf-8")
+    except UnicodeDecodeError as exc:
+        raise OSError(f"{path} is not UTF-8: {exc}") from exc
 
 
 def text(name: str, root: Path, board: str) -> str:
     """Returns the rules for `name` under one heading, or an empty string when there are none.
 
-    Raises `OSError` or `UnicodeDecodeError` for rules that exist and cannot be read.
+    Raises `OSError` for rules that exist and cannot be read, and what `folders` raises.
     """
     sections = []
     for folder in folders(root, board):
