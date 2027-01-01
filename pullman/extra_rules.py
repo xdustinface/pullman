@@ -30,9 +30,14 @@ INTRO = (
 )
 
 
-def _is_linked_worktree(checkout: Path) -> bool:
-    # Only a linked worktree's git folder names a common one. A submodule's does not.
-    return (git_dir_of(checkout) / "commondir").is_file()
+def _in_linked_worktree(checkout: Path) -> bool:
+    """Whether `checkout` is a linked worktree or sits inside one.
+
+    A branch can point `repo_root` at a subfolder, a submodule or a nested repo of its worktree.
+    """
+    checkout = checkout.resolve()
+    # Only a linked worktree's git folder holds `commondir`.
+    return any((git_dir_of(path) / "commondir").is_file() for path in (checkout, *checkout.parents))
 
 
 def folders(root: Path, board: str) -> tuple[Path, ...]:
@@ -40,13 +45,15 @@ def folders(root: Path, board: str) -> tuple[Path, ...]:
 
     The repo's are read from the main checkout of `root`, whatever it has checked out. A pull
     request checked out there supplies its own rules. One in another worktree does not, so the
-    repo has no folder here when `todos.main_checkout` finds only a linked worktree.
+    repo has no folder here when `todos.main_checkout` finds only a linked worktree or a folder
+    inside one.
 
-    Raises `OSError` or `UnicodeDecodeError` when the checkout's `.git` file cannot be read.
+    Raises `OSError` or `UnicodeDecodeError` when a `.git` file in or above the checkout
+    cannot be read.
     """
     user = config.user_dir() / "rules"
     checkout = todos.main_checkout(root)
-    repo = () if _is_linked_worktree(checkout) else (checkout / REPO_DIR,)
+    repo = () if _in_linked_worktree(checkout) else (checkout / REPO_DIR,)
     return user, *repo, user / board
 
 

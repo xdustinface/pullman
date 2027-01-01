@@ -739,6 +739,15 @@ echo "the branch's own" >"$T/bare-wt/.pullman/rules/check.md"
 out="$(cd "$T/bare-wt" && pullman context --rules check | grep -E "^(mine|the)")"
 [ "$out" = "mine everywhere" ] &&
     pass "a worktree of a bare clone never supplies the repo's rules" || fail "context --rules in a bare clone: $out"
+printf 'name = "bare"\nrepo_root = "sub"\n' >"$T/bare-wt/.pullman.toml"
+mkdir -p "$T/bare-wt/sub/.pullman/rules"
+echo "the branch's own" >"$T/bare-wt/sub/.pullman/rules/check.md"
+for inside in "a subfolder" "a nested repo"; do
+    [ "$inside" = "a subfolder" ] || git init -q "$T/bare-wt/sub"
+    out="$(cd "$T/bare-wt" && pullman context --rules check | grep -E "^(mine|the)")"
+    [ "$out" = "$(printf 'mine everywhere\nmine here')" ] &&
+        pass "nor does $inside of it that repo_root names" || fail "context --rules in $inside of a worktree: $out"
+done
 git init -q --separate-git-dir "$T/apart.git" "$T/apart"
 mkdir -p "$T/apart/.pullman/rules"
 echo "the repo's" >"$T/apart/.pullman/rules/check.md"
