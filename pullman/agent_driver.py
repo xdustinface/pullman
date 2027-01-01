@@ -948,12 +948,15 @@ def earlier_history(path: Path, until: int) -> list[dict]:
 
 def answered_since(session: str, at: float) -> bool:
     """Whether the last question a driver session asked was answered after `at`."""
+
+    def asks(event: dict) -> bool:
+        return event.get("type") == "approval.request" and event.get("kind") == "question"
+
     last, answered = None, False
-    for event in read_events(log_path(session)):
-        kind = event.get("type")
-        if kind == "approval.request" and event.get("kind") == "question":
+    for event in newest_events(log_path(session), lambda events: any(map(asks, events))):
+        if asks(event):
             last, answered = event["request"], False
-        elif kind == "approval.resolved" and event["request"] == last:
+        elif event.get("type") == "approval.resolved" and event["request"] == last:
             answered = event.get("decision") in ("accept", "accept_session") and event["at"] > at
     return answered
 
