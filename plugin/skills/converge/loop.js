@@ -1646,7 +1646,7 @@ design, the behaviours it must preserve and specific tests that would prove equi
 keep when the complexity earns its place, or uncertain if the objective or safety is unclear.
 Explain why in evidence. Keep each field to one sentence. Leave unused fields empty.
 Read only. Never edit, build, run tests, commit, push or contact a reviewer.
-${earlierDecisions([...delivered.keys()])}`,
+${earlierDecisions([...delivered.keys()])}` + RULES,
     {
       label: 'simplify:' + cycle, phase: 'Verify', model: 'opus',
       schema: {
@@ -1706,7 +1706,7 @@ ${JSON.stringify(review.assessment)}
 
 `
   }
-  const fixed = await agent(opening + prompt, {
+  const fixed = await agent(opening + prompt + RULES, {
     label: 'fix:' + kind + ':' + cycle, phase: 'Fix', model: 'opus',
     schema: REPAIR,
   })
@@ -3063,7 +3063,6 @@ const bot = BOT && (() => {
       log('Cycle ' + cycle + ': fixing ' + fixes.length + ' review item(s)' + (rejects.length ? ', replying to ' + rejects.length : ''))
       const fixed = await runFix('review', fixes,
         fixReviewPrompt(fixes) +
-          RULES +
           `\nBefore editing, run ${BOT_CHECK}. Require head ${read.head}. Check each item's version
 individually against ${JSON.stringify(items.map(({ key, version }) => [key, version]))}.
 Skip changed or disappeared items. Continue unaffected items. Report stale items in skipped,
@@ -3196,7 +3195,6 @@ while (cycle < budget) {
       log('Cycle ' + cycle + ': fixing ' + blockers.length + ' review blocker(s)')
       const fixed = await runFix('review', blockers,
         fixReviewPrompt(blockers) +
-          RULES +
           fixerBaseCheck +
           stampLast('review', cycle + 1, 'once every item above is done and committed,')
       )
@@ -3257,7 +3255,6 @@ while (cycle < budget) {
     log('Cycle ' + cycle + ': verdict ADDRESS_FIRST, fixing ' + vBlockers.length + ' blocker(s)')
     const verdictFixed = await runFix('verdict', vBlockers,
       fixVerdictPrompt(verdict, vBlockers) +
-        RULES +
         fixerBaseCheck +
         stampLast('review', cycle + 1, 'once every item above is done and committed,')
     )
@@ -3365,7 +3362,6 @@ while (cycle < budget) {
   log('Cycle ' + cycle + ': gate failed, fixing')
   const gateFixed = await runFix('gate', outstanding,
     fixGatePrompt(gate) +
-      RULES +
       fixerBaseCheck +
       stampLast('review', cycle + 1, 'once every item above is done and committed,')
   )

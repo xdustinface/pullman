@@ -3102,7 +3102,7 @@ console.log('\nExtra rules reach the agents that judge or edit, and no other')
         { state: 'approved', head: 'c1', draft: false, items: [] },
       ],
       {
-        'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 's', rationale: 'r', file: 'src/a.rs' }] },
+        'bot:judge:': { items: [{ key: 'thread:T1', severity: 'warning', verdict: 'fix', summary: 's', rationale: 'r', file: 'src/a.rs' }] },
         'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
         'gate:': GREEN,
       }
@@ -3113,11 +3113,15 @@ console.log('\nExtra rules reach the agents that judge or edit, and no other')
 
   let verdicts = 0
   let gates = 0
+  const ask = { title: 'one', question: 'which way?', why: 'w', options: [{ label: 'a', consequence: 'b' }] }
   const sentBack = await run({
-    args: { ...BASE_ARGS, rules },
-    answer: (label) => {
+    args: { ...BASE_ARGS, rules, fixDecisions: { 1: { one: 'Use 20' } } },
+    answer: (label, _prompt, calls) => {
       if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
-      if (label.startsWith('scan:')) return { findings: [] }
+      if (label.startsWith('scan:'))
+        return { findings: calls.some((c) => c.label.startsWith('fix:')) ? [] : [finding({ title: 'one' })] }
+      if (label === 'judge') return { verdicts: [{ index: 1, refuted: false, reason: 'real' }] }
+      if (label.startsWith('fix:review:')) return fixed({ commits: ['abc'], needsInput: [ask] })
       if (label.startsWith('verdict:'))
         return ++verdicts === 1 ? { ...READY_VERDICT, verdict: 'ADDRESS_FIRST', summary: 's', blockers: ['[critical] b'] } : READY_VERDICT
       if (label.startsWith('gate:')) return ++gates === 1 ? { passed: false, summary: 'a test failed', failures: ['AssertionError'] } : GREEN
@@ -3126,7 +3130,11 @@ console.log('\nExtra rules reach the agents that judge or edit, and no other')
     },
   })
   check('the run sent back twice finished ready', sentBack.result.stop === 'ready', 'stop=' + sentBack.result.stop)
-  check('the fixers of the verdict and the gate have them', ['fix:verdict:', 'fix:gate:'].every(has(sentBack.calls)), sentBack.labels.join())
+  check(
+    'every other fixer and the design reviewer have them',
+    ['fix:decision:', 'fix:verdict:', 'fix:gate:', 'simplify:'].every(has(sentBack.calls)),
+    sentBack.labels.join()
+  )
 }
 
 console.log(failures === 0 ? '\nALL PASS\n' : '\n' + failures + ' FAILURE(S)\n')
