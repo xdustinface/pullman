@@ -34,10 +34,19 @@ def _in_linked_worktree(checkout: Path) -> bool:
     """Whether `checkout` is a linked worktree or sits inside one.
 
     A branch can point `repo_root` at a subfolder, a submodule or a nested repo of its worktree.
+
+    Raises `OSError` when `todos.main_checkout` should have found the main checkout instead. It
+    returns the path it was given when git fails.
     """
     checkout = checkout.resolve()
-    # Only a linked worktree's git folder holds `commondir`.
-    return any((git_dir_of(path) / "commondir").is_file() for path in (checkout, *checkout.parents))
+    paths = [path for path in (checkout, *checkout.parents) if (path / ".git").exists()]
+    # Only a linked worktree's git folder holds `commondir`, which names the shared git folder.
+    links = [git_dir_of(path) / "commondir" for path in paths]
+    if links and links[0].is_file():
+        shared = links[0].parent / links[0].read_text("utf-8").strip()
+        if shared.resolve().name == ".git":
+            raise OSError(f"git could not find the main checkout of {checkout}")
+    return any(link.is_file() for link in links)
 
 
 def folders(root: Path, board: str) -> tuple[Path, ...]:
@@ -49,7 +58,7 @@ def folders(root: Path, board: str) -> tuple[Path, ...]:
     inside one.
 
     Raises `OSError` or `UnicodeDecodeError` when a `.git` file in or above the checkout
-    cannot be read.
+    cannot be read, and `OSError` when git fails to find the main checkout of a linked worktree.
     """
     user = config.user_dir() / "rules"
     checkout = todos.main_checkout(root)

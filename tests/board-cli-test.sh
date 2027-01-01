@@ -696,6 +696,12 @@ out="$(cd "$T/context-wt" && pullman context --rules check | grep -E "^(mine|the
 [ "$out" = "$(printf 'mine everywhere\nthe repo'"'"'s\nmine here')" ] &&
     pass "the later file wins: yours, the main checkout's, yours for this board, and never the branch's" ||
     fail "context --rules order: $out"
+mkdir "$T/failing-git"
+printf '#!/bin/sh\nexit 1\n' >"$T/failing-git/git"
+chmod +x "$T/failing-git/git"
+out="$(cd "$T/context-wt" && PATH="$T/failing-git:$PATH" pullman context --rules check 2>&1)"
+[ $? = 2 ] && printf '%s' "$out" | contains "could not be read" &&
+    pass "a git that fails in a linked worktree is an error, never no rules" || fail "context --rules with a failing git: $out"
 out="$(cd "$CTX" && pullman context --rules chekc 2>&1)"
 [ $? = 2 ] && pass "an unknown name is refused" || fail "context --rules chekc: $out"
 out="$(cd "$CTX" && pullman doctor 2>&1 | grep extra_rules)"
