@@ -111,6 +111,8 @@ def _rows(raw: object, cap: int, sent: bool = False) -> list[dict]:
             "prompt": str(entry["prompt"])[: todos.MAX_PROMPT],
             "created_at": entry.get("created_at"),
         }
+        if entry.get("touched_at"):
+            row["touched_at"] = entry["touched_at"]
         if sent:
             row["sent_at"] = entry.get("sent_at")
             for key in ("turn", "message"):
@@ -194,7 +196,7 @@ def edit(subject: str, item_id: str, prompt: str) -> dict | None:
     data = load(subject)
     for item in data["items"]:
         if item["id"] == item_id:
-            item["prompt"] = text
+            item.update(prompt=text, touched_at=time.time())
             _save(subject, data)
             return item
     return None
@@ -263,12 +265,17 @@ def sending(subject: str):
 
 
 @_locked
-def mark_sent(subject: str, item_id: str, receipt: dict | None = None) -> dict | None:
+def mark_sent(
+    subject: str, item_id: str, receipt: dict | None = None, by_hand: bool = False
+) -> dict | None:
     """Moves the queued prompt `item_id` to the sent list, or returns None when it is gone.
 
     Taken by id rather than from the top, so a reorder during the send never retires a
     prompt that was not sent. Call it only after the send succeeded, or a failed send
     loses the prompt. A move the disk does not take is kept in memory and saved later.
+
+    `touched_at` is when the user last edited the prompt, put it back or sent it `by_hand`. It
+    tells their answer to a question from a prompt the board sent by itself.
     """
     subject = clean_subject(subject)
     data = load(subject)
@@ -277,6 +284,8 @@ def mark_sent(subject: str, item_id: str, receipt: dict | None = None) -> dict |
         return None
     data["items"].remove(item)
     sent = {**item, "sent_at": time.time()}
+    if by_hand:
+        sent["touched_at"] = sent["sent_at"]
     if isinstance(receipt, dict):
         for key in ("turn", "message"):
             if agents.receipt_id(receipt.get(key)):
@@ -304,9 +313,8 @@ def restore_sent(subject: str, item_id: str) -> dict | None:
     if len(data["items"]) >= MAX_ITEMS:
         raise BacklogError("the queue is full, so there is no room to put that back")
     data["sent"] = [i for i in data["sent"] if i["id"] != item_id]
-    data["items"].insert(
-        0, {k: v for k, v in item.items() if k not in ("sent_at", "turn", "message")}
-    )
+    kept = {k: v for k, v in item.items() if k not in ("sent_at", "turn", "message")}
+    data["items"].insert(0, {**kept, "touched_at": time.time()})
     _save(subject, data)
     return item
 

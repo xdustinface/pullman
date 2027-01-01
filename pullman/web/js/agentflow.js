@@ -92,10 +92,15 @@ const flowFindings = (r, ...states) => (r.findings || []).filter(f => states.inc
 const flowName = r => agentCap(String(r.name || "workflow").replace(/[-_]+/g, " "));
 /* Whether a later run of the same workflow took over from `r`. */
 const flowReplaced = (r, m) => m.runs.slice(m.runs.indexOf(r) + 1).some(x => x.name === r.name);
+/* Whether turn `t` took a Later prompt the reader last saved, edited, put back or sent before `since`. */
+function flowOldLater(t, since) {
+  const row = upnextFrom(t);
+  return !!row && (row.touched_at || row.created_at) < since;
+}
 /* Whether the reader replied to run `r`, and no question asked since is still open. Replies count from
    Pullman's report of the run, or from the run's end when there is none.
    Another session's message, a task's or Pullman's own is no reply. Neither is a message written
-   before that point that the agent took later, nor a Later prompt saved before it. */
+   before that point that the agent took later, nor a Later prompt the reader last touched before it. */
 function flowReplied(r, m) {
   if (r.status !== "completed") return false;
   const reports = m.turns.flatMap(t => [t.prompt, ...t.items]).filter(i => i && i.report);
@@ -103,7 +108,7 @@ function flowReplied(r, m) {
   const asked = m.order.map(id => m.reqs[id]).filter(q => q.kind === "question" && q.at >= since);
   return asked.every(q => q.decision !== undefined)
     && (asked.some(q => q.decision === "accept" || q.decision === "accept_session")
-      || m.turns.some(t => agentMine(t).some(i => (i.wrote ?? i.at) >= since && !(i === t.prompt && upnextFrom(t)?.created_at < since))));
+      || m.turns.some(t => agentMine(t).some(i => (i.wrote ?? i.at) >= since && !(i === t.prompt && flowOldLater(t, since)))));
 }
 /* The state finding `f` shows. What a run asked needs the reader only until they reply or a later run takes over. */
 const flowFindingState = (r, m, f) => (f.state === "ask" && (flowReplaced(r, m) || flowReplied(r, m)) ? "put" : f.state);

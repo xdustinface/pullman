@@ -88,7 +88,8 @@ function upnextStrip(text) {
 /* Terminal sends and older records without an ID have only words and time. */
 function upnextFits(t, item) {
   if (item.turn) return t.id === item.turn;
-  if (item.message) return t.prompt?.id === item.message;
+  // Until Claude echoes the prompt with its ID, the turn shows only the words it was sent.
+  if (item.message && t.prompt?.id !== "launch") return t.prompt?.id === item.message;
   if (!t.prompt || t.at < (item.sent_at || 0) - 5) return false;
   const actual = upnextStrip(String(t.prompt.text || "")), queued = String(item.prompt || "");
   if (actual === upnextStrip(queued)) return true;

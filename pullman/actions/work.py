@@ -703,10 +703,12 @@ def backlog_action(
     if autosend is not None:
         # A prompt sent by hand starts the next turn, so the wait must not send another into it.
         autosend.cancel(subject)
-    return _backlog_run(subject, bool(payload.get("force")), drivers, item_id)
+    return _backlog_run(subject, bool(payload.get("force")), drivers, item_id, by_hand=True)
 
 
-def _backlog_run(subject: str, force: bool, drivers=None, want: str = "") -> ActionResult:
+def _backlog_run(
+    subject: str, force: bool, drivers=None, want: str = "", by_hand: bool = False
+) -> ActionResult:
     """Types the top prompt into the session, then takes it off the queue.
 
     The prompt is removed only after the send succeeds, so a failed send loses nothing.
@@ -718,12 +720,14 @@ def _backlog_run(subject: str, force: bool, drivers=None, want: str = "") -> Act
         with backlog.sending(subject) as item:
             if want and item["id"] != want:
                 raise ActionError("that prompt has already gone, or is no longer next", 409)
-            return _send_top(subject, item, force, drivers)
+            return _send_top(subject, item, force, drivers, by_hand)
     except backlog.BacklogError as exc:
         raise ActionError(str(exc), 409) from exc
 
 
-def _send_top(subject: str, item: dict, force: bool, drivers=None) -> ActionResult:
+def _send_top(
+    subject: str, item: dict, force: bool, drivers=None, by_hand: bool = False
+) -> ActionResult:
     name = backlog_session(subject)
     # Not overridable by `force`: a prompt sent during a restart is lost.
     refuse_restarting(name, drivers, True, "that session")
@@ -738,7 +742,7 @@ def _send_top(subject: str, item: dict, force: bool, drivers=None) -> ActionResu
             raise ActionError(
                 f"the prompt did not reach the session, so it stays queued: {exc}", 409
             ) from exc
-        backlog.mark_sent(subject, item["id"], receipt)
+        backlog.mark_sent(subject, item["id"], receipt, by_hand)
         return ActionResult(True, 0, "sent to the session", [name])
     engine = backends.current()
     if not engine.available():
@@ -753,5 +757,5 @@ def _send_top(subject: str, item: dict, force: bool, drivers=None) -> ActionResu
             raise ActionError(f"the session is busy: {why}", 409)
     if not engine.send_prompt(name, item["prompt"]):
         raise ActionError("the prompt did not reach the session, so it stays queued", 409)
-    backlog.mark_sent(subject, item["id"])
+    backlog.mark_sent(subject, item["id"], by_hand=by_hand)
     return ActionResult(True, 0, "sent to the session", [name])

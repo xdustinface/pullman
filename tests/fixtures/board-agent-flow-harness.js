@@ -173,17 +173,23 @@ for (const agent of ["claude", "codex", "antigravity"]) {
       && card(pin()).includes("1 needs you"), card(pin()));
   }
   const receipt = agent === "claude" ? { message: "bu" } : { turn: "b" };
-  for (const [name, created_at, want] of [
-    ["before the run ended leaves the run waiting", 1500, "? Converge Waiting for your decision"],
-    ["after the run ended ends the wait", 1650, "Converge Stopped, you replied"],
+  for (const [name, saved, want] of [
+    ["saved before the run ended leaves the run waiting", { created_at: 1500 }, "? Converge Waiting for your decision"],
+    ["last edited before the run ended leaves the run waiting", { created_at: 1500, touched_at: 1550 }, "? Converge Waiting for your decision"],
+    ["saved after the run ended ends the wait", { created_at: 1650 }, "Converge Stopped, you replied"],
+    ["edited, put back or sent by hand after the run ended ends the wait", { created_at: 1500, touched_at: 1650 }, "Converge Stopped, you replied"],
   ]) {
     BACKLOG_DATA = null;
     // Only the PR view's main session shows the backlog.
-    v = mount([...turn("a", "/converge"), parked("needs-input"), says("Go on.")], agent, "rocket-pr-431");
+    const starts = agent === "claude" ? [E("turn.start", { turn: "b", prompt: "Go on.", at: 1700 })] : [says("Go on.")];
+    v = mount([...turn("a", "/converge"), parked("needs-input"), ...starts], agent, "rocket-pr-431");
     BACKLOG_SUBJECT = "pr-431";
-    BACKLOG_DATA = { items: [], sent: [{ id: "l", prompt: "Go on.", created_at, sent_at: 1700, ...receipt }] };
+    BACKLOG_DATA = { items: [], sent: [{ id: "l", prompt: "Go on.", ...saved, sent_at: 1700, ...receipt }] };
     upnextRefresh();
-    check(`${agent}: a Later prompt saved ${name}`, card(pin()).startsWith(want), card(pin()));
+    check(`${agent}: a Later prompt ${name}`, card(pin()).startsWith(want), card(pin()));
+    if (agent !== "claude") continue;
+    agentEvents([says("Go on.")]);
+    check(`claude: a Later prompt ${name} once Claude echoes it`, card(pin()).startsWith(want), card(pin()));
   }
   BACKLOG_DATA = null;
 }
