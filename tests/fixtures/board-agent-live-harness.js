@@ -22,7 +22,7 @@ let backlogReply = new Promise(resolve => { finishBacklog = resolve; });
 let answer = { ok: true, status: 200, body: { ok: true, result: null } };
 fetch = async (url, opts) => {
   if (url === "/api/backlog?subject=pr-7") return { ok: true, json: () => backlogReply };
-  if (url.startsWith("/api/agent/output")) gets.push(url);
+  if (/^\/api\/agent\/(output|earlier)/.test(url)) gets.push(url);
   else posts.push([url, JSON.parse(opts.body)]);
   const given = await answer;
   if (given instanceof Error) throw given;
@@ -63,7 +63,7 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   const first = streams[0];
   check("a driven session mounts the agent view and follows its events from the start",
     AGENT_VIEW && AGENT_VIEW.session === "rocket-pr-7" && AGENT_VIEW.agent === "codex" && !TERM_SESSION
-    && streams.length === 1 && first.url === "/api/agent?session=rocket-pr-7&after=0", [streams.map(s => s.url), TERM_SESSION]);
+    && streams.length === 1 && first.url === "/api/agent?session=rocket-pr-7&after=0&recent=1", [streams.map(s => s.url), TERM_SESSION]);
   // The fixture's board offers Claude's models only, so the session's own model is added.
   check("the view offers the agent's default and the session's model, never the other agent's",
     JSON.stringify(AGENT_VIEW.models.map(m => m[0])) === '["","codex:gpt-6-luna"]' && AGENT_VIEW.mode === "never|danger-full-access",
@@ -568,6 +568,136 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   mountAgentSession("rocket-pr-8");
   closeTerminal();
   check("closing a view whose history is held drops the hold", !AGENT_HOLD && !pane.classList.contains("loading"), [AGENT_HOLD, pane.className]);
+
+  // --- a long history comes without the steps of its older part -------------------------
+  const open = [slowEvent("turn.start", { turn: "l1" }), slowEvent("message", { turn: "l1", item: "ul1", role: "user", text: "Build it" })];
+  const step = slowEvent("tool.end", { turn: "l1", item: "cl1", kind: "command", title: "make", status: "completed", output: "built" });
+  const lately = [slowEvent("turn.end", { turn: "l1", status: "completed" }), slowEvent("turn.start", { turn: "l2" }),
+    slowEvent("message", { turn: "l2", item: "ul2", role: "user", text: "Test it" })];
+  const older = () => `${el("agv-pastcol").innerHTML}${el("agv-col").innerHTML}`;
+  const openLong = (history = [...open, ...lately]) => {
+    mountAgentSession("rocket-pr-8");
+    const long = streams[streams.length - 1];
+    long.listeners.recent({ data: '{"until":700}' });
+    deliver(long, ...history);
+    long.listeners.ready();
+    return long;
+  };
+  gets.length = 0;
+  answer = { ok: false, status: 500, body: { error: "gone" } };
+  let long = openLong();
+  check("the conversation shows before its older steps are asked for", older().includes("Build it") && older().includes("Test it")
+    && older().includes("Loading the steps of earlier turns") && !gets.length, [older(), gets]);
+  await later(AGENT_RETRY_MS + 100);
+  check("the older steps are asked for once it shows", JSON.stringify(gets) === '["/api/agent/earlier?session=rocket-pr-8&until=700"]', gets);
+  answer = { ok: true, status: 200, body: { ok: true, events: [...open, step] } };
+  agentSubmit("And ship it");
+  deliver(long, slowEvent("message", { turn: "l2", item: "ml2", role: "assistant", text: "Testing." }));
+  await later(5);
+  tx.scrollHeight = 1000;
+  tx.clientHeight = 300;
+  tx.scrollTop = 200;
+  const drawAll = agentRender;
+  agentRender = () => { drawAll(); tx.scrollHeight = 1400; };
+  await later(AGENT_RETRY_MS + 100);
+  agentRender = drawAll;
+  check("a failed read is tried again, and the older steps join the turn they belong to", gets.length === 2 && !older().includes("Loading the steps")
+    && AGENT_VIEW.m.turns[0].items[0].output === "built", [gets, AGENT_VIEW.m.turns]);
+  check("what came in meanwhile stays, in order", AGENT_VIEW.events.every((ev, i, all) => !i || ev.seq > all[i - 1].seq)
+    && older().includes("Testing."), AGENT_VIEW.events.map(ev => ev.seq));
+  check("and so does a message sent meanwhile, as the newest turn", AGENT_VIEW.m.turns.length === 3 && AGENT_VIEW.sent.after === 2
+    && AGENT_VIEW.m.turns[2].prompt.text === "And ship it", [AGENT_VIEW.sent, AGENT_VIEW.m.turns.length]);
+  check("and the reader keeps their place", tx.scrollTop === 600, tx.scrollTop);
+  // Where each message is before and after a draw, by its top edge, "card" for one in a turn's card.
+  const placed = (...rows) => () => rows.map(([said, top, card]) => ({ dataset: { said }, closest: () => card || null,
+    getBoundingClientRect: () => ({ top, bottom: top + 20 }) }));
+  const keptAt = (from, before, after) => {
+    tx.scrollTop = from;
+    tx.querySelectorAll = before;
+    agentKeepPlace(() => { tx.querySelectorAll = after; });
+    delete tx.querySelectorAll;
+    return tx.scrollTop;
+  };
+  const places = [
+    keptAt(200, placed(["above", -50], ["report", 10], ["below", 90]), placed(["above", -20], ["report", 310], ["below", 990])),
+    keptAt(200, placed(["gone", 10], ["next", 90]), placed(["next", 190])),
+    keptAt(200, placed(["twice", 10, "card"]), placed(["twice", 500], ["twice", 30, "card"])),
+  ];
+  check("by the first message in sight that is still drawn, in the same card", JSON.stringify(places) === "[500,300,220]", places);
+  const liveSelection = selectionLive;
+  const atEnd = [false, true].map(held => {
+    selectionLive = () => held;
+    return keptAt(tx.scrollHeight - tx.clientHeight, placed(["report", 10]), placed(["report", 310]));
+  });
+  selectionLive = liveSelection;
+  check("a reader at the end is left there, and selected text stays in place", JSON.stringify(atEnd) === "[1100,1400]", atEnd);
+  tx.scrollHeight = tx.clientHeight = tx.scrollTop = 0;
+  closeTerminal();
+  gets.length = 0;
+  openLong();
+  closeTerminal();
+  mountAgentSession("rocket-pr-8");
+  await later(AGENT_RETRY_MS + 100);
+  check("a view closed before then asks for nothing", !gets.length, gets);
+  closeTerminal();
+  let give;
+  answer = new Promise(done => { give = done; });
+  openLong();
+  const left = AGENT_VIEW;
+  await later(AGENT_RETRY_MS + 100);
+  closeTerminal();
+  mountAgentSession("rocket-pr-8");
+  give({ ok: true, status: 200, body: { ok: true, events: [...open, step] } });
+  await later(5);
+  check("an answer for a view closed since is dropped", gets.length === 1 && left.closing.signal.aborted && !AGENT_VIEW.events.length
+    && left.until === 700 && left.events.length === open.length + lately.length, [gets, AGENT_VIEW.events, left.until, left.events.length]);
+  closeTerminal();
+  const edit = (item, path, fields) => slowEvent("tool.start", { turn: "l3", item, kind: "file_change", title: path,
+    changes: [{ path, change: "add", added: 1, removed: 0, diff: "@@ -0,0 +1 @@\n+a\n" }], ...fields });
+  const asks = (request, item, fields) => slowEvent("approval.request", { turn: "l3", request, item, kind: "file_change",
+    title: "Apply file changes", choices: ["accept", "decline"], ...fields });
+  const begun = slowEvent("message", { turn: "l3", item: "ul3", role: "user", text: "Edit it" });
+  const command = slowEvent("tool.end", { turn: "l3", item: "cl3", kind: "command", title: "make", status: "completed" });
+  const agent = slowEvent("tool.start", { turn: "l3", item: "sl3", kind: "agent", title: "Look" });
+  const own = edit("el3", "own.rs"), hidden = edit("es3", "hidden.rs", { parent: "sl3" });
+  const requests = [asks("own", "el3"), asks("hidden", "es3", { parent: "sl3" })];
+  const stepRows = () => AGENT_VIEW.m.turns[0].items.filter(i => ["cl3", "sl3"].includes(i.id)).map(tl => agentToolRow(tl, AGENT_VIEW.m, true)).join("");
+  const facts = () => [agentTurnFacts(AGENT_VIEW.m.turns[0]), agentRunFacts(AGENT_VIEW.m.turns)];
+  const card = () => older().slice(older().indexOf('<div class="agask apcard"'));
+  gets.length = posts.length = 0;
+  answer = new Promise(done => { give = done; });
+  openLong([begun, { ...command, light: true }, agent, { ...own, light: true }, ...requests]);
+  check("older steps read as loading, not as empty", stepRows().includes("Loading…") && stepRows().includes("Loading the steps…")
+    && !/No output|No steps|0 steps/.test(stepRows()), stepRows());
+  const [turn] = AGENT_VIEW.m.turns;
+  const alone = agentTurnFacts({ ...turn, items: turn.items.filter(i => i.kind !== "agent") });
+  check("a turn's tools are counted only once its subagents' steps are there", !/tool/.test(facts().join()) && alone.includes("2 tools"), [facts(), alone]);
+  check("an edit in the older part shows its diff and can be accepted", card().includes('class="apdiff"') && card().includes('data-dec="accept"'), card());
+  agentAct("apptab", { req: "hidden" });
+  agentAct("approve", { req: "hidden", dec: "accept" });
+  await later(5);
+  check("a subagent's edit cannot be accepted before its changes show, only declined", card().includes("Loading the changes…")
+    && !card().includes('data-dec="accept"') && card().includes('data-dec="decline"') && !posts.length, [card(), posts]);
+  give({ ok: true, status: 200, body: { ok: true, events: [begun, command, agent, own, hidden, ...requests] } });
+  await later(5);
+  check("the older part is fetched at once for it, and then it can be accepted", gets.length === 1 && card().includes("hidden.rs")
+    && card().includes('class="apdiff"') && card().includes('data-dec="accept"'), [gets, card()]);
+  check("and a step without output says so again", stepRows().includes("No output.") && stepRows().includes("1 step"), stepRows());
+  check("and the subagent's steps count", facts().every(f => f.includes("4 tools")), facts());
+  closeTerminal();
+  const settled = request => slowEvent("approval.resolved", { turn: "l3", request, decision: "accept" });
+  const run = (request, title) => asks(request, `step-${request}`, { parent: "sl3", kind: "command", title });
+  openLong([begun, agent, slowEvent("message", { turn: "l3", item: "nl3", role: "assistant", text: "Looking around." }),
+    run("ran", "make lint"), settled("ran"), { ...command, light: true },
+    asks("which", "step-which", { parent: "sl3", kind: "question", title: "Which one" }), settled("which"), run("waits", "make deploy")]);
+  const items = agentTurnItems(AGENT_VIEW.m.turns[0], AGENT_VIEW.m);
+  check("a subagent's settled request draws no line while its step loads, so the note before it stays a note",
+    !older().includes(">Asked</span>") && !agentIsReport(items, items.findIndex(i => i.id === "nl3")), [older(), items]);
+  check("but an answered question and a request that waits still show", older().includes(">Answered</span>Which one")
+    && card().includes("<b>make</b> deploy"), [older(), card()]);
+  closeTerminal();
+  answer = { ok: true, status: 200, body: { ok: true } };
+  gets.length = 0;
 
   // --- a message sent while the history loads ------------------------------------------
   const words = "Also the docs";

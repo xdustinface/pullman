@@ -26,10 +26,11 @@ from .agent_driver import (
     deliver,
     dispatch,
     last_state,
+    line_type,
     load_meta,
+    log_end,
     log_path,
     log_starting,
-    read_events,
     settle_exited,
 )
 from .antigravity_driver import AntigravityDriver
@@ -108,11 +109,24 @@ class Starting:
         return getattr(self.started(), name)
 
 
+# The types of event `Followed` reads.
+FOLLOWED_TYPES = {
+    "turn.start",
+    "turn.end",
+    "workflow",
+    "approval.request",
+    "approval.resolved",
+    "state",
+    "tasks",
+    "tool.start",
+}
+
+
 class Followed:
     """What a session's log says still runs or waits, read on from where the last read stopped."""
 
     def __init__(self, path: Path):
-        self._tail = LiveTail(path)
+        self._tail = LiveTail(path, lambda line, _start: line_type(line) in FOLLOWED_TYPES)
         self.turn = ""
         self.end = ""
         # Why the last turn failed, when its agent said so.
@@ -230,7 +244,7 @@ class Drivers:
 
         Returns None for a session that ended or never opened.
         """
-        events = read_events(log_path(session))
+        events = log_end(log_path(session), last_state)
         meta = load_meta(session)
         agent = meta.get("agent")
         rejoin = REJOIN.get(agent)

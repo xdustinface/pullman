@@ -218,6 +218,7 @@ if not isinstance(ClaudeDriver("rocket-pr-1"), agent_driver.AgentDriver):
 print("ok")'
 
 probe "the event log numbers on across a restart, skips a torn line and refuses an unsafe name" '
+from unittest.mock import patch
 path = home / "log-probe" / "s.ndjson"
 log = agent_driver.EventLog(path)
 for n in range(3):
@@ -230,6 +231,37 @@ if event["seq"] != 4 or [e["seq"] for e in again.read()] != [1, 2, 3, 4]:
     raise SystemExit("numbered " + repr([e["seq"] for e in again.read()]))
 if [e["seq"] for e in again.read(after=2)] != [3, 4] or again.read()[-1]["state"] != "idle":
     raise SystemExit("read after 2: " + repr(again.read(after=2)))
+# Only the end of a long log is read, so its number, turn and state can lie further back than that.
+def lines(*events):
+    return "".join(json.dumps({"seq": n, "at": n, "session": "s", **e}) + "\n" for n, e in enumerate(events, 1))
+say = lambda text: {"type": "message", "role": "assistant", "text": text}
+filler = "x" * (agent_driver.TAIL_READ // 3)
+idle, start = {"type": "state", "state": "idle"}, {"type": "turn.start", "turn": "1"}
+for case, (what, text, seq, state, turn) in enumerate((
+    ("an empty log", "", 0, None, []),
+    ("only a torn line", "{\"seq\": 9, \"ty", 0, None, []),
+    ("a whole last line without its newline", lines(idle, start)[:-1], 2, "idle", [2]),
+    ("a torn line longer than one read", lines(idle, start) + "{\"seq\": 3, \"text\": \"" + filler * 4, 2, "idle", [2]),
+    ("a long latest turn", lines(idle, say("old"), start, *[say(filler)] * 9), 12, "idle", list(range(3, 13))),
+    ("a long log without a state or a turn", lines(*[say(filler)] * 9), 9, None, list(range(1, 10))),
+)):
+    path = home / "log-probe" / (str(case) + ".ndjson")
+    path.write_text(text)
+    opened = agent_driver.EventLog(path)
+    got = (opened.append("s", "notice", {"text": "next"})["seq"] - 1, agent_driver.last_state(agent_driver.newest_events(path, agent_driver.last_state)),
+           [e["seq"] for e in agent_driver.last_turn(path)][:-1])
+    if got != (seq, state, turn) or json.loads(path.read_text().splitlines()[-1])["seq"] != seq + 1:
+        raise SystemExit(what + " reads as " + repr(got))
+path = home / "log-probe" / "long.ndjson"
+path.write_text(lines(*[say(filler)] * 20, idle))
+with patch.object(agent_driver, "_parse_event", wraps=agent_driver._parse_event) as parsed:
+    agent_driver.EventLog(path)
+    if parsed.call_count > 4:
+        raise SystemExit("opening a long log parsed " + str(parsed.call_count) + " lines")
+path.write_text(lines(idle, say("\"type\":\"state\""), {"type": "tool.end", "output": "\"type\": \"state\""}, start))
+tail = agent_driver.LiveTail(path, lambda line, start: agent_driver.line_type(line) in ("state", "turn.start"))
+if [e["seq"] for e in tail.read()] != [1, 4] or tail.read():
+    raise SystemExit("a read of two types of event took others, or left some for the next read")
 for bad in ("../x", "", "a/b", ".hidden"):
     try:
         agent_driver.log_path(bad)
@@ -4094,6 +4126,57 @@ conn, _, got, ids = follow(**{"Last-Event-ID": str(pieces[0])})
 conn.close()
 if ids != [pieces[1], end]:
     raise SystemExit("resumed with " + repr(ids))
+
+# A long history can come without the details of the steps in its older part, which another route answers whole.
+def recent(session="rocket-pr-77", **headers):
+    conn, res = get("/api/agent?session=" + session + "&after=0&recent=1", **headers)
+    got, until = [], 0
+    while (line := res.fp.readline()) != b"event: ready\n":
+        if line == b"event: recent\n":
+            until = json.loads(res.fp.readline()[6:])["until"]
+        elif line.startswith(b"data: "):
+            got.append(json.loads(line[6:]))
+    res.fp.readline()
+    return conn, res, got, until
+def earlier(until):
+    conn, res = get("/api/agent/earlier?session=rocket-pr-77&until=" + str(until))
+    return res.status, json.loads(res.read())
+whole = agent_driver.trimmed_history(long.read())
+conn, _, got, until = recent()
+conn.close()
+if until or got != whole:
+    raise SystemExit("a short history came in two parts: " + repr((until, [e["seq"] for e in got])))
+size = lambda: long.path.stat().st_size
+log("message", item="u2", role="user", text="Go on")
+log("tool.start", item="s1", kind="command", title="find", parent="a1")
+log("tool.start", item="c4", kind="command", title="x" * 300, cwd="/w")
+log("tool.end", item="c4", kind="command", title="make", status="failed", output="no", exit_code=2)
+edits = [{"path": "a.rs", "change": "add", "added": 1, "removed": 0, "diff": "@@ -0,0 +1 @@\n+a\n"}]
+log("tool.start", item="e1", kind="file_change", title="a.rs", changes=edits)
+split = size()
+start = log("tool.start", item="c3", kind="command", title="make")
+agent_driver.RECENT_BYTES = size() - split
+conn, res, got, until = recent()
+steps = [e for e in got if e["seq"] < start and e["type"].startswith("tool.") and e["kind"] != "agent"]
+if until != split or any({"output", "cwd"} & set(e) or len(e["title"]) > 200 for e in steps) or [
+    e["item"] for e in got
+] != ["c1", "c1", "a1", "a1", "c2", "c2", "u2", "c4", "c4", "e1", "c3"]:
+    raise SystemExit("the recent history holds " + repr((until, [(e["seq"], e["type"]) for e in got])))
+if not all(e["light"] for e in steps) or steps[-2]["exit_code"] != 2 or steps[-1]["changes"] != edits:
+    raise SystemExit("an older call lost its exit code, its changes or its mark: " + repr(steps[-2:]))
+end = log("tool.end", item="c3", kind="command", title="make", status="completed", output="ok")
+if [e["seq"] for e in read_until(lambda e: e["seq"] == end, res)[0]] != [end]:
+    raise SystemExit("the recent history was not followed by the live events")
+conn.close()
+status, answer = earlier(until)
+if status != 200 or answer != {"ok": True, "events": [e for e in agent_driver.trimmed_history(long.read()) if e["seq"] < start]}:
+    raise SystemExit("the older part reads " + repr((status, answer))[:400])
+if earlier(0) != (200, {"ok": True, "events": []}) or earlier("x")[0] != 400:
+    raise SystemExit("an odd start of the recent part answered " + repr((earlier(0), earlier("x"))))
+conn, _, got, until = recent(**{"Last-Event-ID": str(cut)})
+conn.close()
+if until or got[0]["seq"] != cut + 1 or not any(e["type"] == "tool.start" and e["kind"] == "command" for e in got):
+    raise SystemExit("a resumed stream left out steps: " + repr((until, [e["seq"] for e in got])))
 
 def output(seq):
     conn, res = get("/api/agent/output?session=rocket-pr-77&seq=" + str(seq))

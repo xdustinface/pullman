@@ -639,15 +639,11 @@ class EventLog:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._shared = shared_log(self.path)
         with self._shared.lock:
-            try:
-                raw = self.path.read_bytes()
-            except FileNotFoundError:
-                raw = b""
             # A Claude host in another process may have written the file since the last open.
-            logged = max((event["seq"] for event in _parse_events(raw)), default=0)
+            logged = max((event["seq"] for event in log_end(self.path, bool)), default=0)
             self._shared.seq = max(self._shared.seq, logged)
             self._shared.written(logged)
-            self._shared.torn = bool(raw) and not raw.endswith(b"\n")
+            self._shared.torn = _ends_torn(self.path)
 
     @property
     def seq(self) -> int:
@@ -750,6 +746,65 @@ def _parse_events(raw: bytes) -> list[dict]:
     return [event for line in raw.splitlines() if (event := _parse_event(line)) is not None]
 
 
+# The type, the kind and the caller of the event on a log line. Text in quotes is escaped there, and
+# the first two come before the fields that hold other objects.
+_LINE_TYPE = re.compile(rb'"type": ?"([^"]*)"')
+_LINE_KIND = re.compile(rb'"kind": ?"([^"]*)"')
+_LINE_PARENT = re.compile(rb'"parent": ?"')
+
+# What a page needs of a tool call to place it in its turn, to draw it closed and to show an edit
+# that waits for approval.
+_CALL_FIELDS = (
+    "seq",
+    "at",
+    "session",
+    "type",
+    "turn",
+    "item",
+    "kind",
+    "status",
+    "detached",
+    "background",
+    "backfill",
+    "title",
+    "exit_code",
+    "changes",
+)
+# The most characters of a tool call's title that such a page gets.
+TITLE_PREVIEW = 200
+
+
+def line_type(line: bytes) -> str:
+    """Returns the type of the event on a log line without parsing it, or "" when it names none."""
+    found = _LINE_TYPE.search(line)
+    return found[1].decode() if found else ""
+
+
+def _light_event(line: bytes) -> dict | None:
+    """Returns the event on a log line without the details of a step, or None for one left out.
+
+    Left out are the steps of a subagent, the pieces of an output or a message, and what a workflow
+    does now, which is most of a long log. A tool call keeps only `_CALL_FIELDS` and the start of
+    its title, and `light` marks it. A subagent's call stays whole, since its steps go under it and
+    can come much later.
+    """
+    kind = line_type(line)
+    if kind in (*PIECES, "workflow.now"):
+        return None
+    if kind not in ("tool.start", "tool.end"):
+        return _parse_event(line)
+    called = _LINE_KIND.search(line)
+    if called and called[1] == b"agent":
+        return _parse_event(line)
+    event = None if _LINE_PARENT.search(line) else _parse_event(line)
+    if event is None:
+        return None
+    light = {field: event[field] for field in _CALL_FIELDS if field in event} | {"light": True}
+    if light.get("title"):
+        light["title"] = light["title"][:TITLE_PREVIEW]
+    return light
+
+
 def read_events(path: Path, after: int = 0) -> list[dict]:
     """Returns the logged events whose `seq` is above `after`, without opening the log to write.
 
@@ -762,11 +817,21 @@ class LogTail:
     """Reads a session's log on from where its last read stopped.
 
     Only whole lines are taken, so a line still being written is read once it is complete.
+    `wanted(line, start)` picks the lines to take, each with the byte it starts at. The others are
+    not parsed, which is what takes long in a long log. The lines that start before byte
+    `light_until` are read without the details of their steps (see `_light_event`).
     """
 
-    def __init__(self, path: Path):
+    def __init__(
+        self,
+        path: Path,
+        wanted: Callable[[bytes, int], bool] | None = None,
+        light_until: int = 0,
+    ):
         self.path = Path(path)
         self.offset = 0
+        self._wanted = wanted
+        self._light_until = light_until
 
     def events(self, after: int = 0) -> Iterator[dict]:
         """Yields the events logged since the last read whose `seq` is above `after`."""
@@ -779,8 +844,11 @@ class LogTail:
             for line in log:
                 if not line.endswith(b"\n"):
                     return
+                start = self.offset
                 self.offset += len(line)
-                event = _parse_event(line)
+                if self._wanted and not self._wanted(line, start):
+                    continue
+                event = _light_event(line) if start < self._light_until else _parse_event(line)
                 if event is not None and event["seq"] > after:
                     yield event
 
@@ -792,11 +860,17 @@ class LogTail:
 class LiveTail(LogTail):
     """Reads like `LogTail`, and also takes the events the disk has not taken yet.
 
-    Each event is read once, though a held one reaches the file later.
+    Each event is read once, though a held one reaches the file later. `wanted` picks among the
+    lines of the file only.
     """
 
-    def __init__(self, path: Path):
-        super().__init__(path)
+    def __init__(
+        self,
+        path: Path,
+        wanted: Callable[[bytes, int], bool] | None = None,
+        light_until: int = 0,
+    ):
+        super().__init__(path, wanted, light_until)
         self._shared = shared_log(self.path)
         # The last event read, and the last one read before the file had it.
         self._last = self._ahead = 0
@@ -855,6 +929,23 @@ def trimmed_history(events: Iterable[dict], logged: int | None = None) -> list[d
     return [event for event in kept if event is not None]
 
 
+# The bytes at the end of a log that a page gets whole at once, enough to fill it many times over.
+RECENT_BYTES = 2_000_000
+
+
+def recent_start(path: Path) -> int:
+    """Returns the byte where the recent part of a log starts, or 0 when all of it is recent."""
+    try:
+        return max(0, path.stat().st_size - RECENT_BYTES)
+    except FileNotFoundError:
+        return 0
+
+
+def earlier_history(path: Path, until: int) -> list[dict]:
+    """Returns the trimmed history of the lines that start before byte `until` of a log."""
+    return trimmed_history(LogTail(path, lambda _line, start: start < until).events())
+
+
 def logged_output(path: Path, seq: int) -> str | None:
     """Returns the whole output the event numbered `seq` holds, or None when there is none."""
     for event in shared_log(path).after(seq - 1) or []:
@@ -873,42 +964,68 @@ def logged_output(path: Path, seq: int) -> str | None:
     return None
 
 
-# How much of a log's end is read first when looking for its latest turn.
+# How much of a log's end is read first when looking for its latest events.
 TAIL_READ = 256 * 1024
 
 
-def last_turn(path: Path) -> list[dict]:
-    """Returns the logged and held events of the session's latest turn, from its `turn.start` on.
+def log_end(path: Path, found: Callable[[list[dict]], object]) -> list[dict]:
+    """Returns the last events of the log at `path`, reading back until `found` holds for them.
 
-    Read from the end of the log, since a log grows long and its latest turn is near the end.
+    Returns all of the log's events when it never does. Events not on the disk yet are left out.
     """
-    # Taken before the file is read, so an event that leaves memory meanwhile is in the file.
-    held = shared_log(path).after(0) or []
-    try:
-        size = path.stat().st_size
-    except OSError:
-        size = 0
     span = TAIL_READ
     while True:
-        start = max(0, size - span)
         try:
             with path.open("rb") as log:
+                start = max(0, log.seek(0, os.SEEK_END) - span)
                 log.seek(start)
-                raw = log.read(size - start)
-        except OSError:
-            start, raw = 0, b""
+                raw = log.read()
+        except FileNotFoundError:
+            return []
         if start:
             # The first line read is cut off.
             raw = raw[raw.find(b"\n") + 1 :]
-        events = _parse_events(raw[: raw.rfind(b"\n") + 1])
-        logged = events[-1]["seq"] if events else 0
-        events += [event for event in held if event["seq"] > logged]
-        starts = [i for i, event in enumerate(events) if event.get("type") == "turn.start"]
-        if starts:
-            return events[starts[-1] :]
-        if not start:
+        events = _parse_events(raw)
+        if not start or found(events):
             return events
         span *= 4
+
+
+def _ends_torn(path: Path) -> bool:
+    """Whether the log's last line was cut short."""
+    try:
+        with path.open("rb") as log:
+            if not log.seek(0, os.SEEK_END):
+                return False
+            log.seek(-1, os.SEEK_END)
+            return log.read() != b"\n"
+    except FileNotFoundError:
+        return False
+
+
+def newest_events(path: Path, found: Callable[[list[dict]], object]) -> list[dict]:
+    """Returns the last events as `log_end` does, with those the disk has not taken yet."""
+    # Taken before the file is read, so an event that leaves memory meanwhile is in the file.
+    held = shared_log(path).after(0) or []
+
+    def joined(events: list[dict]) -> list[dict]:
+        logged = events[-1]["seq"] if events else 0
+        return events + [event for event in held if event["seq"] > logged]
+
+    return joined(log_end(path, lambda events: found(joined(events))))
+
+
+def last_turn(path: Path) -> list[dict]:
+    """Returns the logged and held events of the session's latest turn, from its `turn.start` on."""
+
+    def starts(events: list[dict]) -> list[int]:
+        return [i for i, event in enumerate(events) if event.get("type") == "turn.start"]
+
+    try:
+        events = newest_events(path, starts)
+    except OSError:
+        events = shared_log(path).after(0) or []
+    return events[max(starts(events), default=0) :]
 
 
 def said_last_turn(path: Path) -> str:
@@ -944,7 +1061,7 @@ def settle_exited(
     with held:
         log = EventLog(log_path(session))
         # Read with its held events, so an `exited` the disk has not taken is not logged twice.
-        last = last_state(log.read())
+        last = last_state(newest_events(log.path, last_state))
         if last is None or (last == "exited" and not reason):
             return
         if reason:

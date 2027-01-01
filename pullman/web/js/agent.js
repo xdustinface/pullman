@@ -229,7 +229,7 @@ function agentFold(events, sent) {
       }
       if (ev.type === "tool.output") { tl.output += ev.text; continue; }
       const { type, seq, at, session, turn, item, parent, backfill, ...details } = ev;
-      Object.assign(tl, details);
+      Object.assign(tl, { light: false }, details);
       // `cut` is the full length of an output the history holds only the start of, and `seq`
       // names the event the board has the whole of.
       if (type === "tool.end") tl.end = at;
@@ -382,6 +382,8 @@ function agentStepWords(tools) {
 }
 
 const agentToolCount = t => t.items.filter(i => i.t === "tool").reduce((n, tl) => n + 1 + tl.sub.length, 0);
+/* Whether turn `t`'s tool count may be short, because its subagents' steps come with the older part. */
+const agentToolsLoading = t => !!AGENT_VIEW.until && t.items.some(i => i.t === "tool" && i.kind === "agent");
 
 /* The files a turn changed, by base name, in the order it first touched them. */
 function agentFiles(t) {
@@ -546,7 +548,8 @@ function agentSubRow(tl, m, dflt) {
   // end was never logged does not count.
   const running = agentToolRunning(tl, m) || agentInBackground(tl, m) || (tl.status === "completed" && tl.sub.some(s => s.status === "running"));
   const took = running ? (tl.at != null ? ageSpan(tl.at, "", true) : "") : tl.background ? "" : esc(agentToolMeta(tl, m));
-  const meta = [agentCount(tl.sub.length, "1 step", "# steps"), took].filter(Boolean).join(" · ");
+  const { until } = AGENT_VIEW;
+  const meta = [until ? "" : agentCount(tl.sub.length, "1 step", "# steps"), took].filter(Boolean).join(" · ");
   const state = running ? "running" : agentToolWaiting(tl, m) ? "pending"
     : { failed: "failed", declined: "skipped" }[tl.status] || (tl.background ? "background" : "passed");
   const steps = tl.sub.length > 1 ? agentGroup(tl.sub, `${tl.id}:steps`, m, false, running)
@@ -556,7 +559,7 @@ function agentSubRow(tl, m, dflt) {
     + `<button class="tlh" data-agact="fold" data-key="${esc(tl.id)}" data-open="${open ? 1 : 0}">`
     + `${checkGlyph(state)}<span class="t">${esc(tl.title)}</span>${running && !open ? agentStepNow(tl.sub, m) : ""}`
     + `<span class="m${tl.status === "failed" ? " bad" : ""}">${meta}</span><span class="chev">›</span></button>`
-    + `${open ? `<div class="agsub">${steps + answer || `<div class="agquiet">No steps yet.</div>`}</div>` : ""}</div>`;
+    + `${open ? `<div class="agsub">${steps + answer || `<div class="agquiet">${until ? "Loading the steps…" : "No steps yet."}</div>`}</div>` : ""}</div>`;
 }
 
 /* Says that a drawn output is cut, and notes it for `agentLoadOutputs`. */
@@ -607,7 +610,7 @@ function agentToolBody(tl, m) {
   if (tl.output) parts.push(`<pre class="agout">${esc(tl.output)}</pre>`);
   if (tl.cut) parts.push(agentCutNote(tl));
   if (tl.cwd) parts.push(`<div class="agcwd">in ${esc(tl.cwd)}</div>`);
-  return `<div class="tlb">${parts.join("") || `<div class="agquiet">No output.</div>`}</div>`;
+  return `<div class="tlb">${parts.join("") || `<div class="agquiet">${tl.light ? "Loading…" : "No output."}</div>`}</div>`;
 }
 
 /* One tool call. `dflt` is whether it starts open. */
@@ -787,7 +790,7 @@ function agentWorkHTML(parts, t, m, last) {
     if (!shown.has(p)) continue;
     if (p.t === "tool") { run.push(p); continue; }
     flush(false);
-    out.push(agentRow("sub said", "", p.at, `<div class="agnote">${agentInline(p.text.trim())}</div>`));
+    out.push(agentRow("sub said", "", p.at, `<div class="agnote" data-said="${esc(p.id)}">${agentInline(p.text.trim())}</div>`));
   }
   flush(true);
   return out.join("");
@@ -803,7 +806,7 @@ function agentAnswerRow(it, spec, full, meta = "", below = "") {
   const start = it.text.slice(0, AGENT_ANSWER_CUT);
   const text = all ? it.text : start.slice(0, start.lastIndexOf(" ") + 1 || AGENT_ANSWER_CUT);
   const more = long ? `<button class="agmore" data-agact="fold" data-key="${esc(key)}" data-open="${all ? 1 : 0}">${all ? "Show less" : "Show all"}</button>` : "";
-  return agentRow("rep", spec.name, it.at, `<div class="agrep${all ? "" : " cut"}"><div class="am${it.live ? " live" : ""}">${linkPaths(mdBlocks(text))}</div></div>`
+  return agentRow("rep", spec.name, it.at, `<div class="agrep${all ? "" : " cut"}" data-said="${esc(it.id)}"><div class="am${it.live ? " live" : ""}">${linkPaths(mdBlocks(text))}</div></div>`
     + (more || meta ? `<div class="agmeta">${more}${meta}</div>` : "") + below);
 }
 
@@ -827,10 +830,12 @@ function agentPause(sec, before) {
 }
 
 /* The items of a turn that draw something. A settled request shows as its step, and a
-   message without words shows nothing. */
+   message without words shows nothing. A subagent's step can still be loading (see `_light_event`). */
 function agentTurnItems(t, m) {
   const asked = new Set(t.items.flatMap(i => (i.t === "tool" ? [i, ...i.sub] : [])).map(tl => tl.asked));
-  return t.items.filter(it => !(it.t === "req" && m.reqs[it.request].decision !== undefined && asked.has(it.request))
+  const loading = r => !!AGENT_VIEW?.until && r.parent != null && r.kind !== "question" && !r.tool;
+  const inStep = r => r.decision !== undefined && (asked.has(r.request) || loading(r));
+  return t.items.filter(it => !(it.t === "req" && inStep(m.reqs[it.request]))
     && !(it.t === "msg" && !it.live && !String(it.text || "").trim()));
 }
 
@@ -937,7 +942,7 @@ function agentOpening(t) {
 
 /* A turn's facts for its line: its tools, how long it took and what it cost. */
 function agentTurnFacts(t) {
-  return [agentCount(agentToolCount(t), "1 tool", "# tools"),
+  return [agentToolsLoading(t) ? "" : agentCount(agentToolCount(t), "1 tool", "# tools"),
     t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
 }
 
@@ -1037,7 +1042,7 @@ function agentLineHTML(t, m) {
 function agentRunFacts(run) {
   const paid = run.filter(t => t.cost != null);
   const tools = run.reduce((n, t) => n + agentToolCount(t), 0);
-  return [tools ? agentCount(tools, "1 tool", "# tools") : "",
+  return [tools && !run.some(agentToolsLoading) ? agentCount(tools, "1 tool", "# tools") : "",
     paid.length ? `$${paid.reduce((n, t) => n + t.cost, 0).toFixed(2)}` : ""].filter(Boolean).join(" · ");
 }
 
@@ -1432,11 +1437,16 @@ function agentCommandHTML(r) {
 /* The files an edit request changes. Codex names them only on the call it asks about. */
 const agentChangesOf = r => r.changes || (r.tool && r.tool.changes) || [];
 
+/* Whether an edit request's changes may still come with the older part of the history. */
+const agentChangesLoading = r => r.kind === "file_change" && !agentChangesOf(r).length && !!AGENT_VIEW.until;
+/* Whether answer `d` to a request can be given now. An edit is never accepted unseen. */
+const agentMayAnswer = (r, d) => (r.choices || []).includes(d) && !(d.startsWith("accept") && agentChangesLoading(r));
+
 /* The changes an edit makes, as each file's diff, and the folder Codex asks to write to.
    Claude's edits count lines from the start of the text they replace, so no line numbers show. */
 function agentChangesHTML(r) {
   const changes = agentChangesOf(r), where = agentWhereHTML(r.grant_root);
-  if (!changes.length) return `<div class="apbox"><code class="apstep">${esc(r.title)}</code>${where}</div>`;
+  if (!changes.length) return `<div class="apbox"><code class="apstep">${agentChangesLoading(r) ? "Loading the changes…" : esc(r.title)}</code>${where}</div>`;
   return changes.map((c, i) => {
     const rows = parsePatch(c.diff || "").filter(x => x.type !== "hunk").map(x => Object.assign({ kind: x.type }, x));
     return `<div class="apdiff"><div class="apfile"><span>${esc(c.path)}</span>`
@@ -1483,7 +1493,7 @@ function agentApprovalBody(r, spec) {
   const keyOf = Object.fromEntries(Object.entries(AGENT_DECISION_KEYS).map(([k, d]) => [d, k]));
   const what = r.kind === "command" ? agentCommandHTML(r) : r.kind === "file_change" ? agentChangesHTML(r) : agentInputHTML(r);
   const ctx = [r.description ? esc(r.description) : "", agentWhy(r)].filter(Boolean);
-  const opts = (r.choices || []).map(d => `<button class="agopt ap${d === "accept" ? " go" : d === "decline" || d === "cancel" ? " no" : ""}"`
+  const opts = (r.choices || []).filter(d => agentMayAnswer(r, d)).map(d => `<button class="agopt ap${d === "accept" ? " go" : d === "decline" || d === "cancel" ? " no" : ""}"`
     + ` data-agact="approve" data-req="${esc(r.request)}" data-dec="${esc(d)}"><span class="mk">${agentKeycap(keyOf[d])}</span>`
     + `<span class="tx"><span class="l">${agentChoice(r, d, spec)}</span><span class="d">${esc(AGENT_DECISION_NOTES[d](spec, r))}</span></span>`
     + `<span class="end"></span></button>`).join("");
@@ -1693,6 +1703,8 @@ function mountAgentView(host, opts) {
     outputs: new Map(),
     statusWatch: null, statusChip: null, here: null, over: null, barTimer: null,
     rest: opts.rest || null, unshown: false,
+    // Where the part of the log starts that the view holds whole, while the steps before it lack their details.
+    until: 0, closing: new AbortController(),
   };
   AGENT_VIEW.inForce = { model: AGENT_VIEW.model, effort: AGENT_VIEW.effort, mode: AGENT_VIEW.mode };
   host.innerHTML = `<div class="agview">
@@ -1802,6 +1814,7 @@ function closeAgentView() {
   AGENT_VIEW.host.removeEventListener("keydown", agentFieldKey);
   AGENT_VIEW.host.removeEventListener("input", agentOwnInput);
   AGENT_VIEW.host.removeEventListener("compositionend", agentOwnInput);
+  AGENT_VIEW.closing.abort();
   AGENT_VIEW = null;
   asideDraw();
   labelBacklogToggle();
@@ -1868,6 +1881,12 @@ function agentUnhold(v, text) {
   return at >= 0;
 }
 
+/* Counts the turns there were when the message still waiting for its echo was sent, once the
+   history that came in since is held. */
+function agentCountSent(v) {
+  if (v.sent) v.sent.after = agentFold(v.events).turns.filter(t => t.at < v.sent.at).length;
+}
+
 /* Takes events from the driver. One already held, by `seq`, is skipped, so history
    and the live stream may overlap. `held` marks the history a new view held back. */
 function agentEvents(list, held) {
@@ -1902,7 +1921,7 @@ function agentEvents(list, held) {
     }
   }
   // `after` was counted while the view held no turns yet.
-  if (held && v.sent) v.sent.after = agentFold(v.events).turns.filter(t => t.at < v.sent.at).length;
+  if (held) agentCountSent(v);
   v.m = agentFold(v.events, v.sent);
   // The composer hides while the agent asks, so its caret goes too and single keys answer the
   // request. A reader who may be typing there has their next keys held first.
@@ -1999,7 +2018,8 @@ function agentDraw(v) {
   }
   if (!yours.length) from = Math.max(0, chunks.length - 1);
   // The notes from before the first turn come first.
-  patchHTML(el("agv-pastcol"), m.notes.map(agentNotice).join("") + chunks.slice(0, from).join(""));
+  const missing = v.until ? `<div class="agquiet">Loading the steps of earlier turns…</div>` : "";
+  patchHTML(el("agv-pastcol"), missing + m.notes.map(agentNotice).join("") + chunks.slice(0, from).join(""));
   patchHTML(el("agv-col"), chunks.slice(from).join("") + m.held.map(agentNotice).join("") + agentNowRow(m));
   const mine = yours.flatMap(agentMine);
   el("agv-jump").hidden = mine.length < 2;
@@ -2151,7 +2171,7 @@ const agentTaskName = (task, call) => agentBareCommand(task.title || (call && ca
 
 /* The step a background task is on, or the command it runs unless its name already is that command. */
 function agentTaskNow(task, call, m) {
-  if (task.kind === "agent") return agentStepNow(call ? call.sub : [], m) || `<span class="t-faint">Starting</span>`;
+  if (task.kind === "agent") return agentStepNow(call ? call.sub : [], m) || `<span class="t-faint">${AGENT_VIEW.until ? "Loading its steps…" : "Starting"}</span>`;
   const command = agentBareCommand((call && call.title) || "");
   return command && command !== agentTaskName(task, call) ? `<code>${esc(command)}</code>` : "";
 }
@@ -2177,7 +2197,7 @@ function agentTaskRow(task, v) {
   const call = task.item != null ? agentCall(m, task.item) : null;
   const t = call && m.turns.find(x => x.items.includes(call));
   const steps = call && task.kind === "agent" ? call.sub : [];
-  const facts = [task.kind, t ? `Turn ${t.n}` : "", steps.length ? agentCount(steps.length, "1 step", "# steps") : ""].filter(Boolean).map(esc)
+  const facts = [task.kind, t ? `Turn ${t.n}` : "", steps.length && !v.until ? agentCount(steps.length, "1 step", "# steps") : ""].filter(Boolean).map(esc)
     .concat(task.started != null ? [ageSpan(task.started, "", true)] : []).join(" · ");
   const now = agentTaskNow(task, call, m);
   const title = esc(agentTaskName(task, call));
@@ -2301,11 +2321,12 @@ function agentFollow(v) {
   if (!AGENT_HOLD) agentDrain();
   if (AGENT_STREAM) AGENT_STREAM.close();
   const { seq: last } = AGENT_INBOX.at(-1) || v.events.at(-1) || { seq: 0 };
-  const stream = new EventSource(`${API}agent?session=${encodeURIComponent(v.session)}&after=${last}`);
+  const recent = last ? "" : "&recent=1";
+  const stream = new EventSource(`${API}agent?session=${encodeURIComponent(v.session)}&after=${last}${recent}`);
   AGENT_STREAM = stream;
   // A view without its whole history keeps its transcript hidden until the board's `ready` ends
-  // the history, so the history is drawn once instead of scrolling past as it arrives. A long
-  // one takes the board many seconds to send, so no timer ends the wait.
+  // the history, so the history is drawn once instead of scrolling past as it arrives. A busy
+  // machine can take seconds to send it, so no timer ends the wait.
   if (!v.events.length) {
     v.host.classList.add("loading");
     AGENT_HOLD = true;
@@ -2313,6 +2334,10 @@ function agentFollow(v) {
     agentRenderMayRun(v);
     upnextRefresh();
   }
+  // A long history comes without the details of the steps in its older part.
+  stream.addEventListener("recent", ev => {
+    if (AGENT_STREAM === stream) v.until = JSON.parse(ev.data).until;
+  });
   stream.addEventListener("ready", () => {
     if (AGENT_STREAM !== stream) return;
     agentRelease();
@@ -2345,6 +2370,52 @@ function agentRelease() {
   // Behind another tab the transcript has no height and takes no scroll.
   AGENT_VIEW.unshown = !AGENT_VIEW.host.clientHeight;
   agentShowLatest();
+  // Not at once, so a reader who only looks through sessions costs the board nothing, unless an
+  // edit waits for its changes.
+  const wait = agentPending(AGENT_VIEW.m).some(agentChangesLoading) ? 0 : AGENT_RETRY_MS;
+  if (AGENT_VIEW.until) setTimeout(agentLoadEarlier, wait, AGENT_VIEW);
+}
+
+/* Fetches the older part of the history whole, with the details it came without, and tries again
+   until the board answers. */
+async function agentLoadEarlier(v) {
+  if (AGENT_VIEW !== v) return;
+  let earlier = null;
+  try {
+    const res = await fetch(`${API}agent/earlier?session=${encodeURIComponent(v.session)}&until=${v.until}`, { signal: v.closing.signal });
+    if (res.ok) earlier = (await res.json()).events;
+  } catch (err) { /* the board is away, or the view closed */ }
+  if (AGENT_VIEW !== v) return;
+  if (!earlier) {
+    setTimeout(agentLoadEarlier, AGENT_RETRY_MS, v);
+    return;
+  }
+  const last = earlier.length ? earlier.at(-1).seq : 0;
+  v.events = earlier.concat(v.events.filter(ev => ev.seq > last));
+  v.until = 0;
+  agentCountSent(v);
+  v.m = agentFold(v.events, v.sent);
+  agentKeepPlace(agentRender);
+}
+
+/* Runs `draw`, which changes the history around what is in sight, and keeps the reader's place: at
+   the end, unless they have text selected, else at the first message in sight that is still drawn,
+   else as far from the end as before. */
+function agentKeepPlace(draw) {
+  const tx = el("agv-tx");
+  const follow = agentAtEnd(tx) && !selectionLive("#agv-tx"), below = tx.scrollHeight - tx.scrollTop;
+  const rows = () => [...tx.querySelectorAll("[data-said], .um[data-msg]")];
+  // A turn's card draws its messages again.
+  const key = row => `${!!row.closest(".agturn")}:${row.dataset.said || row.dataset.msg}`;
+  const box = row => row.getBoundingClientRect();
+  const edge = box(tx).top;
+  const seen = rows().filter(row => box(row).bottom > edge).map(row => [key(row), box(row).top]);
+  draw();
+  if (follow) return;
+  const drawn = new Map(rows().map(row => [key(row), row]));
+  const kept = seen.find(([id]) => drawn.has(id));
+  if (kept) tx.scrollTop += box(drawn.get(kept[0])).top - kept[1];
+  else tx.scrollTop = tx.scrollHeight - below;
 }
 
 /* Scrolls to the history's end, or to the first line of its last report when that is too long to
@@ -2649,7 +2720,7 @@ function agentAct(act, data = {}) {
     v.open.delete(`-${data.key}`);
     v.open.add(data.open === "1" || data.open === 1 ? `-${data.key}` : data.key);
     agentRender(true);
-  } else if (act === "approve" && r && r.decision === undefined && (r.choices || []).includes(data.dec)) {
+  } else if (act === "approve" && r && r.decision === undefined && agentMayAnswer(r, data.dec)) {
     v.tab = null;
     agentCommand({ command: "approve", request: r.request, decision: data.dec });
   } else if (act === "apptab" && r) {
