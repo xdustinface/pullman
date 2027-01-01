@@ -2065,7 +2065,7 @@ async function backlogPost(payload, quiet, subject = BACKLOG_SUBJECT) {
     }
     // Redrawn from the store's answer, so the order on screen always matches disk.
     if (body.items && subject === BACKLOG_SUBJECT) {
-      BACKLOG_DATA = { items: body.items, sent: body.sent || [], held: !!body.held, sends_at: body.sends_at || null };
+      BACKLOG_DATA = { items: body.items, sent: body.sent || [], ran: body.ran || [], held: !!body.held, sends_at: body.sends_at || null };
     }
     upnextRefresh();
     // Add and move confirm themselves: the row appears or moves.

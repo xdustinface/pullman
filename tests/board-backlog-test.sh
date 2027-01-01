@@ -106,6 +106,39 @@ print('gone', backlog.mark_sent(s, items[0]['id']), len(backlog.load(s)['sent'])
     && pass "a prompt no longer queued is retired once, never twice" || fail "gone: $out"
 
 echo
+echo "== a prompt keeps when the user last touched it, which the board's own send does not change =="
+out=$(py "
+import types
+import pullman.actions.work as work
+from pullman import backlog
+driver = types.SimpleNamespace(state=lambda: 'idle', send=lambda text: {'turn': text})
+drivers = types.SimpleNamespace(running=lambda name: driver, rejoining=lambda name: False, touch=lambda name: None)
+s = 'pr-8'
+for text in ('auto', 'edited', 'hand'):
+    backlog.add(s, text)
+items = backlog.load(s)['items']
+work.backlog_action({'action': 'edit', 'subject': s, 'id': items[1]['id'], 'prompt': 'reworded'}, drivers)
+work._backlog_run(s, False, drivers)
+work._backlog_run(s, False, drivers)
+work.backlog_action({'action': 'run', 'subject': s}, drivers)
+hand, edited, auto = backlog.load(s)['sent']
+assert 'touched_at' not in auto, auto
+assert edited['created_at'] < edited['touched_at'] < edited['sent_at'], edited
+assert hand['touched_at'] == hand['sent_at'], hand
+work.backlog_action({'action': 'restore', 'subject': s, 'id': auto['id']}, drivers)
+back = backlog.load(s)['items'][0]
+assert back['prompt'] == 'auto' and back['touched_at'] > auto['sent_at'], back
+ran = [(r['turn'], r['at']) for r in backlog.load(s)['ran']]
+assert ran == [('hand', hand['sent_at']), ('reworded', edited['touched_at']), ('auto', auto['created_at'])], ran
+for n in range(backlog.MAX_SENT):
+    backlog.mark_sent(s, backlog.add(s, str(n))['id'])
+assert [(r['turn'], r['at']) for r in backlog.load(s)['ran']] == ran, 'the cap of the sent list dropped one'
+print('touched')
+" touched)
+[ "$out" = "touched" ] \
+    && pass "an edit, Put back and Send now count, a send by the board does not, and each send keeps its time" || fail "touched: $out"
+
+echo
 echo "== the store is bounded, and a stored record survives its own round trip =="
 out=$(py "
 from pullman import backlog
@@ -170,7 +203,7 @@ print('gone', backlog.load('pr-404'))
     && pass "and so is one holding the wrong shape" || fail "shape: $out"
 [ "$(echo "$out" | sed -n 3p)" = "partial ['ok']" ] \
     && pass "a row missing its id or its words is dropped, not half-rebuilt" || fail "partial: $out"
-[ "$(echo "$out" | sed -n 4p)" = "gone {'items': [], 'sent': [], 'held': False}" ] \
+[ "$(echo "$out" | sed -n 4p)" = "gone {'items': [], 'sent': [], 'ran': [], 'held': False}" ] \
     && pass "a subject with no file yet reads as an empty queue" || fail "gone: $out"
 
 echo

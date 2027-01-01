@@ -88,7 +88,9 @@ function upnextStrip(text) {
 /* Terminal sends and older records without an ID have only words and time. */
 function upnextFits(t, item) {
   if (item.turn) return t.id === item.turn;
-  if (item.message) return t.prompt?.id === item.message;
+  // A prompt Claude has yet to echo names its message in `item`, which older logs lack.
+  const message = t.prompt?.item || t.prompt?.id;
+  if (item.message && message !== "launch") return message === item.message;
   if (!t.prompt || t.at < (item.sent_at || 0) - 5) return false;
   const actual = upnextStrip(String(t.prompt.text || "")), queued = String(item.prompt || "");
   if (actual === upnextStrip(queued)) return true;
@@ -124,10 +126,19 @@ function upnextTurnOf(m, item) {
   return upnextPairs(m, data && data.sent.includes(item) ? data.sent : [item]).get(item) || null;
 }
 
-/* Whether turn `t` was started by a prompt the backlog sent. */
+/* The sent backlog prompt that started turn `t`, or a falsy value when none did. */
 function upnextFrom(t) {
   const data = upnextData();
-  return !!data && !!AGENT_VIEW && data.sent.some(item => upnextFits(t, item) && upnextTurnOf(AGENT_VIEW.m, item) === t);
+  return data && AGENT_VIEW && data.sent.find(item => upnextFits(t, item) && upnextTurnOf(AGENT_VIEW.m, item) === t);
+}
+
+/* When the reader last touched the Later prompt that message `i` of turn `t` came from, or undefined
+   when it came from none. A send that left no ID is known only by the prompt's words. */
+function upnextTouched(t, i) {
+  const ran = (upnextData()?.ran || []).find(r => (r.message ? r.message === (i.item || i.id) : r.turn === t.id && i === t.prompt));
+  if (ran) return ran.at;
+  const row = i === t.prompt && upnextFrom(t);
+  return row ? row.touched_at || row.created_at : undefined;
 }
 
 function upnextEditHTML(text) {

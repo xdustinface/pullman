@@ -20,6 +20,7 @@ from .providers import UnreadableState, read_state, write_json
 
 MAX_ITEMS = 50
 MAX_SENT = 25
+MAX_RAN = 200
 
 # A subject becomes a filename, so anything else is refused rather than sanitised.
 # A sanitiser would turn `../../etc/x` into a legal name and write it.
@@ -82,7 +83,9 @@ def _path(subject: str) -> Path:
 def load(subject: str) -> dict:
     """Returns this subject's queue, fired prompts and hold, or raises `UnreadableState`.
 
-    `held` stops the queue from sending by itself when a turn ends.
+    `held` stops the queue from sending by itself when a turn ends. `ran` says for each turn or
+    message that came from the queue when the user last touched its prompt, newest first. It
+    outlives the prompt's row in `sent`, which Put back removes.
     """
     subject = clean_subject(subject)
     # Taken before the read, so a save in between cannot bring a sent prompt back.
@@ -90,14 +93,24 @@ def load(subject: str) -> dict:
     raw = read_state(_path(subject), dict)
     items = _rows(raw.get("items"), MAX_ITEMS)
     sent = _rows(raw.get("sent"), MAX_SENT, sent=True)
+    ran = raw.get("ran") if isinstance(raw.get("ran"), list) else []
+    ran = [row for row in ran if isinstance(row, dict)]
     for item in items:
         if item["id"] in unsaved:
             sent.insert(0, unsaved[item["id"]])
+            ran = _ran(unsaved[item["id"]]) + ran
     return {
         "items": [item for item in items if item["id"] not in unsaved],
         "sent": sent[:MAX_SENT],
+        "ran": ran[:MAX_RAN],
         "held": raw.get("held") is True,
     }
+
+
+def _ran(sent: dict) -> list[dict]:
+    """Returns the `ran` entry of a sent row, or nothing for a send without a receipt."""
+    receipt = {key: sent[key] for key in ("turn", "message") if key in sent}
+    return [{**receipt, "at": sent.get("touched_at") or sent["created_at"]}] if receipt else []
 
 
 def _rows(raw: object, cap: int, sent: bool = False) -> list[dict]:
@@ -111,6 +124,8 @@ def _rows(raw: object, cap: int, sent: bool = False) -> list[dict]:
             "prompt": str(entry["prompt"])[: todos.MAX_PROMPT],
             "created_at": entry.get("created_at"),
         }
+        if entry.get("touched_at"):
+            row["touched_at"] = entry["touched_at"]
         if sent:
             row["sent_at"] = entry.get("sent_at")
             for key in ("turn", "message"):
@@ -194,7 +209,7 @@ def edit(subject: str, item_id: str, prompt: str) -> dict | None:
     data = load(subject)
     for item in data["items"]:
         if item["id"] == item_id:
-            item["prompt"] = text
+            item.update(prompt=text, touched_at=time.time())
             _save(subject, data)
             return item
     return None
@@ -263,12 +278,17 @@ def sending(subject: str):
 
 
 @_locked
-def mark_sent(subject: str, item_id: str, receipt: dict | None = None) -> dict | None:
+def mark_sent(
+    subject: str, item_id: str, receipt: dict | None = None, by_hand: bool = False
+) -> dict | None:
     """Moves the queued prompt `item_id` to the sent list, or returns None when it is gone.
 
     Taken by id rather than from the top, so a reorder during the send never retires a
     prompt that was not sent. Call it only after the send succeeded, or a failed send
     loses the prompt. A move the disk does not take is kept in memory and saved later.
+
+    `touched_at` is when the user last edited the prompt, put it back or sent it `by_hand`. It
+    tells their answer to a question from a prompt the board sent by itself.
     """
     subject = clean_subject(subject)
     data = load(subject)
@@ -277,12 +297,15 @@ def mark_sent(subject: str, item_id: str, receipt: dict | None = None) -> dict |
         return None
     data["items"].remove(item)
     sent = {**item, "sent_at": time.time()}
+    if by_hand:
+        sent["touched_at"] = sent["sent_at"]
     if isinstance(receipt, dict):
         for key in ("turn", "message"):
             if agents.receipt_id(receipt.get(key)):
                 sent[key] = receipt[key]
     data["sent"].insert(0, sent)
     data["sent"] = data["sent"][:MAX_SENT]
+    data["ran"] = (_ran(sent) + data["ran"])[:MAX_RAN]
     try:
         _save(subject, data)
     except OSError:
@@ -304,9 +327,8 @@ def restore_sent(subject: str, item_id: str) -> dict | None:
     if len(data["items"]) >= MAX_ITEMS:
         raise BacklogError("the queue is full, so there is no room to put that back")
     data["sent"] = [i for i in data["sent"] if i["id"] != item_id]
-    data["items"].insert(
-        0, {k: v for k, v in item.items() if k not in ("sent_at", "turn", "message")}
-    )
+    kept = {k: v for k, v in item.items() if k not in ("sent_at", "turn", "message")}
+    data["items"].insert(0, {**kept, "touched_at": time.time()})
     _save(subject, data)
     return item
 

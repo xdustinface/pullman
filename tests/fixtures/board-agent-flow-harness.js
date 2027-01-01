@@ -4,15 +4,18 @@ const check = (name, ok, detail) => console.log(ok ? `ok ${name}` : `FAIL ${name
 const text = html => String(html).replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
 const sent = [];
 agentCommand = c => sent.push(c);
+// Every view starts with an empty backlog, rather than the fixture's.
+loadBacklog = async subject => { BACKLOG_SUBJECT = subject; return ""; };
 STATE = makeFixture(false);
 PRVIEW = "431";
 for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
 
 let SEQ = 0;
-const E = (type, fields = {}) => Object.assign({ seq: ++SEQ, at: 1000 + SEQ, session: "s", type }, fields);
-const mount = events => {
+// A tenth of a second apart, so however many there are, they all come before the runs end at 1600.
+const E = (type, fields = {}) => Object.assign({ seq: ++SEQ, at: 1000 + SEQ / 10, session: "s", type }, fields);
+const mount = (events, agent = "claude", session = "s") => {
   sent.length = 0;
-  mountAgentView(el("pv-term"), { session: "s", agent: "claude", events, model: "m1", models: [["m1", "One"]] });
+  mountAgentView(el("pv-term"), { session, agent, events, model: "m1", models: [["m1", "One"]] });
   return AGENT_VIEW;
 };
 const open = () => el("agv-col").innerHTML;
@@ -128,8 +131,112 @@ check("a later run takes the slot and counts the one before it", card(pin()).sta
 check("an earlier run's line opens it under History", past().split('class="flowmark').length === 2 && past().indexOf("flowmark") > past().indexOf("Did a.")
   && !open().includes("flowmark") && past().includes('<button class="flowmark" data-agact="flowpast" data-run="wf_1">') && text(past()).endsWith("1 cycle · 10m show below"), past());
 agentAct("flowpast", { run: "wf_1" });
-check("a later run ends the wait", card(pin()).includes("Earlier runs Turn 1 · ") && card(pin()).includes("Stopped for your decision · 1 needs you 1 cycle · 10m")
+check("a later run ends the wait", card(pin()).includes("Earlier runs Turn 1 · ") && card(pin()).includes("Stopped for your decision · 1 put to you 1 cycle · 10m")
   && pin().split('class="flowold"').length === 2 && !pin().includes("flowagain"), card(pin()));
+// The run ends at 1600, after every event the helpers stamp.
+const parked = outcome => run([review, step(1, "Fix", "done", "1 for you")], [find("1", "ask")], { ...ended, outcome });
+const asks = (agent, outcome, ...events) => mount([...turn("a", "/converge"), parked(outcome), ...events], agent);
+const says = (words, more = {}) => E("message", Object.assign({ turn: "b", item: "bu", role: "user", text: words, at: 1700 }, more));
+const asked = (decision, at = 1700, kind = "question", more = {}) => [E("approval.request", { turn: "b", request: "r1", item: "q1", kind, title: "Which one?", questions: [], at }),
+  ...(decision ? [E("approval.resolved", { request: "r1", decision, at: at + 1, ...more })] : [])];
+const report = () => says("Pullman's Converge workflow returned. The board stamped the result.\n{}", { item: "br" });
+// Claude runs its workflow itself, so Pullman sends it no report.
+for (const agent of ["claude", "codex", "antigravity"]) {
+  const hosted = agent !== "claude";
+  for (const [name, outcome, events, applies = true] of [
+    ["a message", "needs-input", [says("The first one.")]],
+    ["an answered question", "needs-input", asked("accept")],
+    ["a message about more cycles", "needs-approval", [says("Two more.")]],
+    ["an answer that keeps Converge paused", "needs-approval", asked("decline", 1700, "question", { replied: true }), hosted],
+    ["a message about a lost decision", "decision-unapplied", [says("Drop it.")]],
+    ["a message after Pullman's report", "needs-input", [report(), says("The first one.", { at: 1750 })], hosted],
+  ]) {
+    if (!applies) continue;
+    v = asks(agent, outcome, ...events);
+    check(`${agent}: ${name} ends the wait without a later run`, pin().includes("flowcard stopped") && card(pin()).startsWith("Converge Stopped, you replied")
+      && card(pin()).includes("1 put to you"), card(pin()));
+  }
+  pressPin();
+  fold("wf_1:finds");
+  check(`${agent}: nothing on a run the reader replied to still needs them`, pin().includes('class="flowf put"') && !pin().includes("needs you"), pin());
+  for (const [name, events, applies = true] of [
+    ["an open question", [says("Hm."), ...asked(null)]],
+    ["a declined question", asked("decline")],
+    ["a question from before the run ended", asked("accept", 1500)],
+    ["an earlier question answered after the run ended", [...asked(null, 1500), E("approval.resolved", { request: "r1", decision: "accept", answers: {}, at: 1700 })]],
+    ["an allowed command", asked("accept", 1700, "command")],
+    ["a task's notice", [says("Command completed", { origin: "task" })]],
+    ["another session's message", [says('<cross-session-message from-name="x">Go on.</cross-session-message>')]],
+    ["Pullman's report", [report()], hosted],
+    ["a message before Pullman's report", [says("Is it done?", { at: 1650 }), report()], hosted],
+  ]) {
+    if (!applies) continue;
+    v = asks(agent, "needs-input", ...events);
+    check(`${agent}: ${name} leaves the run waiting`, pin().includes("flowcard ask") && card(pin()).includes("Converge Waiting for your decision")
+      && card(pin()).includes("1 needs you"), card(pin()));
+  }
+  const receipt = agent === "claude" ? { message: "bu" } : { turn: "b" };
+  for (const [name, saved, want] of [
+    ["saved before the run ended leaves the run waiting", { created_at: 1500 }, "? Converge Waiting for your decision"],
+    ["last edited before the run ended leaves the run waiting", { created_at: 1500, touched_at: 1550 }, "? Converge Waiting for your decision"],
+    ["saved after the run ended ends the wait", { created_at: 1650 }, "Converge Stopped, you replied"],
+    ["edited, put back or sent by hand after the run ended ends the wait", { created_at: 1500, touched_at: 1650 }, "Converge Stopped, you replied"],
+  ]) {
+    BACKLOG_DATA = null;
+    // Only the PR view's main session shows the backlog.
+    const starts = agent === "claude" ? [E("turn.start", { turn: "b", prompt: "Go on.", at: 1700 })] : [says("Go on.")];
+    v = mount([...turn("a", "/converge"), parked("needs-input"), ...starts], agent, "rocket-pr-431");
+    BACKLOG_SUBJECT = "pr-431";
+    BACKLOG_DATA = { items: [], sent: [{ id: "l", prompt: "Go on.", ...saved, sent_at: 1700, ...receipt }] };
+    upnextRefresh();
+    check(`${agent}: a Later prompt ${name}`, card(pin()).startsWith(want), card(pin()));
+    if (agent !== "claude") continue;
+    agentEvents([says("Go on.")]);
+    check(`claude: a Later prompt ${name} once Claude echoes it`, card(pin()).startsWith(want), card(pin()));
+  }
+  // Put back and the cap of the sent list remove a prompt's row, and `ran` still names what it started.
+  const steered = [says("Command completed", { item: "bt", origin: "task" }), says("Go on.")];
+  const taken = E("turn.start", { turn: "b", prompt: "Go on.", item: "bu", at: 1700 });
+  for (const [name, events, at, want, applies = true] of [
+    ["an old Later prompt no longer in the sent list leaves the run waiting", [says("Go on.")], 1500, "? Converge Waiting for your decision"],
+    ["a Later prompt touched after the run ended ends the wait without its row", [says("Go on.")], 1650, "Converge Stopped, you replied"],
+    ["an old Later prompt that lands in a task's turn leaves the run waiting", steered, 1500, "? Converge Waiting for your decision", !hosted],
+    ["an old Later prompt Claude has yet to echo leaves the run waiting", [taken], 1500, "? Converge Waiting for your decision", !hosted],
+    ["an old Later prompt leaves the run waiting once Claude echoes it", [taken, says("Go on.")], 1500, "? Converge Waiting for your decision", !hosted],
+    ["a message typed into the turn of an old Later prompt ends the wait", [says("Go on."), says("The first one.", { item: "b2" })], 1500, "Converge Stopped, you replied"],
+  ]) {
+    if (!applies) continue;
+    BACKLOG_DATA = null;
+    v = mount([...turn("a", "/converge"), parked("needs-input"), ...events], agent, "rocket-pr-431");
+    BACKLOG_SUBJECT = "pr-431";
+    BACKLOG_DATA = { items: [], sent: [], ran: [{ ...receipt, at }] };
+    agentRender(true);
+    check(`${agent}: ${name}`, card(pin()).startsWith(want), card(pin()));
+  }
+  BACKLOG_DATA = null;
+}
+v = mount([...turn("a", "/converge"), parked("needs-input"), E("turn.start", { turn: "b", prompt: "Go on.", item: "bu", at: 1700 })], "claude", "rocket-pr-431");
+BACKLOG_SUBJECT = "pr-431";
+BACKLOG_DATA = { items: [], sent: [{ id: "l", prompt: "Go on.", created_at: 1500, sent_at: 1700, message: "other" }] };
+upnextRefresh();
+check("claude: a typed message with the words of an old Later prompt ends the wait before Claude echoes it",
+  card(pin()).startsWith("Converge Stopped, you replied") && !upnextFrom(v.m.turns.find(t => t.id === "b")), card(pin()));
+BACKLOG_DATA = null;
+// Claude joins the messages it takes together into one prompt, under the newest one's item.
+const waits = (at, ...texts) => E("queued", { messages: texts.map(text => ({ item: text, text })), at });
+const takes = prompt => [E("queued", { messages: [], at: 1690 }), E("turn.start", { turn: "b", prompt, item: prompt.split("\n").pop(), at: 1690 })];
+for (const [name, before, after, words, want] of [
+  ["a message written before the run ended leaves the run waiting", [waits(1500, "How far?")], [], "How far?", "? Converge Waiting for your decision"],
+  ["joined messages written before the run ended leave the run waiting", [waits(1500, "Hm.", "How far?")], [], "Hm.\nHow far?", "? Converge Waiting for your decision"],
+  ["a message written after the run ended ends the wait", [], [waits(1650, "The first one.")], "The first one.", "Converge Stopped, you replied"],
+  ["joined messages end the wait when the newest was written after the run ended", [waits(1500, "Hm.")], [waits(1650, "Hm.", "The first one.")],
+    "Hm.\nThe first one.", "Converge Stopped, you replied"],
+]) {
+  v = mount([...turn("a", "/converge"), ...before, parked("needs-input"), ...after, ...takes(words)]);
+  check(`claude: ${name} before Claude echoes it`, card(pin()).startsWith(want), card(pin()));
+  agentEvents([says(words, { item: words.split("\n").pop() })]);
+  check(`claude: ${name}`, card(pin()).startsWith(want), card(pin()));
+}
 v = mount([...turn("a", "/converge"), run([review], [], { ...ended, outcome: "gate-failed" })]);
 check("a gate that did not finish is named", pin().includes("flowcard bad") && card(pin()).includes("The gate did not finish"), card(pin()));
 const blocked = cycle => step(cycle, "Gate", "done", "Could not run", { hold: true });
@@ -340,5 +447,18 @@ for (const agent of ["codex", "antigravity"]) {
     !waiting.includes("PULLMAN_CONVERGE"), text(waiting));
 }
 // Both failed starts above answer in the last view, since the two share one session.
-setTimeout(() => check("a failed start keeps the resume instructions out of the message box",
-  AGENT_VIEW.rest.starting === false && !el("agv-in").value.includes("PULLMAN_CONVERGE"), el("agv-in").value));
+setTimeout(async () => {
+  check("a failed start keeps the resume instructions out of the message box",
+    AGENT_VIEW.rest.starting === false && !el("agv-in").value.includes("PULLMAN_CONVERGE"), el("agv-in").value);
+  // Put back answers with the prompt queued again and `ran` in place of its row in `sent`.
+  const row = { id: "l", prompt: "Go on.", created_at: 1500 };
+  BACKLOG_DATA = null;
+  mount([...turn("a", "/converge"), parked("needs-input"), says("Go on.")], "claude", "rocket-pr-431");
+  BACKLOG_SUBJECT = "pr-431";
+  BACKLOG_DATA = { items: [], sent: [{ ...row, sent_at: 1700, message: "bu" }] };
+  upnextRefresh();
+  poll = () => {};
+  fetch = async () => ({ ok: true, json: async () => ({ ok: true, items: [{ ...row, touched_at: 1750 }], sent: [], ran: [{ message: "bu", at: 1500 }] }) });
+  const restored = await backlogPost({ action: "restore", id: "l" }, true);
+  check("an old Later prompt put back leaves the run waiting", restored && card(pin()).startsWith("? Converge Waiting for your decision"), card(pin()));
+});

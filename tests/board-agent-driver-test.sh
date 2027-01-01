@@ -2151,8 +2151,9 @@ users = [(e["text"], e["turn"]) for e in of(driver, "message") if e["role"] == "
 prompts = ["Write a 300 word story about a lighthouse.", "Say apple.\nSay cherry.\nSay date."]
 if users != list(zip(prompts, [e["turn"] for e in of(driver, "turn.end")])):
     raise SystemExit("the prompts ran as " + repr(users))
-if of(driver, "turn.start")[1].get("prompt") != prompts[1]:
-    raise SystemExit("the second turn started with " + repr(of(driver, "turn.start")[1]))
+began = of(driver, "turn.start")[1]
+if (began.get("prompt"), began.get("item")) != (prompts[1], items["Say date."]):
+    raise SystemExit("the second turn started with " + repr(began))
 if refused(driver, items["Say date."]) != "that message is no longer queued":
     raise SystemExit("a taken message reads as queued")
 driver.stop()
@@ -2501,8 +2502,8 @@ begin("background-3")
 result()
 if busy() or queued() != [["$first"], [], ["recalled"], []]:
     raise SystemExit("still held a place after " + repr(queued()))
-starts = [(e["turn"], e.get("prompt")) for e in session.log.read() if e["type"] == "turn.start"]
-if starts != [("background", None), ("own", "/first"), ("background-2", None), ("quiet", None), ("background-3", None)]:
+starts = [(e["turn"], e.get("prompt"), e.get("item")) for e in session.log.read() if e["type"] == "turn.start"]
+if starts != [("background", None, None), ("own", "/first", first), ("background-2", None, None), ("quiet", None, None), ("background-3", None, None)]:
     raise SystemExit("the turns started with " + repr(starts))
 print("ok")'
 

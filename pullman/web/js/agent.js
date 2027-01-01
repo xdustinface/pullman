@@ -140,6 +140,8 @@ function agentFold(events, sent) {
   const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [], queued: [], asides: [] };
   // `asks` holds the item of each request.
   const tools = {}, msgs = {}, asks = {};
+  // When each message that waited in Claude's queue was written, by item. `wrote` on a message is that time.
+  const waited = new Map();
   let writing = null;
   // The next live turn takes the notices logged while the process was down or starting. A turn
   // read back from history never does, since nobody started it from here.
@@ -186,7 +188,7 @@ function agentFold(events, sent) {
       // The agent echoes a prompt only once it has handled it, so the turn shows the words the
       // driver sent until then.
       const said = ev.prompt ? ev : m.queued.find(launching);
-      if (said && !t.prompt) t.prompt = Object.assign({ t: "user", id: "launch", at: ev.at }, agentSent(ev.prompt || said.text));
+      if (said && !t.prompt) t.prompt = Object.assign({ t: "user", id: "launch", item: ev.item, at: ev.at, wrote: waited.get(ev.item) }, agentSent(ev.prompt || said.text));
       m.queued = m.queued.filter(q => !launching(q));
     } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
@@ -203,7 +205,7 @@ function agentFold(events, sent) {
       it.text += ev.text;
       writing = it;
     } else if (ev.type === "message" && t && ev.role === "user") {
-      const it = Object.assign({ t: "user", id: ev.item, at: ev.at }, agentSentBy(ev));
+      const it = Object.assign({ t: "user", id: ev.item, at: ev.at, wrote: waited.get(ev.item) }, agentSentBy(ev));
       // The first words of a turn are its prompt. Any later ones steered it. A notice can come
       // before the prompt, since Claude retries a failing request before it echoes the words.
       if (standsIn(t) || !t.prompt && t.items.every(i => i.t === "note")) t.prompt = it;
@@ -248,7 +250,7 @@ function agentFold(events, sent) {
       if (t) t.items.push(asks[ev.request] = { t: "req", id: `req:${ev.request}`, request: ev.request });
     } else if (ev.type === "approval.resolved") {
       const r = m.reqs[ev.request];
-      if (r) Object.assign(r, { decision: ev.decision, settled: ev.at });
+      if (r) Object.assign(r, { decision: ev.decision, settled: ev.at, replied: !!ev.replied });
       // An answer is the reader's own words, so it becomes a message of theirs where it was asked.
       if (asks[ev.request] && ev.answers) {
         Object.assign(asks[ev.request], { t: "user", at: ev.at, text: agentGivenWords(r, ev.answers), answered: agentAskedName(r) });
@@ -272,6 +274,7 @@ function agentFold(events, sent) {
       m.tasks = ev.tasks || [];
     } else if (ev.type === "queued") {
       m.queued = ev.messages || [];
+      for (const q of m.queued) if (!launching(q) && !waited.has(q.item)) waited.set(q.item, ev.at);
     } else if (ev.type === "aside") {
       const { aside: id, thread, question, answer, error } = ev;
       if (question != null) m.asides.push({ id, thread, question });
@@ -319,7 +322,7 @@ function agentSent(text) {
   // The board sends the full workflow result back for the report. The pinned card
   // already holds the details, and the JSON is not a message from the reader.
   if (raw.startsWith("Pullman's Converge workflow returned. The board stamped the result.\n"))
-    return { text: "Converge returned its result for the report.", from: "Pullman", board: true };
+    return { text: "Converge returned its result for the report.", from: "Pullman", board: true, report: true };
   const launch = /^(Run Pullman Converge for PR #\d+) in this worktree\.\nRead /.exec(raw);
   if (launch) return { text: launch[1], from: "Pullman", board: true };
   if (AGENT_BOARD_LEAD.test(raw)) return { text: raw, from: "Pullman", board: true };
