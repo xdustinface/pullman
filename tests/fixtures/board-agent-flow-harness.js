@@ -139,12 +139,12 @@ const says = (words, more = {}) => E("message", Object.assign({ turn: "b", item:
 const asked = (decision, at = 1700, kind = "question") => [E("approval.request", { turn: "b", request: "r1", item: "q1", kind, title: "Which one?", questions: [], at }),
   ...(decision ? [E("approval.resolved", { request: "r1", decision, at: at + 1 })] : [])];
 const report = () => says("Pullman's Converge workflow returned. The board stamped the result.\n{}", { item: "br" });
-// Antigravity has no question cards. Claude runs its workflow itself, so Pullman sends it no report.
+// Claude runs its workflow itself, so Pullman sends it no report.
 for (const agent of ["claude", "codex", "antigravity"]) {
-  const cards = agent !== "antigravity", hosted = agent !== "claude";
+  const hosted = agent !== "claude";
   for (const [name, outcome, events, applies = true] of [
     ["a message", "needs-input", [says("The first one.")]],
-    ["an answered question", "needs-input", asked("accept"), cards],
+    ["an answered question", "needs-input", asked("accept")],
     ["a message about more cycles", "needs-approval", [says("Two more.")]],
     ["a message about a lost decision", "decision-unapplied", [says("Drop it.")]],
     ["a message after Pullman's report", "needs-input", [report(), says("The first one.", { at: 1750 })], hosted],
@@ -158,9 +158,9 @@ for (const agent of ["claude", "codex", "antigravity"]) {
   fold("wf_1:finds");
   check(`${agent}: nothing on a run the reader replied to still needs them`, pin().includes('class="flowf put"') && !pin().includes("needs you"), pin());
   for (const [name, events, applies = true] of [
-    ["an open question", [says("Hm."), ...asked(null)], cards],
-    ["a declined question", asked("decline"), cards],
-    ["a question from before the run ended", asked("accept", 1500), cards],
+    ["an open question", [says("Hm."), ...asked(null)]],
+    ["a declined question", asked("decline")],
+    ["a question from before the run ended", asked("accept", 1500)],
     ["an allowed command", asked("accept", 1700, "command")],
     ["a task's notice", [says("Command completed", { origin: "task" })]],
     ["another session's message", [says('<cross-session-message from-name="x">Go on.</cross-session-message>')]],
@@ -187,9 +187,21 @@ for (const agent of ["claude", "codex", "antigravity"]) {
   }
   BACKLOG_DATA = null;
 }
-v = mount([...turn("a", "/converge"), E("queued", { messages: [{ item: "bu", text: "How far is it?" }], at: 1500 }), parked("needs-input"),
-  E("queued", { messages: [] }), says("How far is it?")]);
-check("claude: a message queued before the run ended and taken after it ends the wait", card(pin()).startsWith("Converge Stopped, you replied"), card(pin()));
+// Claude joins the messages it takes together into one prompt, under the newest one's item.
+const waits = (at, ...texts) => E("queued", { messages: texts.map(text => ({ item: text, text })), at });
+const takes = prompt => [E("queued", { messages: [], at: 1690 }), E("turn.start", { turn: "b", prompt, at: 1690 })];
+for (const [name, before, after, words, want] of [
+  ["a message written before the run ended leaves the run waiting", [waits(1500, "How far?")], [], "How far?", "? Converge Waiting for your decision"],
+  ["joined messages written before the run ended leave the run waiting", [waits(1500, "Hm.", "How far?")], [], "Hm.\nHow far?", "? Converge Waiting for your decision"],
+  ["a message written after the run ended ends the wait", [], [waits(1650, "The first one.")], "The first one.", "Converge Stopped, you replied"],
+  ["joined messages end the wait when the newest was written after the run ended", [waits(1500, "Hm.")], [waits(1650, "Hm.", "The first one.")],
+    "Hm.\nThe first one.", "Converge Stopped, you replied"],
+]) {
+  v = mount([...turn("a", "/converge"), ...before, parked("needs-input"), ...after, ...takes(words)]);
+  check(`claude: ${name} before Claude echoes it`, card(pin()).startsWith(want), card(pin()));
+  agentEvents([says(words, { item: words.split("\n").pop() })]);
+  check(`claude: ${name}`, card(pin()).startsWith(want), card(pin()));
+}
 v = mount([...turn("a", "/converge"), run([review], [], { ...ended, outcome: "gate-failed" })]);
 check("a gate that did not finish is named", pin().includes("flowcard bad") && card(pin()).includes("The gate did not finish"), card(pin()));
 const blocked = cycle => step(cycle, "Gate", "done", "Could not run", { hold: true });

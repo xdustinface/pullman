@@ -140,6 +140,8 @@ function agentFold(events, sent) {
   const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [], queued: [], asides: [] };
   // `asks` holds the item of each request.
   const tools = {}, msgs = {}, asks = {};
+  // When each message that waited in Claude's queue was written, by item. `wrote` on a message is that time.
+  const waited = new Map();
   let writing = null;
   // The next live turn takes the notices logged while the process was down or starting. A turn
   // read back from history never does, since nobody started it from here.
@@ -186,7 +188,9 @@ function agentFold(events, sent) {
       // The agent echoes a prompt only once it has handled it, so the turn shows the words the
       // driver sent until then.
       const said = ev.prompt ? ev : m.queued.find(launching);
-      if (said && !t.prompt) t.prompt = Object.assign({ t: "user", id: "launch", at: ev.at }, agentSent(ev.prompt || said.text));
+      // Claude joins the messages it takes together, and the newest one ends the prompt and names its echo.
+      const last = [...waited.values()].findLast(q => `\n${ev.prompt || ""}`.endsWith(`\n${q.text}`));
+      if (said && !t.prompt) t.prompt = Object.assign({ t: "user", id: "launch", at: ev.at, wrote: last?.at }, agentSent(ev.prompt || said.text));
       m.queued = m.queued.filter(q => !launching(q));
     } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
@@ -203,7 +207,8 @@ function agentFold(events, sent) {
       it.text += ev.text;
       writing = it;
     } else if (ev.type === "message" && t && ev.role === "user") {
-      const it = Object.assign({ t: "user", id: ev.item, at: ev.at }, agentSentBy(ev));
+      const it = Object.assign({ t: "user", id: ev.item, at: ev.at, wrote: waited.get(ev.item)?.at }, agentSentBy(ev));
+      waited.delete(ev.item);
       // The first words of a turn are its prompt. Any later ones steered it. A notice can come
       // before the prompt, since Claude retries a failing request before it echoes the words.
       if (standsIn(t) || !t.prompt && t.items.every(i => i.t === "note")) t.prompt = it;
@@ -272,6 +277,7 @@ function agentFold(events, sent) {
       m.tasks = ev.tasks || [];
     } else if (ev.type === "queued") {
       m.queued = ev.messages || [];
+      for (const q of m.queued) if (!launching(q) && !waited.has(q.item)) waited.set(q.item, { text: q.text, at: ev.at });
     } else if (ev.type === "aside") {
       const { aside: id, thread, question, answer, error } = ev;
       if (question != null) m.asides.push({ id, thread, question });
