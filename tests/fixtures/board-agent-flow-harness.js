@@ -435,5 +435,18 @@ for (const agent of ["codex", "antigravity"]) {
     !waiting.includes("PULLMAN_CONVERGE"), text(waiting));
 }
 // Both failed starts above answer in the last view, since the two share one session.
-setTimeout(() => check("a failed start keeps the resume instructions out of the message box",
-  AGENT_VIEW.rest.starting === false && !el("agv-in").value.includes("PULLMAN_CONVERGE"), el("agv-in").value));
+setTimeout(async () => {
+  check("a failed start keeps the resume instructions out of the message box",
+    AGENT_VIEW.rest.starting === false && !el("agv-in").value.includes("PULLMAN_CONVERGE"), el("agv-in").value);
+  // Put back answers with the prompt queued again and `ran` in place of its row in `sent`.
+  const row = { id: "l", prompt: "Go on.", created_at: 1500 };
+  BACKLOG_DATA = null;
+  mount([...turn("a", "/converge"), parked("needs-input"), says("Go on.")], "claude", "rocket-pr-431");
+  BACKLOG_SUBJECT = "pr-431";
+  BACKLOG_DATA = { items: [], sent: [{ ...row, sent_at: 1700, message: "bu" }] };
+  upnextRefresh();
+  poll = () => {};
+  fetch = async () => ({ ok: true, json: async () => ({ ok: true, items: [{ ...row, touched_at: 1750 }], sent: [], ran: [{ message: "bu", at: 1500 }] }) });
+  const restored = await backlogPost({ action: "restore", id: "l" }, true);
+  check("an old Later prompt put back leaves the run waiting", restored && card(pin()).startsWith("? Converge Waiting for your decision"), card(pin()));
+});
