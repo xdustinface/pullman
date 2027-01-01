@@ -194,10 +194,13 @@ for (const agent of ["claude", "codex", "antigravity"]) {
   }
   // Put back and the cap of the sent list remove a prompt's row, and `ran` still names what it started.
   const steered = [says("Command completed", { item: "bt", origin: "task" }), says("Go on.")];
+  const taken = E("turn.start", { turn: "b", prompt: "Go on.", item: "bu", at: 1700 });
   for (const [name, events, at, want, applies = true] of [
     ["an old Later prompt no longer in the sent list leaves the run waiting", [says("Go on.")], 1500, "? Converge Waiting for your decision"],
     ["a Later prompt touched after the run ended ends the wait without its row", [says("Go on.")], 1650, "Converge Stopped, you replied"],
     ["an old Later prompt that lands in a task's turn leaves the run waiting", steered, 1500, "? Converge Waiting for your decision", !hosted],
+    ["an old Later prompt Claude has yet to echo leaves the run waiting", [taken], 1500, "? Converge Waiting for your decision", !hosted],
+    ["an old Later prompt leaves the run waiting once Claude echoes it", [taken, says("Go on.")], 1500, "? Converge Waiting for your decision", !hosted],
     ["a message typed into the turn of an old Later prompt ends the wait", [says("Go on."), says("The first one.", { item: "b2" })], 1500, "Converge Stopped, you replied"],
   ]) {
     if (!applies) continue;

@@ -134,7 +134,7 @@ function upnextFrom(t) {
 /* When the reader last touched the Later prompt that message `i` of turn `t` came from, or undefined
    when it came from none. A send that left no ID is known only by the prompt's words. */
 function upnextTouched(t, i) {
-  const ran = (upnextData()?.ran || []).find(r => (r.message ? r.message === i.id : r.turn === t.id && i === t.prompt));
+  const ran = (upnextData()?.ran || []).find(r => (r.message ? r.message === (i.item || i.id) : r.turn === t.id && i === t.prompt));
   if (ran) return ran.at;
   const row = i === t.prompt && upnextFrom(t);
   return row ? row.touched_at || row.created_at : undefined;

@@ -1024,9 +1024,11 @@ class ClaudeSession(Emitter):
             self._pick_runs = self._picked
             self._effort_runs = self._effort_picked
             # Claude replays the prompt only once it has handled it, which waits for a compaction.
-            prompt = "\n".join(self._taken.values())
+            # A joined prompt comes back under the newest message's id.
+            prompt, item = "\n".join(self._taken.values()), next(reversed(self._taken), None)
             self._taken.clear()
-            self._emit("turn.start", turn=self.turn, **({"prompt": prompt} if prompt else {}))
+            said = {"prompt": prompt, "item": item} if prompt else {}
+            self._emit("turn.start", turn=self.turn, **said)
             self._settle()
 
     def _on_system(self, message: dict) -> None:

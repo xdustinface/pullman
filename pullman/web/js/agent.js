@@ -190,7 +190,7 @@ function agentFold(events, sent) {
       const said = ev.prompt ? ev : m.queued.find(launching);
       // Claude joins the messages it takes together, and the newest one ends the prompt and names its echo.
       const last = [...waited.values()].findLast(q => `\n${ev.prompt || ""}`.endsWith(`\n${q.text}`));
-      if (said && !t.prompt) t.prompt = Object.assign({ t: "user", id: "launch", at: ev.at, wrote: last?.at }, agentSent(ev.prompt || said.text));
+      if (said && !t.prompt) t.prompt = Object.assign({ t: "user", id: "launch", item: ev.item, at: ev.at, wrote: last?.at }, agentSent(ev.prompt || said.text));
       m.queued = m.queued.filter(q => !launching(q));
     } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
