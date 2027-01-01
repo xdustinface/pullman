@@ -497,6 +497,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             kind == "turn.end"
             and self.report_turn == event.get("turn")
             and event.get("status") == "completed"
+            and not self.last.startswith(MARK)
         ):
             self.ask_decisions()
         if exited:
@@ -619,6 +620,8 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 self.run(args, turn)
         except Exception as exc:  # noqa: BLE001 - surface a failed start on the card
             self.notice(str(exc))
+            if not self.cancel.is_set():
+                self.ask_decisions()
 
     def apply_decisions(self, args, decisions, done):
         if not isinstance(decisions, dict) or not decisions:

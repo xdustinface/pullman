@@ -386,6 +386,24 @@ def decision_card(provider):
         assert board.asked(parent.session) and host.card["request"] != old
         board, parent, host = connect(False)
         assert board.asked(parent.session)
+    # A turn that hands a typed answer to the run asks only when the run is refused.
+    for turn, refusal in (("handoff", None), ("handoff-refused", AgentError("no reply"))):
+        parent._emit("turn.start", turn="typed")
+        parent._emit("message", turn="typed", role="user", text="Keep it.")
+        parent._emit("turn.end", turn="typed", status="completed")
+        before = len(parent.log.read())
+        with (
+            patch.object(host, "arguments", side_effect=refusal, return_value={}),
+            patch.object(host, "run") as run,
+        ):
+            parent._emit("turn.start", turn=turn, prompt=account_mover.REASK_PROMPT)
+            parent._emit("message", turn=turn, role="assistant", text="PULLMAN_CONVERGE {}")
+            parent._emit("turn.end", turn=turn, status="completed")
+            host.thread.join(10)
+        logged = [e["type"] for e in parent.log.read()[before:]]
+        asked = ["notice", "approval.request"] if refusal else []
+        assert logged == ["turn.start", "message", "turn.end", *asked], logged
+        assert run.called != bool(refusal)
     # Once answered, a turn the board carries on asks nothing again.
     answer(host.card, picks)
     parent._emit("turn.start", turn="answered", prompt=account_mover.RESUMED_PROMPT)
