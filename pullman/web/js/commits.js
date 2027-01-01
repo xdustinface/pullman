@@ -93,7 +93,8 @@ async function readCommitFiles(c) {
       body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `the commit could not be read (${res.status})`);
     }
-    entry = { files: (body.files || []).map(f => ({ ...f, rows: f.patch ? parsePatch(f.patch) : null })) };
+    entry = { files: (body.files || []).map(f => diffFile(f, FIXTURE ? ""
+      : `${API}pr-commit-file?${new URLSearchParams({ number, sha: c.sha, path: f.path })}`)) };
   } catch (err) {
     entry = { error: String(err.message || err) };
   }
@@ -372,8 +373,14 @@ function commitAct(d) {
 
 function wireCommitsPane(pane) {
   pane.addEventListener("click", ev => {
-    const b = ev.target.closest("[data-cm]");
-    if (b) commitAct(b.dataset);
+    const b = ev.target.closest("[data-cm], [data-expand]");
+    if (!b) return;
+    if (!b.dataset.expand) return void commitAct(b.dataset);
+    expandDiff(b, () => COMMIT_FILES.get(COMMITS_UI.sel)?.files?.find(f => f.path === b.dataset.path), () => {
+      // What is drawn is compared without the opened lines.
+      COMMITS_UI.drawn = "";
+      drawCommits();
+    });
   });
   pane.addEventListener("input", ev => {
     if (ev.target.id !== "cm-q") return;

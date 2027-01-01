@@ -25,7 +25,10 @@ const FILES_UI = { number: null, mode: "unified", filter: "", tree: true, fold: 
 const FILES_BIG = 400;
 // So does one with more text than this, such as a minified file's few very long lines.
 const FILES_BIG_CHARS = 100000;
-const bigDiff = f => !!f.rows && (f.rows.length > FILES_BIG || f.patch.length > FILES_BIG_CHARS);
+// Lines opened by hand do not count, so opening some never folds the diff away.
+const bigDiff = f => !!f.rows && (f.rows.filter(r => !r.extra).length > FILES_BIG || f.patch.length > FILES_BIG_CHARS);
+// How many hidden lines one press opens, as on GitHub.
+const EXPAND_LINES = 20;
 // Longer than the server gives `gh` for one page of Viewed states and the patches, or for a tick.
 const PR_FILES_TIMEOUT_MS = 120000;
 
@@ -36,6 +39,9 @@ const FILE_ICONS = {
   chev: '<path d="M6 4l4 4-4 4"/>',
   tree: '<rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.5"/><path d="M6 2.25v11.5"/>',
   search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/>',
+  up: '<path d="M8 10V2.5M5 5.25l3-3 3 3M2.5 13h1.75M7.1 13h1.8M11.75 13h1.75"/>',
+  down: '<path d="M8 6v7.5M5 10.75l3 3 3-3M2.5 3h1.75M7.1 3h1.8M11.75 3h1.75"/>',
+  all: '<path d="M8 5.5V1.25M5.75 3.25L8 1l2.25 2.25M8 10.5v4.25M5.75 12.75L8 15l2.25-2.25M2.5 8h1.75M7.1 8h1.8M11.75 8h1.75"/>',
 };
 
 /* Resets the tab's choices for pull request `number`, and brings back the files held for it. */
@@ -130,7 +136,7 @@ async function refreshPRFiles(pr, fresh = false) {
     return;
   }
   if (PR_FILES !== request) return;
-  const files = (body.files || []).slice().sort(fileTreeOrder).map(f => ({ ...f, rows: f.patch ? parsePatch(f.patch) : null }));
+  const files = (body.files || []).slice().sort(fileTreeOrder).map(f => diffFile(f, f.blob ? versionUrl(f) : "", prev.get(f.path)));
   for (const f of files) {
     const tick = VIEWED_TICKS.get(tickKey(number, f.path));
     if (tick && started < tick.settled) f.viewed = tick.on;
@@ -166,22 +172,119 @@ function fileTreeOrder(a, b) {
   }
 }
 
+/* File `f` as the board answered it, with the rows of its patch. `url` is where its whole text
+   is read once a hidden line is opened. Without one, and without the demo's own text, its
+   hunks cannot be expanded. Lines opened in `was`, the file of the read before, stay open
+   while its diff is the same. */
+function diffFile(f, url, was = null) {
+  if (was && was.patch === f.patch && was.blob === f.blob) return { ...f, rows: was.rows, marked: was.marked, text: was.text };
+  const lines = typeof f.text === "string" ? textLines(f.text) : null;
+  return { ...f, rows: f.patch ? parsePatch(f.patch) : null, text: url || lines ? { url, lines, reading: false } : null };
+}
+
+/* The lines of a file's `text`, split as git splits them. */
+function textLines(text) {
+  const lines = text.split("\n");
+  if (!lines[lines.length - 1]) lines.pop();
+  return lines;
+}
+
 /* Parses a unified `patch` into rows: `hunk` headers, then `ctx`, `add` and `del`
-   lines with their old and new line numbers. */
+   lines with their old and new line numbers. A header's `at` numbers its first line, and a
+   line that ends its file without a newline has `ends`. */
 function parsePatch(patch) {
   const rows = [];
   let o = 0, n = 0;
   for (const raw of String(patch).replace(/\n$/, "").split("\n")) {
-    const hm = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)$/.exec(raw);
-    if (hm) { o = +hm[1]; n = +hm[2]; rows.push({ type: "hunk", text: raw, context: hm[3] }); continue; }
+    // The context can hold a line separator, which `.` does not match.
+    const hm = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?([^]*)$/.exec(raw);
+    if (hm) {
+      // A side without lines is numbered by the line before it.
+      o = +hm[1] + (hm[2] === "0" ? 1 : 0);
+      n = +hm[3] + (hm[4] === "0" ? 1 : 0);
+      rows.push({ type: "hunk", text: raw, context: hm[5], at: { old: o, new: n } });
+      continue;
+    }
     // "\ No newline at end of file" belongs to the line above, not to either side.
-    if (raw.startsWith("\\")) continue;
+    if (raw.startsWith("\\")) {
+      const last = rows[rows.length - 1];
+      if (last && last.type !== "del") last.ends = true;
+      continue;
+    }
     const c = raw[0], text = raw.slice(1);
     if (c === "+") rows.push({ type: "add", old: null, new: n++, text });
     else if (c === "-") rows.push({ type: "del", old: o++, new: null, text });
     else rows.push({ type: "ctx", old: o++, new: n++, text });
   }
   return rows;
+}
+
+/* The unchanged lines of `f` hidden above row `i`, a hunk's header, or below the last row
+   when `i` is past it. `from` is the first one's new number, and `shift` leads from a new
+   number to the old one. Below the last row the `count` is Infinity until the text is read,
+   since a patch does not say how long its file is. */
+function hiddenLines(f, i) {
+  const header = f.rows[i], last = f.rows[i - 1];
+  let k = i - 1;
+  while (k >= 0 && f.rows[k].new == null) k--;
+  const from = k < 0 ? 1 : f.rows[k].new + 1;
+  if (header) return { from, count: header.at.new - from, shift: header.at.old - header.at.new };
+  // A hunk ends with three unchanged lines unless its file ends sooner.
+  const open = !last.ends && f.rows.length > 3 && f.rows.slice(-3).every(r => r.type === "ctx");
+  return { from, count: f.text.lines ? f.text.lines.length + 1 - from : open ? Infinity : 0, shift: last.old - last.new };
+}
+
+/* Opens up to `EXPAND_LINES` of the lines hidden above row `i` of `f`, whose text is read: the
+   ones next to the hunk below with `up`, else the ones next to the hunk above. */
+function revealLines(f, i, up) {
+  const gap = hiddenLines(f, i), n = Math.max(0, Math.min(EXPAND_LINES, gap.count)), header = f.rows[i];
+  const first = up ? gap.from + gap.count - n : gap.from;
+  const opened = Array.from({ length: n }, (_, k) => (
+    { type: "ctx", old: first + k + gap.shift, new: first + k, text: f.text.lines[first + k - 1], extra: true }));
+  f.rows.splice(up ? i + 1 : i, 0, ...opened);
+  if (header && n === gap.count) f.rows.splice(f.rows.indexOf(header), 1);
+  else if (header && up) header.at = { old: header.at.old - n, new: header.at.new - n };
+  renumberHunks(f.rows);
+}
+
+/* Writes each hunk's header again for the lines now under it. */
+function renumberHunks(rows) {
+  const span = (at, n) => (n === 1 ? `${at}` : `${n ? at : at - 1},${n}`);
+  rows.forEach((h, i) => {
+    if (h.type !== "hunk") return;
+    let olds = 0, news = 0;
+    for (let j = i + 1; j < rows.length && rows[j].type !== "hunk"; j++) {
+      if (rows[j].type !== "add") olds++;
+      if (rows[j].type !== "del") news++;
+    }
+    h.text = `@@ -${span(h.at.old, olds)} +${span(h.at.new, news)} @@${h.context ? ` ${h.context}` : ""}`;
+  });
+}
+
+/* Opens the lines behind the pressed expand button `b`, and reads the file's text first when
+   it is not known yet. `find` returns the file as shown now, and `draw` draws it again. */
+async function expandDiff(b, find, draw) {
+  const f = find(), at = Number(b.dataset.at), up = b.dataset.expand === "up";
+  if (!f || !f.text || f.text.reading) return;
+  const text = f.text;
+  let failed = "";
+  if (!text.lines) {
+    text.reading = true;
+    draw();
+    try {
+      const res = await fetchWithin(text.url, { cache: "no-store" }, PR_FILES_TIMEOUT_MS);
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `the file could not be read (${res.status})`);
+      text.lines = textLines(await res.text());
+    } catch (err) {
+      failed = String(err.message || err);
+    }
+    text.reading = false;
+  }
+  if (text.lines) revealLines(f, at, up);
+  // The reader may have moved on, or a push replaced the diff, while the text was read.
+  if (find()?.text !== text) return;
+  if (failed) toast(failed, null, true);
+  draw();
 }
 
 /* Sets `marks`, the changed words, on the removed and added lines among `rows`. GitHub marks
@@ -313,12 +416,13 @@ function highlightLine(text, path, marks = []) {
   return out + piece(last, text.length);
 }
 
-/* Pairs removed and added lines side by side for the split view. */
+/* Pairs removed and added lines side by side for the split view. `at` is the row of a pair
+   that is one row on both sides. */
 function splitPairs(rows) {
   const out = [];
   for (let i = 0; i < rows.length;) {
     const r = rows[i];
-    if (r.type === "hunk" || r.type === "ctx") { out.push({ l: r, r }); i++; continue; }
+    if (r.type === "hunk" || r.type === "ctx") { out.push({ l: r, r, at: i }); i++; continue; }
     const dels = [], adds = [];
     while (i < rows.length && rows[i].type === "del") dels.push(rows[i++]);
     while (i < rows.length && rows[i].type === "add") adds.push(rows[i++]);
@@ -349,6 +453,16 @@ function fileNotes(f, split) {
   return under;
 }
 
+/* The buttons that open the lines of `f` hidden above row `i`, or below the last row when `i` is
+   past it, as GitHub offers them. */
+function expandButtons(f, i) {
+  const count = f.text ? hiddenLines(f, i).count : 0;
+  if (count <= 0) return "";
+  const ways = i === f.rows.length ? ["down"] : !i ? ["up"] : count <= EXPAND_LINES ? ["all"] : ["down", "up"];
+  return ways.map(way => `<button class="pvexpand" data-expand="${way}" data-path="${esc(f.path)}" data-at="${i}"
+    title="Expand ${way}" aria-label="Expand ${way}"${f.text.reading ? " disabled" : ""}>${pvIcon(FILE_ICONS[way])}</button>`).join("");
+}
+
 /* One file's diff, side by side with `split`. `notes` is what `fileNotes` gave, drawn under its
    rows and at the diff's end, with a `+` on each line to comment there. Without it the diff is
    only read. The first draw of a file marks its changed words, and files drawn together share
@@ -360,25 +474,27 @@ function diffTable(f, split, notes = null, budget = { left: WORD_DIFF_BUDGET }) 
   }
   const after = (...rows) => (notes ? [...new Set(rows.filter(Boolean))].map(r => notes.get(r) || "").join("") : "");
   const mark = { add: "+", del: "-", ctx: " " };
-  const plus = (r, side) => (notes && !PR_FILES?.old ? `<button class="pvplus" data-pvr="compose" data-path="${esc(f.path)}" data-line="${side === "LEFT" ? r.old : r.new}"
+  // GitHub's API refuses a comment on a line outside the diff, and with it the whole review.
+  const plus = (r, side) => (notes && !PR_FILES?.old && !r.extra ? `<button class="pvplus" data-pvr="compose" data-path="${esc(f.path)}" data-line="${side === "LEFT" ? r.old : r.new}"
     data-side="${side}" title="Comment on this line">+</button>` : "");
   const code = (r, side, cls = "") => `<td class="pvc ${r.type}${cls}">${plus(r, side)}<span class="pvmk">${mark[r.type]}</span>${highlightLine(r.text, f.path, r.marks) || "<br>"}</td>`;
-  const hunk = (r, span) => `<tr class="pvhunk"><td class="pvn"></td><td class="pvc" colspan="${span}">`
-    + `<span class="pvhh">${esc(r.text.replace(/ @@ .*$/, " @@"))}</span> ${esc(r.context || "")}</td></tr>`;
+  const hunk = (r, i) => `<tr class="pvhunk"><td class="pvn">${expandButtons(f, i)}</td><td class="pvc" colspan="${split ? 3 : 2}">`
+    + `${r ? `<span class="pvhh">${esc(r.text.replace(/ @@ [^]*$/, " @@"))}</span> ${esc(r.context || "")}` : ""}</td></tr>`;
   let body = "";
   if (split) {
     const half = (r, which) => r
       ? `<td class="pvn ${r.type}">${(which === "l" ? r.old : r.new) ?? ""}</td>${code(r, which === "l" ? "LEFT" : "RIGHT", which === "l" ? " lhalf" : "")}`
       : `<td class="pvn empty"></td><td class="pvc empty${which === "l" ? " lhalf" : ""}"></td>`;
     for (const p of splitPairs(f.rows)) {
-      body += p.l && p.l.type === "hunk" ? hunk(p.l, 3) : `<tr class="pvline">${half(p.l, "l")}${half(p.r, "r")}</tr>${after(p.l, p.r)}`;
+      body += p.l && p.l.type === "hunk" ? hunk(p.l, p.at) : `<tr class="pvline">${half(p.l, "l")}${half(p.r, "r")}</tr>${after(p.l, p.r)}`;
     }
   } else {
-    for (const r of f.rows) {
-      body += r.type === "hunk" ? hunk(r, 2)
+    for (const [i, r] of f.rows.entries()) {
+      body += r.type === "hunk" ? hunk(r, i)
         : `<tr class="pvline"><td class="pvn ${r.type}">${r.old ?? ""}</td><td class="pvn ${r.type}">${r.new ?? ""}</td>${code(r, r.type === "del" ? "LEFT" : "RIGHT")}</tr>${after(r)}`;
     }
   }
+  if (expandButtons(f, f.rows.length)) body += hunk(null, f.rows.length);
   body += (notes && notes.get(null)) || "";
   const cols = split ? `<col class="n"><col><col class="n"><col>` : `<col class="n"><col class="n"><col>`;
   return `<table class="pvdiff ${split ? "split" : "unified"}"><colgroup>${cols}</colgroup><tbody>${body}</tbody></table>`;
@@ -724,9 +840,13 @@ async function setFileViewed(path, viewed) {
 function wireFilesPane(pane) {
   pane.addEventListener("click", ev => {
     if (reviewClick(ev)) return;
-    const b = ev.target.closest("[data-pvf]");
+    const b = ev.target.closest("[data-pvf], [data-expand]");
     if (!b || b.dataset.pvf === "viewed") return;
     const path = b.dataset.path;
+    if (b.dataset.expand) {
+      expandDiff(b, () => PR_FILES?.files?.find(f => f.path === path), () => renderPRFiles(true));
+      return;
+    }
     const act = b.dataset.pvf;
     if (act === "fold") {
       if (FILES_UI.fold.has(path)) FILES_UI.fold.delete(path);

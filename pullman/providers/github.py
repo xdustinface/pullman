@@ -576,9 +576,9 @@ class GitHubPRProvider:
         self._file_reads = SharedReads()
         self._file_slots = threading.BoundedSemaphore(FILES_READERS)
         self._file_requests = threading.BoundedSemaphore(FILES_REQUESTS)
-        # The size of each file version a pull request listed, by path and blob id. Versions of
-        # an earlier head stay, since a page drawn before a push still asks for them.
-        # Serving one keeps its pull request's entry from being dropped first.
+        # The size of each file version a pull request listed, by path and blob id, or 0 where
+        # it is unknown. Versions of an earlier head stay, since a page drawn before a push
+        # still asks for them. Serving one keeps its pull request's entry from being dropped first.
         self._versions: Recent[dict[tuple[str, str], int]] = Recent(VERSIONS_HELD_MAX, len)
         self._listings = SharedReads()
         self._blobs = BlobCache(BLOBS_HELD_BYTES)
@@ -1472,7 +1472,7 @@ class GitHubPRProvider:
                 "--paginate",
                 f"repos/{self.cfg.repo}/pulls/{number}/files?per_page=100",
                 "--jq",
-                ".[] | {filename, previous_filename, status, additions, deletions, patch}",
+                ".[] | {filename, previous_filename, status, additions, deletions, patch, sha}",
             ],
             timeout=60,
             exact=True,
@@ -1495,6 +1495,8 @@ class GitHubPRProvider:
                     "deletions": int(r.get("deletions") or 0),
                     # Absent for a binary file, and for a large one until `_fill_patches`.
                     "patch": r.get("patch"),
+                    # The version at the head, or the deleted one.
+                    "blob": r.get("sha"),
                     "viewed": viewed.get(str(r.get("filename") or "")) == "VIEWED",
                 }
                 for r in rows
@@ -1570,6 +1572,7 @@ class GitHubPRProvider:
         Each is the version's path, blob id and size, or None where the file does not exist.
         Both are None when either is a Git LFS pointer, which is not the file itself.
         `before` is the version at the merge base, which is what GitHub's diff starts from.
+        A file with a patch has its version at the head listed too, so `blob` serves it.
         Returns False when GitHub did not answer.
         """
         wanted = [
@@ -1577,8 +1580,19 @@ class GitHubPRProvider:
             for f in found["files"]
             if "after" not in f and (f["patch"] is None or f["path"].lower().endswith(DRAWN_TEXT))
         ]
+        sizes: dict[tuple[str, str], int] = {}
+        # GitHub's file list gives no sizes.
+        unsized = [(f["path"], f["blob"]) for f in found["files"] if f["patch"] and f["blob"]]
+
+        def add(held: dict | None) -> dict:
+            held = held or {}
+            new = {version: held.get(version, 0) for version in unsized} | sizes
+            # The versions just read go last, so the oldest pushes are dropped first.
+            older = {v: size for v, size in held.items() if v not in new}
+            return dict([*older.items(), *new.items()][-PULL_VERSIONS_MAX:])
+
         if not wanted:
-            self._versions.change(number, lambda held: held or {})
+            self._versions.change(number, add)
             return True
         try:
             fork = self.merge_base(found["base"], found["head"])
@@ -1600,18 +1614,12 @@ class GitHubPRProvider:
             }
         except (RuntimeError, ValueError, OSError, KeyError, TypeError):
             return False
-        sizes = {}
         for f in wanted:
             sides = (fork, f["previous"] or f["path"]), (found["head"], f["path"])
             in_lfs = not pointers.isdisjoint(sides)
             f["before"], f["after"] = (None if in_lfs else versions.get(side) for side in sides)
             for version in filter(None, (f["before"], f["after"])):
                 sizes[version["path"], version["blob"]] = version["size"]
-
-        def add(held: dict | None) -> dict:
-            # The versions just read go last, so the oldest pushes are dropped first.
-            older = {v: size for v, size in (held or {}).items() if v not in sizes}
-            return dict([*older.items(), *sizes.items()][-PULL_VERSIONS_MAX:])
 
         # `blob` reads the files again while there is no entry, so a failed lookup adds none.
         self._versions.change(number, add)
@@ -1652,7 +1660,7 @@ class GitHubPRProvider:
         """Returns the contents of the version `oid` of `path` in pull request `number`.
 
         None when the pull request lists no such version or it is over `BLOB_MAX_BYTES`.
-        Raises RuntimeError when GitHub does not answer.
+        Raises RuntimeError when GitHub does not answer, or sends more than that.
         """
         versions = self._versions.get(number)
         if versions is None:
@@ -1663,7 +1671,9 @@ class GitHubPRProvider:
             return None
         argv = ["gh", "api", "-H", "Accept: application/vnd.github.raw"]
         argv.append(f"repos/{self.cfg.repo}/git/blobs/{oid}")
-        return self._blobs.get(oid, lambda: run_bytes(argv, timeout=BLOB_TIMEOUT_SECONDS))
+        return self._blobs.get(
+            oid, lambda: run_bytes(argv, timeout=BLOB_TIMEOUT_SECONDS, limit=BLOB_MAX_BYTES)
+        )
 
     def set_viewed(self, number: str, path: str, viewed: bool) -> None:
         """Marks or unmarks `path` as viewed on GitHub, for the viewer only.

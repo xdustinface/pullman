@@ -131,6 +131,7 @@ from .commits import (
     HistoryTimeout,
     HistoryTooLarge,
     branch_history,
+    commit_file,
     commit_files,
     has_commit,
     history_budget,
@@ -909,7 +910,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         if handler is not None:
             if self._refused_feature(route):
                 return
-            if route not in ("/api/pr-commits", "/api/pr-commit"):
+            if route not in ("/api/pr-commits", "/api/pr-commit", "/api/pr-commit-file"):
                 handler(self, query)
                 return
             with history_budget():
@@ -1947,14 +1948,17 @@ in <code>{path}</code>.</p></main>
         )
 
     def _pr_file(self, query: dict) -> None:
-        """Serves one version of a file a pull request changes, whole or the range asked for."""
+        """Serves one version of a file a pull request changes, whole or the range asked for.
+
+        One the page has no preview for is sent as plain text.
+        """
         number = github_pr_number((query.get("number") or [""])[0])
         path, blob = ((query.get(name) or [""])[0] for name in ("path", "blob"))
-        content_type = PREVIEW_TYPES.get(Path(path).suffix.lower())
+        content_type = PREVIEW_TYPES.get(Path(path).suffix.lower(), _TEXT)
         github = self.server.board.github
         try:
             with self._activity("/api/pr-file"):
-                data = github.blob(number, path, blob) if github and content_type else None
+                data = github.blob(number, path, blob) if github else None
         except (RuntimeError, OSError) as exc:
             raise ActionError(
                 f"GitHub did not send the file: {exc}", status=HTTPStatus.BAD_GATEWAY
@@ -1998,6 +2002,21 @@ in <code>{path}</code>.</p></main>
             self._error(HTTPStatus.NOT_FOUND, "that commit is not one of this pull request's")
             return
         self._json(HTTPStatus.OK, {"ok": True, "sha": sha, "files": files})
+
+    def _pr_commit_file(self, query: dict) -> None:
+        """Sends a file as one of a pull request's commits left it, as plain text from local git."""
+        number = github_pr_number((query.get("number") or [""])[0])
+        sha, path = ((query.get(name) or [""])[0] for name in ("sha", "path"))
+        board = self.server.board
+        pull = history_pull(board, number)
+        data = None
+        if pull is not None:
+            with history_slot():
+                data = commit_file(board.cfg.repo_root, pull, sha, path)
+        if data is None:
+            self._error(HTTPStatus.NOT_FOUND, "that commit has no such file to show")
+            return
+        self._send_file(io.BytesIO(data), len(data), _TEXT)
 
     def _refs(self, query: dict) -> None:
         """Returns the status of each `owner/repo#123` asked for, null for one GitHub hides."""
@@ -2793,6 +2812,7 @@ in <code>{path}</code>.</p></main>
         "/api/todo/handover": _handover,
         "/api/pr-commits": _pr_commits,
         "/api/pr-commit": _pr_commit,
+        "/api/pr-commit-file": _pr_commit_file,
         "/api/pr-detail": _pr_detail,
         "/api/pr-opening": _pr_opening,
         "/api/pr-conversation": _pr_conversation,

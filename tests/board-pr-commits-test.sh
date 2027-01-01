@@ -339,6 +339,32 @@ const pane = () => text(el("pv-commits").innerHTML);
   renderPRView();
   await settle();
   console.log("capped", el("pv-count-commits").textContent, text(el("cm-rows").innerHTML).endsWith("The newest 100 commits are listed."));
+  // Expanding a commit's diff reads the file as that commit left it.
+  const gapSha = "9".repeat(40), answer = fetch;
+  let textDown = true;
+  fetch = async url => {
+    if (url.startsWith("/api/pr-commit?")) return { ok: true, status: 200, json: async () => ({ files: [
+      { path: "src/gap.rs", previous: null, status: "modified", additions: 1, deletions: 0, patch: "@@ -30,6 +30,7 @@\n l30\n l31\n l32\n+l33\n l34\n l35\n l36" }] }) };
+    if (!url.startsWith("/api/pr-commit-file?")) return answer(url);
+    urls.push(url);
+    return textDown ? { ok: false, status: 404, json: async () => ({ error: "no such file" }) }
+      : { ok: true, status: 200, text: async () => Array.from({ length: 36 }, (_, i) => `l${i + 1}\n`).join("") };
+  };
+  const told = [];
+  toast = (said, undo, bad) => told.push(said, !!bad);
+  commits = [commit(gapSha)];
+  resetCommits();
+  renderPRView();
+  await settle();
+  const drawnGap = () => [(el("cm-diffs").innerHTML.match(/class="pvline"/g) || []).length, [...el("cm-diffs").innerHTML.matchAll(/data-expand="(\w+)"/g)].map(m => m[1]).join()].join(":");
+  console.log("gap", drawnGap());
+  click({ expand: "up", path: "src/gap.rs", at: "0" });
+  await settle();
+  console.log("gap refused", drawnGap(), told.join());
+  textDown = false;
+  click({ expand: "up", path: "src/gap.rs", at: "0" });
+  await settle();
+  console.log("gap opened", drawnGap(), urls[urls.length - 1].replace(gapSha, "SHA"));
   // Another pull request starts from nothing.
   PRVIEW = "409";
   renderPRView();
@@ -372,6 +398,9 @@ expect "oversize history too large 1" "a rejected history range is not retried o
 expect "asking again This branch's commits are not in this repository yet." "and that is still said while they are read"
 expect "fetched 1" "missing commits are read again after a fetch without reopening the view"
 expect "capped 100+ true" "a list cut at the limit says so in the pill and under the list"
+expect "gap 7:up,down" "a commit's diff offers its hidden lines too"
+expect "gap refused 7:up,down no such file,true" "a file that cannot be read says why, and the buttons stay"
+expect "gap opened 27:up /api/pr-commit-file?number=412&sha=SHA&path=src%2Fgap.rs" "the lines come from the file as that commit left it"
 expect "other true 0 null" "another pull request starts from nothing"
 
 section "a commit's words and files"

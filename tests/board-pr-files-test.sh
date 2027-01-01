@@ -38,7 +38,7 @@ def fake(argv, timeout=None, stdin=None, exact=False, limit=None):
             UPDATED += "+"
         return "\n".join(json.dumps(r, ensure_ascii=False) for r in [
             {"filename": "src/a.rs", "previous_filename": None, "status": "modified",
-             "additions": 2, "deletions": 1, "patch": "@@ -1 +1,2 @@\n-a\n+b\u0085\n+c"},
+             "additions": 2, "deletions": 1, "patch": "@@ -1 +1,2 @@\n-a\n+b\u0085\n+c", "sha": "b7"},
             {"filename": "logo.png", "previous_filename": "old.png", "status": "renamed",
              "additions": 0, "deletions": 0},
         ]) + "\n"
@@ -73,6 +73,7 @@ got = g.files("7", "abc")
 print("files", [(f["path"], f["status"], f["additions"], f["deletions"], f["viewed"], f["previous"]) for f in got["files"]])
 print("patch", "\u0085" in got["files"][0]["patch"], got["files"][1]["patch"])
 print("head", got["head"], got["id"])
+print("blobs", [f["blob"] for f in got["files"]], any(", sha}" in a for c in calls for a in c))
 asks = [c for c in calls if "graphql" in c and "--input" not in c and "revisionOnly=true" not in c]
 print("paged", len(asks), "after=CUR" in asks[-1], "number=7" in asks[-1])
 asked = len(calls)
@@ -161,6 +162,8 @@ echo "$out" | contains "^files \[('src/a.rs', 'modified', 2, 1, True, None), ('l
     && pass "each file carries its status, counts, rename and GitHub's Viewed state" || fail "files: $out"
 echo "$out" | contains "^patch True None" \
     && pass "a patch keeps a raw U+0085, and a file GitHub cannot diff has no patch" || fail "patch: $out"
+echo "$out" | contains "^blobs \['b7', None\] True" \
+    && pass "each file names its version at the head, to expand its diff from" || fail "blobs: $out"
 echo "$out" | contains "^head abc PR_1" && echo "$out" | contains "^paged 2 True True" \
     && pass "the Viewed state is read a page at a time with the cursor" || fail "paged: $out"
 echo "$out" | contains "^cached True" && echo "$out" | contains "^moved True" \
@@ -309,6 +312,7 @@ printf '<svg></svg>' >"$P/icon.svg"
 printf '0123456789' >"$P/clip.mp4"
 printf '%%PDF' >"$P/doc.pdf"
 printf '<script>' >"$P/page.html"
+printf 'caf\351\r\nend' >"$P/a.rs"
 git -C "$P" mv pointer.png lfs.png
 git -C "$P" mv flag.svg banner.svg
 printf "$POINTER" 2 >"$P/photo.png"
@@ -352,14 +356,15 @@ def fake(argv, timeout=None, stdin=None, exact=False, limit=None):
         lists.append(1)
         listing.wait(5)
         return "\n".join(json.dumps({"filename": p, "status": s, "previous_filename": was, "additions": int(p[-1] in "gs" and p[0] in "ia"),
-            "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x" if p in ("icon.svg", "a.rs") else None}) for p, s, was in ROWS)
+            "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x" if p in ("icon.svg", "a.rs") else None,
+            "sha": git("rev-parse", f"branch:{p}") if s != "removed" else None}) for p, s, was in ROWS)
     return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": HEAD, "baseRefOid": BASE, "updatedAt": "t",
         "files": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}}}})
-def fake_bytes(argv, timeout=None):
+def fake_bytes(argv, timeout=None, limit=None):
     downloads.append(argv[-1])
     if down:
         raise RuntimeError("gh is down")
-    return gh_bytes(["git", "-C", os.environ["REPO"], "cat-file", "blob", argv[-1].rpartition("/")[2]])
+    return gh_bytes(["git", "-C", os.environ["REPO"], "cat-file", "blob", argv[-1].rpartition("/")[2]], limit=limit)
 gh_bytes, gh.run, gh.run_bytes, gh.VERSIONS_PAGE = gh.run_bytes, fake, fake_bytes, 4
 
 provider = lambda: gh.GitHubPRProvider(types.SimpleNamespace(repo="o/r"))
@@ -397,13 +402,19 @@ for path, side in (("new.png", "before"), ("icon.svg", "after"), ("clip.mp4", "a
     print("sent", path, answer.status, answer.headers["Content-Type"], len(body) == v["size"], "sandbox" in answer.headers["Content-Security-Policy"],
           answer.headers["X-Content-Type-Options"], "immutable" in answer.headers["Cache-Control"], answer.headers["Cross-Origin-Resource-Policy"])
 print("exact", get(os.environ["OLD"], files["new.png"]["before"]["blob"])[1] == b"shot\xff\r\n\0 1")
+answer, body = get("a.rs", files["a.rs"]["blob"])
+print("text", answer.status, answer.headers["Content-Type"], answer.headers["X-Content-Type-Options"], body == b"caf\xe9\r\nend", "sandbox" in answer.headers["Content-Security-Policy"])
+print("page", get("page.html", files["page.html"]["after"]["blob"])[0].headers["Content-Type"])
+held, gh.BLOB_MAX_BYTES, g._blobs = g._blobs, 5, blobs.BlobCache(100)
+print("unsized", get("a.rs", files["a.rs"]["blob"])[0].status)
+gh.BLOB_MAX_BYTES, g._blobs = 100, held
 print("pointer", get("lfs.png", git("rev-parse", "branch:lfs.png"))[0].status)
 asked = len(downloads)
 clip, logo = files["clip.mp4"]["after"]["blob"], files["logo.png"]["after"]["blob"]
 for span in ("bytes=0-1", "bytes=4-", "bytes=-3", "bytes=8-99", "bytes=10-", "bytes=0-1,4-5", "bytes=5-2", "bytes=-", "lines=1-2", "bytes=0-999999999999999999999999999999"):
     answer, body = get("clip.mp4", clip, span=span)
     print("range", span, answer.status, answer.headers["Content-Range"], body.decode() if answer.status < 400 else "")
-print("html", get("page.html", files["page.html"]["after"]["blob"])[0].status, "other path", get("logo.png", clip)[0].status,
+print("other path", get("logo.png", clip)[0].status,
       "unlisted", get("logo.png", git("rev-parse", "main:logo.png"))[0].status, "asked", len(downloads) - asked)
 gh.BLOB_MAX_BYTES = 6
 print("large", get("logo.png", logo)[0].status, len(downloads) - asked)
@@ -495,7 +506,10 @@ expect "range bytes=-3 206 bytes 7-9/10 789" "one from the end too"
 expect "range bytes=8-99 206 bytes 8-9/10 89" "and one past the end is cut there"
 expect "range bytes=10- 416 bytes */10 " "a range outside the file is refused"
 for whole in "bytes=0-1,4-5" "bytes=5-2" "bytes=-" "lines=1-2" "bytes=0-999999999999999999999999999999"; do expect "range $whole 200 None 0123456789" "$whole gets the whole file"; done
-expect "html 404 other path 404 unlisted 404 asked 0" "a page, another file's contents and a version the pull request does not list are refused without asking GitHub"
+expect "text 200 text/plain; charset=utf-8 nosniff True True" "a file with a diff is sent whole as plain text, to expand the diff from"
+expect "page text/plain; charset=utf-8" "and a web page as its source"
+expect "unsized 502" "a file GitHub gave no size for is cut off at the limit"
+expect "other path 404 unlisted 404 asked 0" "another file's contents and a version the pull request does not list are refused without asking GitHub"
 expect "large 404 0" "so is a file over the limit"
 expect "down 502 no-store GitHub did not send the file: gh is down" "a download GitHub refuses is an error the browser does not keep"
 expect "up 200" "and the next one works"
@@ -519,6 +533,52 @@ if have node "the page cannot be drawn"; then
 const rows = parsePatch("@@ -3,3 +3,3 @@ fn main() {\n ctx\n-old\n+new\n\\ No newline at end of file\n");
 console.log("rows", rows.map(r => `${r.type}:${r.old ?? "-"}/${r.new ?? "-"}`).join(" "), rows[0].context);
 console.log("pairs", splitPairs(parsePatch("@@ -1,3 +1,2 @@\n-a\n-b\n+c\n d")).map(p => [p.l, p.r].map(r => (r ? (r.type === "hunk" ? "hunk" : r.text) : "_")).join("|")).join(" "));
+// A file of 100 lines, one of them replaced by two and a later one removed.
+const olds = Array.from({ length: 100 }, (_, i) => `l${i + 1}`), news = olds.flatMap((l, i) => (i === 44 ? ["x", "y"] : i === 89 ? [] : [l]));
+const gapPatch = "@@ -42,7 +42,8 @@ fn a() {\n l42\n l43\n l44\n-l45\n+x\n+y\n l46\n l47\n l48\n@@ -87,7 +88,6 @@ fn b() {\n l87\n l88\n l89\n-l90\n l91\n l92\n l93";
+const gapFile = (patch = gapPatch, url = "u") => diffFile({ path: "a.rs", blob: "b", patch }, url);
+const ways = f => [...diffTable(f, false).matchAll(/data-expand="(\w+)" data-path="a\.rs" data-at="(\d+)"/g)].map(m => [m[1], +m[2]]);
+const heads = f => f.rows.filter(r => r.type === "hunk").map(r => r.text).join(" ");
+const sound = f => f.rows.every((r, i) => r.type === "hunk" || ((r.new == null || news[r.new - 1] === r.text) && (r.old == null || olds[r.old - 1] === r.text)
+  && (!i || f.rows[i - 1].type === "hunk" || r.new == null || f.rows[i - 1].new == null || r.new === f.rows[i - 1].new + 1)));
+const open = (f, way, nth = 0) => {
+  const at = ways(f).filter(w => w[0] === way)[nth][1];
+  f.text.lines = news;
+  revealLines(f, at, way === "up");
+  return `${ways(f).map(w => w[0]).join()} ${heads(f)} ${sound(f)}`;
+};
+const gap = gapFile();
+console.log("ways", ways(gap).map(w => w.join("@")).join(" "), "|", ways(gapFile(gapPatch, "")).length);
+console.log("split ways", diffTable(gap, true).match(/data-expand="\w+"/g).join() === diffTable(gap, false).match(/data-expand="\w+"/g).join());
+console.log("first up", open(gap, "up"));
+console.log("top open", open(gap, "up"), "|", open(gap, "up"));
+console.log("middle up", open(gap, "up"));
+console.log("middle all", open(gap, "all"));
+console.log("tail", open(gap, "down"), gap.rows.length, gap.rows.filter(r => r.extra).length);
+const halfway = gapFile();
+console.log("middle down", open(halfway, "down"));
+console.log("gaps", [0, 1, 20, 21, 40].map(n => {
+  const f = gapFile(`@@ -1,3 +1,3 @@\n-a\n+b\n c\n d\n@@ -${4 + n},3 +${4 + n},3 @@\n e\n-f\n+g\n h`);
+  return `${n}:${ways(f).map(w => w[0]).join("+")}`;
+}).join(" "));
+const tailOf = (body, lines) => {
+  const f = gapFile(`@@ -1,4 +1,4 @@\n${body}`);
+  if (lines) f.text.lines = lines;
+  return ways(f).map(w => w[0]).join() || "none";
+};
+console.log("ends", tailOf("-a\n+b\n c\n d"), tailOf("-a\n+b\n c\n d\n e"), tailOf("-a\n+b\n c\n d\n e\n\\ No newline at end of file"), tailOf("-a\n+b\n c\n d\n e", ["b", "c", "d", "e"]));
+console.log("whole", ways(gapFile("@@ -0,0 +1,2 @@\n+a\n+b")).length, ways(gapFile("@@ -1,2 +0,0 @@\n-a\n-b")).length);
+console.log("separator", parsePatch("@@ -9 +9 @@ a\u2028b\r\n-x\n+y").map(r => r.type).join(), textLines("a\r\nb\u2028c\n\n").map(encodeURI).join("|"), textLines("").length);
+const near = gapFile(`@@ -42,390 +42,390 @@\n${" l\n".repeat(390)}-a\n+b`);
+const nearBig = bigDiff(near);
+revealLines(Object.assign(near, { text: { lines: news } }), 0, true);
+console.log("near big", nearBig, near.rows.length > FILES_BIG, bigDiff(near));
+console.log("demo", Object.values(makeFixture(false).pr_files).flatMap(p => p.files).concat(Object.values(makeFixture(false).pr_commit).flat()).filter(f => f.text).map(raw => {
+  const f = diffFile(raw, ""), fits = () => f.rows.every(r => r.new == null || f.text.lines[r.new - 1] === r.text);
+  const fit = fits();
+  for (let i; (i = f.rows.findIndex((r, n) => r.type === "hunk" && hiddenLines(f, n).count > 0)) >= 0;) revealLines(f, i, true);
+  return fit && fits();
+}).join());
 console.log("hl", highlightLine('let x = "<b>"; // done', "a.rs"));
 console.log("hash", highlightLine("x = 1  # note", "a.py"));
 console.log("deref", highlightLine("    *entry = Entry::new(now);", "a.rs"));
@@ -934,10 +994,95 @@ fetch = async (url, opts) => {
   STATE.panels.github.error = "gh: not logged in";
   renderPRFiles(true);
   console.log("failed", /class="ghwait"/.test(pane.innerHTML), pane.innerHTML.includes("current read"));
+  // Expanding a diff: its text is read once, at the first press.
+  const whole = Array.from({ length: 53 }, (_, i) => `n${i + 1}`);
+  const gapRows = "@@ -30,6 +30,7 @@ fn a() {\n n30\n n31\n n32\n+n33\n n34\n n35\n n36";
+  let version = { blob: "b1", patch: gapRows }, textDown = true;
+  const reads = [];
+  fetch = async url => {
+    if (url.startsWith("/api/pr-files")) return { ok: true, status: 200, json: async () => ({ ok: true, head: "h9", files: [
+      { path: "src/gap.rs", status: "modified", additions: 1, deletions: 0, viewed: false, ...version }] }) };
+    if (!url.startsWith("/api/pr-file?")) return { ok: false, status: 404, json: async () => ({}) };
+    reads.push(url);
+    const fails = textDown;
+    await held;
+    return fails ? { ok: false, status: 502, json: async () => ({ error: "GitHub did not send the file" }) }
+      : { ok: true, status: 200, text: async () => `${whole.join("\n")}\n` };
+  };
+  STATE.panels.github.error = null;
+  PRVIEW = "412";
+  pr.head_sha = "h9";
+  held = null;
+  FILES_UI.mode = "unified";
+  const settle = () => new Promise(done => setTimeout(done, 10));
+  const press = (way, nth = 0) => {
+    const at = [...pane.innerHTML.matchAll(/data-expand="(\w+)"[^>]*data-at="(\d+)"/g)].filter(m => m[1] === way)[nth][2];
+    const button = { dataset: { expand: way, path: "src/gap.rs", at } };
+    pane.dispatchEvent({ type: "click", target: { closest: sel => (sel.includes("data-expand") ? button : null) } });
+  };
+  const look = () => [(pane.innerHTML.match(/class="pvline"/g) || []).length, [...pane.innerHTML.matchAll(/data-expand="(\w+)"[^>]*>/g)].map(m => m[1] + (m[0].includes(" disabled") ? "-" : "")).join()].join(":");
+  // The stand-in page keeps this pane for every pull request, each of which wired it once more.
+  pane.listeners.click.splice(1);
+  showPRTab("files");
+  await settle();
+  toasts.length = 0;
+  press("up");
+  await settle();
+  console.log("text refused", look(), JSON.stringify(toasts));
+  textDown = false;
+  held = new Promise(done => { release = done; });
+  press("up");
+  const busy = look();
+  press("up");
+  press("down");
+  release();
+  await settle();
+  console.log("text read", busy, look(), reads.length, reads[0]);
+  console.log("no comment", (pane.innerHTML.match(/data-pvr="compose"/g) || []).length);
+  await refreshPRFiles(pr, true);
+  console.log("kept open", look());
+  press("down");
+  press("up");
+  await settle();
+  console.log("all open", look(), reads.length);
+  version = { blob: "b2", patch: gapRows.replace("+n33", "+new") };
+  await refreshPRFiles(pr, true);
+  console.log("new version", look());
+  // The reader opens another pull request while the text is read.
+  textDown = true;
+  held = new Promise(done => { release = done; });
+  toasts.length = 0;
+  press("up");
+  PRVIEW = "409";
+  resetFilesUI("409");
+  release();
+  await settle();
+  console.log("left", toasts.length);
 })();
 JS
 )
 	expect "rows hunk:-/- ctx:3/3 del:4/- add:-/4 fn main() {" "a patch parses to rows with both line numbers, the no-newline marker dropped"
+	expect "ways up@0 down@10 up@10 down@18 | 0" "hidden lines open up before the first hunk, both ways between two and down after the last, where their text can be read"
+	expect "split ways true" "the split view offers the same"
+	expect "first up up,down,up,down @@ -22,27 +22,28 @@ fn a() { @@ -87,7 +88,6 @@ fn b() { true" "one press opens 20 lines and the header counts them"
+	expect "top open up,down,up,down @@ -2,47 +2,48 @@ fn a() { @@ -87,7 +88,6 @@ fn b() { true | down,up,down @@ -87,7 +88,6 @@ fn b() { true" "the header goes once nothing is hidden above it"
+	expect "middle up all,down @@ -67,27 +68,26 @@ fn b() { true" "up between two hunks opens the lines next to the lower one, and 20 or fewer left get one button"
+	expect "middle all down  true" "which opens the rest and joins the hunks"
+	expect "tail   true 102 86" "down opens the rest of the file, each line once"
+	expect "middle down up,all,down @@ -42,27 +42,28 @@ fn a() { @@ -87,7 +88,6 @@ fn b() { true" "down between two hunks opens the lines next to the upper one"
+	expect "gaps 0: 1:all 20:all 21:down+up 40:down+up" "a gap of 20 lines or fewer has one button, and none has none"
+	expect "ends none down none none" "no button follows the last hunk once its file is known to end there"
+	expect "whole 0 0" "a new or deleted file has nothing to open"
+	expect 'separator hunk,del,add a%0D|b%E2%80%A8c| 0' "only a newline ends a line, in a header too"
+	expect "near big false true false" "opened lines never make a diff count as large"
+	expect "demo true,true,true" "the demo's files hold the lines around their patches"
+	expect 'text refused 7:up,down [["GitHub did not send the file",true]]' "a text that cannot be read says why, and the buttons stay"
+	expect "text read 7:up-,down- 27:up,down 2 /api/pr-file?number=412&path=src%2Fgap.rs&blob=b1" "the next press reads it again, and presses meanwhile do nothing"
+	expect "no comment 7" "an opened line takes no comment"
+	expect "kept open 27:up,down" "a refresh keeps the opened lines"
+	expect "all open 53: 2" "the text is read once for all of a file's hidden lines"
+	expect "new version 7:up,down" "a new version of the file starts closed"
+	expect "left 0" "a text that fails after the reader left says nothing"
 	expect "pairs hunk|hunk a|c b|_ d|d" "the split view pairs removed lines with added ones"
 	expect 'hl <span class="hl-kw">let</span> x = <span class="hl-str">&quot;&lt;b&gt;&quot;</span>; <span class="hl-com">// done</span>' \
 		"a line is escaped, with its keywords, strings and comments coloured"
