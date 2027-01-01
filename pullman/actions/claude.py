@@ -1084,6 +1084,7 @@ def _brief(kind: str, pr: str = "") -> Path | None:
         sessions.QUESTION_KIND: ASK_BRIEF,
         sessions.ASK_KIND: ASK_BRIEF,
         sessions.COORD_KIND: COORD_BRIEF,
+        sessions.TRUNK_RED_KIND: TRUNK_RED_BRIEF,
     }.get(kind)
     if name:
         return saved_brief(name)
