@@ -434,6 +434,15 @@ def _files_without_patches(
     return files
 
 
+def _lists(root, pull: dict, sha: str, remote: str) -> bool:
+    """Whether `branch_history` lists commit `sha` for `pull`."""
+    tip, bases = _ends(pull, remote)
+    if not tip or not SHA.fullmatch(sha):
+        return False
+    own = _git(root, "rev-list", f"-n{HISTORY_LIMIT}", "--first-parent", *_own(tip, bases))
+    return own is not None and sha in own.split()
+
+
 def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dict] | None:
     """Returns the files commit `sha` changed with their patches, or None when it cannot be read.
 
@@ -443,11 +452,7 @@ def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dic
     past `COMMIT_FILES_MAX`, `COMMIT_LINES_MAX` or `COMMIT_READ_MAX` lists its first files, all
     without patches.
     """
-    tip, bases = _ends(pull, remote)
-    if not tip or not SHA.fullmatch(sha):
-        return None
-    own = _git(root, "rev-list", f"-n{HISTORY_LIMIT}", "--first-parent", *_own(tip, bases))
-    if own is None or sha not in own.split():
+    if not _lists(root, pull, sha, remote):
         return None
     counts = _show(root, sha, "-z", "--numstat")
     if counts is None:
