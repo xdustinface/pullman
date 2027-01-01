@@ -136,8 +136,8 @@ check("a later run ends the wait", card(pin()).includes("Earlier runs Turn 1 · 
 const parked = outcome => run([review, step(1, "Fix", "done", "1 for you")], [find("1", "ask")], { ...ended, outcome });
 const asks = (agent, outcome, ...events) => mount([...turn("a", "/converge"), parked(outcome), ...events], agent);
 const says = (words, more = {}) => E("message", Object.assign({ turn: "b", item: "bu", role: "user", text: words, at: 1700 }, more));
-const asked = (decision, at = 1700, kind = "question") => [E("approval.request", { turn: "b", request: "r1", item: "q1", kind, title: "Which one?", questions: [], at }),
-  ...(decision ? [E("approval.resolved", { request: "r1", decision, at: at + 1 })] : [])];
+const asked = (decision, at = 1700, kind = "question", more = {}) => [E("approval.request", { turn: "b", request: "r1", item: "q1", kind, title: "Which one?", questions: [], at }),
+  ...(decision ? [E("approval.resolved", { request: "r1", decision, at: at + 1, ...more })] : [])];
 const report = () => says("Pullman's Converge workflow returned. The board stamped the result.\n{}", { item: "br" });
 // Claude runs its workflow itself, so Pullman sends it no report.
 for (const agent of ["claude", "codex", "antigravity"]) {
@@ -146,6 +146,7 @@ for (const agent of ["claude", "codex", "antigravity"]) {
     ["a message", "needs-input", [says("The first one.")]],
     ["an answered question", "needs-input", asked("accept")],
     ["a message about more cycles", "needs-approval", [says("Two more.")]],
+    ["an answer that keeps Converge paused", "needs-approval", asked("decline", 1700, "question", { replied: true }), hosted],
     ["a message about a lost decision", "decision-unapplied", [says("Drop it.")]],
     ["a message after Pullman's report", "needs-input", [report(), says("The first one.", { at: 1750 })], hosted],
   ]) {
@@ -190,6 +191,22 @@ for (const agent of ["claude", "codex", "antigravity"]) {
     if (agent !== "claude") continue;
     agentEvents([says("Go on.")]);
     check(`claude: a Later prompt ${name} once Claude echoes it`, card(pin()).startsWith(want), card(pin()));
+  }
+  // Put back and the cap of the sent list remove a prompt's row, and `ran` still names what it started.
+  const steered = [says("Command completed", { item: "bt", origin: "task" }), says("Go on.")];
+  for (const [name, events, at, want, applies = true] of [
+    ["an old Later prompt no longer in the sent list leaves the run waiting", [says("Go on.")], 1500, "? Converge Waiting for your decision"],
+    ["a Later prompt touched after the run ended ends the wait without its row", [says("Go on.")], 1650, "Converge Stopped, you replied"],
+    ["an old Later prompt that lands in a task's turn leaves the run waiting", steered, 1500, "? Converge Waiting for your decision", !hosted],
+    ["a message typed into the turn of an old Later prompt ends the wait", [says("Go on."), says("The first one.", { item: "b2" })], 1500, "Converge Stopped, you replied"],
+  ]) {
+    if (!applies) continue;
+    BACKLOG_DATA = null;
+    v = mount([...turn("a", "/converge"), parked("needs-input"), ...events], agent, "rocket-pr-431");
+    BACKLOG_SUBJECT = "pr-431";
+    BACKLOG_DATA = { items: [], sent: [], ran: [{ ...receipt, at }] };
+    agentRender(true);
+    check(`${agent}: ${name}`, card(pin()).startsWith(want), card(pin()));
   }
   BACKLOG_DATA = null;
 }

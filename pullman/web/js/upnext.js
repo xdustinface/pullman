@@ -131,6 +131,15 @@ function upnextFrom(t) {
   return data && AGENT_VIEW && data.sent.find(item => upnextFits(t, item) && upnextTurnOf(AGENT_VIEW.m, item) === t);
 }
 
+/* When the reader last touched the Later prompt that message `i` of turn `t` came from, or undefined
+   when it came from none. A send that left no ID is known only by the prompt's words. */
+function upnextTouched(t, i) {
+  const ran = (upnextData()?.ran || []).find(r => (r.message ? r.message === i.id : r.turn === t.id && i === t.prompt));
+  if (ran) return ran.at;
+  const row = i === t.prompt && upnextFrom(t);
+  return row ? row.touched_at || row.created_at : undefined;
+}
+
 function upnextEditHTML(text) {
   return `<div class="upedit"><div class="composefield"><prompt-field data-upedit placeholder="Edit the prompt">${esc(text)}</prompt-field></div>`
     + `<div class="upeditbar"><span class="hint">↩ save · ⇧↩ new line · esc cancel</span><span class="sp"></span>`

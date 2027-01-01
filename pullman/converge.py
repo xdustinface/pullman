@@ -581,6 +581,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 raise AgentError("That Converge question is no longer waiting.")
             decision = command.get("decision")
             answers = command.get("answers")
+            replied = {}
             if decision == "accept":
                 ids = [q["id"] for q in card["questions"]]
                 if (
@@ -592,7 +593,8 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 ):
                     raise AgentError("Answer each Converge question.")
                 if self.saved["stop"] == "needs-approval" and answers[ids[0]] == PAUSE:
-                    decision = "decline"
+                    # Nothing may resume on this answer, so it is no `accept`.
+                    decision, replied = "decline", {"replied": True}
             elif decision not in ("cancel", "decline"):
                 raise AgentError("That is not an answer to a Converge question.")
             self.card = None
@@ -610,7 +612,9 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 else:
                     self.parent._emit("approval.resolved", request=card["request"], decision=None)
                 raise
-        self.parent._emit("approval.resolved", request=card["request"], decision=decision)
+        self.parent._emit(
+            "approval.resolved", request=card["request"], decision=decision, **replied
+        )
 
     def _start(self, line, turn):
         try:

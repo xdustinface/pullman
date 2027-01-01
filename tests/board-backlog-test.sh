@@ -128,10 +128,15 @@ assert hand['touched_at'] == hand['sent_at'], hand
 work.backlog_action({'action': 'restore', 'subject': s, 'id': auto['id']}, drivers)
 back = backlog.load(s)['items'][0]
 assert back['prompt'] == 'auto' and back['touched_at'] > auto['sent_at'], back
+ran = [(r['turn'], r['at']) for r in backlog.load(s)['ran']]
+assert ran == [('hand', hand['sent_at']), ('reworded', edited['touched_at']), ('auto', auto['created_at'])], ran
+for n in range(backlog.MAX_SENT):
+    backlog.mark_sent(s, backlog.add(s, str(n))['id'])
+assert [(r['turn'], r['at']) for r in backlog.load(s)['ran']] == ran, 'the cap of the sent list dropped one'
 print('touched')
 " touched)
 [ "$out" = "touched" ] \
-    && pass "an edit, Put back and Send now count, a send by the board does not" || fail "touched: $out"
+    && pass "an edit, Put back and Send now count, a send by the board does not, and each send keeps its time" || fail "touched: $out"
 
 echo
 echo "== the store is bounded, and a stored record survives its own round trip =="
@@ -198,7 +203,7 @@ print('gone', backlog.load('pr-404'))
     && pass "and so is one holding the wrong shape" || fail "shape: $out"
 [ "$(echo "$out" | sed -n 3p)" = "partial ['ok']" ] \
     && pass "a row missing its id or its words is dropped, not half-rebuilt" || fail "partial: $out"
-[ "$(echo "$out" | sed -n 4p)" = "gone {'items': [], 'sent': [], 'held': False}" ] \
+[ "$(echo "$out" | sed -n 4p)" = "gone {'items': [], 'sent': [], 'ran': [], 'held': False}" ] \
     && pass "a subject with no file yet reads as an empty queue" || fail "gone: $out"
 
 echo

@@ -20,6 +20,7 @@ from .providers import UnreadableState, read_state, write_json
 
 MAX_ITEMS = 50
 MAX_SENT = 25
+MAX_RAN = 200
 
 # A subject becomes a filename, so anything else is refused rather than sanitised.
 # A sanitiser would turn `../../etc/x` into a legal name and write it.
@@ -82,7 +83,9 @@ def _path(subject: str) -> Path:
 def load(subject: str) -> dict:
     """Returns this subject's queue, fired prompts and hold, or raises `UnreadableState`.
 
-    `held` stops the queue from sending by itself when a turn ends.
+    `held` stops the queue from sending by itself when a turn ends. `ran` says for each turn or
+    message that came from the queue when the user last touched its prompt, newest first. It
+    outlives the prompt's row in `sent`, which Put back removes.
     """
     subject = clean_subject(subject)
     # Taken before the read, so a save in between cannot bring a sent prompt back.
@@ -90,14 +93,24 @@ def load(subject: str) -> dict:
     raw = read_state(_path(subject), dict)
     items = _rows(raw.get("items"), MAX_ITEMS)
     sent = _rows(raw.get("sent"), MAX_SENT, sent=True)
+    ran = raw.get("ran") if isinstance(raw.get("ran"), list) else []
+    ran = [row for row in ran if isinstance(row, dict)]
     for item in items:
         if item["id"] in unsaved:
             sent.insert(0, unsaved[item["id"]])
+            ran = _ran(unsaved[item["id"]]) + ran
     return {
         "items": [item for item in items if item["id"] not in unsaved],
         "sent": sent[:MAX_SENT],
+        "ran": ran[:MAX_RAN],
         "held": raw.get("held") is True,
     }
+
+
+def _ran(sent: dict) -> list[dict]:
+    """Returns the `ran` entry of a sent row, or nothing for a send without a receipt."""
+    receipt = {key: sent[key] for key in ("turn", "message") if key in sent}
+    return [{**receipt, "at": sent.get("touched_at") or sent["created_at"]}] if receipt else []
 
 
 def _rows(raw: object, cap: int, sent: bool = False) -> list[dict]:
@@ -292,6 +305,7 @@ def mark_sent(
                 sent[key] = receipt[key]
     data["sent"].insert(0, sent)
     data["sent"] = data["sent"][:MAX_SENT]
+    data["ran"] = (_ran(sent) + data["ran"])[:MAX_RAN]
     try:
         _save(subject, data)
     except OSError:

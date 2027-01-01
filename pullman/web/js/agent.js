@@ -253,7 +253,7 @@ function agentFold(events, sent) {
       if (t) t.items.push(asks[ev.request] = { t: "req", id: `req:${ev.request}`, request: ev.request });
     } else if (ev.type === "approval.resolved") {
       const r = m.reqs[ev.request];
-      if (r) Object.assign(r, { decision: ev.decision, settled: ev.at });
+      if (r) Object.assign(r, { decision: ev.decision, settled: ev.at, replied: !!ev.replied });
       // An answer is the reader's own words, so it becomes a message of theirs where it was asked.
       if (asks[ev.request] && ev.answers) {
         Object.assign(asks[ev.request], { t: "user", at: ev.at, text: agentGivenWords(r, ev.answers), answered: agentAskedName(r) });

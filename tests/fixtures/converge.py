@@ -345,6 +345,9 @@ def decision_card(provider):
     before = len(parent.sent)
     answer(card, {q["id"]: "Keep Converge paused"})
     assert not host.answered() and not board.asked(parent.session) and len(parent.sent) == before
+    closed = [e for e in parent.log.read() if e["type"] == "approval.resolved"]
+    assert closed[-1]["decision"] == "decline" and closed[-1]["replied"], closed[-1]
+    assert sum("replied" in e for e in closed) == 1, closed
     board, parent, host = connect(False)
     assert not board.asked(parent.session)
     card = report("needs-input", "report3", questions)
