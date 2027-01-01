@@ -58,6 +58,7 @@ let SIGN_IN_TIMER = null;
 
 // The stopped repos the bar is starting, each opened once the host lists it running.
 const STARTING = new Map();
+const isStarting = name => STARTING.has(name) || beingAdded(name);
 // The stopped repos being popped out, each with the view its window opens on once the board runs.
 const POPPING = new Map();
 
@@ -167,7 +168,10 @@ function startSysbar() {
   el("repo-segs").addEventListener("click", ev => {
     const pop = ev.target.closest("[data-pop]"), seg = ev.target.closest("[data-repo]");
     const pause = ev.target.closest("[data-pause]"), keep = ev.target.closest("[data-keep]"), close = ev.target.closest("[data-unpeek]");
+    const again = ev.target.closest("[data-add-again]"), dismiss = ev.target.closest("[data-add-dismiss]");
     if (pause) changePause(pause);
+    else if (dismiss) dismissAdd(dismiss.dataset.addDismiss);
+    else if (again) openAddRepo(failedAdd(again.dataset.addAgain));
     else if (keep) showOnBar(keep.dataset.keep, true);
     else if (close) closePeek(close.dataset.unpeek);
     else if (ev.target.closest(".pause-wait, .paused-mark")) return;
@@ -186,7 +190,10 @@ function startSysbar() {
   el("repo-menu").addEventListener("click", ev => {
     const pin = ev.target.closest("[data-repo-shown]"), row = ev.target.closest("[data-repo-open]");
     if (pin) showOnBar(pin.dataset.repoShown, pin.getAttribute("aria-pressed") !== "true");
-    else if (row) { closeRepoMenu(); openFromList(row.dataset.repoOpen); }
+    else if (row || ev.target.closest("[data-addrepo]")) {
+      closeRepoMenu();
+      if (row) openFromList(row.dataset.repoOpen); else openAddRepo();
+    }
   });
   // By the path, since a pin's own click can have redrawn it by now.
   document.addEventListener("click", ev => { if (!ev.composedPath().some(n => n.id === "repos-btn" || n.id === "repo-menu")) closeRepoMenu(); });
@@ -558,8 +565,8 @@ function writeTabs(html) {
   const segs = el("repo-segs"), had = document.activeElement, { dismissed } = TAB_CARD;
   const tab = segs.contains(had) ? [...segs.children].find(t => t.contains(had)) : null;
   segs.innerHTML = SEGS_DRAWN = html;
-  // The open repo's tab is the one without `data-repo`.
-  const now = tab && [...segs.children].find(t => t.dataset.repo === tab.dataset.repo);
+  // The open repo's tab has neither of these.
+  const now = tab && [...segs.children].find(t => ["repo", "addAgain"].every(k => t.dataset[k] === tab.dataset[k]));
   if (!now) return;
   const same = had !== tab && buttonLike(now, had.dataset);
   // Losing and taking the focus both forget a dismissed card, which would open it again.
@@ -579,17 +586,18 @@ function redrawRepoMenu() {
 }
 
 function drawSysbar() {
+  noteAdding();
   // A redraw would take the tab away from under the pointer that drags it.
   if (SORTING && SORTING.box === el("repo-segs")) return;
   const tabs = repoTabs();
   const hidden = knownRepos().length - tabs.length;
   el("repos-hidden").textContent = hidden ? `+${hidden}` : "";
   el("repos-hidden").hidden = !hidden;
-  el("repos-btn").title = `Open a repo${hidden ? ` (${hidden} not on the bar)` : ""}`;
+  el("repos-btn").title = `Open or add a repo${hidden ? ` (${hidden} not on the bar)` : ""}`;
   if (!el("repo-menu").hidden) redrawRepoMenu();
   drawNeedsScope();
   const popped = poppedRepos();
-  const html = tabs.map(tab => segment(tab, popped)).join("");
+  const html = tabs.map(tab => segment(tab, popped)).join("") + addingTabs();
   // Drawn on every poll, so a button under the pointer is only replaced when it changed.
   if (html !== SEGS_DRAWN) writeTabs(html);
   drawTabCard();
@@ -647,7 +655,7 @@ function segment(tab, popped) {
   const forNow = openForNow(board);
   const name = esc(board.name);
   const here = board.name === HOSTED.name;
-  const starting = STARTING.has(board.name);
+  const starting = isStarting(board.name);
   const { n, stopped: asks, working } = needCount(board.name);
   const pause = board.running ? pauseButton(board.name) : "";
   const count = n ? `<span class="c ${asks ? "warn" : "ok"}">${n}</span>` : "";
@@ -672,6 +680,7 @@ function segment(tab, popped) {
 const BAR_ICON = d => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const PIN_SVG = BAR_ICON("M5.5 2h5M6.2 2v4.2L4 8.8v.7h8v-.7L9.8 6.2V2M8 9.5V14");
 const CLOSE_SVG = BAR_ICON("M4.5 4.5l7 7M11.5 4.5l-7 7");
+const PLUS_SVG = BAR_ICON("M8 3.5v9M3.5 8h9");
 
 /* The two ways out of a tab that is open for now. The last repo left on screen has nowhere to go
    back to, so it cannot be closed. */
@@ -688,7 +697,7 @@ function tabCardHTML(board) {
   const head = `<div class="top"><b>${repoIdent(board)}</b><button class="rbtn tiny" data-pop="${esc(board.name)}">`
     + `${away ? "Bring its window forward" : "Open in its own window"}</button></div>`;
   const line = words => `${head}<p>${words}</p>`;
-  if (STARTING.has(board.name)) return line("Starting its board…");
+  if (isStarting(board.name)) return line("Starting its board…");
   if (!board.running) return line("Not running. Opening it starts its board.");
   if (!REPO_NEEDS.has(board.name)) return line("Its board has not answered yet.");
   const { items, working } = repoGoingOn(board.name);
@@ -795,7 +804,7 @@ function repoMarks(board) {
   const { n, stopped, working } = needCount(board.name);
   return workingDot(board.name, working)
     + (n ? `<span class="xcnt ${stopped ? "warn" : "ok"}">${n}</span>` : "")
-    + (STARTING.has(board.name) ? `<span class="xst">starting…</span>` : board.running ? "" : `<span class="xst">stopped</span>`);
+    + (isStarting(board.name) ? `<span class="xst">starting…</span>` : board.running ? "" : `<span class="xst">stopped</span>`);
 }
 
 function repoMenuHTML() {
@@ -806,7 +815,8 @@ function repoMenuHTML() {
       + `<button class="ptog" data-repo-shown="${name}" aria-pressed="${on}" aria-label="${label}, ${name}" title="${label}">${PIN_SVG}</button></div>`;
   };
   const group = (title, boards) => (boards.length ? `<div class="ipop-h">${title}</div>${boards.map(row).join("")}` : "");
-  return group("On the bar", knownRepos().filter(b => !b.hidden)) + group("Not on the bar", knownRepos().filter(b => b.hidden));
+  return group("On the bar", knownRepos().filter(b => !b.hidden)) + group("Not on the bar", knownRepos().filter(b => b.hidden))
+    + `<hr><div class="xrow"><button class="xgo" data-addrepo>${PLUS_SVG}<span>Add a repo…</span></button></div>`;
 }
 
 function openRepoMenu() {
@@ -890,12 +900,13 @@ function reposPane() {
       + `<div class="ctl">${here ? `<span class="detail">open now</span>` : `<button class="linkbtn" data-repo-open="${name}">Open</button>`}`
       + `<div class="choices" role="radiogroup" aria-label="${name} on the bar">${pick(true, "On the bar")}${pick(false, "Off")}</div></div></div>`;
   };
-  return `<div class="rows">${knownRepos().map(row).join("")}</div>`;
+  return `<div class="paddbar"><button class="btn primary" data-addrepo>${PLUS_SVG}Add a repo</button></div><div class="rows">${knownRepos().map(row).join("")}</div>`;
 }
 
 el("settings-pane").addEventListener("click", ev => {
   const open = ev.target.closest("[data-repo-open]"), bar = ev.target.closest("[data-on-bar]");
-  if (open) openFromList(open.dataset.repoOpen);
+  if (ev.target.closest("[data-addrepo]")) openAddRepo();
+  else if (open) openFromList(open.dataset.repoOpen);
   else if (bar && bar.getAttribute("aria-checked") !== "true") showOnBar(bar.dataset.name, bar.dataset.onBar === "true");
 });
 

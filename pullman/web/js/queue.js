@@ -646,6 +646,8 @@ function renderMergeQueue() {
   // Cleared first: the absent-provider path below returns without drawing a card.
   FOLD_HOSTS = new Set();
   renderQueueColumns();
+  // This repo's count on the bar follows its own asks.
+  if (HOSTED) drawSysbar();
   renderReviewTab();
   renderWork();
 }
@@ -781,8 +783,6 @@ function renderQueueColumns() {
   el("c-ready").textContent = shown.settled.length + shown.green.length + merged.length + shown.rest.length;
   el("c-active").textContent = shown.active.length;
   el("c-needs").textContent = asks.length;
-  // This repo's count on the bar follows its own asks.
-  if (HOSTED) drawSysbar();
   renderStackedToggle(stackedAll.length);
   el("c-stale").textContent = shown.stale.length;
   renderStaleToggle(shown.stale.length);

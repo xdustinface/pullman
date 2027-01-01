@@ -40,7 +40,7 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
 
 (async () => {
   STATE = makeFixture(false);
-  for (const id of ["panel-machine", "issuedlg", "compose", "catdim", "reviewdim", "trashdim", "palette", "runner", "issueview", "prview", "settings"]) el(id).hidden = true;
+  for (const id of ["panel-machine", "issuedlg", "compose", "catdim", "reviewdim", "addrepo", "trashdim", "palette", "runner", "issueview", "prview", "settings"]) el(id).hidden = true;
   HOST_BOARDS = STATE.host_boards;
   for (const [name, read] of Object.entries(STATE.host_repos)) REPO_READS.set(name, { ...read, tags: { state: "tag" } });
   STATE.settings.model = "opus";
@@ -56,8 +56,8 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
     pane().includes("taken from mintkite/rocket, shop had Haiku 5.5"), pane());
   openSettings("repos");
   const onBar = (name, on) => new RegExp(`data-on-bar="${on}" data-name="${name}" aria-checked="true"`).test(pane());
-  check("the Repos page lists every repo, on the bar or off, with its folder",
-    onBar("shop", true) && onBar("old-site", false) && pane().includes("/src/old-site")
+  check("the Repos page lists every repo, on the bar or off, with its folder and the way to add one",
+    onBar("shop", true) && onBar("old-site", false) && pane().includes("/src/old-site") && pane().includes("data-addrepo")
       && pane().includes('data-repo-open="old-site"') && !pane().includes('data-repo-open="rocket"'), pane());
   openSettings("appearance");
   check("themes lead Appearance with one personal scope",

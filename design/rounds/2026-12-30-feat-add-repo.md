@@ -1,0 +1,1 @@
+- 2026-12-30, no variations: the dialog of the `add-and-peek-repos` round shows the `.pullman.toml` a repo brings, and its button agrees to it. This replaces a tab that waited for an answer after the checkout. Asked for as a simpler flow, with the file as plain text.

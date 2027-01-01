@@ -3055,7 +3055,7 @@ console.log("held", line(), "|", el("machine-chip").innerHTML, "|",
   /<span class="lanes">.*? busy<\/span>/.exec(el("machinesum").innerHTML)[0]);
 STATE.panels.lanes.data.slots = slots;
 // The stand-in shows every element, so every other view is hidden first.
-["issuedlg", "compose", "catdim", "reviewdim", "trashdim", "palette", "settings", "runner", "issueview", "prview"].forEach(id => { el(id).hidden = true; });
+["issuedlg", "compose", "catdim", "reviewdim", "addrepo", "trashdim", "palette", "settings", "runner", "issueview", "prview"].forEach(id => { el(id).hidden = true; });
 showMachine(true);
 console.log("open", el("panel-machine").hidden, el("machine-scrim").hidden, el("machinesum").getAttribute("aria-expanded"),
   frontView());

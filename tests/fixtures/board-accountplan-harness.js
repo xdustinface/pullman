@@ -199,7 +199,7 @@ check("one signed out asks for what it needs", has(atClaude, 'data-acct="sign_in
 // The clicks, on Settings as it is drawn.
 (async () => {
   STATE = { ...makeFixture(false), ...STATE };
-  for (const id of ["panel-machine", "issuedlg", "compose", "catdim", "reviewdim", "trashdim", "palette", "runner", "issueview", "prview", "settings"]) el(id).hidden = true;
+  for (const id of ["panel-machine", "issuedlg", "compose", "catdim", "reviewdim", "addrepo", "trashdim", "palette", "runner", "issueview", "prview", "settings"]) el(id).hidden = true;
   // Each drawing makes a new field, as in a browser.
   let drawn = "";
   Object.defineProperty(el("settings-pane"), "innerHTML", { get: () => drawn, set(html) {

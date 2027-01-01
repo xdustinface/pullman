@@ -43,7 +43,7 @@ Run `pullman` in a terminal, in a folder that no config covers, and it opens the
 
 Each repo gets a personal config in `~/.config/pullman/`, so nothing is written into the repo. The setup then becomes the first repo's board, at the same address, and starts the others when you ask for them. Sessions on those boards start in Claude's default permission mode, which asks before it acts. Change `permission_mode` under `[claude]` in the config for another.
 
-`pullman setup` opens the same setup at any time, for example to add a repo. A repo that has a config keeps it.
+`pullman setup` opens the same setup at any time. A repo that has a config keeps it. In the desktop app and under `pullman host` you can also [add a repo from the board](#every-repo-on-one-page).
 
 ## Write the config yourself
 
@@ -253,6 +253,10 @@ It serves every board that has run on this machine at `http://127.0.0.1:8699/`, 
 The bar shows every repo whose board has run on this machine, found from the `board.lock` each board keeps under the state root. The menu beside the tabs lists them all. A click on a repo opens it, and the pin at the end of its row keeps it on the bar or takes it off. A repo off the bar also leaves Needs you and the counts.
 
 Opening a repo that is off the bar gives it a tab for now, at the end of the bar, with a dashed edge, a name in italics and no key. It stays while you move between repos, and its asks count in Needs you meanwhile. The pin on it keeps it on the bar, and the × closes it. There is one such tab at a time, the same in every window, so opening another repo that is off the bar replaces it. It is gone once the host restarts.
+
+**Add a repo…** at the end of the menu, or Settings, Repos, adds one to Pullman. The dialog lists the checkouts it finds on this computer and what GitHub lists for you. You can also paste an `owner/name`, a GitHub link or a folder. A repo that is not on this computer is checked out into the folder you choose, and a checkout that is there stays as it is. It gets a personal config in `~/.config/pullman/`, as in the setup, unless it has one. Untick **Keep on the bar** to give it a tab only for now. Its tab says how far it got, and you can go on working meanwhile. When it fails, the tab says **not added** and gives the reason while you rest on it. A click tries again with the same choices, and the × takes the tab away.
+
+A repo can bring its own `.pullman.toml`, which can run commands as you. The dialog reads that file from GitHub, or from the checkout that is here, and shows it before anything is checked out. **Agree and add** goes on with exactly that text. If the checkout turns out to hold another one, the repo is not added, and a click on its tab shows the new text. A folder has one board, so a checkout that has one is in Pullman already.
 
 The host keeps the names that are off the bar in `.host/hidden.json` under the state root (`~/.local/state/pullman/` by default), as `{"hidden": ["name"]}`, which you can also edit by hand.
 
