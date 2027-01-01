@@ -13,7 +13,7 @@ from contextvars import ContextVar
 from pathlib import Path
 
 from .providers import read_capped, read_slot
-from .providers.github import PATCH_MAX_CHARS, diff_path, unquote_path
+from .providers.github import BLOB_MAX_BYTES, PATCH_MAX_CHARS, diff_path, unquote_path
 
 HISTORY_LIMIT = 100
 # The changed paths listed with one commit, for the page's filter.
@@ -436,8 +436,10 @@ def _files_without_patches(
 
 def _lists(root, pull: dict, sha: str, remote: str) -> bool:
     """Whether `branch_history` lists commit `sha` for `pull`."""
+    if not SHA.fullmatch(sha):
+        return False
     tip, bases = _ends(pull, remote)
-    if not tip or not SHA.fullmatch(sha):
+    if not tip:
         return False
     own = _git(root, "rev-list", f"-n{HISTORY_LIMIT}", "--first-parent", *_own(tip, bases))
     return own is not None and sha in own.split()
@@ -476,6 +478,17 @@ def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dic
         else:
             left -= size
     return files
+
+
+def commit_file(root, pull: dict, sha: str, path: str, remote: str = "origin") -> bytes | None:
+    """Returns the contents of `path` after commit `sha`, or None when it cannot be read.
+
+    Only a commit `branch_history` lists for `pull` is read, and no file over `BLOB_MAX_BYTES`.
+    """
+    if not _lists(root, pull, sha, remote):
+        return None
+    data = _read_git(root, ["cat-file", "blob", f"{sha}:{path}"], BLOB_MAX_BYTES, 30)
+    return data if data is not None and len(data) <= BLOB_MAX_BYTES else None
 
 
 def project_name(repo: str | None, root) -> str:

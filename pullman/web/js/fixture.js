@@ -930,7 +930,7 @@ function makeFixture(calm) {
       },
     },
     pr_files: {
-      412: { head: "7b3d9f1e5a2c", files: [
+      412: { head: "7b3d9f1e5a2c", files: withTexts([
         { path: "src/api/search.rs", status: "modified", additions: 24, deletions: 6, viewed: false,
           patch: "@@ -18,12 +18,30 @@ use crate::index::Index;\n pub struct SearchQuery {\n     pub q: String,\n+    /// Where the last page ended, as `next_cursor` gave it.\n+    pub cursor: Option<String>,\n+    /// How many results to return, 50 by default and 200 at most.\n+    pub limit: Option<u32>,\n }\n \n-pub fn search(index: &Index, query: &SearchQuery) -> Vec<Hit> {\n-    index.find(&query.q).collect()\n+pub const DEFAULT_LIMIT: u32 = 50;\n+pub const MAX_LIMIT: u32 = 200;\n+\n+pub fn search(index: &Index, query: &SearchQuery) -> Page {\n+    let limit = query.limit.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT) as usize;\n+    let start = query.cursor.as_deref().map(decode_cursor).unwrap_or(0);\n+    let hits: Vec<Hit> = index.find(&query.q).skip(start).take(limit + 1).collect();\n+    let more = hits.len() > limit;\n+    Page {\n+        hits: hits.into_iter().take(limit).collect(),\n+        next_cursor: more.then(|| encode_cursor(start + limit)),\n+    }\n }\n \n // \"total\" is counted lazily, since a broad query can match millions.\n" },
         { path: "src/api/cursor.rs", status: "added", additions: 14, deletions: 0, viewed: false,
@@ -948,7 +948,7 @@ function makeFixture(calm) {
           before: drawing("assets/search-icon.svg", 312, "#79aaf2"), after: drawing("assets/search-icon.svg", 312, "#e1af4a") },
         { path: "assets/Inter.woff2", status: "modified", additions: 0, deletions: 0, viewed: false, patch: null,
           before: { path: "assets/Inter.woff2", blob: "f1", size: 108204 }, after: { path: "assets/Inter.woff2", blob: "f2", size: 111268 } },
-      ] },
+      ], "docs/api.md", "clients/android/app/src/main/kotlin/com/example/shop/search/SearchResultsViewModel.kt") },
     },
     // What `/api/pr-commits` would answer, and `/api/pr-commit` for each of its commits.
     ...fixtureCommits(ago),
@@ -1332,11 +1332,41 @@ function makeFlowFixture(turn, item, started, at, done, run = "wf_431") {
 
 // The commits of #412 as `/api/pr-commits` lists them, and each one's files by hash, as
 // `/api/pr-commit` answers.
+const withTexts = (files, ...paths) => files.map(f => (paths.includes(f.path) ? { ...f, text: fixtureText(f.path, f.patch) } : f));
+
+/* The whole text of the file `path` that `patch` changes, for the demo's diffs to expand into. */
+function fixtureText(path, patch) {
+  // The unchanged lines before each hunk and after the last.
+  const around = {
+    "docs/api.md": [`# Search API\n\nAnswers searches over the product index. Every answer is JSON in UTF-8.\n\n## Base address\n
+\`https://api.example.com/v1\`\n\n## Authentication\n\nSend your key in the \`Authorization\` header:\n\n    Authorization: Bearer <key>\n
+A request without a key is answered with 401.\n\n## Limits\n\nA key may send 60 requests in a minute. Past that the answer is 429, with the
+seconds to wait in \`Retry-After\`.\n\n## Errors\n\nAn error carries a \`code\` and a \`message\`:\n\n    { "code": "bad_query", "message": "q is empty" }\n
+A code never changes its meaning.\n
+| Code | Status |\n| --- | --- |\n| \`bad_query\` | 400 |\n| \`no_key\` | 401 |\n| \`too_many\` | 429 |\n| \`too_long\` | 414 |\n| \`internal\` | 500 |\n\nSearches the index.\n`,
+      `Answers 200 while the index can be read.\n\n    { "ok": true, "documents": 48210 }\n\n## POST /documents\n
+Adds documents to the index, 1000 at most in one request.\n\n    [{ "id": "p1", "title": "Red boots" }]\n
+The answer counts what was added and lists what was refused.\n\n## DELETE /documents/{id}\n
+Removes one document. Removing one that is not there is not an error.\n\n## Versions\n
+The version is part of the address. A new field can appear in an answer at any
+time, so ignore the ones you do not know.`],
+    "clients/android/app/src/main/kotlin/com/example/shop/search/SearchResultsViewModel.kt": [`package com.example.shop.search\n
+import androidx.lifecycle.viewModelScope\nimport com.example.shop.api.Hit\nimport com.example.shop.api.SearchApi
+import kotlinx.coroutines.CoroutineScope\nimport kotlinx.coroutines.flow.MutableStateFlow\nimport kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch\n\n/** Holds what the search screen shows. */\nclass SearchResultsViewModel(private val api: SearchApi) {
+    private val scope = CoroutineScope(Dispatchers.Main)\n    private val hits = MutableStateFlow(emptyList<Hit>())\n    private var next: String? = null\n
+    val results: StateFlow<List<Hit>> = hits\n\n    /** Reads the results of \`query\`. */\n    // The list keeps its place while this runs.`,
+      `\n    fun retry(query: String) {\n        load(query)\n    }\n`, `}`],
+  }[path].map(part => part.split("\n"));
+  const lines = parsePatch(patch).flatMap(r => (r.type === "hunk" ? around.shift() : r.type === "del" ? [] : [r.text]));
+  return `${[...lines, ...around.shift()].join("\n")}\n`;
+}
+
 function fixtureCommits(ago) {
   const H = 3600, M = 60, D = 86400;
   const file = (path, status, patch, previous = null) => {
     const lines = (patch || "").split("\n");
-    return { path, previous, status, patch, additions: lines.filter(l => l[0] === "+").length, deletions: lines.filter(l => l[0] === "-").length };
+    return { path, previous, status, patch, ...(path === "docs/api.md" ? { text: fixtureText(path, patch) } : {}), additions: lines.filter(l => l[0] === "+").length, deletions: lines.filter(l => l[0] === "-").length };
   };
   const made = [
     ["9e1c5a7f0b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f", "docs(api): describe the cursor", "dev", M * 25, ["docs"],

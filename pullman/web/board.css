@@ -3681,6 +3681,13 @@ a.pvsha:hover { color: var(--accent); }
 .pvhunk td { background: var(--accent-wash); color: var(--ink2); line-height: 30px; }
 .pvhunk td.pvc { padding-left: 12px; }
 .pvhh { color: var(--faint); }
+.pvdiff .pvhunk td.pvn { padding: 0; text-align: center; white-space: nowrap; }
+.pvexpand { display: inline-grid; place-items: center; width: 24px; height: 30px; padding: 0; border: 0; background: none; color: var(--mut);
+  vertical-align: top; cursor: pointer; }
+.pvexpand:only-child { width: 100%; }
+.pvexpand:hover { background: var(--accent); color: var(--accent-ink); }
+.pvexpand:disabled { opacity: .45; background: none; color: var(--mut); cursor: default; }
+.pvexpand .pvicon { color: inherit; }
 /* While code is selected, the comments between its lines and the other side stay out. */
 [data-diff-side] .pvtrow, [data-diff-side="new"] .pvdiff.split td.pvc.lhalf, [data-diff-side="old"] .pvdiff.split td.pvc:not(.lhalf) {
   -webkit-user-select: none; user-select: none; }

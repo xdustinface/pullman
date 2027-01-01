@@ -9083,7 +9083,7 @@ import types
 from pathlib import Path
 
 from pullman import commits, config, server
-from pullman.commits import area_of, branch_history, commit_files
+from pullman.commits import area_of, branch_history, commit_file, commit_files
 
 repo, local, pushed, second, trunk, odd = sys.argv[1:7]
 bad = []
@@ -9200,10 +9200,10 @@ ran = []
 real = commits._read_git
 commits._read_git = lambda root, argv, *args: ran.append(argv) or real(root, argv, *args)
 for refused in (trunk, "f" * 40):
-    if commit_files(repo, pull, refused) is not None:
+    if commit_files(repo, pull, refused) is not None or commit_file(repo, pull, refused, "README.md") is not None:
         bad.append(f"read {refused[:7]}, which is not one of the pull request's commits")
-if any("show" in argv for argv in ran):
-    bad.append("a commit outside the pull request reached `git show`")
+if any("show" in argv or "cat-file" in argv for argv in ran):
+    bad.append("a commit outside the pull request reached `git show` or `git cat-file`")
 ran.clear()
 
 def ask(query, known=True, route=server.BoardHandler._pr_commit, toml=b""):
@@ -9212,9 +9212,14 @@ def ask(query, known=True, route=server.BoardHandler._pr_commit, toml=b""):
     h = types.SimpleNamespace(server=types.SimpleNamespace(board=board))
     h._json = lambda status, body: answers.append((int(status), body))
     h._error = lambda status, msg: answers.append((int(status), msg))
+    h._send_file = lambda source, size, content_type: answers.append((200, source.read(), content_type))
     route(h, query)
     return answers[0]
 
+whole = lambda sha, path, known=True: ask({"number": ["5"], "sha": [sha], "path": [path]}, known, server.BoardHandler._pr_commit_file)
+for sha in ("-n1", "HEAD", local[:39], ""):
+    if whole(sha, "README.md")[0] != 404:
+        bad.append(f"the file route took {sha!r} for a hash")
 for sha in ("-n1", "--output=x", "HEAD", local[:39], local.upper(), local + ";rm", ""):
     if ask({"number": ["5"], "sha": [sha]})[0] != 400:
         bad.append(f"the route took {sha!r} for a hash")
@@ -9225,6 +9230,17 @@ if status != 200 or [f["path"] for f in body["files"]] != ["README.md", "crates/
     bad.append(f"the route answered {status} {body}")
 if ask({"number": ["5"], "sha": [trunk]})[0] != 404 or ask({"number": ["9"], "sha": [local]}, known=False)[0] != 404:
     bad.append("the route read a commit of the trunk, or one of a pull request the board does not hold")
+# A file is sent as its commit left it, byte for byte, not as the branch has it now.
+for path in ("crates/rocket-api/src/lib.rs", "latin1.txt"):
+    sha = first["sha"] if path.endswith(".rs") else second
+    sent = subprocess.run(["git", "-C", repo, "show", f"{sha}:{path}"], capture_output=True, check=True).stdout
+    if whole(sha, path) != (200, sent, "text/plain; charset=utf-8"):
+        bad.append(f"{path} was sent as {whole(sha, path)}")
+most, commits.BLOB_MAX_BYTES = commits.BLOB_MAX_BYTES, 3
+large = whole(first["sha"], "crates/rocket-api/src/lib.rs")[0]
+commits.BLOB_MAX_BYTES = most
+if [large, whole(first["sha"], "no-such.rs")[0], whole(first["sha"], "docs")[0], whole(trunk, "README.md")[0], whole(local, "README.md", False)[0]] != [404] * 5:
+    bad.append("the file route sent a large file, a folder, or a file of a commit the pull request does not list")
 # The repo's name comes from `[github]`, or else from its folder, here `history`.
 for toml, areas in ((b'[github]\nrepo = "acme/rocket"', ["api", "", "docs"]), (b"", ["rocket-api", "", "docs"])):
     status, body = ask({"number": ["5"]}, route=server.BoardHandler._pr_commits, toml=toml)

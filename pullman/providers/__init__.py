@@ -187,9 +187,9 @@ def run(
     return out
 
 
-def run_bytes(argv: list[str], *, timeout: float = 30.0) -> bytes:
+def run_bytes(argv: list[str], *, timeout: float = 30.0, limit: int | None = None) -> bytes:
     """Run a command and return its stdout undecoded, raising as `run` does."""
-    proc = _execute(argv, timeout)
+    proc = _execute(argv, timeout, limit)
     if proc.returncode != 0:
         out, err = (s.decode("utf-8", "replace") for s in (proc.stdout, proc.stderr))
         raise _failure(argv, proc.returncode, out, err)
