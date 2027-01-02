@@ -16,7 +16,6 @@ import base64
 import collections
 import contextlib
 import hashlib
-import itertools
 import json
 import os
 import queue
@@ -24,7 +23,7 @@ import struct
 import subprocess
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Container, Iterator
 from importlib import metadata
 from pathlib import Path
 
@@ -106,6 +105,8 @@ TASK_RETRY_SECONDS = 30
 # How far back a reattach reads the turns it missed.
 BACKFILL_PAGE = 20
 BACKFILL_PAGES = 5
+# How many items of a turn to read at once. All of a turn can be larger than `MESSAGE_LIMIT`.
+ITEM_PAGE = 20
 
 APPROVAL_POLICIES = ("untrusted", "on-request", "never")
 # A thread takes the sandbox as a mode name, a turn as a policy object of this type.
@@ -948,7 +949,7 @@ class CodexDriver(Emitter):
                     self._begin(turn)
                     self._take(turn)
                     return
-            latest = self._latest_turn(self._thread(), items="notLoaded") or {}
+            latest = self._latest_turn(self._thread(), items=False) or {}
             # The turn can end while the answer is on its way.
             if latest.get("status") == "inProgress" and latest["id"] not in self._ended:
                 self._begin(latest["id"], latest.get("startedAt"))
@@ -986,7 +987,7 @@ class CodexDriver(Emitter):
             # Added before the read, so a turn that starts during it takes the subagent out again.
             self._idle_children.add(child)
             try:
-                latest = self._latest_turn(child, items="notLoaded")
+                latest = self._latest_turn(child, items=False)
                 if latest and latest.get("status") != "inProgress":
                     continue
                 self._idle_children.discard(child)
@@ -1525,7 +1526,7 @@ class CodexDriver(Emitter):
             recorded = list(self._running)
         for child in recorded:
             try:
-                latest = self._latest_turn(child, items="notLoaded")
+                latest = self._latest_turn(child, items=False)
             except AgentError as exc:
                 if any(word in str(exc) for word in THREAD_GONE):
                     self._forget(child)
@@ -2316,11 +2317,8 @@ class CodexDriver(Emitter):
         ended, _ = self._logged()
         missed: list[dict] = []
         try:
-            for turns in self._turns(self.thread):
-                fresh = list(itertools.takewhile(lambda t: t.get("id") not in ended, turns))
-                missed += fresh
-                if len(fresh) < len(turns):
-                    break
+            for turn in self._turns(self.thread, known=ended):
+                missed.append(turn)
         except AgentError as exc:
             self._emit("notice", level="warning", text=f"The earlier history is missing: {exc}")
         # The reader logs in order, so what Codex sent live before the last page is in the log now.
@@ -2625,26 +2623,57 @@ class CodexDriver(Emitter):
         """
         found: list[dict] = []
         with contextlib.suppress(AgentError):
-            for turn in itertools.chain.from_iterable(self._turns(child)):
+            for turn in self._turns(child):
                 found.append(turn)
                 steps = steps - {item.get("id") for item in turn.get("items") or ()}
                 if not steps:
                     break
         return found
 
-    def _latest_turn(self, thread: str, items: str = "full") -> dict | None:
-        params = {"threadId": thread, "sortDirection": "desc", "limit": 1, "itemsView": items}
+    def _latest_turn(self, thread: str, items: bool = True) -> dict | None:
+        """Returns the newest turn of `thread`, without its `items` unless asked for."""
+        if items:
+            return next(self._turns(thread, limit=1), None)
+        params = {"threadId": thread, "sortDirection": "desc", "limit": 1, "itemsView": "notLoaded"}
         return next(iter(self._request("thread/turns/list", params).get("data") or ()), None)
 
-    def _turns(self, thread: str) -> Iterator[list[dict]]:
-        """Yields the turns of `thread` a page at a time, newest first, up to `BACKFILL_PAGES`."""
-        params = {"threadId": thread, "sortDirection": "desc"}
-        params.update(limit=BACKFILL_PAGE, itemsView="full")
+    def _turns(
+        self, thread: str, known: Container[str] = (), limit: int = BACKFILL_PAGE
+    ) -> Iterator[dict]:
+        """Yields the turns of `thread` with their items, newest first, up to one in `known`.
+
+        Reads at most `BACKFILL_PAGES` pages of `limit` turns.
+        """
+        try:
+            yield from self._read_turns(thread, known, limit, "notLoaded")
+        except _MethodMissing:
+            # Codex lists the items of an older conversation only inside its turns.
+            yield from self._read_turns(thread, known, limit, "full")
+
+    def _read_turns(
+        self, thread: str, known: Container[str], limit: int, view: str
+    ) -> Iterator[dict]:
+        params = {"threadId": thread, "sortDirection": "desc", "limit": limit, "itemsView": view}
         for _ in range(BACKFILL_PAGES):
             page = self._request("thread/turns/list", params)
-            yield page.get("data") or []
+            for turn in page.get("data") or ():
+                if turn.get("id") in known:
+                    return
+                yield turn if view == "full" else {**turn, "items": self._items(thread, turn["id"])}
             if not page.get("nextCursor"):
                 return
+            params = {**params, "cursor": page["nextCursor"]}
+
+    def _items(self, thread: str, turn: str) -> list[dict]:
+        """Returns the items of `turn`, oldest first, with references in place of its images."""
+        params = {"threadId": thread, "turnId": turn, "sortDirection": "asc"}
+        params.update(limit=ITEM_PAGE, deferImages=True)
+        items: list[dict] = []
+        while True:
+            page = self._request("thread/items/list", params)
+            items += [entry["item"] for entry in page.get("data") or ()]
+            if not page.get("nextCursor"):
+                return items
             params = {**params, "cursor": page["nextCursor"]}
 
     def _follow(self, child: str, item: dict) -> dict[str, dict]:

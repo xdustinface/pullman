@@ -8,7 +8,8 @@ comes up. An "out" one is what the client must send next: the same method, or fo
 one of our requests the same id. Request ids the client picks are carried into our responses. A
 client message that does not match ends the run with a non-zero exit and the reason on stderr.
 Requests for skills or background terminals outside the script are refused, as on older
-servers without these methods.
+servers without these methods. A turn the script lists is sent without its items to a client
+that asks for none, and `thread/items/list` outside the script then pages through them.
 
 --ws speaks WebSocket, as the daemon's socket does through `codex app-server proxy`. It pings
 once after the handshake and splits long messages into two frames. --refuse fails at once, like
@@ -132,6 +133,24 @@ def die(why: str) -> None:
     sys.exit(3)
 
 
+def without_items(reply: dict, listed: dict) -> dict:
+    """Returns a `thread/turns/list` reply without items, and keeps those in `listed` by turn."""
+    result = reply.get("result")
+    if not result:
+        return reply
+    listed.update({turn["id"]: turn.get("items") or [] for turn in result["data"]})
+    bare = [{**turn, "items": [], "itemsView": "notLoaded"} for turn in result["data"]]
+    return {**reply, "result": {**result, "data": bare}}
+
+
+def items_page(params: dict, listed: dict) -> dict:
+    """Returns the page of a turn's items that `thread/items/list` asks for."""
+    items, start = listed[params["turnId"]], int(params.get("cursor") or 0)
+    end = start + params["limit"]
+    entries = [{"turnId": params["turnId"], "item": item} for item in items[start:end]]
+    return {"data": entries, "nextCursor": str(end) if end < len(items) else None}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("script")
@@ -146,6 +165,8 @@ def main() -> None:
     conn = Conn(args.ws, args.record)
     conn.handshake()
     ids: dict = {}
+    bare: set = set()
+    listed: dict = {}
     with open(args.script) as script:
         steps = [json.loads(line) for line in script if line.strip()]
     for step in steps:
@@ -153,13 +174,21 @@ def main() -> None:
         if step["dir"] == "in":
             if "id" in want and "method" not in want:
                 want = {**want, "id": ids[want["id"]]}
+                if want["id"] in bare:
+                    want = without_items(want, listed)
             conn.send(want)
             continue
         got = conn.recv()
-        optional = ("skills/list", "thread/backgroundTerminals/list")
+        optional = ("skills/list", "thread/backgroundTerminals/list", "thread/items/list")
         while got.get("method") in optional and want.get("method") != got["method"]:
-            conn.send({"id": got["id"], "error": {"code": -32601, "message": "not in the script"}})
+            if got["method"] == "thread/items/list" and got["params"]["turnId"] in listed:
+                conn.send({"id": got["id"], "result": items_page(got["params"], listed)})
+            else:
+                error = {"code": -32601, "message": "not in the script"}
+                conn.send({"id": got["id"], "error": error})
             got = conn.recv()
+        if (got.get("params") or {}).get("itemsView") == "notLoaded":
+            bare.add(got["id"])
         if "method" in want:
             if got.get("method") != want["method"]:
                 die(f"expected {want['method']}, got {json.dumps(got)[:200]}")

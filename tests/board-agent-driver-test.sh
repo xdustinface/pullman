@@ -785,7 +785,7 @@ driver.thread = TH
 for turn in ("done", "cut"):
     driver._emit("turn.end", turn=turn, status="failed", error="gone", lost=True)
 answer = {"type": "agentMessage", "id": "m1", "text": "All set."}
-driver._turns = lambda thread: iter([[{"id": "cut", "status": "interrupted"}, {"id": "done", "status": "completed", "items": [answer]}]])
+driver._turns = lambda thread, known: iter([{"id": "cut", "status": "interrupted"}, {"id": "done", "status": "completed", "items": [answer]}])
 for _ in range(2):
     driver._backfill()
 ends = [(e["turn"], e["status"]) for e in of(driver, "turn.end")[2:]]
@@ -1422,6 +1422,50 @@ codex_driver.DAEMON_START_TIMEOUT = 0.5
 transport, notices = connect("rocket-daemon-4", "import time; time.sleep(30)")
 if transport != "stdio" or len(notices) != 1 or "too long" not in notices[0]:
     raise SystemExit("with a start that hangs: " + repr((transport, notices)))
+print("ok")'
+
+probe "a Codex conversation too large to read at once still resumes and takes a message" '
+lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
+def steps(*pairs):
+    """Returns script lines that answer each request method of `pairs` with its reply."""
+    return [json.dumps({"dir": way, "msg": {"id": 90 + i, **msg}})
+            for i, (method, reply) in enumerate(pairs) for way, msg in (("out", {"method": method}), ("in", reply))]
+def turn(name, count, size):
+    items = [{"type": "agentMessage", "id": f"{name}-{i}", "text": f"{name} {i} ".ljust(size, ".")} for i in range(count)]
+    return {"id": name, "status": "completed", "items": items, "startedAt": 1796650100, "completedAt": 1796650120}
+def listing(*turns):
+    return "thread/turns/list", {"result": {"data": list(turns)}}
+def resumed(session, *history):
+    """Resumes `session`, whose log saw the turn `seen` end, and sends it a message."""
+    left_by_a_board(session)
+    agent_driver.EventLog(agent_driver.log_path(session)).append(session, "turn.end", {"turn": "seen", "status": "completed"})
+    script = home / "large-history.ndjson"
+    script.write_text("\n".join(lines[:5] + steps(*history) + lines[10:16]) + "\n")
+    driver = CodexDriver.reattach(session, **argvs(script))
+    driver.send("Rename the flag to --fast.")
+    return driver, [e["text"] for e in of(driver, "message") if e.get("backfill")], of(driver, "notice")
+codex_driver.MESSAGE_LIMIT = 20000
+seen = turn("seen", 3, 9000)
+driver, said, notices = resumed("rocket-large-1", listing(seen))
+if said or notices or asked("thread/items/list"):
+    raise SystemExit("read a turn the log holds: " + repr((said, notices, asked("thread/items/list"))))
+driver.stop()
+missed = turn("missed", 45, 600)
+driver, said, notices = resumed("rocket-large-2", listing(missed, seen))
+if said != [item["text"] for item in missed["items"]] or notices:
+    raise SystemExit("logged the missed turn as " + repr((len(said), notices)))
+pages = [(p["turnId"], p.get("cursor"), p["limit"], p["deferImages"]) for p in asked("thread/items/list")]
+if pages != [("missed", at, 20, True) for at in (None, "20", "40")]:
+    raise SystemExit("read its items with " + repr(pages))
+driver.stop()
+# Codex refuses to list the items of a conversation in its older format.
+missed = turn("missed", 2, 20)
+driver, said, notices = resumed("rocket-large-3", listing(missed, seen),
+    ("thread/items/list", {"error": {"code": -32601, "message": "thread/items/list is not supported yet"}}), listing(missed))
+views = [p["itemsView"] for p in asked("thread/turns/list")]
+if said != [item["text"] for item in missed["items"]] or notices or views != ["notLoaded", "full"]:
+    raise SystemExit("read an older conversation as " + repr((said, notices, views)))
+driver.stop()
 print("ok")'
 
 probe "a Codex that exits mid-conversation reads as exited, with its last words as a notice" '

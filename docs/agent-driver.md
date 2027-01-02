@@ -244,7 +244,8 @@ Only one Codex process can hold a conversation at a time, and the daemon keeps o
 | --- | --- |
 | `initialize`, then `initialized` | sent on connecting |
 | `thread/start`, `thread/resume` | `open` |
-| `thread/turns/list` | the backfill on resume, newest first, after resuming with `excludeTurns` |
+| `thread/turns/list` | the backfill on resume, newest first and without items, after resuming with `excludeTurns`. It stops at the first turn the log saw end |
+| `thread/items/list` | the items of each missed turn, in pages and without images, since a whole turn can be larger than the 64 MB a message may hold. Codex refuses it for conversations in its older format, and those turns are read whole |
 | `turn/start`, `turn/steer`, `turn/interrupt` | `send`, `steer`, `interrupt` |
 | `config/read` for the MCP servers to switch off, `thread/fork`, then `turn/start` and `thread/unsubscribe` on the copy | `aside`. The copy is `ephemeral`, so Codex saves nothing of it |
 | `model/list` | the models a picker offers, hidden ones left out |
