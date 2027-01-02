@@ -21,6 +21,7 @@ for view in 'data-pv' 'data-issues'; do
   grep -A1 "class=\"pvic\" $view=\"close\" aria-label=\"Close\" data-keytitle=\"close Close\"" "$HTML" | contains -F '</div>' ||
     fail "a header does not end with its × close button: $view"
 done
+grep -qF 'id="trash-q"' "$HTML" || fail "the deleted list has no search field"
 grep -qF 'pvback' "$HTML" "$PKG/web/board.css" &&
   fail "the pull request view still has a Board button at its left"
 
@@ -47,6 +48,15 @@ todoAction = act => { closed.push(act); el(act === "close" ? "compose" : "trashd
 shut(); el("reviewdim").hidden = false; closed.length = 0;
 for (const id of ["compose", "trashdim"]) { el(id).hidden = false; closeInnermostView(true); closed.push(frontView()); }
 console.log("over the review", closed.join(" "));
+shut(); ["update-panel", "repo-menu"].forEach(id => { el(id).hidden = true; });
+el("trashdim").hidden = false; closed.length = 0;
+const box = el("trash-q");
+box.value = "login";
+const escape = more => {
+  document.listeners.keydown.forEach(fn => fn({ key: "Escape", target: box, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...more }));
+  return `${box.value || "-"}:${closed.length}`;
+};
+console.log("search", escape({ isComposing: true }), escape({ keyCode: 229 }), escape(), escape());
 console.log("ctrl", shortcutIs("close", { key: "w", code: "KeyW", ctrlKey: true }),
   shortcutIs("close", { key: "w", code: "KeyW", metaKey: true }));
 shut(); closed.length = 0; closeInnermostView(); console.log("board", closed.length);
@@ -60,6 +70,8 @@ JS
     fail "Escape does not close the palette, then the account list, then Settings under them: $OUT"
   printf '%s\n' "$OUT" | contains -xF "over the review close review trashclose review" ||
     fail "Escape shuts the column review under the composer or the trash rather than the dialog in front of it: $OUT"
+  printf '%s\n' "$OUT" | contains -xF "search login:0 login:0 -:0 -:1" ||
+    fail "Escape does not clear the search of the deleted list first and close the list second: $OUT"
   printf '%s\n' "$OUT" | contains -xF "ctrl false true" ||
     fail "close answers Ctrl-W, which is delete-word-backwards in the terminal: $OUT"
   printf '%s\n' "$OUT" | contains -xF "board 0" ||

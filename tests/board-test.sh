@@ -3222,11 +3222,12 @@ print('afterrestore', [i['id'] for i in todos.recently_removed()])
 todos.remove(gone['id'])
 again = todos.recently_removed()
 print('dupes', len(again), len({i['id'] for i in again}))
-# Bounded, so a long history cannot bury the card that was just lost.
-for n in range(30):
+# Every card the board still holds is offered, newest first, so a search misses none.
+for n in range(todos.MAX_TRASH + 5):
     item = todos.add(f'noise {n}')
     todos.remove(item['id'])
-print('cap', len(todos.recently_removed()) <= todos.RECOVERABLE)
+newest = [f'noise {n}' for n in range(todos.MAX_TRASH + 4, 4, -1)]
+print('all', [i['prompt'] for i in todos.recently_removed()] == newest)
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "offered True" ] \
     && pass "a removed card is offered back, and a live one never is" || fail "offered: $OUT"
@@ -3237,8 +3238,8 @@ print('cap', len(todos.recently_removed()) <= todos.RECOVERABLE)
     || fail "restored card still offered: $OUT"
 [ "$(echo "$OUT" | sed -n 4p)" = "dupes 1 1" ] \
     && pass "and a card removed twice is one row, not two" || fail "duplicate rows: $OUT"
-[ "$(echo "$OUT" | sed -n 5p)" = "cap True" ] \
-    && pass "the list stays bounded so a fresh loss is never buried" || fail "cap: $OUT"
+[ "$(echo "$OUT" | sed -n 5p)" = "all True" ] \
+    && pass "every card still held is offered, newest first" || fail "all: $OUT"
 
 echo "== the new prompt dialog's model is a one-prompt override =="
 # A model picked for one prompt is never remembered for later ones.

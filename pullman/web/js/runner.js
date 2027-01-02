@@ -411,6 +411,7 @@ document.addEventListener("input", ev => {
   if (ev.target && ev.target.id === "prq") { PULL_SHOW.q = ev.target.value; refilterPulls(true); return; }
   if (ev.target && ev.target.id === "iq") { renderIssues(); return; }
   if (ev.target && ev.target.id === "wq") { renderWork(); return; }
+  if (ev.target && ev.target.id === "trash-q") { renderTrash(); return; }
   if (ev.target && ev.target.id === "rundevice") {
     const lane = ev.target.dataset.for || RUNNER_DEV;
     RUN_DEVICE[lane] = ev.target.value;
@@ -499,6 +500,13 @@ document.addEventListener("keydown", ev => {
   if (ev.key === "Escape" && ev.target && (ev.target.id === "mqq" || ev.target.id === "rq") && ev.target.value) {
     ev.target.value = "";
     renderMergeQueue();
+    return;
+  }
+  // Escape that ends an IME composition only drops its text. Safari marks it by the key code alone.
+  if (ev.key === "Escape" && !ev.isComposing && ev.keyCode !== 229 && ev.target && ev.target.id === "trash-q" && ev.target.value) {
+    ev.preventDefault();
+    ev.target.value = "";
+    renderTrash();
     return;
   }
   if (workKey(ev) || textKey(ev) || issueKey(ev) || pullsKey(ev) || threadKey(ev) || commitsKey(ev)) {

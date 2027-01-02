@@ -166,7 +166,7 @@ Pullman asks agents to save each deliverable there as soon as it is worth lookin
 
 When the folder contains files, expand it under **Artifacts** and choose **Reveal folder** on desktop or **Show path** in a browser. The list skips hidden files and symbolic links and shows app bundles and Xcode archives as single items. It checks up to 1,000 entries and 12 folder levels per session. Use the folder itself for larger collections.
 
-**Remove** in a task's side panel removes the saved card after confirmation. A running session keeps running.
+**Remove** in a task's side panel removes the saved card after confirmation. A running session keeps running. **Deleted** on the Tasks tab lists the removed tasks and pull requests. Search them by name, prompt or number, and choose **Put back** to restore one.
 
 ## Turn on more
 
