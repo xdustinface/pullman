@@ -270,7 +270,7 @@ def paused(server) -> dict:
     started = started_cards(snap, live)
     folded = folded_cards(started, by_pr, opened)
     # The pause serves the saved reading of these without asking GitHub.
-    linked = {n for c in started for n in (*labelled_prs(c), *(opened.get(c) or {}))}
+    linked = {n for c in started for n in (*opened_prs.labelled_prs(c), *(opened.get(c) or {}))}
     finished = server.board.finished_prs(linked, set(by_pr))
     # Only a joined driver says what it waits on without a read of its screen.
     waiting = dict.fromkeys((s.name for s in live), None)
@@ -367,7 +367,7 @@ def folded_cards(started: list[str], by_pr: dict, opened: dict) -> dict[str, lis
     return {
         card_id: prs
         for card_id in started
-        if (prs := linked_prs(card_id, by_pr, opened.get(card_id) or {}))
+        if (prs := opened_prs.linked_prs(card_id, by_pr, opened.get(card_id) or {}))
     }
 
 
@@ -482,7 +482,7 @@ def poll(server) -> dict:
     opened = server.board.opened_prs()
     started = started_cards(snap, live_sessions)
     folded = folded_cards(started, by_pr, opened)
-    linked = {n for c in started for n in (*labelled_prs(c), *(opened.get(c) or {}))}
+    linked = {n for c in started for n in (*opened_prs.labelled_prs(c), *(opened.get(c) or {}))}
     finished = server.board.finished_prs(linked, set(by_pr))
     # The API error each pull request's or task card's session stopped on, by number or todo id.
     errors: dict[str, dict] = {}
@@ -700,9 +700,9 @@ def work_cards(
         tid = str(card["id"])
         spans = opened.get(tid) or {}
         # `linked_prs` links only pull requests on the board, so those that left it are added here.
-        gone = [n for n in labelled_prs(tid) if n in finished]
+        gone = [n for n in opened_prs.labelled_prs(tid) if n in finished]
         gone += opened_prs.opened_by(spans, finished)
-        numbers = dict.fromkeys(linked_prs(tid, by_pr, spans) + gone)
+        numbers = dict.fromkeys(opened_prs.linked_prs(tid, by_pr, spans) + gone)
         prs = sorted((pulls[n] for n in numbers), key=lambda p: p.get("state", "OPEN") != "OPEN")
         branch = labels.work_branch(card)
         out[tid] = {
@@ -720,41 +720,3 @@ def work_cards(
 def pr_state(pull: dict) -> str:
     state = str(pull.get("state") or "OPEN").lower()
     return "draft" if state == "open" and pull.get("draft") else state
-
-
-def labelled_prs(card_id: str) -> list[str]:
-    """Returns the pull requests the task card's session labelled."""
-    try:
-        return labels.pull_requests(workflow.claude_id(card_id, sessions.WORK_KIND) or "")
-    except UnreadableState:
-        return []
-
-
-def linked_prs(card_id: str, by_pr: dict[str, dict], opened: dict[str, list]) -> list[str]:
-    """Returns the pull requests on the board that a task card's sessions opened or work on.
-
-    Open ones come first, and the first is the one the card's session is shown working on.
-    `opened` is the card's entry from `Board.opened_prs`. The pull requests the session
-    labelled count too, and so does the one on the branch it works on, which another session
-    may have opened. A fork's branch does not count, since its name says nothing about a local
-    branch. An open pull request on the branch wins over finished ones, and several open
-    ones link none.
-    """
-    try:
-        cid = workflow.claude_id(card_id, sessions.WORK_KIND)
-    except UnreadableState:
-        return []
-    if not cid:
-        return []
-    named = [pr for pr in labels.pull_requests(cid) if pr in by_pr]
-    branch = labels.work_branch({"id": card_id, "session": cid})
-    on_branch = [
-        pr
-        for pr, pull in by_pr.items()
-        if branch and not pull.get("fork") and pull.get("branch") == branch
-    ]
-    on_branch = [pr for pr in on_branch if by_pr[pr].get("state", "OPEN") == "OPEN"] or on_branch
-    if len(on_branch) > 1:
-        on_branch = []
-    found = dict.fromkeys(named + on_branch + opened_prs.opened_by(opened, by_pr))
-    return sorted(found, key=lambda pr: by_pr[pr].get("state", "OPEN") != "OPEN")

@@ -7714,13 +7714,13 @@ if snap["7"]["converge"].get("gate_kind") != "ci":
     raise SystemExit("the run's gate kind must reach the page, which names a CI gate CI")
 
 # Only a positive attribution is published, so every failure leaves the task card standing.
-from pullman import sessions, workflow_poll
+from pullman import opened_prs, sessions, workflow_poll
 
 by_pr = {"7": {"number": 7}}
 work = sessions.Session(name="rocket-work-a1b2c3d4e5f6", pr="a1b2c3d4e5f6",
                         kind=sessions.WORK_KIND, touched=0.0)
 def attribute(sess, by_pr, opened=None):
-    return next(iter(workflow_poll.linked_prs(sess.pr, by_pr, opened or {})), None)
+    return next(iter(opened_prs.linked_prs(sess.pr, by_pr, opened or {})), None)
 
 if attribute(work, by_pr) is not None:
     raise SystemExit("a run whose conversation is not recorded must fold nothing")
@@ -7764,7 +7764,7 @@ if attribute(work, two) != "8":
 many = {"7": {"number": 7, "state": "MERGED", "created_ts": 100.0}, "8": {"number": 8, "created_ts": 900.0},
         "9": {"number": 9, "created_ts": 1900.0}, "10": {"number": 10, "created_ts": 2900.0}}
 spans = {n: [[float(at), at + 5.0]] for n, at in (("7", 100), ("9", 1900), ("10", 2900))}
-links = workflow_poll.linked_prs
+links = opened_prs.linked_prs
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\npr=#7\ntopic=t\n")
 if links(work.pr, many, spans) != ["10", "9", "7"]:
     raise SystemExit(f"every opened pull request must be linked, open ones first: {links(work.pr, many, spans)}")

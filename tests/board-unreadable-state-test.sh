@@ -24,7 +24,7 @@ probe() {
     local out line
     out=$(PYTHONPATH="$BOARD" python3 -c "
 import contextlib, io, json, os, pathlib, time, types
-from pullman import backends, backlog, sessions, state, todos, workflow_poll
+from pullman import backends, backlog, opened_prs, sessions, state, todos, workflow_poll
 from pullman.providers import UnreadableState
 sessions.adopt('rocket')
 ROOT = pathlib.Path(os.environ['WORK'])
@@ -413,7 +413,7 @@ conversations._scan = lambda: {}
 live = [sessions.Session(name="rocket-pr-7", pr="7", kind="main", touched=1.0)]
 check(conversations.follow(live) == {}, "following conversations skips the unreadable record")
 work = sessions.Session(name="rocket-work-aaa1", pr="7", kind="work", touched=1.0)
-check(workflow_poll.linked_prs(work.pr, {"7": {}}, {}) == [],
+check(opened_prs.linked_prs(work.pr, {"7": {}}, {}) == [],
       "a task session with an unreadable record is attributed to nothing")
 cfg = types.SimpleNamespace(fresh_above_tokens=1)
 check(coordinator.context_full(cfg, 0.0, {}) is False, "an unreadable coordinator record is not full")
