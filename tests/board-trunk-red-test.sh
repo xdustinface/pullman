@@ -721,6 +721,59 @@ expect "codex True False" "Codex in a terminal gets it too"
 expect "claude True" "and Claude in the agent view"
 expect "any model [True, True, True, False]" "a repair runs on any model a task can"
 
+OUT=$(cards_py <<'PY'
+from pullman import agents
+def repairing(at, model, drivers=None):
+    """Breaks the trunk on a fresh board whose repairs run on `model`."""
+    board = board_at(at)
+    board.drivers = drivers
+    settings.set_personal("repo", {"job_trunkred": model})
+    claims("ios-a")
+    return board
+
+board = repairing("state-l", "codex:gpt-6-luna")
+def sent():
+    return [p.read_text() for p in (todos.state_dir() / "launch-prompts").glob(f"{card['id']}-work-*.txt")]
+def on_codex(): return " codex " in eng.commands[-1] and " -m gpt-6-luna " in eng.commands[-1]
+s = tick(0)
+card = cards()[0]
+print("codex", steps(s), on_codex(), sent() == [card["prompt"]])
+# Codex names its conversation once it runs. A restart must not resume it.
+workflow.set_claude_id(card["id"], "work", "codex:11111111-1111-7111-8111-111111111111")
+actions.claude.conversation_cwd = lambda *_, **__: board.trunk_red.checkout
+eng.held[name(card)][2] = True
+print("codex again", steps(tick(100)), on_codex(), " resume " in eng.commands[-1],
+      sorted("An earlier session" in text for text in sent()))
+
+class Drivers:
+    """The board's drivers, which record each launch and run nothing."""
+    def __init__(self): self.launches = []
+    def facts(self, now): return {}
+    def live(self): return []
+    def unjoined(self): return []
+    def rejoining(self, name): return False
+    def running(self, name): return None
+    def launch(self, name, agent, cwd, conversation, model, mode, prompt, **_):
+        self.launches.append((name, agent, conversation, model, prompt))
+google = Drivers()
+board = repairing("state-m", agents.NEON, google)
+s = tick(0)
+card = cards()[0]
+print("google", steps(s), google.launches == [(name(card), agents.ANTIGRAVITY, None, agents.NEON, card["prompt"])])
+workflow.set_claude_id(card["id"], "work", agents.ANTIGRAVITY_PREFIX + "conv-17")
+print("google again", steps(tick(100)), google.launches[-1][1:3], "An earlier session" in google.launches[-1][4])
+
+board = repairing("state-n", agents.NEON)
+s = tick(0)
+print("google in a terminal", steps(s), [x["error"] for x in s["tasks"].values()])
+PY
+)
+expect "codex ['spawn'] True True" "a repair on a Codex model starts Codex in a terminal on the card's prompt"
+expect "codex again ['spawn'] True False [False, True]" "and restarts it on a new conversation"
+expect "google ['spawn'] True" "one on Antigravity starts in the agent view on the same prompt"
+expect "google again ['spawn'] ('antigravity', None) True" "and restarts on a new conversation too"
+expect "google in a terminal ['failed'] ['Google Antigravity requires Agent view']" "without the agent view it says what it needs"
+
 echo "== a board upgraded while its old lead runs =="
 OUT=$(cards_py <<'PY'
 board = board_at("state-g")
