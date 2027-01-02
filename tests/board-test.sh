@@ -9398,7 +9398,7 @@ actions.claude.adopt(actions.claude._CLAUDE, (('ROCKET_TRUNK_RED', '1'),))
 led = actions.accounts.move_command(sessions.Session(sessions.fixed_name(sessions.TRUNK_RED_KIND), sessions.TRUNK_RED_ID,
                                             sessions.TRUNK_RED_KIND, 1.0), home, home, None)
 print('trunkred', ' ROCKET_TRUNK_RED=1 ' in led[0], f'--resume {lead}' in led[0],
-      'ROCKET_TRUNK_RED' not in moved[0])
+      'ROCKET_TRUNK_RED' not in moved[0], '--append-system-prompt-file' in led[0])
 pr_line = actions.claude._claude_command('7', 'main', home, fresh=True)[0]
 pr_brief = actions.claude._brief('main', '7')
 transcript(workflow.claude_id('7', 'main'))
@@ -9420,8 +9420,8 @@ echo "$OUT" | contains -x "named True True True" \
 echo "$OUT" | contains -x "pr brief True True True True True" \
     && pass "PR sessions know their number, tasks save each result in their artifact folder as they go and the board asks agents to qualify GitHub references" \
     || fail "pr brief: $OUT"
-echo "$OUT" | contains -x "trunkred True True True" \
-    && pass "an account switch relaunches the trunk-red lead still carrying its session_env, and no other session" \
+echo "$OUT" | contains -x "trunkred True True True True" \
+    && pass "an account switch relaunches the trunk-red lead with its brief and its session_env, which no other session gets" \
     || fail "trunk-red relaunch: $OUT"
 [ "$(echo "$OUT" | sed -n 1p)" = "moved True True" ] \
     && pass "a move to another account resumes it and keeps the brief" || fail "ask move: $OUT"

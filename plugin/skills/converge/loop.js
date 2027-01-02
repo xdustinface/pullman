@@ -1303,6 +1303,17 @@ DO NOT ask when:
 A question costs the user an interruption, so the bar is "the work is wrong without their answer",
 not "their answer would be interesting".`
 
+// What `pullman context --rules converge` printed, for every agent that judges or edits code.
+const RULES =
+  typeof A.rules === 'string' && A.rules.trim()
+    ? `
+
+Apply the extra rules below as well, wherever they concern your job.
+
+${A.rules.trim()}
+`
+    : ''
+
 // Deliberately takes no cycle number and carries no history. Every review runs cold, per the clean
 // context rule in rubrics/finding-format.md. A reviewer told it is re-reviewing already-fixed code
 // looks for confirmation instead of defects, and across a loop that bias compounds until the loop
@@ -1635,7 +1646,7 @@ design, the behaviours it must preserve and specific tests that would prove equi
 keep when the complexity earns its place, or uncertain if the objective or safety is unclear.
 Explain why in evidence. Keep each field to one sentence. Leave unused fields empty.
 Read only. Never edit, build, run tests, commit, push or contact a reviewer.
-${earlierDecisions([...delivered.keys()])}`,
+${earlierDecisions([...delivered.keys()])}` + RULES,
     {
       label: 'simplify:' + cycle, phase: 'Verify', model: 'opus',
       schema: {
@@ -1695,7 +1706,7 @@ ${JSON.stringify(review.assessment)}
 
 `
   }
-  const fixed = await agent(opening + prompt, {
+  const fixed = await agent(opening + prompt + RULES, {
     label: 'fix:' + kind + ':' + cycle, phase: 'Fix', model: 'opus',
     schema: REPAIR,
   })
@@ -2237,7 +2248,7 @@ const stampLast = (ph, cyc, when) => stampLastCmd(phaseStamp(ph, cyc), when)
 // because a judge failed to answer is the one outcome this stage must never produce.
 const refute = (items, model, area) => {
   if (!items.length) return Promise.resolve([])
-  return agent(refuteBatchPrompt(items), {
+  return agent(refuteBatchPrompt(items) + RULES, {
     label: 'verify:' + area,
     phase: 'Verify',
     schema: VERDICTS,
@@ -2256,7 +2267,7 @@ const runCorrectness = async () => {
   if (CORRECTNESS_MODELS.length === 0) return []
   const runs = await parallel(
     CORRECTNESS_MODELS.map((m) => () =>
-      agent(reviewPrompt(CORRECTNESS), {
+      agent(reviewPrompt(CORRECTNESS) + RULES, {
         label: 'scan:correctness:' + m,
         phase: 'Review',
         schema: FINDINGS,
@@ -2298,7 +2309,7 @@ const runCorrectness = async () => {
 // prompt stays byte-identical every cycle and nothing in it says an earlier cycle happened. The
 // board reads the cycle from the fix and gate stamps, which do carry it.
 const finder = (p) =>
-  agent((p.stamps ? stampFirst('review') : '') + reviewPrompt(p), {
+  agent((p.stamps ? stampFirst('review') : '') + reviewPrompt(p) + RULES, {
     label: 'scan:' + p.key,
     phase: 'Review',
     schema: FINDINGS,
@@ -2347,7 +2358,7 @@ const runJudged = async () => {
   const items = merged.map((e) => e.finding)
   log('review: ' + items.length + ' finding(s) from ' + PACKS.length + ' reviewer(s)')
 
-  const res = await agent(judgePrompt(items, PACKS.length), {
+  const res = await agent(judgePrompt(items, PACKS.length) + RULES, {
     label: 'judge',
     phase: 'Verify',
     schema: VERDICTS,
@@ -2963,7 +2974,7 @@ const bot = BOT && (() => {
     const asks = []
     if (items.length) {
       phase('Verify')
-      const judged = await agent(botJudgePrompt(items), {
+      const judged = await agent(botJudgePrompt(items) + RULES, {
         label: 'bot:judge:' + cycle,
         phase: 'Verify',
         schema: BOT_JUDGED,
@@ -3214,7 +3225,7 @@ while (cycle < budget) {
     phase('Verdict')
     log('Cycle ' + cycle + ': review clean, taking the verdict')
 
-    verdict = await agent(stampFirst('verdict', null) + verdictPrompt(), {
+    verdict = await agent(stampFirst('verdict', null) + verdictPrompt() + RULES, {
       label: 'verdict:' + cycle,
       phase: 'Verdict',
       schema: FINAL,

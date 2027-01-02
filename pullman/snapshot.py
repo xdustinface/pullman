@@ -122,7 +122,12 @@ class Board:
         self.features = features.of(cfg)
         # Must run before anything names a session.
         sessions.adopt(cfg.name)
-        claude.adopt(cfg.claude, cfg.trunk_red.session_env if cfg.trunk_red else (), cfg.codex)
+        claude.adopt(
+            cfg.claude,
+            cfg.trunk_red.session_env if cfg.trunk_red else (),
+            cfg.codex,
+            cfg.repo_root,
+        )
         efforts.adopt(todos.main_checkout(cfg.repo_root))
         self.cache = Cache(name=cfg.name, workers=BACKGROUND_WORKERS)
         self._details: OrderedDict[str, Entry] = OrderedDict()
