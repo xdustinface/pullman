@@ -3110,7 +3110,7 @@ const part = (from, to) => draw().split(`<b>${from}</b>`)[1].split(to ? `<b>${to
 const count = (html, re) => (html.match(re) || []).length;
 const names = ["rust clippy", "cargo test -p x", "cargo build", "Python -m pytest tests", "gradle assembleDebug", "gradle compile for testDebugUnitTest",
   "gradle tests for testDebugUnitTest", "gradle build", "ios-test unit", "xcodebuild -scheme App build", "make check", "",
-  "/w/gradle-fix/bin/cargo test --manifest-path /w/gradle-fix/Cargo.toml", "/w/target/debug/deps/core-1f --ignored"];
+  "/w/gradle-fix/bin/cargo test --manifest-path /w/gradle-fix/Cargo.toml", "/w/target/debug/deps/core-1f --ignored", "rust tests"];
 console.log("names", names.map(buildName).join(" | "));
 const lanes = hosted.panels.lanes.data, all = draw();
 console.log("tiles", count(all, /class="mtile /g), all.includes("31 of 32 GB"), all.includes("18.5 GB swapped to disk"), count(all, /<polyline/g));
@@ -3176,7 +3176,7 @@ stopOne = async request => {
 JS
 	}
 	OUT=$(draw_drawer)
-	expect "names Rust lint | Rust tests | Rust build | Python tests | Android build | Android build | Android tests | Gradle build | iOS tests | Xcode build | Make check | Build | Rust tests | Rust tests" \
+	expect "names Rust lint | Rust tests | Rust build | Python tests | Android build | Android build | Android tests | Gradle build | iOS tests | Xcode build | Make check | Build | Rust tests | Rust tests | Rust tests" \
 		"a build is named by what it does, never by a folder in its path, and a label no rule knows is kept"
 	expect "tiles 2 true true 2" "CPU and memory each have their number and their line"
 	expect "shares 4 true" "the CPU is split four ways, and a Python test run without a lane is named"

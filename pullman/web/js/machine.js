@@ -21,7 +21,7 @@ function buildName(text) {
     return `${kind} ${has(/test/i) && !has(/\b(compile|assemble|install|bundle)/i) ? "tests" : "build"}`;
   }
   if (has(/\b(cargo|rust|rustc)\b/)) {
-    return has(/coverage/) ? "Rust coverage" : has(/\b(test|nextest|bench)\b/) ? "Rust tests" : "Rust build";
+    return has(/coverage/) ? "Rust coverage" : has(/\b(tests?|nextest|bench(es)?)\b/) ? "Rust tests" : "Rust build";
   }
   if (has(/\bios\b/i)) return has(/\btests?\b/i) ? "iOS tests" : "iOS build";
   if (has(/xcodebuild/)) return has(/\btest/) ? "Xcode tests" : "Xcode build";
