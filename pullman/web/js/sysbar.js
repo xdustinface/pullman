@@ -97,6 +97,9 @@ function openPopup(name) {
   return win;
 }
 
+// Whether the desktop app shows this page. The `shell` class only marks its macOS title bar.
+function inDesktopApp() { return !!window.__TAURI__; }
+
 // The desktop app's commands, when it shows this host. It opens each repo's window itself,
 // since its windows share no storage and a page cannot reach another window there.
 function shellWindows() {
@@ -353,7 +356,9 @@ async function readRepo(name) {
       if (part === "state") read.at = Date.now() / 1000;
     }
   } catch { return; }
-  if (read.state && read.workflow) REPO_READS.set(name, read);
+  if (!read.state || !read.workflow) return;
+  REPO_READS.set(name, read);
+  return read;
 }
 
 /* Works out what goes on in each other repo from its last answers. It waits for this page's own
@@ -869,7 +874,7 @@ async function closePeek(name) {
   hideTabCard();
   // Before `setPeek`, whose request the stop of a navigation could cut off.
   if (PINNED && !shellWindows()) cancelInOpener(name);
-  if ([OPENING_REPO, REPO_NAVIGATION, ASKING_REPO].some(pending => pending?.name === name)) cancelRepoSwitch(true);
+  if ([OPENING_REPO, PENDING_REPO_VIEW, REPO_NAVIGATION].some(pending => pending?.name === name)) cancelRepoSwitch(true);
   // The hidden repo on screen has a tab even while the one for now is another repo's.
   if (HOST_PEEK && HOST_PEEK.name === name) await setPeek(null);
   // As a pick, so a repo with a window of its own still replaces the closed tab here.
@@ -934,8 +939,8 @@ async function startRepo(name) {
 
 // A later tab choice supersedes a slow start, even if that start finishes last.
 let OPENING_REPO = null;
-// The question `askInRepo` is having asked again. A tab choice drops it too.
-let ASKING_REPO = null;
+// A view waiting for another repo to answer before switching tabs.
+let PENDING_REPO_VIEW = null;
 let REPO_NAVIGATION = null;
 let PICK_IN_OPENER = null;
 
@@ -947,7 +952,7 @@ function cancelInOpener(name) {
 }
 
 function cancelBrowserPick(pick, name) {
-  const pending = OPENING_REPO || REPO_NAVIGATION;
+  const pending = OPENING_REPO || PENDING_REPO_VIEW || REPO_NAVIGATION;
   if (pending && (name ? pending.name === name : pick && pending.pick === pick)) cancelRepoSwitch();
 }
 
@@ -998,19 +1003,29 @@ function clearNavigation(stop) {
   setTimeout(resumeSessionStream, 0);
 }
 
+// Gives back the number the shell reserved for a choice. A newer choice keeps its own.
+function releaseRepo(choice) {
+  choice?.ticket?.then(selection => shellWindows().invoke("select_repo", { cancel: choice.name, selection })).catch(() => {});
+}
+
 function cancelRepoSwitch(cancelMain = false) {
   const shell = shellWindows();
   // A pinned window cancels only its own pick, never one made in another window.
   if (cancelMain && shell && window.__pullmanPrepareRepo) {
     if (!PINNED) shell.invoke("select_repo").catch(() => {});
-    else if (OPENING_REPO) {
-      const { name, ticket } = OPENING_REPO;
-      ticket.then(selection => shell.invoke("select_repo", { cancel: name, selection })).catch(() => {});
-    }
+    else releaseRepo(OPENING_REPO || PENDING_REPO_VIEW);
   }
   clearNavigation(true);
-  OPENING_REPO = ASKING_REPO = null;
+  OPENING_REPO = PENDING_REPO_VIEW = null;
   el("switching").hidden = true;
+}
+
+// Drops a view still waiting on another repo once the reader opened something else here.
+function dropMovedRepoView() {
+  const asked = PENDING_REPO_VIEW;
+  if (!asked || location.hash === asked.at) return;
+  releaseRepo(asked);
+  cancelRepoSwitch();
 }
 
 /* Keep one fan up from starting a stopped board through loading its page. A kept
@@ -1028,26 +1043,74 @@ function drawRepoWait(name) {
   box.hidden = false;
 }
 
-/* Has repo `name` ask pull request `pr`'s question again, then opens the repo on `hash`. The loader
-   covers the wait, since an ended session can take half a minute to start. The repo stays closed
-   when the reader opened something else meanwhile. */
-async function askInRepo(name, hash, pr) {
-  if (ASKING_REPO && ASKING_REPO.name === name && ASKING_REPO.pr === pr) return;
+/* Cover a slow lookup or restart. A later choice of tab or view cancels the switch.
+   The shell numbers the choice at the click, so a newer one from any window wins.
+   `prepare` returns true to open the view, false to stay, or a message to show here. It is
+   given `pending`, which tells whether the click still counts. */
+async function prepareRepoView(name, hash, prepare) {
+  if (PENDING_REPO_VIEW?.name === name && PENDING_REPO_VIEW.hash === hash) return;
   cancelRepoSwitch();
-  const asked = { name, pr }, at = location.hash;
-  ASKING_REPO = asked;
-  setTimeout(() => { if (ASKING_REPO === asked) drawRepoWait(name); }, 150);
-  const opens = await askAgain(repoUrl(name, "api/"), pr);
-  if (ASKING_REPO !== asked) return;
+  const asked = { name, hash, at: location.hash };
+  const pending = () => PENDING_REPO_VIEW === asked && location.hash === asked.at;
+  PENDING_REPO_VIEW = asked;
+  if (shellWindows() && window.__pullmanPrepareRepo) {
+    asked.ticket = shellWindows().invoke("select_repo", { name });
+    // `openRepo` reports a failure. A choice dropped before that has nothing to report.
+    asked.ticket.catch(() => {});
+  }
+  setTimeout(() => { if (PENDING_REPO_VIEW === asked) drawRepoWait(name); }, 150);
+  const opens = await prepare(pending);
+  if (PENDING_REPO_VIEW !== asked) return;
   cancelRepoSwitch();
-  if (!opens || location.hash !== at) return;
+  const moved = location.hash !== asked.at;
+  if (moved || opens !== true) releaseRepo(asked);
+  if (moved || !opens) return;
+  if (typeof opens === "string") {
+    const say = () => toast(opens, null, true);
+    // A toast hides itself after a few seconds, so it waits until the page is visible.
+    if (document.hidden) document.addEventListener("visibilitychange", say, { once: true }); else say();
+    return;
+  }
   hideTabCard();
-  openRepo(name, hash);
+  openRepo(name, hash, null, asked.ticket);
+}
+
+function askInRepo(name, hash, pr) {
+  return prepareRepoView(name, hash, () => askAgain(repoUrl(name, "api/"), pr));
+}
+
+/* The link names a board by its task session, even when its port has changed. Only open
+   a session the board lists. An agent can link a new card before the next repo poll. The
+   board is asked to start even a running task, because a terminal whose process has ended
+   still counts as running. A task that really runs is left alone. */
+function openTaskInOtherRepo(session) {
+  const [, name] = (HOSTED && /^([a-z0-9-]+)-work-[a-z0-9]+$/.exec(session)) || [];
+  if (!name || name === HOSTED.name) return false;
+  const onBar = () => barOrder().some(b => b.name === name && b.running);
+  if (!onBar()) return false;
+  const hash = `work=${session}`;
+  prepareRepoView(name, hash, async pending => {
+    const read = await readRepo(name);
+    if (!read || !onBar()) return `Could not check the tasks on ${name}.`;
+    const card = read.state.todos?.find(t => t.session === session);
+    if (!card) return "That task is not on this board.";
+    // The board refuses a start while a session rejoins, but attaching waits for it.
+    if (card.session_unknown) return true;
+    // A cancelled click must not start an agent.
+    if (!pending()) return false;
+    try {
+      const answer = await postTodoOrAgain({ action: "start", id: card.id }, name, pending);
+      if (!answer) return false;
+      const { res, body } = answer;
+      return (res.ok && body.ok) || body.error || body.message || `The task on ${name} did not resume (${res.status}).`;
+    } catch { return `Could not resume the task on ${name}.`; }
+  });
+  return true;
 }
 
 /* The shell numbers choices across all windows before any asynchronous start.
-   A browser switch stays local to this page. */
-async function openRepo(name, hash = "", pick = null) {
+   A browser switch stays local to this page. `ticket` is a number already reserved. */
+async function openRepo(name, hash = "", pick = null, ticket = null) {
   const board = HOST_BOARDS.find(b => b.name === name);
   const shell = shellWindows();
   const main = PINNED && !shell ? mainWindow() : null;
@@ -1061,6 +1124,7 @@ async function openRepo(name, hash = "", pick = null) {
       if (!takesPicks) main.cancelRepoSwitch?.();
     } catch { /* The main window left this host. */ }
     if (takesPicks) {
+      cancelRepoSwitch();
       main.focus();
       PICK_IN_OPENER = { name };
       return main.openRepo(name, hash, PICK_IN_OPENER);
@@ -1097,7 +1161,7 @@ async function openRepo(name, hash = "", pick = null) {
   try {
     const stopped = !FIXTURE && board && !board.running;
     if (stopped) showRepoWait(choice);
-    if (numbered) choice.ticket = shell.invoke("select_repo", { name });
+    if (numbered) choice.ticket = ticket || shell.invoke("select_repo", { name });
     // Without a shell there is nothing to wait for, so the browser switches within the click.
     const selection = numbered ? await choice.ticket : undefined;
     if (OPENING_REPO !== choice) return;
@@ -1258,7 +1322,7 @@ function takeHandoff() {
 function popOut(name, hash = "", selection, keepPick) {
   if (!keepPick) {
     if (PINNED && !shellWindows()) cancelInOpener(name);
-    if (OPENING_REPO?.name === name || REPO_NAVIGATION?.name === name) cancelRepoSwitch();
+    cancelBrowserPick(null, name);
   }
   const shell = shellWindows();
   // A direct pop-out replaces a pick of this repo made earlier in any window.

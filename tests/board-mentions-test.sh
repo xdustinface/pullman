@@ -259,15 +259,17 @@ const GH = "https://github" + ".com";
 STATE = { project: { repo: "mintkite/rocket" }, features: { github: true }, pulls: [{ number: 7 }] };
 HOST_BOARDS = makeFixture(false).host_boards.concat({ name: "rocket-copy", repo: "mintkite/rocket", running: true });
 let went = [];
+const switchRepo = openRepo;
 openRepo = (name, hash) => went.push(`${name} ${hash}`);
 openPRView = number => went.push(`here pr=${number}`);
 window.open = open = url => went.push(`browser ${url}`);
 const click = document.listeners.click.find(fn => String(fn).includes("openMention"));
 // Follows the link the page draws for `text`. "GitHub" is a click left to the browser.
-function follow(text, state, keys = {}) {
+function follow(text, state, keys = {}, agent = null) {
   went = [];
   REFS.clear();
-  const html = mdInline(text), attr = name => (new RegExp(` ${name}="([^"]*)"`).exec(html) || [])[1];
+  const html = agent ? agentAnswerRow({ id: "a", text }, AGENT_SPECS[agent], true) : mdInline(text);
+  const attr = name => (new RegExp(` ${name}="([^"]*)"`).exec(html) || [])[1];
   if (state !== undefined) REFS.set(attr("data-ref"), { state, at: 0 });
   const a = { href: attr("href"), hash: "", dataset: { ref: attr("data-ref"), mention: attr("data-mention") }, getAttribute: attr };
   let kept = false;
@@ -278,6 +280,8 @@ function follow(text, state, keys = {}) {
 }
 const print = (url, ev) => { went = []; REFS.clear(); openTranscriptLink(url, ev); return went.join(); };
 const url = path => `${GH}/oatandrye/shop/${path}`;
+const task = "http://127.0.0.1:8702/#work=shop-work-abc123";
+const link = href => `[Open the new task](${href})`;
 if (HOSTED) {
   console.log("pr", follow("oatandrye/shop#3", "open"), follow("oatandrye/shop#3", "merged"));
   console.log("issue", follow("oatandrye/shop#3", "issue_open"), follow(url("pull/3"), "issue_completed"));
@@ -295,7 +299,127 @@ if (HOSTED) {
     { button: 1 }, { button: 2 }]
     .map(keys => print(url("pull/3"), keys)).join(" "));
   console.log("printed out", print(url("pull/3/files")), print(`${GH}/mintkite/old-site/pull/3`), print("javascript:alert(1)") || "-");
+  // Exercise the desktop switch too. A click that falls through launches the browser.
+  (async () => {
+    const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+    openRepo = switchRepo;
+    window.__TAURI__ = { core: { invoke: async (command, args) => went.push(`${command} ${args.name} ${args.hash}`) } };
+    let refused = false, lost = false;
+    fetch = async (path, { method, body }) => {
+      if (method === "POST") {
+        went.push(`${path} ${body}`);
+        if (lost && !JSON.parse(body).again) return { ok: false, json: async () => ({ error: "Start over?", retry: true }) };
+        return { ok: !refused, json: async () => refused ? { error: "The session is restarting." } : { ok: true } };
+      }
+      const [, name, part] = /^\/b\/([^/]+)\/api\/(.+)$/.exec(path);
+      const state = { todos: [{ id: "running", session: `${name}-work-abc123`, running: true },
+        { id: "ended", session: `${name}-work-ended`, running: false },
+        { id: "rejoining", session: `${name}-work-rejoining`, session_unknown: true }] };
+      return { ok: true, headers: { get: () => null }, json: async () => part === "state" ? state : {} };
+    };
+    for (const agent of Object.keys(AGENT_SPECS)) {
+      const before = follow(link(task), undefined, {}, agent);
+      await settle();
+      console.log(agent, before || "handled", went.join(" | "));
+    }
+    print(task.replace("127.0.0.1", "localhost"));
+    await settle();
+    console.log("transcript", went.join(" | "));
+    print(task, { metaKey: true });
+    await settle();
+    console.log("transcript key", went.join(" | "));
+    const app = window.__TAURI__;
+    delete window.__TAURI__;
+    console.log("transcript new tab", print(task, { metaKey: true }), print(task, { button: 1 }));
+    HOST_BOARDS.find(b => b.name === "old-site").running = true;
+    console.log("external", follow(link(task), undefined, { metaKey: true }), follow(link(task.replace("shop-", "unknown-"))),
+      follow(link(task.replace("shop-", "old-site-"))), follow(link(task.replace("127.0.0.1", "example.test"))));
+    window.__TAURI__ = app;
+    const newer = task.replace("shop-work-abc123", "rocket-lumen-work-abc123");
+    toast = msg => went.push(msg);
+    const before = follow(link(newer));
+    await settle();
+    console.log("new task", before || "handled", went.join(" | "));
+    follow(link(newer.replace("abc123", "gone")));
+    await settle();
+    console.log("gone", went.join());
+    for (const what of ["rejoining", "ended", "refused"]) {
+      refused = what === "refused";
+      follow(link(newer.replace("abc123", refused ? "ended" : what)));
+      await settle();
+      console.log(what, went.join(" | "));
+    }
+    [refused, lost] = [false, true];
+    const answers = { accepted: () => el("ask-ok").click(), declined: () => el("ask-cancel").click(),
+      outdated: () => { cancelRepoSwitch(); el("ask-ok").click(); } };
+    for (const [how, answer] of Object.entries(answers)) {
+      follow(link(newer.replace("abc123", "ended")));
+      await settle();
+      const asks = !el("askdim").hidden && el("ask-text").textContent;
+      answer();
+      await settle();
+      console.log("lost", how, asks, went.slice(1).join(" | ") || "-");
+    }
+    lost = false;
+    follow(link(newer.replace("abc123", "ended")));
+    cancelRepoSwitch();
+    await settle();
+    const dropped = went.length;
+    follow(link(newer));
+    cancelRepoSwitch();
+    await settle();
+    console.log("cancelled", dropped, went.length);
+    follow(link(newer.replace("abc123", "ended")));
+    location.hash = "#settings";
+    await settle();
+    console.log("moved", went.length);
+    location.hash = "";
+    document.hidden = window.__pullmanPrepareRepo = true;
+    let ticket = 0;
+    window.__TAURI__.core.invoke = async (command, { name, cancel, selection }) => {
+      went.push(`${command} ${name || `cancel ${cancel}`} ${selection || "-"}`);
+      return command === "select_repo" && name ? ++ticket : null;
+    };
+    follow(link(newer));
+    await settle();
+    console.log("minimized", went.join(" | "));
+    follow(link(newer.replace("abc123", "gone")));
+    await settle();
+    console.log("minimized gone", went.join(" | "));
+    document.hidden = false;
+    document.listeners.visibilitychange.at(-1)();
+    console.log("restored", went.at(-1));
+    renderSettings = drawSysbar = () => {};
+    const board = fetch;
+    for (const [how, leave] of [["settings", () => openSettings()], ["popped", () => popOut("rocket-lumen")]]) {
+      let answer;
+      const answered = new Promise(resolve => { answer = resolve; });
+      fetch = async (...args) => { await answered; return board(...args); };
+      follow(link(newer.replace("abc123", "ended")));
+      await new Promise(resolve => setTimeout(resolve, 200));
+      const covered = !el("switching").hidden;
+      leave();
+      const uncovered = el("switching").hidden;
+      answer();
+      await settle();
+      console.log("waiting", how, covered, uncovered, went.join(" | "));
+      location.hash = "";
+    }
+    fetch = board;
+    document.hidden = true;
+    delete window.__TAURI__;
+    openRepo = (name, hash) => went.push(`${name} ${hash}`);
+    follow(link(newer));
+    await settle();
+    console.log("hidden", went.at(-1));
+    document.hidden = false;
+    fetch = async () => ({ ok: false });
+    follow(link(newer.replace("abc123", "down")));
+    await settle();
+    console.log("down", went.join());
+  })();
 } else {
+  console.log("standalone", follow(link(task)));
   console.log("alone", follow("oatandrye/shop#3", "open"), print(url("pull/3")));
 }
 JS
@@ -303,6 +427,31 @@ if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page cannot be driven"
 else
     out=$(printf '%s' "$OTHER_REPO_JS" | page_js - --search 'b/rocket/' 2>&1)
+    OPENS='/b/shop/api/todo {"action":"start","id":"running"} | show_repo shop work=shop-work-abc123'
+    for agent in codex claude antigravity; do
+        expect "$agent handled $OPENS" "a task link from $agent opens in the other board, which starts it if its terminal has ended"
+    done
+    expect "transcript $OPENS" "a terminal link reaches the same task by localhost"
+    expect "transcript key $OPENS" "a modified click on one still switches in the desktop app, which has no tabs"
+    expect "transcript new tab browser http://127.0.0.1:8702/#work=shop-work-abc123 browser http://127.0.0.1:8702/#work=shop-work-abc123" "but goes to a new tab in a browser"
+    expect "external GitHub GitHub GitHub GitHub" "a browser shortcut, unknown or hidden board and external host keep their links"
+    expect 'new task handled /b/rocket-lumen/api/todo {"action":"start","id":"running"} | show_repo rocket-lumen work=rocket-lumen-work-abc123' "a task created before the next poll opens on its exact board"
+    expect "rejoining show_repo rocket-lumen work=rocket-lumen-work-rejoining" "a task whose session is still rejoining opens without a start"
+    expect "gone That task is not on this board." "a missing card never attaches an empty session"
+    expect 'ended /b/rocket-lumen/api/todo {"action":"start","id":"ended"} | show_repo rocket-lumen work=rocket-lumen-work-ended' "an ended task resumes on its board before that opens"
+    expect 'refused /b/rocket-lumen/api/todo {"action":"start","id":"ended"} | The session is restarting.' "a refused resume says why and stays here"
+    expect 'lost accepted Start over? /b/rocket-lumen/api/todo {"action":"start","id":"ended","again":true} | show_repo rocket-lumen work=rocket-lumen-work-ended' "a task whose conversation is gone starts over after a question"
+    expect "lost declined Start over? -" "a declined question starts nothing and stays here"
+    expect "lost outdated Start over? -" "nor does an answer after the click was cancelled"
+    expect "cancelled 0 0" "another choice cancels a pending task lookup, and an ended task is not started"
+    expect "moved 0" "nor is one when another view opened during the lookup"
+    expect 'minimized select_repo rocket-lumen - | /b/rocket-lumen/api/todo {"action":"start","id":"running"} | show_repo rocket-lumen 1' "a minimized desktop window finishes the switch with the number reserved at the click"
+    expect "minimized gone select_repo rocket-lumen - | select_repo cancel rocket-lumen 2" "a failed lookup there gives its number back and shows no message yet"
+    expect "restored That task is not on this board." "which appears once the window is visible again"
+    expect "waiting settings true true select_repo rocket-lumen - | select_repo cancel rocket-lumen 3" "opening Settings during a slow lookup uncovers it at once, gives the number back and starts nothing"
+    expect "waiting popped true true select_repo rocket-lumen - | pop_out rocket-lumen -" "so does popping out that repo, whose window then opens once"
+    expect "hidden rocket-lumen work=rocket-lumen-work-abc123" "a hidden browser tab finishes the switch too"
+    expect "down Could not check the tasks on rocket-lumen." "a failed read reports the problem in Pullman"
     WEB="https://github.com/oatandrye/shop"
     expect "pr shop pr=3 shop pr=3" "a pull request opens in its repo's board"
     expect "issue shop issue=3 shop issue=3" "so does an issue, whatever its address says"
@@ -318,6 +467,7 @@ else
     expect "printed keys shop pr=3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3" "a modifier key or another button on one goes to the browser"
     expect "printed out browser $WEB/pull/3/files browser https://github.com/mintkite/old-site/pull/3 -" "any other goes to the browser"
     out=$(printf '%s' "$OTHER_REPO_JS" | page_js - 2>&1)
+    expect "standalone GitHub" "a standalone board leaves another board's task link alone"
     expect "alone GitHub browser $WEB/pull/3" "a board without the host leaves them all to GitHub"
 fi
 

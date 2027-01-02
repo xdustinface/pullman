@@ -5110,12 +5110,17 @@ window.opener = {
   openRepo(name, hash) { console.log("main", name, hash); },
 };
 fetchWithin = () => { console.log("started in pinned window"); throw new Error("unexpected start"); };
+let answer;
+const lookup = prepareRepoView("other", "work=older", () => new Promise(resolve => { answer = resolve; }));
 openRepo("slow", "issues");
+answer(true);
+lookup.then(() => console.log("lookup over"));
 JS
 )
 if [ "$OUT" = 'focus
-main slow issues' ]; then
-    pass "a pinned browser delegates even a stopped repo to its opener before startup"
+main slow issues
+lookup over' ]; then
+    pass "a pinned browser delegates even a stopped repo to its opener before startup, and drops an older lookup"
 else
     fail "pinned browser navigation: $OUT"
 fi
@@ -6610,7 +6615,8 @@ const click = async html => { (document.listeners.click || []).forEach(fn => fn(
   console.log("slow left", await slow(() => cancelRepoSwitch(true)));
   console.log("slow closed", await slow(() => closePeek("cursors")));
   console.log("slow spared", await slow(() => closePeek("rocket-docs")));
-  console.log("slow moved", await slow(() => { location.hash = "#pr=7"; }));
+  let left;
+  console.log("slow moved", await slow(() => { openSettings(); left = cover(); }), left);
 })();
 '
 OUT=$(printf '%s' "$REASK_JS" | page_js - --search '?fixture=1&hosted=1&needs=all' 2>&1)
@@ -6633,7 +6639,7 @@ expect_bar "slow twice bare covered bare 1 repo cursors pr=88" "a second press w
 expect_bar "slow left bare covered bare 1 -" "a reader who picked a tab meanwhile stays there"
 expect_bar "slow closed bare covered bare 1 -" "nor does the repo open once its tab was closed"
 expect_bar "slow spared bare covered bare 1 repo cursors pr=88" "which closing another repo's tab leaves alone"
-expect_bar "slow moved bare covered bare 1 -" "and so does one who opened another view"
+expect_bar "slow moved bare covered bare 1 - bare" "and so does one who opened another view, which the loader uncovers at once"
 
 ASK_JS='
 const posted = [], toasts = [];
