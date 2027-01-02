@@ -411,9 +411,11 @@ function repaintNeeded(version, drawn, sinceFullRender) {
   return sinceFullRender >= RENDER_FLOOR_MS;
 }
 
-/* Why nothing in the ready column can merge, or "" when something can. */
-function cannotLandReason(flowReady, ready, green) {
+/* Why nothing in the ready column can merge, or "" when something can. `held` is the finished
+   pull requests GitHub will not merge as they are. */
+function cannotLandReason(flowReady, ready, green, held = []) {
   if (flowReady.length || ready.length) return "";
+  if (held.length) return "Every finished pull request is still a draft or conflicts with the trunk.";
   if (feature("gate_verdicts")) {
     return green.length
       ? "Every gated pull request needs a rebase or a fresh gate run first."

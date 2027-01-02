@@ -2366,6 +2366,15 @@ STATE.coordinated = [];
 const alsoLands = () => [el("b-needs").innerHTML.includes('data-need-pr="409"'), nums("b-ready"), /can land/.test(el("b-ready").innerHTML)].join(" ");
 renderMergeQueue();
 console.log("land uncoordinated", alsoLands());
+const [only] = STATE.pulls, { draft, mergeable } = only;
+console.log("land held", [[], coordinated].flatMap(list => [{ draft: true }, { mergeable: "CONFLICTING" }].map(hold => {
+  STATE.coordinated = list;
+  Object.assign(only, { draft, mergeable }, hold);
+  renderMergeQueue();
+  return /can land as it stands.<\/b> Every finished pull request is still a draft/.test(el("b-ready").innerHTML);
+})).join(" "));
+Object.assign(only, { draft, mergeable });
+STATE.coordinated = [];
 const landing = WFLOW["409"], readyNow = STATE.summary.ready;
 delete WFLOW["409"];
 STATE.summary.ready = [];
@@ -2430,6 +2439,7 @@ JS
 	expect "alone true true" "and without the Needs you column as well"
 	expect "land true true true false" "a merge-ready pull request in Needs you stays in Coordinated and still counts as landable"
 	expect "land uncoordinated true none false" "and one the coordinator does not have counts too, though only Needs you shows it"
+	expect "land held true true true true" "a draft or conflicting one cannot land, coordinated or not, and the column says so"
 	expect "land none false none true" "while without a verdict nothing can land, and the column says so"
 	expect "stacked false true" "a stacked pull request reviewed and gated stays in In progress, since merging it lands in its parent's branch"
 	expect "empty true 0" "with nothing waiting the column says so"

@@ -803,7 +803,8 @@ function renderQueueColumns() {
   } else {
     // A merge-ready pull request shown only in Needs you can still land.
     const landable = asking.filter(p => !theirs(p) && needOf.get(p.number).kind === "merge");
-    const why = cannotLandReason(flowReady.concat(landable), ready, green);
+    const finished = flowReady.concat(landable), stuck = p => p.draft || conflicts(p);
+    const why = cannotLandReason(finished.filter(p => !stuck(p)), ready, green, finished.filter(stuck));
     if (why) readyHtml += `<div class="note"><b>No pull request can land as it stands.</b> ${esc(why)}</div>`;
   }
 
