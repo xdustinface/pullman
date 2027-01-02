@@ -318,10 +318,9 @@ check_noise_seconds = 5.0
 # How the board launches Codex.
 # ---------------------------------------------------------------------------
 # With Codex installed, its models join the model dropdowns, and a session whose
-# model is a Codex one runs Codex. The chat, coordinator and trunk-red lead
-# sessions always run Claude. With permission prompts off in Settings, Codex
-# starts without approvals or sandbox. Otherwise its own ~/.codex/config.toml
-# decides.
+# model is a Codex one runs Codex. The chat and coordinator sessions always run
+# Claude. With permission prompts off in Settings, Codex starts without approvals
+# or sandbox. Otherwise its own ~/.codex/config.toml decides.
 # [codex]
 # command = "codex"
 

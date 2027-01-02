@@ -140,7 +140,7 @@ In Terminal view, zmx keeps the session alive when you close the board. The term
 
 By default a session starts with Claude's normal permission prompts: it asks before it runs a command or changes a file. **Permission prompts** in Settings switches that off or on for the sessions this board starts next. Read [Security](security.md#claude-sessions) before you switch prompts off.
 
-**Session view** in Settings, under Sessions, chooses how the sessions started next show. **Terminal**, the default, shows the agent's own terminal. **Agent view** has the board run the agent through its programmatic interface and draw the conversation on the page, with each approval and question as buttons. A session already running keeps the view it started in, and **Terminal** or **Agent** beside the opened session moves it to the other one on the same conversation. Chat always uses its own restricted view. The coordinator and the trunk-red lead always run in a terminal.
+**Session view** in Settings, under Sessions, chooses how the sessions started next show. **Terminal**, the default, shows the agent's own terminal. **Agent view** has the board run the agent through its programmatic interface and draw the conversation on the page, with each approval and question as buttons. A session already running keeps the view it started in, and **Terminal** or **Agent** beside the opened session moves it to the other one on the same conversation. Chat always uses its own restricted view. The coordinator always runs in a terminal.
 
 ### The pull request view
 

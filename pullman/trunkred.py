@@ -215,7 +215,7 @@ def title(claims: list[dict], trunk: str) -> str:
     half = str(first.get("half") or "")
     what = ", ".join(filter(None, [half, *targets[:1]])) or str(first["id"])
     more = f" and {len(targets) - 1} more" if len(targets) > 1 else ""
-    return f"Fix {trunk}: {what[: todos.MAX_TITLE - len(more) - len(trunk) - 5]}{more}"
+    return f"Fix {trunk}: {what[: todos.MAX_TITLE - len(more) - len(trunk) - 6]}{more}"
 
 
 # -- converges waiting on the trunk ---------------------------------------------
