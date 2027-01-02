@@ -157,31 +157,34 @@ expect "had True signalled True survivors 0" \
 	"a build and everything it backgrounded are gone, not just the process holding the lane"
 
 echo "== a build the count stops is reported as stopped, not failed =="
-# The lane script outlives TERM for long enough to copy the marker it was left.
+# The build ends only on KILL. Its lane script outlives TERM, then takes the marker it was left
+# and gives the lane back, unless it is told to keep it.
 cat >"$WORK/lane-script.sh" <<'EOF'
 trap : TERM
-sleep 300 &
-touch "$1/up"
+bash -c 'trap "" TERM; touch "$1/up"; while :; do sleep 1; done' _ "$1" &
 wait
-cp "$1/.preempt-$$" "$1/told"
+wait $!
+while [ "$2" = keeps ]; do sleep 1; done
+mv "$1/.preempt-$$" "$1/told"
+rm "$1/slot-2"
 EOF
 out=$(py "
 import os, pathlib, subprocess, time
 from pullman import lanes
-d = pathlib.Path('$WORK/pool-told'); d.mkdir(parents=True, exist_ok=True)
-# Detached, so it is no zombie of this process once it ends.
-run = 'bash $WORK/lane-script.sh ' + str(d) + ' >/dev/null 2>&1 & echo \$!'
-pid = int(subprocess.run(['sh', '-c', run], capture_output=True, text=True, check=True).stdout)
-while not (d / 'up').exists():
-    time.sleep(0.05)
-(d / 'slot-2').write_text(chr(10).join([str(pid), '10', 'a build', '/w', 'b', '4']) + chr(10))
-r = lanes.apply(d, 3, 6, 2, stop_lanes=[2])
-print('killed', len(r['killed']), 'held', r['held'])
-told = (d / 'told').read_text().split(chr(10))
-print('told', told[0] == str(os.getpid()), told[1:3], list(d.glob('.p*')))
+for does in ('gives', 'keeps'):
+    d = pathlib.Path('$WORK/pool-' + does); d.mkdir(parents=True, exist_ok=True)
+    # Detached, so it is no zombie of this process once it ends.
+    run = f'bash $WORK/lane-script.sh {d} {does} >/dev/null 2>&1 & echo \$!'
+    pid = int(subprocess.run(['sh', '-c', run], capture_output=True, text=True, check=True).stdout)
+    while not (d / 'up').exists():
+        time.sleep(0.05)
+    (d / 'slot-2').write_text(chr(10).join([str(pid), '10', 'a build', '/w', 'b', '4']) + chr(10))
+    r = lanes.apply(d, 3, 6, 2, stop_lanes=[2])
+    told = (d / 'told').read_text().split(chr(10)) if (d / 'told').exists() else ['']
+    print(does, len(r['killed']), r['held'], told[0] == str(os.getpid()), told[1:3], list(d.glob('.p*')))
 ")
-expect "killed 1 held [2, 3, 4]" "the build is stopped and its lane held"
-expect "told True ['the board', 'stopped'] []" "its lane script is told, and no marker stays behind"
+expect "gives 1 [2, 3, 4] True ['the board', 'stopped'] []" "its lane script is told and ends by itself, and its lane is held"
+expect "keeps 1 [2, 3, 4] False [] []" "a lane script that keeps its lane is ended too, and no marker stays behind"
 
 echo "== only a build that is in the way can be named for stopping =="
 # Lane numbers from the page are checked against the plan, so a request can

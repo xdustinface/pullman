@@ -239,6 +239,8 @@ def plan(pool_dir: Path, total: int, pool_total: int, reserve: int) -> dict:
 # How long a build gets after TERM before KILL, and how long its lane may take to come back.
 TERM_GRACE_SECONDS = 2.0
 RELEASE_WAIT_SECONDS = 5.0
+# How long a lane script gets to give its lane back once its build is gone.
+EXIT_WAIT_SECONDS = 1.0
 # Short, since a queued build takes a freed lane within its own poll.
 LANE_POLL_SECONDS = 0.05
 # How many readings may look for children that were started before their parent was paused.
@@ -291,12 +293,28 @@ def _pause(targets: list[tuple[int, str]], owner: int) -> list[tuple[int, str]]:
     return targets
 
 
-def evict(rows: list[dict], pid: int, sleep=time.sleep, poll=lambda: None) -> int:
-    """Ends the build holding a lane, children first. Returns how many it signalled.
+def _kill_left(targets: list[tuple[int, str]], roots: Iterable[int]) -> set[int]:
+    """Sends KILL to each of `roots` still running its command in `targets`, with its children.
+
+    Returns the targets still running. Unread, nothing is known to be the same command, so
+    nothing is killed.
+    """
+    now = _process_table() or []
+    live = {row["pid"]: row["command"] for row in now}
+    left = {target for target, command in targets if live.get(target) == command}
+    trees = [_subtree_deepest_first(now, root) for root in left.intersection(roots)]
+    _signal({pid for tree in trees for pid, _ in tree}, signal.SIGKILL)
+    return left
+
+
+def evict(rows: list[dict], pid: int, sleep=time.sleep, poll=lambda: False) -> int:
+    """Ends the build of lane script `pid`, children first. Returns how many it signalled.
 
     KILL reaches only processes still running the same command and what those started since, so
-    a recycled pid is never hit.
-    `poll` runs throughout the grace, so a caller can act the moment the build exits.
+    a recycled pid is never hit. The lane script gets KILL only if it keeps its lane once its
+    build is gone.
+    `poll` runs throughout, so a caller can act the moment the lane is free. It returns whether
+    the lane is free.
     """
     targets = _subtree_deepest_first(rows, pid)
     if not targets:
@@ -310,11 +328,12 @@ def evict(rows: list[dict], pid: int, sleep=time.sleep, poll=lambda: None) -> in
         poll()
         sleep(LANE_POLL_SECONDS)
     poll()
-    # Unread, nothing is known to be the same command, so nothing is killed.
-    now = _process_table() or []
-    live = {row["pid"]: row["command"] for row in now}
-    left = [target for target, command in targets if live.get(target) == command]
-    _signal({p for root in left for p, _ in _subtree_deepest_first(now, root)}, signal.SIGKILL)
+    if pid in _kill_left(targets, [target for target in pids if target != pid]):
+        for _ in range(round(EXIT_WAIT_SECONDS / LANE_POLL_SECONDS)):
+            if poll():
+                return len(targets)
+            sleep(LANE_POLL_SECONDS)
+        _kill_left(targets, [pid])
     return len(targets)
 
 
@@ -416,10 +435,11 @@ def _stop_and_take(pool_dir: Path, held: dict, total: int, sleep) -> bool:
     """
     taken: bool | None = None
 
-    def take() -> None:
+    def take() -> bool:
         nonlocal taken
         if taken is None:
             taken = _take_freed_lane(pool_dir, held, total)
+        return taken is not None
 
     rows = _process_table()
     if rows is None:
@@ -431,8 +451,7 @@ def _stop_and_take(pool_dir: Path, held: dict, total: int, sleep) -> bool:
         return False
     signalled = evict(rows, held["pid"], sleep=sleep, poll=take)
     for _ in range(round(RELEASE_WAIT_SECONDS / LANE_POLL_SECONDS)):
-        take()
-        if taken is not None:
+        if take():
             break
         sleep(LANE_POLL_SECONDS)
     if not alive(held["pid"]):

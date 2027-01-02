@@ -435,7 +435,7 @@ fn release_locked(pool: &PoolConfig, n: i64) {
 }
 
 /// Stops the build in a lane, children first, and holds the lane the moment it frees. Its
-/// lane script is told, and ended too, since one that keeps its lane must still give it up.
+/// lane script is told, and killed only if it keeps the lane once its build is gone.
 /// False when nothing could be signalled and the lane is still the build's.
 fn stop_and_take(pool: &PoolConfig, build: &Slot, lanes: i64) -> bool {
     let Some(pid) = build.pid else {
@@ -657,43 +657,63 @@ mod tests {
 
     #[test]
     fn a_build_named_to_stop_is_stopped_and_its_lane_held() {
-        let s = Scratch::new("stop");
-        let pool = s.pool();
-        // The lane script outlives TERM for long enough to copy the marker it was left.
-        let script = "trap : TERM; sleep 300 & touch up; wait; cp pool/.preempt-$$ told; :";
-        let child = Command::new("sh")
-            .args(["-c", script])
-            .current_dir(&s.dir)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        while !s.dir.join("up").exists() {
-            thread::sleep(Duration::from_millis(50));
+        // A lane script outlives TERM until its build is gone, then copies the marker it was left.
+        // The second build ends only on KILL, and the last script never gives its lane back.
+        for (name, script, lets_go) in [
+            (
+                "stop",
+                "trap : TERM; sleep 300 & touch up; wait; cp pool/.preempt-$$ told; :",
+                true,
+            ),
+            (
+                "stop-deaf",
+                "trap : TERM; (trap '' TERM; touch up; while :; do sleep 1; done) & wait; wait $!; \
+                 cp pool/.preempt-$$ told; rm pool/slot-4; :",
+                true,
+            ),
+            (
+                "stop-keeps",
+                "trap '' TERM; touch up; while :; do sleep 1; done",
+                false,
+            ),
+        ] {
+            let s = Scratch::new(name);
+            let pool = s.pool();
+            let child = Command::new("sh")
+                .args(["-c", script])
+                .current_dir(&s.dir)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            while !s.dir.join("up").exists() {
+                thread::sleep(Duration::from_millis(50));
+            }
+            let build = i64::from(child.id());
+            let shell = first_status(child);
+            s.lane(
+                4,
+                build,
+                whole_epoch(),
+                "cargo",
+                "/src/rocket/.claude/worktrees/feat-x",
+            );
+            let caps = s.caps();
+            let report = caps.set(&pool, 5, &[4, 2]).ok().unwrap();
+            let status = shell.join().unwrap();
+            assert_eq!(libc::WIFEXITED(status), lets_go, "{name}: {status}");
+            assert_eq!(report["killed"][0]["n"], 4);
+            assert_eq!(
+                report["message"],
+                "build: 5 of 6 lanes, 3 for agents. Stopped 1 build in feat-x (rocket). Lane 2 had nothing to stop"
+            );
+            assert_eq!(s.holder(4).unwrap().0, me());
+            assert_ne!(pid_alive(Some(build)), Some(true));
+            let told = fs::read_to_string(s.dir.join("told")).ok();
+            let marker = format!("{}\nPullman\nstopped\n", me());
+            assert_eq!(told, lets_go.then_some(marker), "{name}");
+            assert!(!pool.dir.join(format!(".preempt-{build}")).exists());
         }
-        let build = i64::from(child.id());
-        let shell = first_status(child);
-        s.lane(
-            4,
-            build,
-            whole_epoch(),
-            "cargo",
-            "/src/rocket/.claude/worktrees/feat-x",
-        );
-        let caps = s.caps();
-        let report = caps.set(&pool, 5, &[4, 2]).ok().unwrap();
-        let status = shell.join().unwrap();
-        assert!(libc::WIFEXITED(status), "{status}");
-        assert_eq!(report["killed"][0]["n"], 4);
-        assert_eq!(
-            report["message"],
-            "build: 5 of 6 lanes, 3 for agents. Stopped 1 build in feat-x (rocket). Lane 2 had nothing to stop"
-        );
-        assert_eq!(s.holder(4).unwrap().0, me());
-        assert_ne!(pid_alive(Some(build)), Some(true));
-        let told = fs::read_to_string(s.dir.join("told")).unwrap();
-        assert_eq!(told, format!("{}\nPullman\nstopped\n", me()));
-        assert!(!pool.dir.join(format!(".preempt-{build}")).exists());
     }
 
     #[test]

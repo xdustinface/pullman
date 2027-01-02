@@ -23,7 +23,7 @@ use crate::machine::{files_with_prefix, pid_alive, read_lines};
 // How long a stopped build gets after TERM before KILL, and then to be gone.
 const TERM_GRACE: Duration = Duration::from_secs(2);
 const KILL_WAIT: Duration = Duration::from_secs(5);
-// How long a lane script gets to exit once its lane is free, before its marker is left to it.
+// How long a lane script gets to give its lane back once its build is gone, and then to exit.
 const EXIT_WAIT: Duration = Duration::from_secs(1);
 // How many readings may look for children that were started before their parent was paused.
 const PAUSE_ROUNDS: usize = 5;
@@ -170,7 +170,9 @@ impl Targets {
     }
 
     /// Sends TERM, then KILL to what outlives the grace. Returns whether `done` came true.
-    fn end(&mut self, mut done: impl FnMut(&Self) -> bool) -> bool {
+    /// With `told`, `root` is a lane script that reads its marker once its build is gone. It gets
+    /// KILL only when `done` is still false after that.
+    fn end(&mut self, told: bool, mut done: impl FnMut(&Self) -> bool) -> bool {
         self.pause();
         self.signal(libc::SIGTERM);
         // A paused process gets its TERM only once it runs again.
@@ -184,14 +186,17 @@ impl Targets {
             // Nothing was killed, so a lane that came back does not prove that the build ended.
             return wait(KILL_WAIT, &mut || done(self) & self.gone());
         };
-        let mut sent = HashSet::new();
-        // With what each one started since, or a worker born after TERM would live on.
-        for root in self.left(&now.rows) {
-            for row in deepest_first(&now.rows, root) {
-                if sent.insert(row.pid) {
-                    signal(row.pid, libc::SIGKILL);
-                }
-            }
+        let (script, build): (Vec<i64>, Vec<i64>) = self
+            .left(&now.rows)
+            .into_iter()
+            .partition(|&pid| told && pid == self.root);
+        kill_trees(&now.rows, &build);
+        if !script.is_empty()
+            && !wait(EXIT_WAIT, &mut || done(self))
+            && let Ok(now) = processes::read()
+            && self.left(&now.rows).contains(&self.root)
+        {
+            kill_trees(&now.rows, &script);
         }
         wait(KILL_WAIT, &mut || done(self))
     }
@@ -206,7 +211,7 @@ impl Targets {
     ) -> io::Result<bool> {
         // Before any signal, so the script finds it however fast its build ends.
         write_marker(dir, owner)?;
-        let ended = self.end(|_| done());
+        let ended = self.end(true, |_| done());
         if ended && wait(EXIT_WAIT, &mut || pid_alive(Some(owner)) != Some(true)) {
             let _ = fs::remove_file(marker(dir, owner));
         }
@@ -232,6 +237,18 @@ fn signal(pid: i64, sig: libc::c_int) {
         && pid > 0
     {
         unsafe { libc::kill(pid, sig) };
+    }
+}
+
+/// Sends KILL to `roots` and everything under them, or a worker born after TERM would live on.
+fn kill_trees(rows: &[PsRow], roots: &[i64]) {
+    let mut sent = HashSet::new();
+    for &root in roots {
+        for row in deepest_first(rows, root) {
+            if sent.insert(row.pid) {
+                signal(row.pid, libc::SIGKILL);
+            }
+        }
     }
 }
 
@@ -331,7 +348,7 @@ pub(in crate::machine) fn outside(
         )));
     }
     let mut targets = Targets::tree(rows, pid);
-    let gone = targets.end(Targets::gone);
+    let gone = targets.end(false, Targets::gone);
     // An ended process its parent has not collected still has its pid, but no command.
     let left = || processes::read().is_ok_and(|now| targets.left(&now.rows).is_empty());
     if gone || left() {
