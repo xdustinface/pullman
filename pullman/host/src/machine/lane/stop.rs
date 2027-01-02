@@ -176,14 +176,16 @@ impl Targets {
         if wait(TERM_GRACE, &mut || done(self) & self.gone()) {
             return true;
         }
-        if let Ok(now) = processes::read() {
-            let mut sent = HashSet::new();
-            // With what each one started since, or a worker born after TERM would live on.
-            for root in self.left(&now.rows) {
-                for row in deepest_first(&now.rows, root) {
-                    if sent.insert(row.pid) {
-                        signal(row.pid, libc::SIGKILL);
-                    }
+        let Ok(now) = processes::read() else {
+            // Nothing was killed, so a lane that came back does not prove that the build ended.
+            return wait(KILL_WAIT, &mut || done(self) & self.gone());
+        };
+        let mut sent = HashSet::new();
+        // With what each one started since, or a worker born after TERM would live on.
+        for root in self.left(&now.rows) {
+            for row in deepest_first(&now.rows, root) {
+                if sent.insert(row.pid) {
+                    signal(row.pid, libc::SIGKILL);
                 }
             }
         }
@@ -274,9 +276,13 @@ pub(in crate::machine) fn lane(
             ))
         })?;
     if !ended {
-        return Err(Refusal::Failed(format!(
-            "{name} was stopped, but its lane script (pid {pid}) still holds lane {n}"
-        )));
+        return Err(Refusal::Failed(if holds().is_some() {
+            format!("{name} was stopped, but its lane script (pid {pid}) still holds lane {n}")
+        } else {
+            format!(
+                "lane {n} is free, but some processes of {name} could not be ended and may still run"
+            )
+        }));
     }
     Ok(format!("stopped {name} in lane {n}"))
 }
