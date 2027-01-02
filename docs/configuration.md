@@ -399,7 +399,7 @@ Build work running outside the lanes. The lane pool only bounds builds that ask 
 | `alarm_cpu_percent` | `400.0` | Total CPU outside the lanes that raises an alarm. 400 is four cores' worth |
 | `alarm_rss_gb` | `8.0` | Total resident memory outside the lanes that raises an alarm |
 | `alarm_pressure_level` | `4` | Memory pressure that raises an alarm: 1 normal, 2 warning, 4 critical |
-| `agent_process` | `"claude"` | The agent process a build's ancestry is checked for first |
+| `agent_process` | `"claude"` | An agent's process name, checked for first in a build's ancestry. Claude, Codex and Antigravity (`claude`, `codex`, `agy`) are always checked as well |
 | `terminal_markers` | `/usr/bin/login`, iTerm, Terminal | How a login shell reaches a terminal on this platform |
 | `gradle_markers` | `["gradle"]` | What a lane holder's process tree must mention for a busy Gradle daemon to count as working for it |
 | `top` | `8` | Rows shown. The counts always cover everything |

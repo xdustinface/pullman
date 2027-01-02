@@ -1115,6 +1115,10 @@ cat >"$WORK/ps-human.txt" <<EOF
  8000   620 140.0    02:30.00   4:00.00 260000 /Users/dev/.cargo/bin/cargo test --workspace
  8100   650 155.0    02:20.00   4:10.00 270000 /Users/dev/.cargo/bin/cargo clippy --workspace --all-targets
  8200     1 120.0    02:10.00   3:30.00 240000 /Users/dev/.cargo/bin/cargo build --release
+  660   630   0.2    02:00:00   5:00.00 120000 codex --yolo
+ 8300   660 130.0    02:00.00   3:30.00 240000 /Users/dev/.cargo/bin/cargo test
+  670   630   0.2    02:00:00   5:00.00 120000 agy
+ 8400   670 130.0    02:00.00   3:30.00 240000 /Users/dev/.cargo/bin/cargo test
 EOF
 
 HUMAN=$(python3 - <<PYEOF 2>&1
@@ -1189,6 +1193,7 @@ print(eval(sys.argv[2]))' "$WORK/human.json" "$expr" 2>&1)
     hcheck "by[8000]['label'] == 'Your build from the terminal'" "and is labelled as theirs"
     hcheck "8100 not in by" \
         "the same command under a claude ancestor is the agent's, though the shell is identical"
+    hcheck "8300 not in by and 8400 not in by" "and so is one under codex or agy"
     hcheck "8200 not in by" \
         "and an orphan with no chain at all is left unattributed rather than guessed at"
     hcheck "len(d) == 3" "which leaves exactly the three builds that are provably the user's"

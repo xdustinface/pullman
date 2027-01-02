@@ -34,6 +34,9 @@ WORKTREE_RE = re.compile(r"worktrees/([^/\s]+)")
 # `%CPU` on macOS is a decaying average, so a process under this has been quiet a while.
 IDLE_PERCENT = 0.5
 
+# The agents a board can start, by executable name.
+AGENTS = ("claude", "codex", "agy")
+
 ACTIVE = "active"
 DAEMON = "daemon"
 REMNANT = "remnant"
@@ -572,7 +575,7 @@ def attribute(by_pid: dict[int, dict], pid: int, cfg: ProcessConfig) -> Attribut
             break
         chain.append(current)
 
-    if any(row["exe"] == cfg.agent_process for row in chain):
+    if any(row["exe"] in (cfg.agent_process, *AGENTS) for row in chain):
         return None
     # Each app is checked against the whole chain in configured order.
     for app in cfg.interactive_apps:

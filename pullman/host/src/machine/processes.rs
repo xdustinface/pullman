@@ -26,7 +26,7 @@ const COMMAND_CHARS: usize = 160;
 const MAX_PATH_TOKENS: usize = 4;
 // `%CPU` on macOS is a decaying average, so a process under this has been quiet a while.
 const IDLE_PERCENT: f64 = 0.5;
-// The agents a board can start, counted as agents beside the configured `agent_process`.
+// The agents a board can start.
 const AGENTS: [&str; 3] = ["claude", "codex", "agy"];
 // How many refreshes old a reading may be and still be compared with the next for `cpu_busy`.
 const CPU_BASELINE_REFRESHES: f64 = 6.0;
@@ -571,6 +571,11 @@ pub(super) fn classify(
     heavy
 }
 
+/// Whether this executable is an agent: one a board can start, or the configured one.
+fn is_agent(name: &str, cfg: &ProcessConfig) -> bool {
+    name == cfg.agent_process || AGENTS.contains(&name)
+}
+
 /// Whose build a tree is, and the IDE instance it belongs to. A terminal build has none.
 struct Attribution {
     kind: String,
@@ -587,7 +592,7 @@ fn attribute(tree: &Tree, pid: i64, cfg: &ProcessConfig) -> Option<Attribution> 
     let chain = tree.ancestors(pid);
     if chain
         .iter()
-        .any(|row| exe_name(&row.command) == cfg.agent_process)
+        .any(|row| is_agent(&exe_name(&row.command), cfg))
     {
         return None;
     }
@@ -754,10 +759,9 @@ pub(super) fn cpu_split(
             .map(|h| h.pid)
             .collect(),
     );
-    let agents = rows.iter().filter(|row| {
-        let name = exe_name(&row.command);
-        name == cfg.agent_process || AGENTS.contains(&name.as_str())
-    });
+    let agents = rows
+        .iter()
+        .filter(|row| is_agent(&exe_name(&row.command), cfg));
     let agents = take(agents.map(|row| row.pid).collect());
     let other = take(rows.iter().map(|row| row.pid).collect());
     CpuSplit {
@@ -1177,7 +1181,10 @@ mod tests {
 
     #[test]
     fn a_persons_build_is_told_from_an_agents() {
-        let rows = parse_ps(TABLE);
+        let rows = parse_ps(&format!(
+            "{TABLE}  800 101 0.0 01:00 0:10.00 100 codex\n  801 800 30.0 01:00 0:10.00 100 cargo test\n  \
+             810 101 0.0 01:00 0:10.00 100 agy\n  811 810 30.0 01:00 0:10.00 100 cargo test\n"
+        ));
         let heavy = classify(&rows, &cfg(), &HashMap::new(), false);
         let refs: Vec<&HeavyProcess> = heavy.iter().collect();
         let builds = interactive_builds(&rows, &refs, &cfg());
