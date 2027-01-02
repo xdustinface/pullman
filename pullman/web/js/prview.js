@@ -1144,9 +1144,6 @@ const urlPiece = (except = "") => String.raw`&amp;|${URL_PAIR}|(?!${URL_STOP})[^
 // ends the address instead. A `…` there does not, because `BARE_URL` has to reach it to see that the
 // address was cut short.
 const URL_MIDDLE = String.raw`${URL_APOSTROPHE}|(?!${URL_PAIR}|[([{][^\s<>()[\]{}\x60…]*(?:(?!…)${URL_END}|[^\S\n][^<>()[\]{}\n]*[)\]}]))[([{]`;
-// A Chinese, Japanese or Korean letter right after a Latin letter or a digit. In a host such a letter
-// starts the words that follow.
-const URL_GLUED = String.raw`(?<=[\p{Script=Latin}\p{N}])[${CJK}]`;
 // The host of a web address, with its user name and port. It holds no apostrophe, comma or bracket,
 // so "https://example.test's" is linked without the `'s`.
 const URL_HOST = String.raw`[\p{L}\p{N}](?:(?:(?!${URL_GLUED})[\p{L}\p{M}\p{N}._~%:@-])*(?!${URL_GLUED})[\p{L}\p{M}\p{N}])?`;

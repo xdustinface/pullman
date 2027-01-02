@@ -41,6 +41,9 @@ const URL_POSSESSIVE = String.raw`s(?![/-]?[\p{L}\p{N}_…])`;
 // Matches where a web address with a path ends even with no space after it: at `URL_END`, before a
 // second address joined to it, or at a possessive `’s`.
 const URL_STOP = String.raw`${URL_END}|[,;]https?://|’${URL_POSSESSIVE}`;
+// A Chinese, Japanese or Korean letter right after a Latin letter or a digit. In a host or a
+// GitHub URL such a letter starts the words that follow.
+const URL_GLUED = String.raw`(?<=[\p{Script=Latin}\p{N}])[${CJK}]`;
 // A mention in plain text: a GitHub URL, `owner/repo#123` or `#123`, each a word of its own.
 // A URL can also follow Chinese, Japanese or Korean words or punctuation directly.
 // Claude writes a pasted picture as `[Image #1]`, which is none. Nor is one cut short with `…`,
@@ -48,7 +51,7 @@ const URL_STOP = String.raw`${URL_END}|[,;]https?://|’${URL_POSSESSIVE}`;
 // letter, which is no part of the number, and at the next URL, or many URLs joined by commas would take
 // quadratic time.
 const REF_TEXT = new RegExp(
-  `(^|[\\s(\\["',]|(?<=${URL_END}|[${CJK}])(?=https?://))(?:${REF_URL}(?!\\d)(?!(?:(?!https?://)[^\\s<>"'\`)\\]${CJK}])*…)(/|[/?#](?:(?!${URL_STOP})[^\\s<>"'\`)\\]])*[\\w/-])?|(?:${REF_NAME}|(?<!\\[Image ))#${REF_NUMBER})(?![\\w…])`, "giu");
+  `(^|[\\s(\\["',]|(?<=${URL_END}|[${CJK}])(?=https?://))(?:${REF_URL}(?!\\d)(?!(?:(?!https?://)[^\\s<>"'\`)\\]${CJK}])*…)(/|[/?#](?:(?!${URL_STOP}|${URL_GLUED})[^\\s<>"'\`)\\]])*[\\w/-])?|(?:${REF_NAME}|(?<!\\[Image ))#${REF_NUMBER})(?![\\w…])`, "giu");
 // A row its author numbered: `3.`, `3)`, `### 3.`, `**3.**` or `| 3 |`.
 const REF_ROW = /^[ \t]*(?:(?:#{1,6}|[-*]) )?(?:\|[ \t]*\*{0,2}(\d{1,3})\*{0,2}[ \t]*\||\*{0,2}(\d{1,3})\*{0,2}[.)]\*{0,2}[ \t])/gm;
 // Words that make the number after them a reference, and what joins it to the next one.
