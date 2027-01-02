@@ -405,7 +405,7 @@ Build work running outside the lanes. The lane pool only bounds builds that ask 
 | `top` | `8` | Rows shown. The counts always cover everything |
 | `wedge_cpu_percent` | `1.0` | A lane past its `long_hold_seconds` whose whole process tree is under this CPU is reported wedged |
 
-A pattern's first word names the executable and must equal its basename, unless it contains a `/`, in which case it matches the command line as a path. A first word ending in `*` must start the basename, in any case, so `python* -m pytest` covers `Python` and `python3.14`. Every later word must appear in the command line. So `rustc` catches any rustc and `java GradleDaemon` catches only that JVM.
+A pattern's first word names the executable and must equal its basename, unless it contains a `/`, in which case it matches the command line as a path. A first word ending in `*` must start the basename, in any case, so `python* -m pytest` covers `Python` and `python3.14`. Every later word must appear in the command line. One starting with `-` must appear together with the word after it, which keeps `python3 -m pip install pytest` from matching that pattern. So `rustc` catches any rustc and `java GradleDaemon` catches only that JVM.
 
 An alarm needs at least `alert_unslotted` running builds and one of the load, CPU, memory or pressure signals. Parked daemons and idle leftovers never raise one.
 

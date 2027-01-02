@@ -30,6 +30,8 @@ COMMAND_CHARS = 160
 # How many space-separated tokens an executable path with spaces may span.
 MAX_PATH_TOKENS = 4
 WORKTREE_RE = re.compile(r"worktrees/([^/\s]+)")
+# A pattern's word, or an option with the word after it.
+PHRASE_RE = re.compile(r"-\S* \S+|\S+")
 
 # `%CPU` on macOS is a decaying average, so a process under this has been quiet a while.
 IDLE_PERCENT = 0.5
@@ -319,9 +321,9 @@ def matches(command: str, name: str, patterns: tuple[str, ...]) -> str | None:
 
     A pattern's first term must equal the executable `name`, or with a `/` appear in
     the command. One ending in `*` must start the name, in any case, as `python*` does
-    for `Python` and `python3.14`. Each other term must appear in the command. The first
-    term is not a substring match, so a `zsh -c "cargo test"` wrapper is not taken for
-    `cargo`.
+    for `Python` and `python3.14`. Each other term must appear in the command, one starting
+    with `-` together with the term after it. The first term is not a substring match, so a
+    `zsh -c "cargo test"` wrapper is not taken for `cargo`.
     """
     for pattern in patterns:
         terms = pattern.split()
@@ -334,7 +336,8 @@ def matches(command: str, name: str, patterns: tuple[str, ...]) -> str | None:
             head_found = name.lower().startswith(head[:-1].lower())
         else:
             head_found = head == name
-        if head_found and all(term in command for term in terms[1:]):
+        phrases = PHRASE_RE.findall(" ".join(terms[1:]))
+        if head_found and all(phrase in command for phrase in phrases):
             return pattern
     return None
 

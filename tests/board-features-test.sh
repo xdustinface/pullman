@@ -3146,6 +3146,8 @@ MACH_ALL = false;
 // Another repo's branch of the same name is not this repo's pull request.
 lanes.slots[1].worktree = "/src/shop/.claude/worktrees/search";
 console.log("other repo", part("Building now", "Waiting to build").includes("#412"), draw().includes("search (shop)"));
+const ran = root => workOfProcess({ pid: 1, worktree: "search-pagination", command: `cargo test --manifest-path ${root}/.claude/worktrees/search-pagination/Cargo.toml` });
+console.log("other process", ran("/Users/dev/repo").pr.number, ran("/src/shop").pr, ran("/src/shop").title);
 Object.assign(lanes.slots[2], { pid: null, malformed: "the lane file could not be read" });
 console.log("unreadable", draw().includes("Lane 3 is taken"), draw().includes("the lane file could not be read"));
 
@@ -3192,6 +3194,7 @@ JS
 	expect "grouped 6 7 1 true 6 branches waiting to build" "two builds of one branch share a row, in the queue's order"
 	expect "fold 0 true true" "a long queue folds"
 	expect "other repo false true" "another repo's build is named with its repo, never as this repo's pull request"
+	expect "other process 412 null search-pagination" "nor is a process in another repo's worktree of the same name"
 	expect "unreadable true true" "a lane whose holder is unreadable is shown as taken"
 	expect "ask 0 1 true" "Stop asks first and sends nothing"
 	expect "keep 0 0" "Keep closes the question"

@@ -7,6 +7,7 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Read;
+use std::iter;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -231,8 +232,9 @@ fn exe_name(command: &str) -> String {
 ///
 /// A pattern's first term must equal the executable `name`, or with a `/` appear in the
 /// command. One ending in `*` must start the name, in any case, as `python*` does for
-/// `Python` and `python3.14`. Each other term must appear in the command. The first term is
-/// no substring match, so a `zsh -c "cargo test"` wrapper is not taken for `cargo`.
+/// `Python` and `python3.14`. Each other term must appear in the command, one starting with
+/// `-` together with the term after it. The first term is no substring match, so a
+/// `zsh -c "cargo test"` wrapper is not taken for `cargo`.
 fn matches<'a>(command: &str, name: &str, patterns: &'a [String]) -> Option<&'a str> {
     patterns.iter().map(String::as_str).find(|pattern| {
         let mut terms = pattern.split_whitespace();
@@ -246,7 +248,13 @@ fn matches<'a>(command: &str, name: &str, patterns: &'a [String]) -> Option<&'a 
         } else {
             head == name
         };
-        head_found && terms.all(|term| command.contains(term))
+        head_found
+            && iter::from_fn(|| {
+                let term = terms.next()?;
+                let value = term.starts_with('-').then(|| terms.next()).flatten();
+                Some(value.map_or(term.to_string(), |v| format!("{term} {v}")))
+            })
+            .all(|phrase| command.contains(&phrase))
     })
 }
 
@@ -1117,7 +1125,9 @@ mod tests {
             assert_eq!(matches(&run, exe, &tests), Some("python* -m pytest"));
         }
         assert_eq!(matches("zsh -c python -m pytest", "zsh", &tests), None);
-        assert_eq!(matches("python3 -m http.server", "python3", &tests), None);
+        for other in ["python3 -m http.server", "python3 -m pip install pytest"] {
+            assert_eq!(matches(other, "python3", &tests), None);
+        }
         assert_eq!(
             worktree_of("cd /w/worktrees/ /w/worktrees/feat-b/src"),
             Some("feat-b")

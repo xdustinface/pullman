@@ -1469,7 +1469,7 @@ from pullman.config import DEFAULT_PATTERNS
 from pullman.providers.processes import exe_name, matches
 
 for command in ("Python -m pytest tests -q", "python3.14 /w/.venv/bin/pytest -x", "pytest tests",
-                "python3 -m unittest", "zsh -c python -m pytest", "python3 -m http.server"):
+                "python3 -m unittest", "zsh -c python -m pytest", "python3 -m http.server", "python3 -m pip install pytest"):
     print(matches(command, exe_name(command), DEFAULT_PATTERNS))
 PYEOF
 )
@@ -1477,6 +1477,7 @@ PYEOF
 python* /bin/pytest
 pytest
 python* -m unittest
+None
 None
 None" ] && pass "pytest and unittest match whatever the interpreter is called, and nothing else Python runs does" ||
     fail "python patterns: $out"

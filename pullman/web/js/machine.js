@@ -418,9 +418,11 @@ function coresText(percent) {
   return cores < 0.05 ? "idle" : `${cores.toFixed(1)} ${cores.toFixed(1) === "1.0" ? "core" : "cores"}`;
 }
 
-/* The work of a process, which names its worktree only by directory. */
+/* The work of a process, which names its worktree only by directory. Another repo can have a
+   worktree of the same name, which the path in the command tells apart. */
 function workOfProcess(h) {
-  const tree = h.worktree ? ((STATE && STATE.worktrees) || []).find(t => shortPath(t.path) === h.worktree) : null;
+  const elsewhere = path => h.command.includes(`/worktrees/${h.worktree}`) && !h.command.includes(path);
+  const tree = h.worktree ? ((STATE && STATE.worktrees) || []).find(t => shortPath(t.path) === h.worktree && !elsewhere(t.path)) : null;
   return tree ? workOf({ worktree: tree.path, branch: tree.branch, pid: h.pid }) : { pr: null, title: h.worktree, known: !!h.worktree };
 }
 
