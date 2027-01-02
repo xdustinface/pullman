@@ -388,7 +388,7 @@ Build work running outside the lanes. The lane pool only bounds builds that ask 
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `cache_seconds` | `10` | How long a `ps` reading is cached. It is refreshed in the background |
-| `patterns` | built-in set | Replaces the build patterns. The built-in set covers rustc, clippy-driver, cargo, the Swift and Kotlin compilers, xcodebuild, the Gradle and Kotlin daemons, and Cargo's test and bench binaries |
+| `patterns` | built-in set | Replaces the build patterns. The built-in set covers rustc, clippy-driver, cargo, the Swift and Kotlin compilers, xcodebuild, the Gradle and Kotlin daemons, Cargo's test and bench binaries, and pytest and unittest runs |
 | `extra_patterns` | `[]` | Added to the patterns |
 | `daemon_patterns` | Gradle, Kotlin and sccache daemons | Build daemons that idle between builds by design, matched as substrings of the command line |
 | `active_cpu_percent` | `5.0` | A process above this CPU counts as building |
@@ -405,7 +405,7 @@ Build work running outside the lanes. The lane pool only bounds builds that ask 
 | `top` | `8` | Rows shown. The counts always cover everything |
 | `wedge_cpu_percent` | `1.0` | A lane past its `long_hold_seconds` whose whole process tree is under this CPU is reported wedged |
 
-A pattern's first word names the executable and must equal its basename, unless it contains a `/`, in which case it matches the command line as a path. Every later word must appear in the command line. So `rustc` catches any rustc and `java GradleDaemon` catches only that JVM.
+A pattern's first word names the executable and must equal its basename, unless it contains a `/`, in which case it matches the command line as a path. A first word ending in `*` must start the basename, in any case, so `python* -m pytest` covers `Python` and `python3.14`. Every later word must appear in the command line. So `rustc` catches any rustc and `java GradleDaemon` catches only that JVM.
 
 An alarm needs at least `alert_unslotted` running builds and one of the load, CPU, memory or pressure signals. Parked daemons and idle leftovers never raise one.
 

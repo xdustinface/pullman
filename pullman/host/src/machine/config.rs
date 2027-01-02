@@ -26,6 +26,11 @@ const DEFAULT_PATTERNS: &[&str] = &[
     // A test or benchmark binary run directly carries no toolchain name.
     "/target/release/deps/",
     "/target/debug/deps/",
+    // The interpreter is the executable, so a Python test run is told by its arguments.
+    "pytest",
+    "python* -m pytest",
+    "python* /bin/pytest",
+    "python* -m unittest",
 ];
 // Matched as substrings, since the executable is often a bare `java`.
 // `--start-server` excludes `sccache rustc` clients.
@@ -490,6 +495,7 @@ mod tests {
         .unwrap();
         let p = cfg.processes.unwrap();
         assert_eq!(p.patterns.first().map(String::as_str), Some("rustc"));
+        assert!(p.patterns.iter().any(|p| p == "python* -m pytest"));
         assert_eq!(
             p.patterns.last().map(String::as_str),
             Some("java detekt.jar")

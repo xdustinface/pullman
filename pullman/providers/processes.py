@@ -315,15 +315,22 @@ def matches(command: str, name: str, patterns: tuple[str, ...]) -> str | None:
     """Returns the first pattern this command matches, or None.
 
     A pattern's first term must equal the executable `name`, or with a `/` appear in
-    the command. Each other term must appear in the command. The first term is not a
-    substring match, so a `zsh -c "cargo test"` wrapper is not taken for `cargo`.
+    the command. One ending in `*` must start the name, in any case, as `python*` does
+    for `Python` and `python3.14`. Each other term must appear in the command. The first
+    term is not a substring match, so a `zsh -c "cargo test"` wrapper is not taken for
+    `cargo`.
     """
     for pattern in patterns:
         terms = pattern.split()
         if not terms:
             continue
         head = terms[0]
-        head_found = head in command if "/" in head else head == name
+        if "/" in head:
+            head_found = head in command
+        elif head.endswith("*"):
+            head_found = name.lower().startswith(head[:-1].lower())
+        else:
+            head_found = head == name
         if head_found and all(term in command for term in terms[1:]):
             return pattern
     return None

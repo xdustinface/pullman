@@ -224,8 +224,9 @@ fn exe_name(command: &str) -> String {
 /// Returns the first pattern this command matches, or None.
 ///
 /// A pattern's first term must equal the executable `name`, or with a `/` appear in the
-/// command. Each other term must appear in the command. The first term is no substring
-/// match, so a `zsh -c "cargo test"` wrapper is not taken for `cargo`.
+/// command. One ending in `*` must start the name, in any case, as `python*` does for
+/// `Python` and `python3.14`. Each other term must appear in the command. The first term is
+/// no substring match, so a `zsh -c "cargo test"` wrapper is not taken for `cargo`.
 fn matches<'a>(command: &str, name: &str, patterns: &'a [String]) -> Option<&'a str> {
     patterns.iter().map(String::as_str).find(|pattern| {
         let mut terms = pattern.split_whitespace();
@@ -234,6 +235,8 @@ fn matches<'a>(command: &str, name: &str, patterns: &'a [String]) -> Option<&'a 
         };
         let head_found = if head.contains('/') {
             command.contains(head)
+        } else if let Some(start) = head.strip_suffix('*') {
+            name.to_lowercase().starts_with(&start.to_lowercase())
         } else {
             head == name
         };
@@ -1005,6 +1008,13 @@ mod tests {
             matches("/w/target/debug/deps/x-1", "x-1", &patterns),
             Some("/target/debug/deps/")
         );
+        let tests = ["python* -m pytest".to_string()];
+        for exe in ["Python", "python3.14"] {
+            let run = format!("/opt/{exe} -m pytest tests");
+            assert_eq!(matches(&run, exe, &tests), Some("python* -m pytest"));
+        }
+        assert_eq!(matches("zsh -c python -m pytest", "zsh", &tests), None);
+        assert_eq!(matches("python3 -m http.server", "python3", &tests), None);
         assert_eq!(
             worktree_of("cd /w/worktrees/ /w/worktrees/feat-b/src"),
             Some("feat-b")

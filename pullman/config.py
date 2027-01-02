@@ -37,6 +37,11 @@ DEFAULT_PATTERNS = (
     # A test or benchmark binary run directly carries no toolchain name.
     "/target/release/deps/",
     "/target/debug/deps/",
+    # The interpreter is the executable, so a Python test run is told by its arguments.
+    "pytest",
+    "python* -m pytest",
+    "python* /bin/pytest",
+    "python* -m unittest",
 )
 
 

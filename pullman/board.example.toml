@@ -404,14 +404,15 @@ check_noise_seconds = 5.0
 # cache_seconds = 10
 # Added to the built-in set. A pattern's first term names the executable and
 # must equal its basename, unless it contains a `/`, in which case it matches
-# the command line as a path. Every later term must appear in the command line.
+# the command line as a path. One ending in `*` must start the basename, in any
+# case. Every later term must appear in the command line.
 # So `rustc` catches any rustc, `java GradleDaemon` catches only that JVM, and
 # `/target/release/deps/` catches a compiled benchmark run directly.
 # extra_patterns = []
 # Replaces the built-in set outright. Leave it out to keep the defaults, which
 # cover rustc, clippy-driver, cargo, the Swift and Kotlin compilers,
-# xcodebuild, the Gradle and Kotlin daemons, and Cargo's own test/bench
-# binaries.
+# xcodebuild, the Gradle and Kotlin daemons, Cargo's own test/bench binaries,
+# and pytest and unittest runs.
 # patterns = ["rustc", "cargo"]
 # Each matched process is classed as building, a parked daemon or a leftover,
 # and only running builds count in the headline and the alarm. CPU decides

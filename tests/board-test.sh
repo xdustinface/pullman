@@ -1458,6 +1458,33 @@ if dump "$WORK/serving-cargo.toml" "$WORK/serving-cargo.out"; then
         "and its CPU is back in the footprint the alarm is weighed on"
 fi
 
+section "a Python test run is build work, by any interpreter's name"
+out=$(PYTHONPATH="$BOARD" python3 - <<'PYEOF' 2>&1
+from pullman.config import DEFAULT_PATTERNS
+from pullman.providers.processes import exe_name, matches
+
+for command in ("Python -m pytest tests -q", "python3.14 /w/.venv/bin/pytest -x", "pytest tests",
+                "python3 -m unittest", "zsh -c python -m pytest", "python3 -m http.server"):
+    print(matches(command, exe_name(command), DEFAULT_PATTERNS))
+PYEOF
+)
+[ "$out" = "python* -m pytest
+python* /bin/pytest
+pytest
+python* -m unittest
+None
+None" ] && pass "pytest and unittest match whatever the interpreter is called, and nothing else Python runs does" ||
+    fail "python patterns: $out"
+# One list for both, or the host and a board on its own would count different builds.
+PYTHONPATH="$BOARD" python3 - "$PKG/host/src/machine/config.rs" <<'PYEOF' && pass "the host's default patterns are the board's" ||
+import re, sys
+from pullman.config import DEFAULT_PATTERNS
+block = re.search(r"const DEFAULT_PATTERNS: &\[&str\] = &\[(.*?)\n\];", open(sys.argv[1]).read(), re.S).group(1)
+block = re.sub(r"//.*", "", block)
+sys.exit(tuple(re.findall(r'"([^"]+)"', block)) != DEFAULT_PATTERNS)
+PYEOF
+    fail "the default build patterns in config.py and config.rs differ"
+
 section "the alarm is health-weighted, so a count alone is never red"
 # The states share one fixture with only the machine's health changed.
 STATES=$(python3 - <<PYEOF 2>&1
