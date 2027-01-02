@@ -1660,6 +1660,8 @@ if dump "$WORK/wedge.toml" "$WORK/wedge.out"; then
         "a lane whose compile the sccache server runs for it is not wedged"
     check "$WORK/wedge.out" "${ACT}['3']['cpu_percent'] == 225.0 and ${ACT}['3']['processes'] == 5" \
         "and is credited that compile and its linker, but not another build's"
+    check "$WORK/wedge.out" "[h['pid'] for h in d['panels']['processes']['data']['unslotted']] == [8200]" \
+        "so that compile holds its client's lane, and only the other build's runs without one"
     check "$WORK/wedge.out" "'4' not in $W and ${ACT}['4']['served']" \
         "a lane whose compile is queued at a busy sccache server is waiting, not wedged"
     check "$WORK/wedge.out" "not ${ACT}['1']['served']" \

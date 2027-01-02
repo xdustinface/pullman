@@ -218,9 +218,11 @@ pub(in crate::machine) fn lane(
 }
 
 /// Stops the tree at `pid`, one of the builds `listed` as running without a lane. It must
-/// still be the process the caller saw, by its start and its command.
+/// still be the process the caller saw, by its start and its command. A tree with one of the
+/// lane `holders` in it is left alone.
 pub(in crate::machine) fn outside(
     listed: &[HeavyProcess],
+    holders: &HashSet<i64>,
     rows: &[PsRow],
     pid: i64,
     started: f64,
@@ -241,9 +243,16 @@ pub(in crate::machine) fn outside(
             build.name
         )));
     }
-    if subtree_pids(rows, pid).contains(&i64::from(process::id())) {
+    let tree = subtree_pids(rows, pid);
+    if tree.contains(&i64::from(process::id())) {
         return Err(Refusal::Failed(format!(
             "{} (pid {pid}) runs Pullman itself",
+            build.name
+        )));
+    }
+    if !tree.is_disjoint(holders) {
+        return Err(Refusal::Failed(format!(
+            "{} (pid {pid}) runs a build that holds a lane",
             build.name
         )));
     }
@@ -419,7 +428,7 @@ mod tests {
         let command = list[0].command.clone();
         let started = process_start(pid).unwrap();
         let stop = |list: &[HeavyProcess], started, command: &str| {
-            outside(list, &table.rows, pid, started, command)
+            outside(list, &HashSet::new(), &table.rows, pid, started, command)
         };
         assert!(why(stop(&[], started, &command)).contains("not among"));
         assert!(why(stop(&list, started - 60.0, &command)).contains("not among"));
@@ -428,6 +437,10 @@ mod tests {
         assert_eq!(pid_alive(Some(pid)), Some(true));
         let children: Vec<i64> = subtree_pids(&table.rows, pid).into_iter().collect();
         assert_eq!(children.len(), 2);
+        let child = children.iter().copied().filter(|&p| p != pid).collect();
+        let holding = outside(&list, &child, &table.rows, pid, started, &command);
+        assert!(why(holding).contains("runs a build that holds a lane"));
+        assert_eq!(pid_alive(Some(pid)), Some(true));
         assert!(stop(&list, started, &command).is_ok());
         assert!(children.iter().all(|&p| pid_alive(Some(p)) != Some(true)));
     }

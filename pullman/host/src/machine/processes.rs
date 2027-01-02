@@ -281,6 +281,12 @@ fn compile_unit(command: &str) -> Option<(&str, &str)> {
     Some((metadata, out_dir))
 }
 
+/// The compile unit an sccache client waits for. Its compile runs as a rustc child of the
+/// shared server, outside the client's tree, and only the unit links the two.
+fn client_unit(row: &PsRow) -> Option<(&str, &str)> {
+    compile_unit(&row.command).filter(|_| exe_name(&row.command) == "sccache")
+}
+
 /// Whether this is a build daemon, marked by an argument or main class anywhere in it.
 fn is_daemon(command: &str, patterns: &[String]) -> bool {
     patterns.iter().any(|p| command.contains(p.as_str()))
@@ -470,7 +476,8 @@ impl HeavyProcess {
 }
 
 /// Rolls matched processes up to their roots and marks each slotted or not, active work first.
-/// `owners` maps a lane holder's pid to its lane. A root takes its nearest holding ancestor's lane.
+/// `owners` maps a lane holder's pid to its lane. A root takes its nearest holding ancestor's
+/// lane, or the lane of the sccache client it compiles for.
 pub(super) fn classify(
     rows: &[PsRow],
     cfg: &ProcessConfig,
@@ -495,15 +502,23 @@ pub(super) fn classify(
             .iter()
             .any(|a| matched.contains_key(&a.pid))
     });
+    let lane_of = |pid: i64| {
+        owners.get(&pid).copied().or_else(|| {
+            tree.ancestors(pid)
+                .iter()
+                .find_map(|a| owners.get(&a.pid).copied())
+        })
+    };
+    let handed_over: HashMap<(&str, &str), i64> = rows
+        .iter()
+        .filter_map(|row| Some((client_unit(row)?, lane_of(row.pid)?)))
+        .collect();
     let mut heavy: Vec<HeavyProcess> = roots
         .map(|pid| {
             let row = tree.by_pid[&pid];
             let subtree = tree.subtree(pid);
-            let lane = owners.get(&pid).copied().or_else(|| {
-                tree.ancestors(pid)
-                    .iter()
-                    .find_map(|a| owners.get(&a.pid).copied())
-            });
+            let lane =
+                lane_of(pid).or_else(|| handed_over.get(&compile_unit(&row.command)?).copied());
             let cpu = round_to(subtree.iter().map(|r| r.cpu).sum(), 1);
             // The oldest process's age, since a root can be younger than what it re-exec'd.
             let age = subtree
@@ -821,13 +836,10 @@ pub(super) fn lane_activity(rows: &[PsRow], holder: Option<i64>) -> LaneActivity
         }
         queue.extend(tree.children(pid).iter().map(|&c| (c, depth + 1)));
     }
-    // An sccache client's compile runs as a rustc child of the shared server, outside the
-    // tree. Its compile unit finds that child, whose descendants are counted too.
+    // The compiles handed to the sccache server, whose descendants are counted too.
     let wanted: HashSet<(&str, &str)> = visited
         .iter()
-        .filter_map(|pid| tree.by_pid.get(pid))
-        .filter(|row| exe_name(&row.command) == "sccache")
-        .filter_map(|row| compile_unit(&row.command))
+        .filter_map(|pid| client_unit(tree.by_pid.get(pid)?))
         .collect();
     let mut delegated: Vec<i64> = rows
         .iter()
@@ -1124,7 +1136,8 @@ mod tests {
             summary,
             [
                 (110, ACTIVE, Some(2), 300.0),
-                (501, ACTIVE, None, 90.0),
+                // The sccache server compiles it for a client in the lane.
+                (501, ACTIVE, Some(2), 90.0),
                 (201, ACTIVE, Some(2), 30.0),
                 (300, DAEMON, None, 1.0),
                 (120, REMNANT, None, 0.0),
@@ -1158,7 +1171,7 @@ mod tests {
         // A lane holder's whole tree is the lane's, even an agent in it.
         assert_eq!(
             split(HashMap::from([(101, 1)])),
-            parts(334.0, 91.0, 6.0, 80.0)
+            parts(424.0, 1.0, 6.0, 80.0)
         );
     }
 

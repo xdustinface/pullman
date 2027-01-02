@@ -407,8 +407,8 @@ def classify(
 ) -> list[HeavyProcess]:
     """Rolls matched processes up to their roots and marks each slotted or not.
 
-    `slot_owners` maps a lane holder's pid to its lane. A root takes the lane of
-    its nearest ancestor holding one.
+    `slot_owners` maps a lane holder's pid to its lane. A root takes the lane of its
+    nearest ancestor holding one, or of the sccache client it compiles for.
     """
     by_pid = {row["pid"]: row for row in rows}
     orphans = platforms.orphan_parents(rows)
@@ -456,15 +456,26 @@ def classify(
             stack.extend(children.get(current, []))
         return out
 
+    def lane_of(pid: int) -> int | None:
+        if pid in slot_owners:
+            return slot_owners[pid]
+        return next(
+            (slot_owners[a["pid"]] for a in ancestors(pid) if a["pid"] in slot_owners), None
+        )
+
+    handed_over = {
+        unit: lane
+        for row in rows
+        if (unit := client_unit(row)) is not None and (lane := lane_of(row["pid"])) is not None
+    }
+
     heavy: list[HeavyProcess] = []
     for pid in roots:
         row = by_pid[pid]
         tree = subtree(pid)
-        lane = slot_owners.get(pid)
+        lane = lane_of(pid)
         if lane is None:
-            lane = next(
-                (slot_owners[a["pid"]] for a in ancestors(pid) if a["pid"] in slot_owners), None
-            )
+            lane = handed_over.get(compile_unit(row["command"]))
         worktree = next((w for w in (worktree_of(r["command"]) for r in tree) if w), None)
         cpu = round(sum(r["cpu"] for r in tree), 1)
         # The oldest process's age, since a root can be younger than what it re-exec'd.
@@ -656,6 +667,15 @@ def compile_unit(command: str) -> tuple[str, str] | None:
     return metadata.group(1), out_dir.group(1)
 
 
+def client_unit(row: dict) -> tuple[str, str] | None:
+    """Returns the compile unit an sccache client waits for, or None.
+
+    Its compile runs as a rustc child of the shared server, outside the client's tree,
+    and only the unit links the two.
+    """
+    return compile_unit(row["command"]) if row["exe"] == "sccache" else None
+
+
 def lane_activity(rows: list[dict], holder_pid: int | None) -> LaneActivity:
     """Sums what the lane holder's process tree is doing, plus its sccache server compiles.
 
@@ -698,14 +718,11 @@ def lane_activity(rows: list[dict], holder_pid: int | None) -> LaneActivity:
             deepest = (depth, row)
         queue.extend((child, depth + 1) for child in children.get(pid, []))
 
-    # An sccache client's compile runs as a rustc child of the shared server, outside
-    # the tree. Its compile unit finds that child, whose descendants are counted too.
+    # The compiles handed to the sccache server, whose descendants are counted too.
     wanted = {
         unit
         for pid in visited
-        if (row := by_pid.get(pid)) is not None
-        and row["exe"] == "sccache"
-        and (unit := compile_unit(row["command"])) is not None
+        if (row := by_pid.get(pid)) is not None and (unit := client_unit(row)) is not None
     }
     delegated = [
         row["pid"]

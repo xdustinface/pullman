@@ -125,19 +125,19 @@ impl Work {
 }
 
 /// The builds running without a lane by the process table `rows`, as the processes panel
-/// lists them.
+/// lists them, and the pids that hold a lane.
 pub(super) fn without_a_lane(
     cfg: &MachineConfig,
     rules: &ProcessConfig,
     rows: &[PsRow],
-) -> Vec<HeavyProcess> {
+) -> (Vec<HeavyProcess>, HashSet<i64>) {
     let mut pools = lane_pools(cfg);
     let primary = pools.next();
     let work = Work::read(rules, rows, primary.as_ref(), &pools.collect::<Vec<_>>());
     let listed: HashSet<i64> = work.unslotted().iter().map(|h| h.pid).collect();
     let mut heavy = work.heavy;
     heavy.retain(|h| listed.contains(&h.pid));
-    heavy
+    (heavy, work.owners.into_keys().collect())
 }
 
 /// The panels for a `machine.toml` that could not be read, each naming why.

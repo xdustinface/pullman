@@ -157,8 +157,8 @@ impl Machine {
         };
         // The list is read again here, never taken from the page or from the kept reading.
         let table = processes::read().map_err(Refusal::Failed)?;
-        let listed = panels::without_a_lane(cfg, rules, &table.rows);
-        let done = stop::outside(&listed, &table.rows, pid, started, command);
+        let (listed, holders) = panels::without_a_lane(cfg, rules, &table.rows);
+        let done = stop::outside(&listed, &holders, &table.rows, pid, started, command);
         self.ps_entry(0.0, epoch());
         done
     }
