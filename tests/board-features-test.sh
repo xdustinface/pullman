@@ -3105,6 +3105,8 @@ if have node "the machine drawer cannot be drawn"; then
 		page_js - --search '?fixture=1&hosted=1' 2>&1 <<'JS'
 FIXTURE_STATE = STATE = makeFixture(false);
 const hosted = HOST_MACHINE = STATE.host_machine;
+// A pool whose lane script does not rank by picks.
+delete hosted.panels.lanes.data.next;
 const draw = () => { renderMachine(); return el("machine").innerHTML; };
 const part = (from, to) => draw().split(`<b>${from}</b>`)[1].split(to ? `<b>${to}</b>` : "\0")[0];
 const count = (html, re) => (html.match(re) || []).length;
@@ -3248,6 +3250,120 @@ JS
 	expect "no host false false false true true" "without a host there is no Stop, no memory and no split, and the queue can still be reordered"
 	grep -qE '^\.mwork \.num \{ flex: none;' "$PKG/web/board.css" &&
 		pass "a pull request's number never gives way to a long title" || fail ".mwork .num can shrink"
+fi
+
+section "the machine drawer: what builds next, picked by hand"
+
+if have node "the lists cannot be drawn"; then
+	draw_next() {
+		page_js - --search '?fixture=1&hosted=1' 2>&1 <<'JS'
+FIXTURE_STATE = STATE = makeFixture(false);
+const hosted = HOST_MACHINE = STATE.host_machine, lanes = hosted.panels.lanes.data;
+const draw = () => { renderMachine(); return el("machine").innerHTML; };
+const count = (html, re) => (html.match(re) || []).length;
+const lists = () => {
+  const [, picked, rest] = draw().split(/<b>(?:Next, picked by you|Then automatically)<\/b>/);
+  return [picked, rest.split("<b>Running without a lane</b>")[0]];
+};
+const short = trees => trees.map(t => t.split("/").pop()).join();
+const tree = name => lanes.waiters.find(w => (w.worktree || "").endsWith(name)).worktree;
+const said = [];
+let undo = null;
+toast = (text, again, bad) => { said.push(`${bad ? "bad " : ""}${text}`); undo = again; };
+
+let [picked, rest] = lists();
+console.log("lists", picked.indexOf("#405") < picked.indexOf("#415"), picked.includes("building now"), count(picked, /data-next="drop"/g),
+  rest.includes("#405"), count(rest, /data-next="add"/g), count(rest, /older script/g), /data-prio/.test(draw()));
+console.log("note", rest.includes("One build here runs an older copy of the lane script"), rest.includes("ahead of the rest"));
+lanes.waiters[0].priority = "trunk-red";
+console.log("trunk", count(lists()[1], /data-next="add"/g), lists()[1].includes("repairs the trunk, goes first"));
+lanes.waiters[0].priority = "high";
+lanes.waiters[1].picks = false;
+console.log("old pick", count(lists()[0], /older script/g));
+lanes.waiters[1].picks = true;
+
+(async () => {
+  const settled = () => new Promise(done => setTimeout(done, 5));
+  pickNext(tree("sidebar-width"), 0);
+  console.log("at once", short(nextPool().next));
+  await settled();
+  console.log("first", short(lanes.next), "|", said.at(-1));
+  undo();
+  await settled();
+  console.log("undo", short(lanes.next), "|", said.at(-1));
+  pickNext(tree("sidebar-width"), Infinity);
+  await settled();
+  console.log("last", short(lanes.next), "|", said.at(-1));
+  const calls = said.length;
+  pickNext(tree("sidebar-width"), 2);
+  await settled();
+  console.log("same place", said.length === calls);
+  pickNext(tree("sidebar-width"), null);
+  await settled();
+  console.log("back", short(lanes.next), "|", said.at(-1));
+
+  // Where a drop lands, and that the panel holds still meanwhile.
+  const row = (name, half) => ({ dataset: { tree: lanes.next.find(t => t.endsWith(name)) },
+    getBoundingClientRect: () => ({ top: 0, height: 40 }), y: half === "below" ? 30 : 10 });
+  const over = (zone, onto) => nextDrop({ clientY: onto ? onto.y : 0, target: { closest: q => (q === "[data-zone]" ? { dataset: { zone } } : onto || null) } });
+  const at = drop => drop && `${drop.to} ${drop.mark}`;
+  NEXT_DRAG = tree("sidebar-width");
+  const still = el("machine").innerHTML;
+  lanes.waiters[0].arrival -= 5000;
+  console.log("still", draw() === still);
+  console.log("drops", [at(over("picked", row("settings-page", "above"))), at(over("picked", row("settings-page", "below"))),
+    at(over("picked", row("invoice-export-pt2", "below"))), at(over("picked")), at(over("rest"))].join(", "));
+  NEXT_DRAG = lanes.next[0];
+  console.log("own", at(over("picked", row("settings-page", "above"))), at(over("picked", row("invoice-export-pt2", "above"))), at(over("rest")));
+  NEXT_DRAG = null;
+
+  // The requests go out one after the other, and a refusal puts the list back.
+  const sent = [];
+  let refuse = false;
+  fixtureNext = async picks => {
+    sent.push(short(picks));
+    await new Promise(done => setTimeout(done, sent.length === 1 ? 20 : 1));
+    if (refuse) return { ok: false, message: "the lane script does not let its queue be ordered" };
+    lanes.next = picks;
+    return { ok: true };
+  };
+  const told = said.length;
+  pickNext(lanes.next[0], 1);
+  pickNext(tree("sidebar-width"), 0);
+  await new Promise(done => setTimeout(done, 60));
+  console.log("sent", sent.join(" | "), "|", said.length - told, short(nextPool().next));
+  refuse = true;
+  pickNext(tree("sidebar-width"), null);
+  await new Promise(done => setTimeout(done, 20));
+  console.log("refused", short(nextPool().next), "|", said.at(-1));
+  lanes.next = [];
+  console.log("empty", lists()[0].includes("Nothing picked. Drag a branch here or press Next."));
+  for (const list of [lanes.waiters, hosted.panels.lanes_extra.data[0].data.waiters, hosted.panels.pools.data.flatMap(p => p.data.waiters)]) list.length = 0;
+  hosted.panels.pools.data.forEach(p => { p.data.waiters = []; });
+  console.log("idle", draw().includes("Nobody is waiting."), draw().includes("picked by you"));
+})();
+JS
+	}
+	OUT=$(draw_next)
+	expect "lists true true 2 false 1 1 false" \
+		"the picks come first in their order, one with nothing waiting says so, and the rest can be picked unless an older script waits"
+	expect "note true true" "builds that do not read the order are counted in a note"
+	expect "trunk 0 true" "a build that repairs the trunk goes before every pick, so it offers none"
+	expect "old pick 1" "a pick whose builds do not read the order says so"
+	expect "at once sidebar-width,settings-page,invoice-export-pt2" "a change shows before the host has answered"
+	expect "first sidebar-width,settings-page,invoice-export-pt2 | #409 builds next" "a branch can be put first"
+	expect "undo settings-page,invoice-export-pt2 | Put back as it was" "and the change undone"
+	expect "last settings-page,invoice-export-pt2,sidebar-width | #409 is number 3 to build next" "Next adds a branch after the picks"
+	expect "same place true" "a move to its own place asks for nothing"
+	expect "back settings-page,invoice-export-pt2 | #409 is back to automatic" "and a pick can be dropped"
+	expect "still true" "the panel is not redrawn under a drag"
+	expect "drops 0 above, 1 below, 2 below, 2 into, " "a drop lands beside the row it is over, or after the picks"
+	expect "own null 0 above null into" "a pick dropped on itself does nothing, and one dropped below goes back to automatic"
+	expect "sent invoice-export-pt2,settings-page | sidebar-width,invoice-export-pt2,settings-page | 1 sidebar-width,invoice-export-pt2,settings-page" \
+		"quick moves are sent in order, and only the last one is announced"
+	expect "refused sidebar-width,invoice-export-pt2,settings-page | bad The lane script does not let its queue be ordered" "a refusal puts the list back"
+	expect "empty true" "with nothing picked the list says how to pick"
+	expect "idle true false" "and with nobody waiting there is no list to order"
 fi
 
 section "the full config supplies the machine panel"

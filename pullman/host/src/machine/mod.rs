@@ -12,6 +12,7 @@ mod config;
 mod lane;
 mod leases;
 mod panels;
+mod picks;
 mod platform;
 mod processes;
 mod slots;
@@ -184,6 +185,11 @@ impl Machine {
         priority: &str,
     ) -> Result<String, Refusal> {
         lane::reprioritize(self.lane_pool(name)?, pid, arrival, priority)
+    }
+
+    /// Makes `worktrees`, in order, the ones pool `name` builds next, in place of its last picks.
+    pub(crate) fn set_next(&self, name: &str, worktrees: &[String]) -> Result<String, Refusal> {
+        lane::set_next(self.lane_pool(name)?, worktrees)
     }
 
     /// Every lane pool `machine.toml` declares, none when it is missing or broken.

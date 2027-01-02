@@ -526,7 +526,7 @@ These are part of version 1 too, but no plugin skill reads or writes them yet. T
 A `kind = "slots"` pool is a directory your build script manages. The board reads it without taking the script's lock, so every file must parse while half written, and an unreadable lane counts as held.
 
 - `slot-<n>`, for `n` from 1 to `total`, exists while lane `n` is held. Its lines: holder pid, start epoch, label, worktree, branch, the holder's share of compile jobs, and its kind (`agent`, `human` or `app`). Every line after the second may be empty. A label starting `board: lane cap` is a lane held back on purpose, by a board or by the host.
-- `wait-<pid>` is a queued build. Its lines: pid, arrival epoch, label, priority, worktree, branch, the lane cap the waiter sees, `v=2` when the waiter re-reads its priority, optionally the epoch it ranks from, and optionally `supersede` when a newer run of the same work may replace it. Priority is `trunk-red`, `high` or `normal`, or `2`, `1` or `0`. A writer stores the digit. A newer format would change the marker, and `pullman lane` refuses a marker it does not know rather than misread the queue.
+- `wait-<pid>` is a queued build. Its lines: pid, arrival epoch, label, priority, worktree, branch, the lane cap the waiter sees, `v=2` when the waiter re-reads its priority, optionally the epoch it ranks from, optionally `supersede` when a newer run of the same work may replace it, and optionally `picks` when the waiter ranks by [`.next`](#choosing-what-builds-next). A line left out before a later one stays empty. Priority is `trunk-red`, `high` or `normal`, or `2`, `1` or `0`. A writer stores the digit. A newer format would change the marker, and `pullman lane` refuses a marker it does not know rather than misread the queue.
 - `history.log` gets one line per event: `<YYYY-MM-DDTHH:MM:SS> <event> key=value ...`, local time. A `label=` runs to the end of the line, or to a following ` branch=`. Values like `90s` read as seconds. The board reads `release` events for each label's typical hold. `pullman lane` writes `acquire`, `release`, `giveup`, `superseded`, `preempted` and `reprioritize`. `preempted` stands in for `release` when the build was stopped on request, so a stopped build never counts toward a label's typical hold.
 - `.preempt-<pid>` asks the lane script with that pid to report its build as stopped, not failed. Its lines: the writer's pid, a readable name for it such as `Pullman` or `the board`, and `stopped` when a person stopped the build. An app run that takes the lane writes only the first two. See [Stopping a build](#stopping-a-build).
 - `.lock/` is the pool's mutex, taken with `mkdir`. Its holder writes `ts`, `nonce` and then `pid`, and anything that writes a lane or a ticket holds it. A lock whose holder died, or that never got a `pid` and is over 120 seconds old, is removed under the second mutex `.lock-steal/`, and only if it still names the same pid and nonce.
@@ -535,6 +535,18 @@ A `kind = "slots"` pool is a directory your build script manages. The board read
 `pullman lane run` (see [the machine's file](configuration.md#running-a-command-in-a-lane-pullman-lane)) queues and claims lanes by these files, as a build script does, so both can share a pool.
 
 With `control`, the board calls `<control> reprioritize [--pool <control_pool>] --pid <pid> --arrival <epoch> --priority <priority>` to reorder the queue, and shows its last output line. It offers this only when the script's text contains `reprioritize`, and for a second pool only when it also takes `--pool`.
+
+#### Choosing what builds next
+
+`.next` in the pool's directory lists the worktrees a person picked to build next, in order, one `<worktree><tab><epoch last seen>` line each. It names worktrees, not builds, so a branch that queues its builds one after the other keeps its place.
+
+- A lane script that ranks by the list creates the file, empty, when it first runs. Without the file, the page does not offer to order the queue.
+- Waiters rank by: `trunk-red` first, then the picks in order, then priority, the epoch each ranks from, and the pid. Every waiter must come to the same order.
+- A pick counts only for a ticket whose eleventh line is `picks`. A waiter from an older script cannot see the list, so a pick of it is ignored. Otherwise two waiters could each wait for the other while a lane stands free.
+- A pick ends after two hours in which its worktree queued nothing. A waiting run renews the epoch of its own worktree's pick.
+- The host replaces the whole list under the pool's `.lock`, with [`/host/api/next`](configuration.md#how-many-lanes-builds-may-use). Stopping a build in a lane takes its worktree out of the list, so a build that starts again does not take the lane straight back.
+
+`pullman lane run` follows these rules. Only the host writes the list, so a board without a host never offers it.
 
 #### Stopping a build
 

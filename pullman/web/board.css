@@ -2431,6 +2431,18 @@ div.agworkh:hover { background: none; }
 .mstep button:hover:not([aria-disabled="true"]) { color: var(--accent); }
 .mstep button[aria-disabled="true"] { opacity: .35; cursor: default; }
 .mstep button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: var(--r-sm); }
+.mrow.pick { grid-template-columns: 12px 12px minmax(0, 1fr) auto; gap: 2px 8px; }
+.mrow[draggable] { cursor: grab; }
+.mrow.dragged { opacity: .4; }
+.mrow.above { box-shadow: inset 0 2px 0 var(--accent); }
+.mrow.below { box-shadow: inset 0 -2px 0 var(--accent); }
+.mbox.into { border-color: var(--accent); background: var(--accent-wash); }
+[data-zone="rest"].into .mbox { border-color: var(--accent); }
+.mrow .grip { color: var(--faint); font-size: 12px; letter-spacing: -1px; -webkit-user-select: none; user-select: none; }
+.mrow .grip:hover { color: var(--ink); }
+.mrow .grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.mrow .pos { color: var(--faint); font-size: 11.5px; text-align: right; font-variant-numeric: tabular-nums; }
+.mhint { padding: 12px; color: var(--mut); font-size: 11.5px; text-align: center; }
 .wb { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin-top: 3px; color: var(--mut); font-size: 11.5px; }
 .wb.gone { opacity: .6; }
 .wb .mini { margin-left: auto; }

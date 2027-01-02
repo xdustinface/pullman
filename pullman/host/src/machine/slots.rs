@@ -13,6 +13,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::machine::config::PoolConfig;
+use crate::machine::picks;
 use crate::machine::{as_float, as_int, files_with_prefix, pid_alive, read_lines};
 
 /// How long a lane reading lasts, and a log reading.
@@ -22,11 +23,13 @@ pub(super) const HISTORY_TTL: f64 = 5.0;
 // `slot-N`: pid, epoch, label, worktree root, branch.
 const SLOT_FIELDS: usize = 5;
 // `wait-PID`: pid, arrival epoch, label, priority, worktree root, branch, the cap the
-// waiter sees, `v=2` when it re-reads its priority, the epoch it ranks from, then
-// `supersede` when a newer run of the same work may replace it.
-const TICKET_FIELDS: usize = 10;
+// waiter sees, `v=2` when it re-reads its priority, the epoch it ranks from,
+// `supersede` when a newer run of the same work may replace it, then `picks` when it
+// ranks by the pool's picks.
+const TICKET_FIELDS: usize = 11;
 pub(super) const TICKET_VERSION: u8 = 2;
 pub(super) const SUPERSEDE_MARK: &str = "supersede";
+pub(super) const PICKS_MARK: &str = "picks";
 /// The label of a lane a board holds to lower the number of lanes. Nothing runs in it.
 pub(super) const HOLD_LABEL: &str = "board: lane cap";
 
@@ -68,6 +71,26 @@ pub(super) struct Waiter {
     pub(super) deadline: Option<f64>,
     #[serde(skip)]
     pub(super) supersede: bool,
+    /// Whether the waiter ranks by the pool's picks. A pick of one that does not is ignored,
+    /// or it and the others could each wait for the other while a lane stands free.
+    pub(super) picks: bool,
+    /// The place of the waiter's worktree among the picks, from 0.
+    #[serde(skip)]
+    pub(super) pick: Option<usize>,
+}
+
+/// What the queue sorts by, smallest first: trunk-red before everything, then the picks in
+/// their order, then priority, the epoch ranked from and the pid.
+type Turn = (bool, usize, u8, f64, i64);
+
+pub(super) fn turn(priority_rank: u8, pick: Option<usize>, rank_epoch: f64, pid: i64) -> Turn {
+    (
+        priority_rank != 0,
+        pick.unwrap_or(usize::MAX),
+        priority_rank,
+        rank_epoch,
+        pid,
+    )
 }
 
 impl Waiter {
@@ -88,7 +111,14 @@ impl Waiter {
             cap_note: None,
             deadline: None,
             supersede: false,
+            picks: false,
+            pick: None,
         }
+    }
+
+    pub(super) fn turn(&self) -> Turn {
+        let epoch = self.rank_arrival.unwrap_or(0.0);
+        turn(priority_rank(self.priority), self.pick, epoch, self.pid)
     }
 }
 
@@ -102,6 +132,8 @@ pub(super) struct Lanes {
     long_hold_seconds: f64,
     pub(super) slots: Vec<Slot>,
     pub(super) waiters: Vec<Waiter>,
+    /// The worktrees picked to build next, or None when the queue cannot be ordered.
+    pub(super) next: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -109,6 +141,7 @@ pub(super) struct Lanes {
 }
 
 pub(super) fn read(cfg: &PoolConfig) -> Lanes {
+    let next = picks::read(&cfg.dir);
     Lanes {
         dir: cfg.dir.clone(),
         exists: cfg.dir.is_dir(),
@@ -116,7 +149,8 @@ pub(super) fn read(cfg: &PoolConfig) -> Lanes {
         reserve: cfg.reserve,
         long_hold_seconds: cfg.long_hold_seconds,
         slots: (1..=cfg.total).map(|n| slot(cfg, n)).collect(),
-        waiters: waiters(cfg),
+        waiters: waiters(cfg, next.as_deref().unwrap_or_default()),
+        next,
         name: None,
         typical: None,
     }
@@ -203,6 +237,7 @@ fn waiter(cfg: &PoolConfig, path: &Path) -> Option<Waiter> {
     w.cap_note = cap_note(cfg, w.cap);
     w.format_version = format_version(&lines[7]);
     w.supersede = lines[9] == SUPERSEDE_MARK;
+    w.picks = lines[10] == PICKS_MARK;
     w.malformed = (!notes.is_empty()).then(|| notes.join(", "));
     w.label = some(&lines[2]);
     w.worktree = some(&lines[4]);
@@ -229,22 +264,20 @@ fn cap_note(cfg: &PoolConfig, cap: Option<i64>) -> Option<String> {
     ))
 }
 
-/// The queue in admission order: priority, then arrival, then pid. A dead waiter holds no place.
-fn waiters(cfg: &PoolConfig) -> Vec<Waiter> {
+/// The queue in admission order, see `turn`. A dead waiter holds no place.
+fn waiters(cfg: &PoolConfig, next: &[String]) -> Vec<Waiter> {
     let mut found: Vec<Waiter> = files_with_prefix(&cfg.dir, "wait-")
         .iter()
         .filter_map(|p| waiter(cfg, p))
         .collect();
+    for w in found.iter_mut().filter(|w| w.picks) {
+        w.pick = next.iter().position(|p| w.worktree.as_ref() == Some(p));
+    }
     let mut order: Vec<&Waiter> = found
         .iter()
         .filter(|w| w.alive && w.arrival.is_some())
         .collect();
-    order.sort_by(|a, b| {
-        priority_rank(a.priority)
-            .cmp(&priority_rank(b.priority))
-            .then(cmp_f64(a.rank_arrival, b.rank_arrival))
-            .then(a.pid.cmp(&b.pid))
-    });
+    order.sort_by(|a, b| a.turn().partial_cmp(&b.turn()).unwrap_or(Ordering::Equal));
     let ranks: HashMap<i64, usize> = order
         .iter()
         .enumerate()
@@ -481,6 +514,26 @@ mod tests {
     }
 
     #[test]
+    fn a_pick_counts_only_for_a_waiter_that_ranks_by_it() {
+        let dir = scratch("picks");
+        let me = i64::from(process::id());
+        for (pid, worktree, extra) in [(1, "/w/old", "\n"), (me, "/w/new", "\npicks\n")] {
+            let ticket = format!("{pid}\n{pid}\nbuild\n0\n{worktree}\nb\n3\nv=2\n{pid}\n{extra}");
+            fs::write(dir.join(format!("wait-{pid}")), ticket).unwrap();
+        }
+        let order = || {
+            let lanes = read(&pool(&dir, 4, 1));
+            let pids: Vec<i64> = lanes.waiters.iter().map(|w| w.pid).collect();
+            (lanes.next.map(|n| n.len()), pids)
+        };
+        assert_eq!(order(), (None, vec![1, me]), "no file, so arrival decides");
+        let picked = ["/w/old", "/w/new"].map(str::to_string);
+        fs::write(picks::path(&dir), picks::lines(&picked).join("\n")).unwrap();
+        assert_eq!(order(), (Some(2), vec![me, 1]));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn waiters_rank_by_priority_then_arrival_and_the_dead_get_no_rank() {
         let dir = scratch("queue");
         let me = process::id();
@@ -494,7 +547,7 @@ mod tests {
         ticket(i64::from(me), "200", "0", "3", "");
         ticket(1, "300", "1", "1", "290\nsupersede\n");
         ticket(2_000_000_000, "100", "2", "3", "");
-        let found = waiters(&pool(&dir, 4, 1));
+        let found = waiters(&pool(&dir, 4, 1), &[]);
         let order: Vec<_> = found.iter().map(|w| (w.pid, w.rank, w.priority)).collect();
         assert_eq!(
             order,

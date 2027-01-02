@@ -68,8 +68,11 @@ function makeFixture(calm) {
     const lane = p => [p.data.name || p.title, { dir: p.data.dir, lanes: p.data.total, max: p.data.total, min: 2,
       agents: p.data.total - p.data.reserve, others: [] }];
     const at = n => ago((60 - n) * 10), wave = n => Math.sin(n / 3) * 3 + Math.sin(n / 1.3) * 2;
+    // The queue the demo can put in order. A build with an older script does not read the order.
+    const ordered = { ...lanes, data: { ...lanes.data, next: calm ? [] : [wt("settings-page"), wt("invoice-export-pt2")],
+      waiters: lanes.data.waiters.map(w => ({ ...w, picks: w.format_version > 1 })) } };
     return { stop: true, lanes: Object.fromEntries([lanes, ...lanes_extra.data].map(lane)),
-      panels: { lanes, lanes_extra, history, pools, processes: { ...processes, data: { ...processes.data,
+      panels: { lanes: ordered, lanes_extra, history, pools, processes: { ...processes, data: { ...processes.data,
         unslotted: processes.data.unslotted.map(h => ({ ...h, started: ago(h.age_seconds) })),
         memory: { total_mb: 32768, used_mb: calm ? 14900 : 31700, swap_mb: calm ? 0 : 18900 },
         cpu_split: calm ? { builds: 180, outside: 63, agents: 96, other: 210 } : { builds: 408, outside: 392, agents: 120, other: 260 },
@@ -1366,6 +1369,11 @@ async function fixtureStop({ pool, lane, pid }) {
   const label = slot.label;
   Object.assign(slot, { occupied: false, pid: null, since: null, label: null, worktree: null, branch: null, alive: null });
   return { ok: true, message: `stopped ${label} in lane ${lane}. ${said}` };
+}
+
+async function fixtureNext(picks) {
+  HOST_MACHINE.panels.lanes.data.next = picks;
+  return { ok: true };
 }
 
 function fixtureText(path, patch) {

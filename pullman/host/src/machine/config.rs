@@ -67,6 +67,7 @@ pub(super) enum Kind {
     Leases,
 }
 
+#[derive(Clone)]
 pub(super) struct PoolConfig {
     pub(super) kind: Kind,
     pub(super) name: String,

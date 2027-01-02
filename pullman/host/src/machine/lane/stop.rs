@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use crate::machine::Refusal;
 use crate::machine::config::PoolConfig;
+use crate::machine::lane::drop_pick;
 use crate::machine::lane::pool::{PUBLISH_PREFIX, holder_alive};
 use crate::machine::platform::process_start;
 use crate::machine::processes::{self, HeavyProcess, PsRow, SERVING, deepest_first, subtree_pids};
@@ -288,6 +289,11 @@ pub(in crate::machine) fn lane(
             )
         }));
     }
+    // A stopped build that is started again must not be first in line for the lane it gave up.
+    // The build did stop, so a pick that cannot be dropped is no failure of the stop.
+    if let Some(worktree) = &build.worktree {
+        let _ = drop_pick(pool, worktree);
+    }
     Ok(format!("stopped {name} in lane {n}"))
 }
 
@@ -351,6 +357,7 @@ mod tests {
 
     use super::*;
     use crate::machine::lane::whole_epoch;
+    use crate::machine::picks;
     use crate::machine::processes::PsReading;
 
     struct Scratch {
@@ -395,7 +402,7 @@ mod tests {
             let since = whole_epoch();
             fs::write(
                 self.dir.join("slot-1"),
-                format!("{pid}\n{since}\nunit tests\n"),
+                format!("{pid}\n{since}\nunit tests\n/w/units\n"),
             )
             .unwrap();
             since as f64
@@ -428,6 +435,8 @@ mod tests {
         let pid = s.start("sleep 300 &\ntouch up\nwait $!\ncp .preempt-$$ told\nrm slot-1\n");
         let since = s.lane(pid);
         let pool = s.pool();
+        let picked = ["/w/units", "/w/other"].map(str::to_string);
+        fs::write(picks::path(&s.dir), picks::lines(&picked).join("\n")).unwrap();
         assert!(why(lane(&pool, 1, pid, since - 1.0)).contains("already ended"));
         assert!(why(lane(&pool, 2, pid, since)).contains("already ended"));
         assert_eq!(pid_alive(Some(pid)), Some(true));
@@ -437,6 +446,12 @@ mod tests {
         );
         let told = fs::read_to_string(s.dir.join("told")).unwrap();
         assert_eq!(told, format!("{}\nPullman\nstopped\n", process::id()));
+        let next = picks::read(&s.dir).unwrap();
+        assert_eq!(
+            next,
+            ["/w/other"],
+            "a stopped build is not first in line again"
+        );
         // The script left its marker behind, which goes with it.
         sweep_markers(&s.dir);
         assert!(!marker(&s.dir, pid).exists());

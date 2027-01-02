@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 use std::process;
 
 use crate::machine::lane::stop::sweep_markers;
-use crate::machine::lane::{Pool, stamp};
+use crate::machine::lane::{Pool, lock, stamp};
 use crate::machine::platform::process_start;
-use crate::machine::slots::{self, Lanes, TICKET_VERSION, Waiter, priority_rank};
-use crate::machine::{files_with_prefix, pid_alive, read_lines};
+use crate::machine::slots::{self, Lanes, TICKET_VERSION, Waiter, priority_rank, turn};
+use crate::machine::{files_with_prefix, picks, pid_alive, read_lines};
 
 // The log is trimmed to its newest lines once it passes the most it may hold.
 const HISTORY_MAX_LINES: usize = 20000;
@@ -38,12 +38,41 @@ impl Pool {
         let scratch = self
             .dir()
             .join(format!("{PUBLISH_PREFIX}{}", process::id()));
-        let mut body = lines.join("\n");
-        body.push('\n');
+        let body: String = lines.iter().map(|l| format!("{l}\n")).collect();
         fs::write(&scratch, body)?;
         fs::rename(&scratch, dest).inspect_err(|_| {
             let _ = fs::remove_file(&scratch);
         })
+    }
+
+    /// Replaces the pool's picks with `worktrees`, in order.
+    pub(super) fn set_next(&self, worktrees: &[String]) -> Result<(), String> {
+        let _held = lock::acquire(self.dir(), lock::WAIT_MAX)?;
+        self.publish_picks(worktrees)
+    }
+
+    /// Takes `worktree` out of the picks, if it is one.
+    pub(super) fn drop_pick(&self, worktree: &str) -> Result<(), String> {
+        let _held = lock::acquire(self.dir(), lock::WAIT_MAX)?;
+        let mut next = picks::read(self.dir()).unwrap_or_default();
+        let picked = next.len();
+        next.retain(|w| w != worktree);
+        if next.len() == picked {
+            return Ok(());
+        }
+        self.publish_picks(&next)
+    }
+
+    fn publish_picks(&self, worktrees: &[String]) -> Result<(), String> {
+        self.publish(&picks::path(self.dir()), &picks::lines(worktrees))
+            .map_err(|e| format!("cannot write what {} builds next: {e}", self.cfg.name))
+    }
+
+    /// Keeps the pick of `worktree` from going idle while it queues. Runs under the lock.
+    pub(super) fn renew_pick(&self, worktree: &str) {
+        if let Some(lines) = picks::renewed(self.dir(), worktree) {
+            let _ = self.publish(&picks::path(self.dir()), &lines);
+        }
     }
 
     /// Appends one event to `history.log`. One short line is one write, so it takes no lock.
@@ -167,6 +196,8 @@ pub(super) fn priority_digit(name: &str) -> u8 {
 pub(super) struct Me {
     pub(super) pid: i64,
     pub(super) priority: u8,
+    /// The place of our worktree among the picks, from 0.
+    pub(super) pick: Option<usize>,
     pub(super) rank_epoch: f64,
     pub(super) cap: i64,
 }
@@ -183,8 +214,7 @@ pub(super) struct Place {
     pub(super) narrower_ahead: bool,
 }
 
-/// Places `me` among `waiters` as every waiter does, so all agree on one order: priority,
-/// then the epoch each ranks from, then pid. A waiter ahead with no free lane in its own cap
+/// Places `me` among `waiters` as every waiter does, so all agree on one order, see `turn`. A waiter ahead with no free lane in its own cap
 /// is passed over, or an agent would keep a person out of the lanes only a person may use.
 pub(super) fn place(me: &Me, waiters: &[Waiter], free_within: impl Fn(i64) -> usize) -> Place {
     let mut place = Place {
@@ -192,18 +222,12 @@ pub(super) fn place(me: &Me, waiters: &[Waiter], free_within: impl Fn(i64) -> us
         position: 1,
         narrower_ahead: false,
     };
+    let mine = turn(2 - me.priority.min(2), me.pick, me.rank_epoch, me.pid);
     for w in waiters
         .iter()
         .filter(|w| w.alive && w.pid != me.pid && w.arrival.is_some())
+        .filter(|w| w.turn() < mine)
     {
-        let priority = priority_digit(w.priority);
-        let epoch = w.rank_arrival.unwrap_or(0.0);
-        let ahead = priority > me.priority
-            || (priority == me.priority && epoch < me.rank_epoch)
-            || (priority == me.priority && epoch == me.rank_epoch && w.pid < me.pid);
-        if !ahead {
-            continue;
-        }
         place.position += 1;
         // An unreadable cap counts the waiter as ours does, so a broken ticket never vanishes.
         let cap = w.cap.filter(|&c| c >= 1).unwrap_or(me.cap);
@@ -244,6 +268,7 @@ mod tests {
         Me {
             pid: 50,
             priority,
+            pick: None,
             rank_epoch,
             cap,
         }
@@ -270,6 +295,31 @@ mod tests {
         );
         assert_eq!(place(&me(1, 150.0, 4), &queue, any_free).position, 1);
         assert_eq!(place(&me(2, 999.0, 4), &queue, any_free).rank, 1);
+    }
+
+    #[test]
+    fn the_picks_go_first_in_their_order_behind_trunk_red() {
+        let mut first = waiter(10, "normal", 900.0, Some(4));
+        first.pick = Some(0);
+        let mut second = waiter(11, "high", 800.0, Some(4));
+        second.pick = Some(1);
+        let queue = [
+            first,
+            second,
+            waiter(12, "high", 100.0, Some(4)),
+            waiter(13, "trunk-red", 950.0, Some(4)),
+        ];
+        let at = |priority, pick| {
+            let me = Me {
+                pick,
+                ..me(priority, 500.0, 4)
+            };
+            place(&me, &queue, |_| 1).position
+        };
+        assert_eq!(at(0, Some(2)), 4, "a third pick, before the high one");
+        assert_eq!(at(0, None), 5);
+        assert_eq!(at(1, None), 5, "not picked, and later than the high one");
+        assert_eq!(at(2, None), 1);
     }
 
     #[test]

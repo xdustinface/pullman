@@ -371,6 +371,8 @@ document.addEventListener("click", ev => {
   }
   const stop = ev.target.closest("[data-mstop]");
   if (stop) { machineStop(stop.dataset.mstop, stop.dataset.key); return; }
+  const next = ev.target.closest("[data-next]");
+  if (next) { pickNext(next.dataset.of, next.dataset.next === "add" ? Infinity : null); return; }
   if (ev.target.closest("[data-mmore]")) { MACH_ALL = !MACH_ALL; renderMachine(); return; }
   const lanes = ev.target.closest("[data-mlanes]");
   if (lanes) {

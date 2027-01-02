@@ -19,8 +19,8 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::machine::Refusal;
 use crate::machine::config::{self, Kind, PoolConfig};
+use crate::machine::{Refusal, picks};
 use crate::{MACHINE_CONFIG, home, state_root};
 
 const USAGE: &str = "usage: pullman-lane run --pool NAME [--label TEXT] [--priority high|normal] \
@@ -186,6 +186,38 @@ pub(super) fn reprioritize(
             Refusal::Failed(r.why)
         }
     })
+}
+
+/// Replaces the picks of the slots pool `cfg` with `worktrees`, in order, for the host.
+pub(super) fn set_next(cfg: PoolConfig, worktrees: &[String]) -> Result<String, Refusal> {
+    if let Some(why) = picks::fault(worktrees) {
+        return Err(Refusal::Invalid(why));
+    }
+    let pool = Pool {
+        cfg,
+        source: "from machine.toml",
+    };
+    if picks::read(pool.dir()).is_none() {
+        return Err(Refusal::Failed(format!(
+            "the lane script of {} does not let its queue be ordered",
+            pool.cfg.name
+        )));
+    }
+    pool.set_next(worktrees).map_err(Refusal::Failed)?;
+    Ok(match worktrees.len() {
+        0 => "nothing is picked to build next".to_string(),
+        1 => "1 worktree is picked to build next".to_string(),
+        n => format!("{n} worktrees are picked to build next"),
+    })
+}
+
+/// Takes `worktree` out of the picks of the slots pool `cfg`, if it is one.
+fn drop_pick(cfg: &PoolConfig, worktree: &str) -> Result<(), String> {
+    let pool = Pool {
+        cfg: cfg.clone(),
+        source: "from machine.toml",
+    };
+    pool.drop_pick(worktree)
 }
 
 /// Replaces this process with `command`, returning only when it could not be started.
