@@ -633,6 +633,9 @@ function renderMachineSummary() {
 // ---------------------------------------------------------------------------
 // The machine itself: its CPU and memory, and who uses the CPU.
 // ---------------------------------------------------------------------------
+// Readings further apart than this, in seconds, had a sleeping machine between them, as in vitals.rs.
+const MACH_GAP = 60;
+
 /* A line over time, scaled to `max`. A gap in the readings breaks it. */
 function timeLine(points, max, label) {
   const W = 200, H = 44;
@@ -640,9 +643,19 @@ function timeLine(points, max, label) {
   if (read.length < 2) return "";
   const from = read[0][0], span = read[read.length - 1][0] - from;
   if (!(span > 0)) return "";
-  const pts = read.map(([ts, v]) => `${((ts - from) / span * W).toFixed(1)},${(H - 2 - Math.min(1, v / max) * (H - 4)).toFixed(1)}`);
+  const x = ts => ((ts - from) / span * W).toFixed(1);
+  const runs = [];
+  let last = null;
+  for (const [ts, v] of points) {
+    if (v != null) {
+      if (last == null || ts - last > MACH_GAP) runs.push([]);
+      runs[runs.length - 1].push([x(ts), (H - 2 - Math.min(1, v / max) * (H - 4)).toFixed(1)]);
+    }
+    last = v == null ? null : ts;
+  }
+  const line = pts => `<path d="M${pts[0][0]},${H} L${pts.join(" L")} L${pts[pts.length - 1][0]},${H} Z"/><polyline points="${pts.join(" ")}"/>`;
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">`
-    + `<path d="M0,${H} L${pts.join(" L")} L${W},${H} Z"/><polyline points="${pts.join(" ")}"/></svg>`;
+    + `${runs.filter(pts => pts.length > 1).map(line).join("")}</svg>`;
 }
 
 function tile({ name, value, sub, tone, points, max }) {
