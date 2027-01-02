@@ -232,8 +232,8 @@ fn exe_name(command: &str) -> String {
 ///
 /// A pattern's first term must equal the executable `name`, or with a `/` appear in the
 /// command. One ending in `*` must start the name, in any case, as `python*` does for
-/// `Python` and `python3.14`. Each other term must appear in the command, one starting with
-/// `-` together with the term after it. The first term is no substring match, so a
+/// `Python` and `python3.14`. Each other term must appear in the command, and `-m` together
+/// with the module after it. The first term is no substring match, so a
 /// `zsh -c "cargo test"` wrapper is not taken for `cargo`.
 fn matches<'a>(command: &str, name: &str, patterns: &'a [String]) -> Option<&'a str> {
     patterns.iter().map(String::as_str).find(|pattern| {
@@ -251,7 +251,7 @@ fn matches<'a>(command: &str, name: &str, patterns: &'a [String]) -> Option<&'a 
         head_found
             && iter::from_fn(|| {
                 let term = terms.next()?;
-                let value = term.starts_with('-').then(|| terms.next()).flatten();
+                let value = (term == "-m").then(|| terms.next()).flatten();
                 Some(value.map_or(term.to_string(), |v| format!("{term} {v}")))
             })
             .all(|phrase| command.contains(&phrase))
@@ -1128,6 +1128,9 @@ mod tests {
         for other in ["python3 -m http.server", "python3 -m pip install pytest"] {
             assert_eq!(matches(other, "python3", &tests), None);
         }
+        let lint = ["java -jar detekt".to_string()];
+        let run = "java -Xmx1g -jar /opt/detekt.jar";
+        assert_eq!(matches(run, "java", &lint), Some("java -jar detekt"));
         assert_eq!(
             worktree_of("cd /w/worktrees/ /w/worktrees/feat-b/src"),
             Some("feat-b")

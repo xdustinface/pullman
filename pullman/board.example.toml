@@ -405,7 +405,8 @@ check_noise_seconds = 5.0
 # Added to the built-in set. A pattern's first term names the executable and
 # must equal its basename, unless it contains a `/`, in which case it matches
 # the command line as a path. One ending in `*` must start the basename, in any
-# case. Every later term must appear in the command line.
+# case. Every later term must appear in the command line, and `-m` together with
+# the word after it.
 # So `rustc` catches any rustc, `java GradleDaemon` catches only that JVM, and
 # `/target/release/deps/` catches a compiled benchmark run directly.
 # extra_patterns = []

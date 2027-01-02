@@ -30,8 +30,8 @@ COMMAND_CHARS = 160
 # How many space-separated tokens an executable path with spaces may span.
 MAX_PATH_TOKENS = 4
 WORKTREE_RE = re.compile(r"worktrees/([^/\s]+)")
-# A pattern's word, or an option with the word after it.
-PHRASE_RE = re.compile(r"-\S* \S+|\S+")
+# A pattern's word, or `-m` with the module after it.
+PHRASE_RE = re.compile(r"-m \S+|\S+")
 
 # `%CPU` on macOS is a decaying average, so a process under this has been quiet a while.
 IDLE_PERCENT = 0.5
@@ -321,8 +321,8 @@ def matches(command: str, name: str, patterns: tuple[str, ...]) -> str | None:
 
     A pattern's first term must equal the executable `name`, or with a `/` appear in
     the command. One ending in `*` must start the name, in any case, as `python*` does
-    for `Python` and `python3.14`. Each other term must appear in the command, one starting
-    with `-` together with the term after it. The first term is not a substring match, so a
+    for `Python` and `python3.14`. Each other term must appear in the command, and `-m`
+    together with the module after it. The first term is not a substring match, so a
     `zsh -c "cargo test"` wrapper is not taken for `cargo`.
     """
     for pattern in patterns:

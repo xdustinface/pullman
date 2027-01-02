@@ -1471,6 +1471,7 @@ from pullman.providers.processes import exe_name, matches
 for command in ("Python -m pytest tests -q", "python3.14 /w/.venv/bin/pytest -x", "pytest tests",
                 "python3 -m unittest", "zsh -c python -m pytest", "python3 -m http.server", "python3 -m pip install pytest"):
     print(matches(command, exe_name(command), DEFAULT_PATTERNS))
+print(matches("java -Xmx1g -jar /opt/detekt.jar", "java", ("java -jar detekt",)))
 PYEOF
 )
 [ "$out" = "python* -m pytest
@@ -1479,7 +1480,8 @@ pytest
 python* -m unittest
 None
 None
-None" ] && pass "pytest and unittest match whatever the interpreter is called, and nothing else Python runs does" ||
+None
+java -jar detekt" ] && pass "pytest and unittest match whatever the interpreter is called, nothing else Python runs does, and only \`-m\` is tied to the word after it" ||
     fail "python patterns: $out"
 # One list for both, or the host and a board on its own would count different builds.
 PYTHONPATH="$BOARD" python3 - "$PKG/host/src/machine/config.rs" <<'PYEOF' && pass "the host's default patterns are the board's" ||
