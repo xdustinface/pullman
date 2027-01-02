@@ -35,7 +35,7 @@ Everything is in the `pullman` package:
 - `server.py` is the HTTP surface. `actions/` holds what a button does: start a session, run a gate, reorder the queue, switch an account.
 - `backends.py` and `sessions.py` drive zmx and name the sessions. `terminals.py` attaches a pseudo-terminal to a session for the page.
 - `web/` is the page: `index.html`, `board.css` and classic scripts in `web/js/`, loaded in order with no build step. `web/vendor/` holds xterm.js.
-- `prompts/` holds the built-in briefs for the chat, coordinator and trunk lead sessions.
+- `prompts/` holds the built-in briefs for the chat and coordinator sessions and the tasks that fix a broken trunk.
 - `shell/` holds the desktop app: a Tauri project in `shell/tauri/`, and the scripts its build shares for naming and signing the app.
 
 ## Providers and the cache
@@ -72,7 +72,6 @@ Sessions are named after the board:
 | A Chat conversation | `<name>-ask-<12 hex digits>` |
 | Earlier shared Chat history | `<name>-ask` |
 | The coordinator | `<name>-coordinator` |
-| The trunk lead | `<name>-trunk-red-lead` |
 
 zmx lists every board's sessions, so the name is what tells them apart. A board only ever touches sessions that carry its own name.
 

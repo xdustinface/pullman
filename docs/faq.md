@@ -6,7 +6,7 @@ No. It has no telemetry and no account of its own. Pullman talks to GitHub throu
 
 ## Do I need Claude Code to use it?
 
-No. Without zmx and Claude Code, the board still shows the merge queue, worktrees, build lanes and every other panel you configure. Only the session buttons refuse. zmx is needed only for the terminal view, the coordinator and the trunk lead: the agent view runs sessions without it. Codex and Google Antigravity run sessions too, though Chat, the coordinator and the trunk lead always run Claude. The README lists [what works with which agent](../README.md#agents).
+No. Without zmx and Claude Code, the board still shows the merge queue, worktrees, build lanes and every other panel you configure. Only the session buttons refuse. zmx is needed only for the terminal view and the coordinator: the agent view runs sessions without it. Codex and Google Antigravity run sessions too, though Chat and the coordinator always run Claude. The README lists [what works with which agent](../README.md#agents).
 
 ## Does it work without GitHub?
 

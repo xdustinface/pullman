@@ -352,7 +352,7 @@ Permission prompts in Settings overrides `permission_mode` for this board, and n
 |-----|---------|---------|
 | `command` | `"codex"` | The command that starts Codex |
 
-With Codex installed, its models join the model picker, and a session on a Codex model runs Codex. Chat, the coordinator and the trunk lead always run Claude. Chat offers Claude models only and requires Claude Code 2.1.248 or later for restricted mode. That mode ignores a login set through `apiKeyHelper` or `env` in Claude's settings files, as [Chat permissions](security.md#chat) explains. The default effort in Settings applies to every model that has that level. Without one, or on any other model, a new session starts at the level the picker names beside Default. That is the model's default from your own Claude or Codex settings, and the board sends it, so it wins over a project's own `effortLevel` or `model_reasoning_effort`. While the picker says only Default, the agent decides. That is so where the project's own config names a model and the session names none, for every Claude model where the project's Claude settings set `CLAUDE_CODE_EFFORT_LEVEL` under `env`, which overrides any level the board sends, and for Codex whenever its config or `command` selects a profile, or its `command` sets a level or a model. Switching the model of a running session keeps its level, unless the new model does not take it. With permission prompts off in Settings, Codex starts without approvals or sandbox. Otherwise its own `~/.codex/config.toml` decides.
+With Codex installed, its models join the model picker, and a session on a Codex model runs Codex. Chat and the coordinator always run Claude. Chat offers Claude models only and requires Claude Code 2.1.248 or later for restricted mode. That mode ignores a login set through `apiKeyHelper` or `env` in Claude's settings files, as [Chat permissions](security.md#chat) explains. The default effort in Settings applies to every model that has that level. Without one, or on any other model, a new session starts at the level the picker names beside Default. That is the model's default from your own Claude or Codex settings, and the board sends it, so it wins over a project's own `effortLevel` or `model_reasoning_effort`. While the picker says only Default, the agent decides. That is so where the project's own config names a model and the session names none, for every Claude model where the project's Claude settings set `CLAUDE_CODE_EFFORT_LEVEL` under `env`, which overrides any level the board sends, and for Codex whenever its config or `command` selects a profile, or its `command` sets a level or a model. Switching the model of a running session keeps its level, unless the new model does not take it. With permission prompts off in Settings, Codex starts without approvals or sandbox. Otherwise its own `~/.codex/config.toml` decides.
 
 ## `[[pools]]`
 
@@ -460,16 +460,38 @@ From 90% of a limit, or once a limit cuts a session off, the board offers anothe
 
 ## `[trunk_red]`
 
-A broken trunk: the repo's record of claims against it, and optionally a session that fixes them.
+A broken trunk: the repo's record of claims against it, and optionally the tasks that fix them. A claim is one breakage.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `script` | the built-in `ci_red.py` | A script that answers `--repo <checkout> list --json` with the open claims. It runs in the main checkout |
-| `lead` | `false` | Keep one Claude session, `<name>-trunk-red-lead`, fixing every open claim. It restarts with a growing delay if it dies |
+| `lead` | `false` | Make a task for each breakage and keep its session at work until the claims are fixed. It restarts with a growing delay if it ends early |
 | `ttl` | `60` with the built-in script, `15` with your own | Seconds between reads |
-| `session_env` | `{}` | Environment variables set on the lead's launch line, such as `{ ROCKET_TRUNK_RED = "1" }` |
+| `session_env` | `{}` | Environment variables for the sessions of these tasks and everything they run, such as `{ ROCKET_TRUNK_RED = "1" }` |
 
-With the section, the header shows a band while the trunk is red.
+With the section, the top bar says whether the trunk works. While it is broken, the Tasks tab starts with a column that lists the breakages, which change caused each and which pull requests wait for it.
+
+With `lead = true`:
+
+- Claims that name the same `broke_sha` share one task. Every other claim gets its own.
+- The task runs on the model you choose for **Broken trunk repair** in Settings, with any provider, in your session view.
+- The coordinator leaves the pull request of such a task alone while its session looks after it.
+- A fix that only waits for you leads **Needs you** with a button that merges it.
+- Parking the task leaves its breakage alone until you open the task again. Removing it leaves the breakage alone for good.
+- Once its claims are fixed, the task's session ends after ten quiet minutes and the task moves to the finished ones. A pinned task keeps its session.
+- Each converge that stopped `base-broken` starts again once its claims are fixed.
+
+`list --json` answers with a list of claims. The board reads these fields:
+
+| Field | Meaning |
+|-------|---------|
+| `id` | The claim's name. It stays the same while the claim is open |
+| `status` | `suspected` or `confirmed` while the claim is open. Any other value closes it |
+| `half`, `targets` | Optional. The part of the project, and the failing checks as `[{"target": "<name>"}]`. They name the task |
+| `created_at` | Optional. When the claim was made, in seconds since 1970 |
+| `broke_sha` | Optional. The commit that broke the trunk |
+| `fix_pr` | Optional. The number of the pull request that fixes it |
+| `owner_alive` | Optional. Whether the session that holds the claim still runs |
 
 The built-in script reads GitHub CI through `gh`, so a repo needs no claim record of its own. Each workflow whose latest finished push run on the default branch failed is one claim, `ci-<workflow>`, listing its failed jobs. One failed run is `suspected`. Two in a row, or a failed re-run, make it `confirmed`. The claim closes once the workflow passes again. `release <id>` re-runs the failed jobs, for a failure that does not reproduce. Each read makes two GitHub calls, plus one per workflow and one per red workflow, which is why its `ttl` defaults to a minute.
 
@@ -562,7 +584,7 @@ The editor covers common fields on configured features. Coordinator timing, devi
 
 Open **Settings → Appearance** to choose a palette, mode, fonts, text sizes, card spacing and label colours. **All repos** sets your personal defaults. The repo button changes only your view of the current board. Use **Use my default** to remove an override. Neither choice writes to the checkout.
 
-**Models** lists the jobs that can start a new conversation. A model on a card wins, followed by your choice for that job in this repo, then your choice for that job across repos. Converge and Merge follow PR sessions unless you choose their own model. The coordinator and Converge use their configured model when you have not chosen one for that job, so `[converge] model` wins over your PR sessions choice. Chat, Coordinator, trunk repair and background requests currently support Claude. Google Antigravity is for tasks and Converge in Agent view. Resuming a conversation keeps its provider.
+**Models** lists the jobs that can start a new conversation. A model on a card wins, followed by your choice for that job in this repo, then your choice for that job across repos. Converge and Merge follow PR sessions unless you choose their own model. The coordinator and Converge use their configured model when you have not chosen one for that job, so `[converge] model` wins over your PR sessions choice. Chat, Coordinator and background requests currently support Claude. Google Antigravity is for tasks, trunk repair and Converge in Agent view. Resuming a conversation keeps its provider.
 
 | Setting | Where it applies |
 |---------|------------------|

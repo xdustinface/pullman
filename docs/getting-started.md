@@ -11,7 +11,7 @@ This guide takes you from nothing to a running board for one repo. The examples 
 
 For coding agent sessions, install the agent you want to use.
 
-- **[zmx](https://github.com/neurosnap/zmx)** on your `PATH`, for the terminal view, the coordinator and the trunk lead. It holds each session in a terminal, so a session outlives the board and the browser tab. The agent view, under **Session view** in Settings, runs sessions without it.
+- **[zmx](https://github.com/neurosnap/zmx)** on your `PATH`, for the terminal view and the coordinator. It holds each session in a terminal, so a session outlives the board and the browser tab. The agent view, under **Session view** in Settings, runs sessions without it.
 - **[Claude Code](https://docs.anthropic.com/en/docs/claude-code)** or **[Codex](https://github.com/openai/codex)**, installed and signed in. Choose the model for a session on the board. Sessions run on an account you add to Pullman in Settings, Accounts, or with `pullman accounts add claude` or `add codex`, never on the login your terminal has. A subscription works, and so does [paying by API usage](configuration.md#accounts).
 - **[Google Antigravity](configuration.md#google-antigravity)** for Gemini 4 Neon on task cards. Link your personal subscription in **Settings → Accounts**.
 

@@ -117,7 +117,7 @@ A fresh `READY` or `ADDRESS_FIRST` verdict in a finished record is the pull requ
 | `gate-blocked` | Shows that the gate could not run, and never calls the pull request ready to merge until a gate passed or a new commit landed. The coordinator reports it too |
 | `bot-pending` | An unanswered item, unverified reply or changed review requires a fresh check. A green bot check alone cannot clear this stop. |
 | `bot-held`, `bot-silent` | Shows that the review bot has not approved or never answered, and never calls the pull request ready to merge until the bot's check passed on the head commit, the worktree is at that commit, and a gate passed there. CI counts as that gate, without the bot's own check and those in `ci_skip`. The coordinator holds it back the same way |
-| `base-broken` | The run stopped because the trunk itself is broken. The header band counts it. With a trunk lead, the board restarts the converge once every claim it waits on is fixed |
+| `base-broken` | The run stopped because the trunk itself is broken. Its card shows the gate as on hold. With `[trunk_red] lead`, the board restarts the converge once every claim it waits on is fixed |
 
 A `base-broken` record names the claims it waits on in `gate.trunkRedClaims`, or in `pending` lines that start `claimed as <id>, <id>:`. A record that names none waits on every open claim.
 
@@ -245,7 +245,6 @@ zmx lists every board's sessions, so each name starts with the board's name:
 | A Chat conversation | `<name>-ask-<12 hex digits>` |
 | Earlier shared Chat history | `<name>-ask` |
 | The coordinator | `<name>-coordinator` |
-| The trunk lead | `<name>-trunk-red-lead` |
 
 - `<name>` is the board's name: 1 to 32 lowercase letters, digits or hyphens, starting with a letter or digit.
 - `<n>` is the pull request's number.
