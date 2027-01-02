@@ -3110,6 +3110,12 @@ console.log("names", names.map(buildName).join(" | "));
 const lanes = hosted.panels.lanes.data, all = draw();
 console.log("tiles", count(all, /class="mtile /g), all.includes("31 of 32 GB"), all.includes("18.5 GB swapped to disk"), count(all, /<polyline/g));
 console.log("shares", count(all, /%<\/b>/g), /Python tests/.test(part("Running without a lane")));
+renderSettings = () => {};
+showMachine(true);
+el("settings").hidden = true;
+setLanes(lanePool("lanes:build lanes"), 2);
+console.log("fewer", SETTINGS_FOLD.running.map(s => s.n).join(), el("panel-machine").hidden, el("settings").hidden);
+SETTINGS_FOLD = null;
 const cards = part("Building now", "Waiting to build");
 console.log("now", count(cards, /class="mcard/g), count(cards, /data-mstop="ask"/g), cards.includes("Stuck: nothing in it is working. It waits on sccache, pid 41902."),
   cards.includes("Ended without giving its lane back"), cards.includes("Yours, started from the app"), cards.includes("longer than usual"));
@@ -3161,6 +3167,7 @@ JS
 		"a build is named by what it does, never by a folder in its path, and a label no rule knows is kept"
 	expect "tiles 2 true true 2" "CPU and memory each have their number and their line"
 	expect "shares 4 true" "the CPU is split four ways, and a Python test run without a lane is named"
+	expect "fewer 2 true false" "lowering the lane count past a running build closes the drawer, which would cover the question in Settings"
 	expect "now 6 4 true true true true" "a stuck lane, one its build left, your own build and a slow one are each told apart, and only live builds have a Stop"
 	expect "grouped 6 7 1 true 6 branches waiting to build" "two builds of one branch share a row, in the queue's order"
 	expect "fold 0 true true" "a long queue folds"
