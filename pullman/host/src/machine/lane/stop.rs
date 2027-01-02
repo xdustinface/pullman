@@ -111,12 +111,20 @@ impl Targets {
             .collect()
     }
 
-    /// Sends TERM, then KILL to what outlives the grace, until `done`. Returns whether it is.
+    fn gone(&self) -> bool {
+        self.0
+            .iter()
+            .all(|&(pid, _)| pid_alive(Some(pid)) != Some(true))
+    }
+
+    /// Sends TERM, then KILL to what outlives the grace. Returns whether `done` came true.
     pub(super) fn end(&self, mut done: impl FnMut() -> bool) -> bool {
         for &(pid, _) in &self.0 {
             signal(pid, libc::SIGTERM);
         }
-        if wait(TERM_GRACE, &mut done) {
+        // A lane can come back while a part of its build still ignores TERM. `done` runs on
+        // every poll, since it takes the freed lane.
+        if wait(TERM_GRACE, &mut || done() & self.gone()) {
             return true;
         }
         if let Ok(now) = processes::read() {
@@ -240,12 +248,7 @@ pub(in crate::machine) fn outside(
         )));
     }
     let targets = Targets::tree(rows, pid);
-    let gone = targets.end(|| {
-        targets
-            .0
-            .iter()
-            .all(|&(p, _)| pid_alive(Some(p)) != Some(true))
-    });
+    let gone = targets.end(|| targets.gone());
     // An ended process its parent has not collected still has its pid, but no command.
     let left = || processes::read().is_ok_and(|now| targets.left(&now.rows).is_empty());
     if gone || left() {
@@ -360,12 +363,21 @@ mod tests {
 
     #[test]
     fn a_build_that_ignores_term_is_killed() {
-        let mut s = Scratch::new("deaf");
-        let deaf =
-            "sh -c 'trap \"\" TERM; touch up; while :; do sleep 1; done' &\nwait $!\nrm slot-1\n";
-        let pid = s.start(deaf);
-        let since = s.lane(pid);
-        assert!(lane(&s.pool(), 1, pid, since).is_ok());
+        // The second script gives its lane back while the process that ignores TERM still runs.
+        for (name, build) in [
+            ("deaf", "sh deaf.sh &"),
+            ("deaf-below", "sh -c 'sh deaf.sh & wait' &"),
+        ] {
+            let mut s = Scratch::new(name);
+            let deaf = "trap '' TERM\necho $$ >deaf\ntouch up\nwhile :; do sleep 1; done\n";
+            fs::write(s.dir.join("deaf.sh"), deaf).unwrap();
+            let pid = s.start(&format!("{build}\nwait $!\nrm slot-1\n"));
+            let since = s.lane(pid);
+            assert!(lane(&s.pool(), 1, pid, since).is_ok());
+            let deaf = fs::read_to_string(s.dir.join("deaf")).unwrap();
+            let deaf = deaf.trim().parse().ok();
+            assert!(wait(KILL_WAIT, &mut || pid_alive(deaf) != Some(true)));
+        }
     }
 
     #[test]
