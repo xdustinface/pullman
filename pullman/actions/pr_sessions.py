@@ -1070,6 +1070,8 @@ def switch_view(
                     409,
                 )
             reopen(launch, view, engine, drivers)
+            if kind == sessions.WORK_KIND:
+                todos.mark_unparked(pr)
 
 
 def _ran_in(name: str, engine: object, drivers) -> Path | None:

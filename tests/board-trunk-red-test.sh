@@ -456,6 +456,7 @@ expect "unreadable True False [True, True]" "an unreadable record finishes and s
 
 echo "== which card a claim belongs to =="
 OUT=$(cards_py <<'PY'
+from pullman import drivers
 board = board_at("state-e")
 claims(claim("a", broke_sha="abc1234"), claim("b", broke_sha="abc1234"), "c", "d")
 s = tick(0)
@@ -480,6 +481,10 @@ act(action="remove", id=d["id"], end=True)
 before = len(eng.started)
 s = tick(5000)
 print("left alone", len(eng.started) - before, s["tasks"][c["id"]]["step"], len(cards()), d["id"] in s["tasks"])
+# A message to the parked session resumes it in its view.
+actions.pr_sessions.switch_view(board.cfg.repo_root, name(c), "terminal", eng, drivers.Drivers())
+print("resumed", [x["parked"] for x in cards() if x["id"] == c["id"]], name(c) in eng.held)
+act(action="park", id=c["id"])
 act(action="start", id=c["id"], again=True)
 print("taken up again", [x["parked"] for x in cards() if x["id"] == c["id"]], tick(5030)["tasks"][c["id"]]["step"])
 
@@ -528,7 +533,8 @@ expect "one per tick 3" "one session starts per tick"
 expect "joined ['a', 'b', 'e'] 3 [True]" "a later claim from the same commit joins the card, and its session is told at once"
 expect "newer sha 3" "a claim keeps its card when it blames a later commit"
 expect "left alone 0 parked 2 False" "a card the user parked or removed is not started or made again"
-expect "taken up again [False] wait" "until the user starts it"
+expect "resumed [False] True" "until the user resumes its session"
+expect "taken up again [False] wait" "or starts it"
 expect "comes back ['d'] True" "a claim that was fixed and comes back gets a new card"
 expect "forgotten 3" "a lost record does not double the cards"
 expect "broken record True 3 {}" "an unreadable one makes, starts and finishes nothing"

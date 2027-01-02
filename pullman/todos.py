@@ -448,6 +448,11 @@ def mark_parked(item_id: str) -> dict | None:
     return _change(item_id, parked=True)
 
 
+def mark_unparked(item_id: str) -> dict | None:
+    """Records that the card's session runs again."""
+    return _change(item_id, parked=False)
+
+
 def mark_finished(item_id: str) -> dict | None:
     """Records that every breakage the card was made for is fixed."""
     return _change(item_id, finished_at=time.time())
