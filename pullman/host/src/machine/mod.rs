@@ -159,7 +159,7 @@ impl Machine {
         let table = processes::read().map_err(Refusal::Failed)?;
         let (listed, holders) = panels::without_a_lane(cfg, rules, &table.rows);
         let done = stop::outside(&listed, &holders, &table.rows, pid, started, command);
-        self.ps_entry(0.0, epoch());
+        self.reread_ps(rules.ttl);
         done
     }
 
@@ -227,6 +227,15 @@ impl Machine {
             });
         }
         cached.entry()
+    }
+
+    /// Reads the process table in the calling thread and keeps it, whatever the age of the
+    /// kept one. `ttl` is the configured one, which the CPU share is compared within.
+    fn reread_ps(&self, ttl: f64) {
+        let lock = || self.ps.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = lock().value.clone();
+        let read = processes::read().map(|r| r.since(before.as_deref(), ttl));
+        lock().store(read, epoch());
     }
 
     fn history_entry(&self, pool: &config::PoolConfig, now: f64) -> Entry<HistoryReading> {

@@ -477,7 +477,7 @@ section "the host keeps each machine pool's lane count, for every repo"
 C=$(mktemp -d)
 mkdir -p "$C/cap" "$C/q" "$C/s"
 printf '[[pools]]\nname = "cap"\ndir = "%s"\ntotal = 4\n\n[[pools]]\nname = "q"\ndir = "%s"\ntotal = 1\n
-[[pools]]\nname = "s"\ndir = "%s"\ntotal = 1\n\n[processes]\ncache_seconds = 0.2\npatterns = ["%s/loner.sh"]\n' \
+[[pools]]\nname = "s"\ndir = "%s"\ntotal = 1\n\n[processes]\ncache_seconds = 3\npatterns = ["%s/loner.sh"]\n' \
     "$C/cap" "$C/q" "$C/s" "$C" >"$MACHINE_TOML"
 printf 'sleep 600 &\nwait\n' >"$C/loner.sh"
 # A board's cap already in force, and a run waiting in the one-lane pool.
@@ -593,6 +593,7 @@ print("outside refused", call(base, token, "/host/api/stop", {**ask, "pid": os.g
 status, answer = call(base, token, "/host/api/stop", ask)
 print("outside stopped", status, answer.get("message") == f"stopped sh (pid {loner.pid})", loner.wait(timeout=30))
 data = machine()["processes"]["data"]
+print("busy", data["cpu_busy"] is not None)
 print("vitals", sorted(data["memory"]), data["memory"]["used_mb"] <= data["memory"]["total_mb"],
       sorted(data["vitals"][0]), sorted(data["cpu_split"]))
 
@@ -631,6 +632,7 @@ expect "stopped 200 stopped app build in lane 1 75 None []" \
     "a build in a lane is stopped, its run exits 75, and its lane is free"
 expect "outside refused 409 409 None" "a process outside the list, or one that reuses a pid, is not stopped"
 expect "outside stopped 200 True -15" "a build running without a lane is stopped with everything under it"
+expect "busy True" "and the reading right after the stop still has the CPU share"
 expect "vitals ['swap_mb', 'total_mb', 'used_mb'] True ['cpu', 'swap_mb', 'ts'] ['agents', 'builds', 'other', 'outside']" \
     "the processes panel carries the memory, the CPU and swap line, and who uses the CPU"
 expect "left True True" "a stopped host leaves its holds behind"
