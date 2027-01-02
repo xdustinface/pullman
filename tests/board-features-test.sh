@@ -3118,6 +3118,10 @@ console.log("lines", all.match(/aria-label="[^"]* over the last [^"]*"/g).join()
 const over = (...points) => count(timeLine(points, 10, "CPU"), /<polyline/g);
 console.log("gaps", over([0, 5], [10, 5], [20, 5]), over([0, 5], [10, 5], [20, null], [30, 5], [40, 5]), over([0, 5], [10, 5], [200, 5], [210, 5]));
 console.log("shares", count(all, /%<\/b>/g), /Python tests/.test(part("Running without a lane")));
+const outsiders = hosted.panels.processes.data, listed = outsiders.unslotted;
+const leftover = () => part("Running without a lane").match(/(?:the oldest )?started \S+ ago/)?.[0];
+console.log("leftovers", leftover(), "|", (outsiders.unslotted = listed.filter(h => h.pid !== 61880), leftover()));
+outsiders.unslotted = listed;
 // A machine with device pools and no lane pool still has builds waiting for a device.
 const { lanes: mainLanes, lanes_extra: otherLanes } = hosted.panels, browsers = hosted.panels.pools.data[0].data, queue = browsers.waiters;
 hosted.panels.lanes = hosted.panels.lanes_extra = { present: false };
@@ -3227,6 +3231,7 @@ JS
 	expect 'lines aria-label="CPU over the last 10m",aria-label="Memory swapped to disk over the last 10m"' "and each line is named for what it plots"
 	expect "gaps 1 2 2" "a missing reading and a machine that slept each break the line"
 	expect "shares 4 true" "the CPU is split four ways, and a Python test run without a lane is named"
+	expect "leftovers the oldest started 2h ago | started 41m ago" "a leftover says when it started, since nobody knows how long it has been idle"
 	expect "devices only true 1 branch waiting to build" "without a lane pool, a build waiting for a device is still listed and counted"
 	expect "no queue false []" "and with nobody waiting there is no list"
 	expect "fewer 2 true false" "lowering the lane count past a running build closes the drawer, which would cover the question in Settings"

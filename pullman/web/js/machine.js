@@ -465,7 +465,7 @@ function withoutALane() {
     const oldest = Math.max(0, ...left.map(h => h.age_seconds || 0));
     const stop = gone.length ? stopControl(`left:${gone.map(h => `${h.pid}:${h.started}`).join()}`, gone.map(stopRequest), "the leftovers",
       "Clean up", `End ${gone.length === 1 ? "it" : `all ${gone.length}`}? Nothing is waiting for ${gone.length === 1 ? "it" : "them"}.`) : { html: "", ask: "" };
-    rows.push(row(left.length === 1 ? `Leftover: ${names}` : `${left.length} leftovers: ${names}`, `<span class="what">did nothing for ${fmtShort(oldest)}</span>`,
+    rows.push(row(left.length === 1 ? `Leftover: ${names}` : `${left.length} leftovers: ${names}`, `<span class="what">${left.length === 1 ? "started" : "the oldest started"} ${fmtShort(oldest)} ago</span>`,
       "idle", fmtMb(left.reduce((sum, h) => sum + h.rss_mb, 0)), stop, left.map(h => `pid ${h.pid}: ${h.command}`).join("\n")));
   }
   const drawn = list.filter(h => h.activity === "active").length + left.length;
