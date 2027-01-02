@@ -271,6 +271,22 @@ until_true "! kill -0 $(cat "$IN/kpid") 2>/dev/null" &&
     fail "the command outlived its killed runner"
 "$LANE" run --pool test --wait 5 -- true 2>/dev/null &&
     pass "and its lane goes to the next run" || fail "a killed runner kept its lane"
+# A person's stop has a third line. An app run that takes the lane leaves it out.
+for why in "Pullman\nstopped|was stopped from Pullman" "an app run|gave its lane up to an app run"; do
+    rm -f "$IN/ppid"
+    "$LANE" run --pool test --label "slow build" -- bash -c "echo \$\$ >$IN/ppid; while :; do sleep 0.05; done" 2>"$T/stopped.err" &
+    P=$!
+    until_true "[ -s '$IN/ppid' ]" || fail "the command never started"
+    printf '%s\n%b\n' "$$" "${why%|*}" >"$POOL/.preempt-$P"
+    kill -TERM "$(cat "$IN/ppid")"
+    wait "$P"
+    rc=$?
+    [ "$rc" = 75 ] && [ ! -e "$POOL/slot-1" ] && [ ! -e "$POOL/.preempt-$P" ] &&
+        contains -F "slow build ${why#*|} while it ran" <"$T/stopped.err" &&
+        grep -qE "preempted pid=$P slot=1 hold=[0-9]+s label=slow build$" "$POOL/history.log" &&
+        pass "a run that ${why#*|} exits 75, says so and gives its lane back" ||
+        fail "ended run: exit $rc, $(cat "$T/stopped.err"), $(ls -A "$POOL")"
+done
 rm -f "$GO"/*
 
 section "--supersede"

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::machine::config::ProcessConfig;
-use crate::machine::platform::{self, CpuTicks, pressure_rank};
+use crate::machine::platform::{self, CpuTicks, Memory, pressure_rank};
 use crate::machine::round_to;
 
 // `-ww` stops macOS `ps` cutting a command at the terminal's width.
@@ -26,6 +26,8 @@ const COMMAND_CHARS: usize = 160;
 const MAX_PATH_TOKENS: usize = 4;
 // `%CPU` on macOS is a decaying average, so a process under this has been quiet a while.
 const IDLE_PERCENT: f64 = 0.5;
+// The agents a board can start, counted as agents beside the configured `agent_process`.
+const AGENTS: [&str; 3] = ["claude", "codex", "agy"];
 // How many refreshes old a reading may be and still be compared with the next for `cpu_busy`.
 const CPU_BASELINE_REFRESHES: f64 = 6.0;
 
@@ -54,6 +56,7 @@ pub(super) struct PsReading {
     /// The percent of core time spent busy since the reading before, once `since` set it.
     pub(super) cpu_busy: Option<f64>,
     pub(super) pressure: Option<&'static str>,
+    pub(super) memory: Memory,
     ticks: Option<CpuTicks>,
     taken: Instant,
 }
@@ -84,6 +87,7 @@ pub(super) fn read() -> Result<PsReading, String> {
         load_per_core: load.map(|l| round_to(l[0] / cores as f64, 2)),
         cpu_busy: None,
         pressure: platform::memory_pressure(),
+        memory: platform::memory(),
         ticks: platform::cpu_ticks(),
         taken: Instant::now(),
     })
@@ -424,8 +428,8 @@ fn activity_class(
 pub(super) struct HeavyProcess {
     pub(super) pid: i64,
     ppid: i64,
-    name: String,
-    command: String,
+    pub(super) name: String,
+    pub(super) command: String,
     pub(super) cpu: f64,
     pub(super) rss_mb: f64,
     own_cpu: f64,
@@ -436,6 +440,33 @@ pub(super) struct HeavyProcess {
     age_seconds: Option<f64>,
     worktree: Option<String>,
     matched: String,
+    /// When the process started, in epoch seconds, which tells it from one that reuses its pid.
+    pub(super) started: Option<f64>,
+}
+
+#[cfg(test)]
+impl HeavyProcess {
+    /// The tree at `pid` as the list of builds would show it.
+    pub(super) fn sample(rows: &[PsRow], pid: i64, activity: &'static str) -> Self {
+        let row = rows.iter().find(|r| r.pid == pid).unwrap();
+        Self {
+            pid,
+            ppid: row.ppid,
+            name: exe_name(&row.command),
+            command: clip(&row.command),
+            cpu: row.cpu,
+            rss_mb: 0.0,
+            own_cpu: row.cpu,
+            processes: 1,
+            slotted: false,
+            slot: None,
+            activity,
+            age_seconds: row.age_seconds,
+            worktree: None,
+            matched: String::new(),
+            started: None,
+        }
+    }
 }
 
 /// Rolls matched processes up to their roots and marks each slotted or not, active work first.
@@ -505,6 +536,7 @@ pub(super) fn classify(
                     .find_map(|r| worktree_of(&r.command))
                     .map(str::to_string),
                 matched: matched[&pid].to_string(),
+                started: None,
             }
         })
         .collect();
@@ -666,6 +698,59 @@ pub(super) fn interactive_builds(
         .collect();
     found.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(a.pid.cmp(&b.pid)));
     found
+}
+
+/// Who uses the CPU, each in percent of one core. The four add up to every process's CPU.
+#[derive(Debug, PartialEq, Serialize)]
+pub(super) struct CpuSplit {
+    /// Builds holding a lane, with the daemons working for them.
+    builds: f64,
+    /// Build work that holds no lane.
+    outside: f64,
+    /// Agents, without the builds they started.
+    agents: f64,
+    other: f64,
+}
+
+/// Splits the CPU by who uses it. A process counts once: as a lane's first, then as work
+/// without a lane, then as an agent's.
+pub(super) fn cpu_split(
+    rows: &[PsRow],
+    heavy: &[HeavyProcess],
+    owners: &HashMap<i64, i64>,
+    cfg: &ProcessConfig,
+) -> CpuSplit {
+    let tree = Tree::new(rows);
+    let mut seen: HashSet<i64> = HashSet::new();
+    let mut take = |roots: Vec<i64>| -> f64 {
+        let members = roots.into_iter().flat_map(|root| tree.subtree(root));
+        members
+            .filter(|row| seen.insert(row.pid))
+            .map(|row| row.cpu)
+            .sum()
+    };
+    let in_lane = |h: &&HeavyProcess| h.slotted || h.activity == SERVING;
+    let served = heavy.iter().filter(in_lane).map(|h| h.pid);
+    let builds = take(owners.keys().copied().chain(served).collect());
+    let outside = take(
+        heavy
+            .iter()
+            .filter(|h| !in_lane(h))
+            .map(|h| h.pid)
+            .collect(),
+    );
+    let agents = rows.iter().filter(|row| {
+        let name = exe_name(&row.command);
+        name == cfg.agent_process || AGENTS.contains(&name.as_str())
+    });
+    let agents = take(agents.map(|row| row.pid).collect());
+    let other = take(rows.iter().map(|row| row.pid).collect());
+    CpuSplit {
+        builds: round_to(builds, 1),
+        outside: round_to(outside, 1),
+        agents: round_to(agents, 1),
+        other: round_to(other, 1),
+    }
 }
 
 #[derive(Serialize)]
@@ -1050,6 +1135,34 @@ mod tests {
     }
 
     #[test]
+    fn every_process_counts_once_in_the_cpu_split() {
+        let rows = parse_ps(&format!(
+            "{TABLE}  202 200 4.0 01:00 0:10.00 100 rg needle\n  210 1 6.0 01:00 0:10.00 100 codex\n"
+        ));
+        let split = |owners: HashMap<i64, i64>| {
+            let heavy = classify(&rows, &cfg(), &owners, false);
+            cpu_split(&rows, &heavy, &owners, &cfg())
+        };
+        let parts = |builds, outside, agents, other| CpuSplit {
+            builds,
+            outside,
+            agents,
+            other,
+        };
+        // The cargo an agent runs is work without a lane, and only the agent's own CPU is its.
+        assert_eq!(split(HashMap::new()), parts(0.0, 421.0, 10.0, 80.0));
+        assert_eq!(
+            split(HashMap::from([(110, 1)])),
+            parts(300.0, 121.0, 10.0, 80.0)
+        );
+        // A lane holder's whole tree is the lane's, even an agent in it.
+        assert_eq!(
+            split(HashMap::from([(101, 1)])),
+            parts(334.0, 91.0, 6.0, 80.0)
+        );
+    }
+
+    #[test]
     fn a_persons_build_is_told_from_an_agents() {
         let rows = parse_ps(TABLE);
         let heavy = classify(&rows, &cfg(), &HashMap::new(), false);
@@ -1107,6 +1220,7 @@ mod tests {
             load_per_core: None,
             cpu_busy: None,
             pressure: None,
+            memory: Memory::default(),
             ticks: ticks.map(|(busy, idle)| CpuTicks { busy, idle }),
             taken: start + Duration::from_secs(seconds),
         };

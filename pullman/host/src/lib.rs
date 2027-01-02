@@ -136,6 +136,7 @@ impl Started {
             eprintln!("pullman-host: the repos keep their own settings: {why}");
         }
         self.host.machine.keep_lanes();
+        self.host.machine.watch_vitals();
         let host = self.host.clone();
         // Off the async workers, since starting a board reads files and spawns a process.
         tokio::task::spawn_blocking(move || server::start_all(&host));

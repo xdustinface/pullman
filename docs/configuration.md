@@ -623,12 +623,13 @@ Under the host, Settings > Build lanes has one row for each lane pool of `machin
 - The first time a host starts, it takes over a cap a board set before, so the lanes held back stay held back.
 - While a host runs, a board leaves a pool `machine.toml` declares to the host, and its own lanes setting for that pool says so. A board on its own, or a pool the file does not declare, keeps its own count as before. A board started before this change still applies its own count until it restarts, and the row names its pid.
 
-Two host endpoints serve this, both POSTs with a JSON body. Like every POST to the host, they need its token and must come from its own Origin:
+Three host endpoints change the lanes and what runs, all POSTs with a JSON body. Like every POST to the host, they need its token and must come from its own Origin:
 
 | Endpoint | Body | Answer |
 |----------|------|--------|
 | `/host/api/lanes` | `{"pool": "build", "lanes": 4, "stop": [3]}` | The new count, the lanes held, the builds stopped and a `message`. `stop` names lanes whose build may be stopped, and only a lane the new count takes can be stopped. |
 | `/host/api/reprioritize` | `{"pool": "build", "pid": 4242, "arrival": 1766000000, "priority": "high"}` | A `message`. `arrival` must be the waiter's own, so a reused pid is never moved. |
+| `/host/api/stop` | `{"pool": "build", "lane": 2, "pid": 4242, "since": 1766000000}` | A `message`, once the build in that lane has ended. `pid` and `since` must be the lane's own. With `{"pid", "started", "command"}` it stops a build that runs without a lane. [Stopping a build](contract.md#stopping-a-build) has the details. |
 
 An unknown pool answers `404`, a count or priority the pool cannot take `400`, and a change that could not be made `409`. `/host/api/machine` lists every lane pool under `lanes`, with its `dir`, current count (`lanes`), `max`, `min`, `agents`, and `others`: the pids of live holds the host did not write.
 
@@ -663,7 +664,7 @@ It queues by the files a build script's pool holds (see [Build lanes](contract.m
 
 `pullman lane status [--pool NAME]` lists each lane's holder and the queue in order, for every pool `machine.toml` declares or for the one named. `--history [LINES]` prints the end of the pool's log. `pullman lane reprioritize --pool NAME --pid PID --arrival EPOCH --priority high|normal` moves a waiting run to another priority. It takes the arguments a pool's `control` script takes.
 
-`pullman lane` is the Rust program `pullman-lane` in `pullman/host/`. Like `pullman host`, it is compiled the first time it runs and after it changes, so it needs Rust and a clone of Pullman. Its exit code is the command's, or one of its own, after which the command did not run:
+`pullman lane` is the Rust program `pullman-lane` in `pullman/host/`. Like `pullman host`, it is compiled the first time it runs and after it changes, so it needs Rust and a clone of Pullman. Its exit code is the command's, or one of its own. After any of its own but `75` the command did not run:
 
 | Exit | Meaning |
 |------|---------|
@@ -671,6 +672,7 @@ It queues by the files a build script's pool holds (see [Build lanes](contract.m
 | `65` | A queue ticket is in a newer format than this `pullman-lane` reads |
 | `70` | It could not queue, such as when the pool's lock stays held by a stuck process for 15 minutes |
 | `71` | A newer run of the same work arrived, or `HEAD` moved, while it waited (`--supersede`) |
+| `75` | The command was [stopped on request](contract.md#stopping-a-build) while it ran. It neither passed nor failed, and can be run again |
 | `76` | `--wait` ran out |
 | `126`, `127` | The command could not be started, or was not found |
 

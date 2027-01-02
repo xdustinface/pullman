@@ -1,7 +1,9 @@
-//! What the operating system says about the machine: its load, its cores, how busy they are
-//! and its memory pressure, and which parent an orphaned process gets.
+//! What the operating system says about the machine: its load, its cores, how busy they are,
+//! its memory and the pressure on it, and which parent an orphaned process gets.
 
 use std::collections::HashSet;
+#[cfg(target_os = "macos")]
+use std::ffi::CStr;
 use std::fs;
 #[cfg(target_os = "macos")]
 use std::mem;
@@ -11,6 +13,8 @@ use std::path::Path;
 use std::ptr;
 #[cfg(target_os = "macos")]
 use std::sync::OnceLock;
+
+use serde::Serialize;
 
 use crate::machine::processes::PsRow;
 use crate::machine::round_to;
@@ -57,19 +61,24 @@ pub(super) fn pressure_rank(name: Option<&str>) -> i64 {
 
 #[cfg(target_os = "macos")]
 fn darwin_pressure() -> Option<i64> {
-    let mut level: libc::c_int = 0;
-    let mut size = size_of::<libc::c_int>();
-    let name = c"kern.memorystatus_vm_pressure_level";
+    sysctl::<libc::c_int>(c"kern.memorystatus_vm_pressure_level").map(i64::from)
+}
+
+/// The kernel's value called `name`. `T` must be the plain C type the kernel keeps it as.
+#[cfg(target_os = "macos")]
+fn sysctl<T: Copy>(name: &CStr) -> Option<T> {
+    let mut value: T = unsafe { mem::zeroed() };
+    let mut size = size_of::<T>();
     let read = unsafe {
         libc::sysctlbyname(
             name.as_ptr(),
-            (&raw mut level).cast(),
+            (&raw mut value).cast(),
             &raw mut size,
             ptr::null_mut(),
             0,
         )
     };
-    (read == 0).then_some(i64::from(level))
+    (read == 0 && size == size_of::<T>()).then_some(value)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -99,6 +108,79 @@ fn psi_level(raw: &str) -> Option<i64> {
     } else {
         NORMAL
     })
+}
+
+/// The machine's memory in MB. Each part is None when the system cannot say.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub(super) struct Memory {
+    pub(super) total_mb: Option<u64>,
+    /// What programs and the system hold. Cached files, which are given up on demand, are left out.
+    pub(super) used_mb: Option<u64>,
+    /// How much has been moved out to disk.
+    pub(super) swap_mb: Option<u64>,
+}
+
+pub(super) fn memory() -> Memory {
+    if cfg!(target_os = "macos") {
+        darwin_memory()
+    } else if cfg!(target_os = "linux") {
+        fs::read_to_string("/proc/meminfo").map_or_else(|_| Memory::default(), |raw| meminfo(&raw))
+    } else {
+        Memory::default()
+    }
+}
+
+const MB: u64 = 1024 * 1024;
+
+#[cfg(target_os = "macos")]
+fn darwin_memory() -> Memory {
+    let total: Option<u64> = sysctl(c"hw.memsize");
+    let swap: Option<libc::xsw_usage> = sysctl(c"vm.swapusage");
+    Memory {
+        total_mb: total.map(|b| b / MB),
+        used_mb: darwin_used().map(|b| b / MB),
+        swap_mb: swap.map(|s| s.xsu_used / MB),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn darwin_memory() -> Memory {
+    Memory::default()
+}
+
+/// The bytes in use as Activity Monitor counts them: the apps' own pages, the wired ones and
+/// the compressed ones.
+#[cfg(target_os = "macos")]
+fn darwin_used() -> Option<u64> {
+    let mut info: libc::vm_statistics64 = unsafe { mem::zeroed() };
+    let mut count = libc::HOST_VM_INFO64_COUNT;
+    let read = unsafe {
+        libc::host_statistics64(
+            mach_host(),
+            libc::HOST_VM_INFO64,
+            (&raw mut info).cast(),
+            &raw mut count,
+        )
+    };
+    let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()?;
+    let apps = u64::from(info.internal_page_count).saturating_sub(info.purgeable_count.into());
+    let pages = apps + u64::from(info.wire_count) + u64::from(info.compressor_page_count);
+    (read == libc::KERN_SUCCESS).then_some(pages * page)
+}
+
+/// Memory from `/proc/meminfo`, whose lines read `MemTotal:       32768000 kB`.
+fn meminfo(raw: &str) -> Memory {
+    let kb = |name: &str| -> Option<u64> {
+        raw.lines()
+            .find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))
+            .and_then(|rest| rest.split_whitespace().next()?.parse().ok())
+    };
+    let less = |all: Option<u64>, free: Option<u64>| Some(all?.saturating_sub(free?) / 1024);
+    Memory {
+        total_mb: kb("MemTotal").map(|kb| kb / 1024),
+        used_mb: less(kb("MemTotal"), kb("MemAvailable")),
+        swap_mb: less(kb("SwapTotal"), kb("SwapFree")),
+    }
 }
 
 /// The load averages over one, five and fifteen minutes.
@@ -143,18 +225,22 @@ pub(super) fn cpu_ticks() -> Option<CpuTicks> {
     }
 }
 
+/// This machine's port. Kept, since every `mach_host_self` adds a reference to it.
 #[cfg(target_os = "macos")]
-fn darwin_cpu_ticks() -> Option<CpuTicks> {
-    // Kept, since every `mach_host_self` adds a reference to the port.
+fn mach_host() -> libc::mach_port_t {
     static HOST: OnceLock<libc::mach_port_t> = OnceLock::new();
     // `libc` points at the `mach2` crate, which is not worth a dependency for one call.
     #[allow(deprecated)]
-    let host = *HOST.get_or_init(|| unsafe { libc::mach_host_self() });
+    *HOST.get_or_init(|| unsafe { libc::mach_host_self() })
+}
+
+#[cfg(target_os = "macos")]
+fn darwin_cpu_ticks() -> Option<CpuTicks> {
     let mut info: libc::host_cpu_load_info = unsafe { mem::zeroed() };
     let mut count = libc::HOST_CPU_LOAD_INFO_COUNT;
     let read = unsafe {
         libc::host_statistics(
-            host,
+            mach_host(),
             libc::HOST_CPU_LOAD_INFO,
             (&raw mut info).cast(),
             &raw mut count,
@@ -279,6 +365,24 @@ mod tests {
     }
 
     #[test]
+    fn meminfo_gives_the_memory_held_and_swapped() {
+        let raw = "MemTotal:       32768000 kB\nMemFree:          100000 kB\n\
+                   MemAvailable:   12288000 kB\nSwapTotal:       8192000 kB\nSwapFree:        2048000 kB\n";
+        let all = Memory {
+            total_mb: Some(32_000),
+            used_mb: Some(20_000),
+            swap_mb: Some(6_000),
+        };
+        assert_eq!(meminfo(raw), all);
+        // A line the kernel leaves out is unknown, never zero.
+        let total = Memory {
+            total_mb: Some(1),
+            ..Memory::default()
+        };
+        assert_eq!(meminfo("MemTotal: 1024 kB\n"), total);
+    }
+
+    #[test]
     fn the_cpu_line_of_proc_stat_gives_busy_and_idle_ticks() {
         let ticks = |busy, idle| Some(CpuTicks { busy, idle });
         // Waiting on a disk is idle time, and guest time is in user already.
@@ -307,6 +411,9 @@ mod tests {
         assert!(cores() >= 1);
         if cfg!(any(target_os = "macos", target_os = "linux")) {
             assert!(cpu_ticks().is_some_and(|t| t.busy + t.idle > 0));
+            let m = memory();
+            assert!(m.used_mb > Some(0) && m.used_mb <= m.total_mb, "{m:?}");
+            assert!(m.swap_mb.is_some());
         }
         assert!(memory_pressure().is_none_or(|p| pressure_rank(Some(p)) > 0));
     }

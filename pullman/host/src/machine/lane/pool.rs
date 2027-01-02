@@ -8,6 +8,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process;
 
+use crate::machine::lane::stop::sweep_markers;
 use crate::machine::lane::{Pool, stamp};
 use crate::machine::platform::process_start;
 use crate::machine::slots::{self, Lanes, TICKET_VERSION, Waiter, priority_rank};
@@ -77,7 +78,8 @@ impl Pool {
         }
     }
 
-    /// Removes what dead processes left: their lanes, their tickets and their scratch files.
+    /// Removes what dead processes left: their lanes, their tickets, the requests to stop them
+    /// and their scratch files.
     /// A lane is never taken by age. Runs under the lock.
     pub(super) fn reap(&self) {
         for path in files_with_prefix(self.dir(), "slot-") {
@@ -94,6 +96,7 @@ impl Pool {
                 let _ = fs::remove_file(&path);
             }
         }
+        sweep_markers(self.dir());
         for path in files_with_prefix(self.dir(), PUBLISH_PREFIX) {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             let owner = name[PUBLISH_PREFIX.len()..].parse().ok();

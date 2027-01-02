@@ -15,9 +15,10 @@ use crate::machine::files_with_prefix;
 use crate::machine::lane::guard::Guard;
 use crate::machine::lane::lock;
 use crate::machine::lane::pool::{Me, pick, place, priority_digit};
+use crate::machine::lane::stop::take_marker;
 use crate::machine::lane::{
-    EXIT_FAILED, EXIT_FORMAT, EXIT_SUPERSEDED, EXIT_TIMEOUT, EXIT_USAGE, Pool, USAGE, epoch, exec,
-    find_pool, is_agent, one_line, say, start_failure, whole_epoch,
+    EXIT_FAILED, EXIT_FORMAT, EXIT_STOPPED, EXIT_SUPERSEDED, EXIT_TIMEOUT, EXIT_USAGE, Pool, USAGE,
+    epoch, exec, find_pool, is_agent, one_line, say, start_failure, whole_epoch,
 };
 use crate::machine::platform::cores;
 use crate::machine::slots::{self, Lanes, SUPERSEDE_MARK};
@@ -393,6 +394,8 @@ impl Runner {
             jobs.to_string(),
             kind.to_string(),
         ];
+        // One left for an earlier process with this pid says nothing about this run.
+        take_marker(self.pool.dir(), self.pid);
         self.pool
             .publish(&self.pool.slot(lane), &lines)
             .map_err(|e| Leave::Failed(format!("cannot write lane {lane}'s file: {e}")))?;
@@ -529,13 +532,13 @@ impl Runner {
     /// Runs the command in `lane`, gives the lane back once it has exited, and returns its code.
     fn run(&self, lane: i64) -> i32 {
         if let Some(code) = self.signalled() {
-            self.release(lane, 0.0);
+            self.release("release", lane, 0.0);
             return code;
         }
         let mut guard = match Guard::start() {
             Ok(guard) => guard,
             Err(e) => {
-                self.release(lane, 0.0);
+                self.release("release", lane, 0.0);
                 say(&format!(
                     "cannot start the guard that stops the command if this run dies: {e}"
                 ));
@@ -553,7 +556,7 @@ impl Runner {
             Ok(child) => child,
             Err(e) => {
                 guard.done();
-                self.release(lane, 0.0);
+                self.release("release", lane, 0.0);
                 say(&format!("cannot run {}: {e}", command[0]));
                 return start_failure(&e);
             }
@@ -572,8 +575,22 @@ impl Runner {
         // `wait` goes on through a signal, which the handler has passed on to the command.
         let status = child.wait();
         GROUP.store(0, Ordering::SeqCst);
-        self.release(lane, epoch() - started);
+        let stopped = take_marker(self.pool.dir(), self.pid);
+        // A stopped hold is logged apart, since it says nothing about how long the work takes.
+        let event = if stopped.is_some() {
+            "preempted"
+        } else {
+            "release"
+        };
+        self.release(event, lane, epoch() - started);
         guard.done();
+        if let Some(why) = stopped {
+            say(&format!(
+                "{} {why} while it ran, so it neither passed nor failed. Run it again",
+                self.label
+            ));
+            return EXIT_STOPPED;
+        }
         let code = match status {
             Ok(status) => status
                 .code()
@@ -599,8 +616,8 @@ impl Runner {
         code
     }
 
-    /// Removes lane `lane`'s file if it is still this run's.
-    fn release(&self, lane: i64, held: f64) {
+    /// Removes lane `lane`'s file if it is still this run's, and logs that as `event`.
+    fn release(&self, event: &str, lane: i64, held: f64) {
         let path = self.pool.slot(lane);
         let owner = fs::read_to_string(&path).unwrap_or_default();
         if owner.lines().next().map(str::trim) != Some(self.pid.to_string().as_str()) {
@@ -608,7 +625,7 @@ impl Runner {
         }
         let _ = fs::remove_file(&path);
         self.pool.note(&format!(
-            "release pid={} slot={lane} hold={}s label={}",
+            "{event} pid={} slot={lane} hold={}s label={}",
             self.pid, held as i64, self.label
         ));
     }

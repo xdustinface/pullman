@@ -1,0 +1,422 @@
+//! Stopping a build on request: the one in a lane, or one that runs without a lane.
+//!
+//! A lane's build is stopped from below. Its processes are ended, never the lane script that
+//! holds the lane, so the script gives the lane back itself. A marker file tells the script
+//! that the build was stopped and did not fail, which it passes on as `EXIT_STOPPED`.
+
+use std::collections::HashSet;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::machine::Refusal;
+use crate::machine::config::PoolConfig;
+use crate::machine::lane::pool::holder_alive;
+use crate::machine::platform::process_start;
+use crate::machine::processes::{self, HeavyProcess, PsRow, SERVING, deepest_first, subtree_pids};
+use crate::machine::slots;
+use crate::machine::{files_with_prefix, pid_alive, read_lines};
+
+// How long a stopped build gets after TERM before KILL, and then to be gone.
+const TERM_GRACE: Duration = Duration::from_secs(2);
+const KILL_WAIT: Duration = Duration::from_secs(5);
+// How long a lane script gets to exit once its lane is free, before its marker is left to it.
+const EXIT_WAIT: Duration = Duration::from_secs(1);
+const POLL: Duration = Duration::from_millis(50);
+// Two readings of one process's start agree to within a clock tick.
+const START_SLACK_SECONDS: f64 = 0.5;
+
+const MARKER_PREFIX: &str = ".preempt-";
+const WRITER: &str = "Pullman";
+// The marker's third line when a person stopped the build. Without it, something else took the lane.
+const STOPPED: &str = "stopped";
+
+/// Where lane script `owner` is told that its build was ended on purpose. The lines: the pid
+/// of whoever ended it, a readable name for them, and `STOPPED` when a person stopped it.
+fn marker(dir: &Path, owner: i64) -> PathBuf {
+    dir.join(format!("{MARKER_PREFIX}{owner}"))
+}
+
+fn write_marker(dir: &Path, owner: i64) -> io::Result<()> {
+    let scratch = dir.join(format!(".publish-{}", process::id()));
+    fs::write(
+        &scratch,
+        format!("{}\n{WRITER}\n{STOPPED}\n", process::id()),
+    )?;
+    fs::rename(&scratch, marker(dir, owner)).inspect_err(|_| {
+        let _ = fs::remove_file(&scratch);
+    })
+}
+
+/// Takes the marker left for `owner` and returns what happened to its build, as the words
+/// after "the build". None without a marker.
+pub(super) fn take_marker(dir: &Path, owner: u32) -> Option<String> {
+    let path = marker(dir, i64::from(owner));
+    let [_, name, kind] = <[String; 3]>::try_from(read_lines(&path, 3)?).ok()?;
+    let _ = fs::remove_file(&path);
+    let by = if name.is_empty() {
+        "another process"
+    } else {
+        &name
+    };
+    Some(if kind == STOPPED {
+        format!("was stopped from {by}")
+    } else {
+        format!("gave its lane up to {by}")
+    })
+}
+
+/// Removes the markers of processes that are gone, or a later run with a reused pid would
+/// take itself for stopped.
+pub(super) fn sweep_markers(dir: &Path) {
+    for path in files_with_prefix(dir, MARKER_PREFIX) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let owner = name[MARKER_PREFIX.len()..].parse().ok();
+        if owner.is_some() && pid_alive(owner) != Some(true) {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
+/// The processes a stop is meant for, each child before its parent.
+pub(super) struct Targets(Vec<(i64, String)>);
+
+impl Targets {
+    /// `root` and everything under it.
+    pub(super) fn tree(rows: &[PsRow], root: i64) -> Self {
+        let tree = deepest_first(rows, root);
+        Self(tree.iter().map(|r| (r.pid, r.command.clone())).collect())
+    }
+
+    /// Everything under `owner`, without `owner` itself.
+    fn under(rows: &[PsRow], owner: i64) -> Self {
+        let mut all = Self::tree(rows, owner);
+        all.0.retain(|&(pid, _)| pid != owner);
+        all
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The targets still running. One whose command changed is another process with a reused pid.
+    fn left(&self, rows: &[PsRow]) -> Vec<i64> {
+        self.0
+            .iter()
+            .filter(|(pid, command)| rows.iter().any(|r| r.pid == *pid && &r.command == command))
+            .map(|&(pid, _)| pid)
+            .collect()
+    }
+
+    /// Sends TERM, then KILL to what outlives the grace, until `done`. Returns whether it is.
+    pub(super) fn end(&self, mut done: impl FnMut() -> bool) -> bool {
+        for &(pid, _) in &self.0 {
+            signal(pid, libc::SIGTERM);
+        }
+        if wait(TERM_GRACE, &mut done) {
+            return true;
+        }
+        if let Ok(now) = processes::read() {
+            let mut sent = HashSet::new();
+            // With what each one started since, or a worker born after TERM would live on.
+            for root in self.left(&now.rows) {
+                for row in deepest_first(&now.rows, root) {
+                    if sent.insert(row.pid) {
+                        signal(row.pid, libc::SIGKILL);
+                    }
+                }
+            }
+        }
+        wait(KILL_WAIT, &mut done)
+    }
+}
+
+fn wait(limit: Duration, done: &mut impl FnMut() -> bool) -> bool {
+    let started = Instant::now();
+    loop {
+        if done() {
+            return true;
+        }
+        if started.elapsed() >= limit {
+            return false;
+        }
+        thread::sleep(POLL);
+    }
+}
+
+fn signal(pid: i64, sig: libc::c_int) {
+    if let Ok(pid) = libc::pid_t::try_from(pid)
+        && pid > 0
+    {
+        unsafe { libc::kill(pid, sig) };
+    }
+}
+
+/// Stops the build in lane `n` of `pool`, held by `pid` since `since`, and returns what
+/// happened. Refuses when the lane has moved on to another build.
+pub(in crate::machine) fn lane(
+    pool: &PoolConfig,
+    n: i64,
+    pid: i64,
+    since: f64,
+) -> Result<String, Refusal> {
+    sweep_markers(&pool.dir);
+    let holds = || {
+        slots::read(pool)
+            .slots
+            .into_iter()
+            .find(|s| s.n == n)
+            .filter(|s| s.pid == Some(pid) && s.since == Some(since))
+            .filter(|s| holder_alive(s.pid, s.since))
+    };
+    let Some(build) = holds() else {
+        return Err(Refusal::Failed(format!(
+            "the build in lane {n} of {} has already ended",
+            pool.name
+        )));
+    };
+    if build.held {
+        return Err(Refusal::Failed(format!(
+            "lane {n} of {} is held back, so no build runs in it",
+            pool.name
+        )));
+    }
+    let name = build.label.as_deref().unwrap_or("the build");
+    let table = processes::read().map_err(Refusal::Failed)?;
+    let targets = Targets::under(&table.rows, pid);
+    if targets.is_empty() {
+        return Err(Refusal::Failed(format!(
+            "{name} in lane {n} runs nothing under its lane script (pid {pid}) that could be stopped"
+        )));
+    }
+    // Before any signal, so the script finds it however fast its build ends.
+    write_marker(&pool.dir, pid).map_err(|e| {
+        Refusal::Failed(format!(
+            "{name} was not stopped, since its lane script could not be told: {e}"
+        ))
+    })?;
+    if !targets.end(|| holds().is_none()) {
+        return Err(Refusal::Failed(format!(
+            "{name} was stopped, but its lane script (pid {pid}) still holds lane {n}"
+        )));
+    }
+    if wait(EXIT_WAIT, &mut || pid_alive(Some(pid)) != Some(true)) {
+        let _ = fs::remove_file(marker(&pool.dir, pid));
+    }
+    Ok(format!("stopped {name} in lane {n}"))
+}
+
+/// Stops the tree at `pid`, one of the builds `listed` as running without a lane. It must
+/// still be the process the caller saw, by its start and its command.
+pub(in crate::machine) fn outside(
+    listed: &[HeavyProcess],
+    rows: &[PsRow],
+    pid: i64,
+    started: f64,
+    command: &str,
+) -> Result<String, Refusal> {
+    let found = listed
+        .iter()
+        .find(|h| h.pid == pid && h.command == command)
+        .filter(|_| process_start(pid).is_some_and(|s| (s - started).abs() < START_SLACK_SECONDS));
+    let Some(build) = found else {
+        return Err(Refusal::Failed(format!(
+            "pid {pid} is not among the builds running without a lane any more"
+        )));
+    };
+    if build.activity == SERVING {
+        return Err(Refusal::Failed(format!(
+            "{} (pid {pid}) is working for a build that holds a lane",
+            build.name
+        )));
+    }
+    if subtree_pids(rows, pid).contains(&i64::from(process::id())) {
+        return Err(Refusal::Failed(format!(
+            "{} (pid {pid}) runs Pullman itself",
+            build.name
+        )));
+    }
+    let targets = Targets::tree(rows, pid);
+    let gone = targets.end(|| {
+        targets
+            .0
+            .iter()
+            .all(|&(p, _)| pid_alive(Some(p)) != Some(true))
+    });
+    // An ended process its parent has not collected still has its pid, but no command.
+    let left = || processes::read().is_ok_and(|now| targets.left(&now.rows).is_empty());
+    if gone || left() {
+        Ok(format!("stopped {} (pid {pid})", build.name))
+    } else {
+        Err(Refusal::Failed(format!(
+            "{} (pid {pid}) could not be stopped",
+            build.name
+        )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::env;
+    use std::process::Command;
+
+    use super::*;
+    use crate::machine::lane::whole_epoch;
+    use crate::machine::processes::PsReading;
+
+    struct Scratch {
+        dir: PathBuf,
+        // The pid of each script started, whose tree is ended with the test.
+        started: Vec<i64>,
+    }
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let dir = env::temp_dir().join(format!("pullman-stop-{name}-{}", process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            Self {
+                dir,
+                started: Vec::new(),
+            }
+        }
+
+        fn pool(&self) -> PoolConfig {
+            PoolConfig::slots("build".to_string(), self.dir.clone(), 2)
+        }
+
+        /// Runs `script` detached, so init collects it once it ends, and returns its pid once
+        /// it has made the file `up`.
+        fn start(&mut self, script: &str) -> i64 {
+            let file = self.dir.join("script.sh");
+            fs::write(&file, script).unwrap();
+            let out = Command::new("sh")
+                .args(["-c", "sh script.sh >/dev/null 2>&1 & echo $!"])
+                .current_dir(&self.dir)
+                .output()
+                .unwrap();
+            let pid = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
+            self.started.push(pid);
+            let up = self.dir.join("up");
+            assert!(wait(Duration::from_secs(60), &mut || up.exists()));
+            pid
+        }
+
+        fn lane(&self, pid: i64) -> f64 {
+            let since = whole_epoch();
+            fs::write(
+                self.dir.join("slot-1"),
+                format!("{pid}\n{since}\nunit tests\n"),
+            )
+            .unwrap();
+            since as f64
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            if let Ok(now) = processes::read() {
+                for &pid in &self.started {
+                    for (pid, _) in Targets::tree(&now.rows, pid).0 {
+                        signal(pid, libc::SIGKILL);
+                    }
+                }
+            }
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn why(refused: Result<String, Refusal>) -> String {
+        match refused {
+            Err(Refusal::Failed(why)) => why,
+            Err(_) => panic!("refused as a bad request"),
+            Ok(done) => panic!("not refused: {done}"),
+        }
+    }
+
+    #[test]
+    fn a_lanes_build_is_stopped_and_its_script_told() {
+        let mut s = Scratch::new("lane");
+        // As a lane script: it runs a build, then reads the marker and gives the lane back.
+        let pid = s.start("sleep 300 &\ntouch up\nwait $!\ncp .preempt-$$ told\nrm slot-1\n");
+        let since = s.lane(pid);
+        let pool = s.pool();
+        assert!(why(lane(&pool, 1, pid, since - 1.0)).contains("already ended"));
+        assert!(why(lane(&pool, 2, pid, since)).contains("already ended"));
+        assert_eq!(pid_alive(Some(pid)), Some(true));
+        assert_eq!(
+            lane(&pool, 1, pid, since).ok().unwrap(),
+            "stopped unit tests in lane 1"
+        );
+        let told = fs::read_to_string(s.dir.join("told")).unwrap();
+        assert_eq!(told, format!("{}\nPullman\nstopped\n", process::id()));
+        // The script left its marker behind, which goes with it.
+        sweep_markers(&s.dir);
+        assert!(!marker(&s.dir, pid).exists());
+    }
+
+    #[test]
+    fn a_build_that_ignores_term_is_killed() {
+        let mut s = Scratch::new("deaf");
+        let deaf =
+            "sh -c 'trap \"\" TERM; touch up; while :; do sleep 1; done' &\nwait $!\nrm slot-1\n";
+        let pid = s.start(deaf);
+        let since = s.lane(pid);
+        assert!(lane(&s.pool(), 1, pid, since).is_ok());
+    }
+
+    #[test]
+    fn a_script_that_keeps_its_lane_is_named_and_never_ended() {
+        let mut s = Scratch::new("keeps");
+        let pid = s.start("sleep 300 &\ntouch up\nwhile :; do sleep 1; done\n");
+        let since = s.lane(pid);
+        let said = why(lane(&s.pool(), 1, pid, since));
+        assert!(
+            said.ends_with(&format!("its lane script (pid {pid}) still holds lane 1")),
+            "{said}"
+        );
+        assert_eq!(pid_alive(Some(pid)), Some(true));
+    }
+
+    #[test]
+    fn a_marker_is_taken_once_and_a_dead_runs_is_swept() {
+        let s = Scratch::new("marker");
+        let me = process::id();
+        write_marker(&s.dir, i64::from(me)).unwrap();
+        write_marker(&s.dir, i64::from(i32::MAX)).unwrap();
+        sweep_markers(&s.dir);
+        assert!(!marker(&s.dir, i64::from(i32::MAX)).exists());
+        let taken = || take_marker(&s.dir, me);
+        assert_eq!(taken().as_deref(), Some("was stopped from Pullman"));
+        assert_eq!(taken(), None);
+        // An app run that takes a lane leaves the third line out.
+        fs::write(marker(&s.dir, i64::from(me)), "1\nan app run\n").unwrap();
+        assert_eq!(taken().as_deref(), Some("gave its lane up to an app run"));
+    }
+
+    #[test]
+    fn a_build_without_a_lane_is_stopped_only_as_the_process_it_was_seen_as() {
+        let mut s = Scratch::new("outside");
+        let pid = s.start("sleep 300 &\ntouch up\nwait\n");
+        let table: PsReading = processes::read().unwrap();
+        let listed = |activity| HeavyProcess::sample(&table.rows, pid, activity);
+        let list = [listed(processes::ACTIVE)];
+        let command = list[0].command.clone();
+        let started = process_start(pid).unwrap();
+        let stop = |list: &[HeavyProcess], started, command: &str| {
+            outside(list, &table.rows, pid, started, command)
+        };
+        assert!(why(stop(&[], started, &command)).contains("not among"));
+        assert!(why(stop(&list, started - 60.0, &command)).contains("not among"));
+        assert!(why(stop(&list, started, "sh other.sh")).contains("not among"));
+        assert!(why(stop(&[listed(SERVING)], started, &command)).contains("holds a lane"));
+        assert_eq!(pid_alive(Some(pid)), Some(true));
+        let children: Vec<i64> = subtree_pids(&table.rows, pid).into_iter().collect();
+        assert_eq!(children.len(), 2);
+        assert!(stop(&list, started, &command).is_ok());
+        assert!(children.iter().all(|&p| pid_alive(Some(p)) != Some(true)));
+    }
+}

@@ -9,6 +9,7 @@ mod lock;
 mod pool;
 mod run;
 mod status;
+pub(super) mod stop;
 
 use std::env;
 use std::io;
@@ -27,13 +28,15 @@ const USAGE: &str = "usage: pullman-lane run --pool NAME [--label TEXT] [--prior
        pullman-lane status [--pool NAME] [--history [LINES]]
        pullman-lane reprioritize --pool NAME --pid PID --arrival EPOCH --priority high|normal";
 
-// The runner's own exit codes. After any of them the command did not run.
+// The runner's own exit codes. After any of them but `EXIT_STOPPED` the command did not run.
 const EXIT_USAGE: i32 = 64;
 // A pool file is in a newer format than this runner reads.
 const EXIT_FORMAT: i32 = 65;
 // The runner could not queue or claim, such as a pool lock wedged by a live holder.
 const EXIT_FAILED: i32 = 70;
 const EXIT_SUPERSEDED: i32 = 71;
+// The command was stopped on request. It did not fail, so it can be run again.
+const EXIT_STOPPED: i32 = 75;
 const EXIT_TIMEOUT: i32 = 76;
 
 /// Runs `pullman-lane` with `args`, the words after the program, and returns its exit code.

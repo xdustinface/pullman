@@ -15,12 +15,13 @@ mod panels;
 mod platform;
 mod processes;
 mod slots;
+mod vitals;
 
 use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -30,8 +31,10 @@ use crate::HOST_DIR;
 use crate::machine::config::{Kind, PoolConfig};
 use crate::machine::lane::cap::{self, Caps};
 pub use crate::machine::lane::main as lane_main;
+use crate::machine::lane::stop;
 use crate::machine::processes::PsReading;
 use crate::machine::slots::HistoryReading;
+use crate::machine::vitals::Vitals;
 
 /// Reads the machine for the host, caching what is slow to read.
 pub(crate) struct Machine {
@@ -41,6 +44,7 @@ pub(crate) struct Machine {
     // Keyed by the pool's directory and how many lines it reads.
     history: Mutex<HashMap<(PathBuf, usize), Cached<HistoryReading>>>,
     caps: Caps,
+    vitals: Mutex<Vitals>,
 }
 
 /// Why the host turned down a change to a pool.
@@ -61,6 +65,7 @@ impl Machine {
             state_root,
             ps: Arc::new(Mutex::new(Cached::default())),
             history: Mutex::new(HashMap::new()),
+            vitals: Mutex::new(Vitals::default()),
         }
     }
 
@@ -74,7 +79,9 @@ impl Machine {
             Err(why) => return json!({ "machine": { "panels": panels::unreadable(&why) } }),
         };
         let ps = cfg.processes.as_ref().map(|p| self.ps_entry(p.ttl, now));
-        let panels = panels::build(&cfg, ps.as_ref(), |pool| self.history_entry(pool, now), now);
+        let vitals = self.vitals().samples();
+        let history = |pool: &PoolConfig| self.history_entry(pool, now);
+        let panels = panels::build(&cfg, ps.as_ref(), &vitals, history, now);
         let lanes: Map<String, Value> = cfg
             .pools
             .iter()
@@ -103,6 +110,56 @@ impl Machine {
                 }
             }
         });
+    }
+
+    /// Samples the machine's CPU and swap from now on, also while no page is open.
+    pub(crate) fn watch_vitals(self: &Arc<Self>) {
+        let machine = self.clone();
+        thread::spawn(move || {
+            loop {
+                machine.vitals().sample(epoch());
+                thread::sleep(vitals::TICK);
+            }
+        });
+    }
+
+    fn vitals(&self) -> MutexGuard<'_, Vitals> {
+        self.vitals.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Stops the build in lane `lane` of pool `name`, which `pid` has held since `since`.
+    /// Waits for the build to end, so it runs off the async workers.
+    pub(crate) fn stop_lane(
+        &self,
+        name: &str,
+        lane: i64,
+        pid: i64,
+        since: f64,
+    ) -> Result<String, Refusal> {
+        stop::lane(&self.lane_pool(name)?, lane, pid, since)
+    }
+
+    /// Stops the process tree at `pid`, which must be a build running without a lane, still
+    /// running `command` since `started`. Waits for it to end, as `stop_lane` does.
+    pub(crate) fn stop_outside(
+        &self,
+        pid: i64,
+        started: f64,
+        command: &str,
+    ) -> Result<String, Refusal> {
+        let cfg = config::load(&self.config, &self.state_root).map_err(Refusal::Failed)?;
+        let Some((cfg, rules)) = cfg.as_ref().and_then(|c| Some((c, c.processes.as_ref()?))) else {
+            return Err(Refusal::Failed(format!(
+                "{} does not ask for the builds outside the lanes to be read",
+                self.config.display()
+            )));
+        };
+        // The list is read again here, never taken from the page or from the kept reading.
+        let table = processes::read().map_err(Refusal::Failed)?;
+        let listed = panels::without_a_lane(cfg, rules, &table.rows);
+        let done = stop::outside(&listed, &table.rows, pid, started, command);
+        self.ps_entry(0.0, epoch());
+        done
     }
 
     /// Sets how many of pool `name`'s lanes builds may use, stopping the builds in lanes `stop`

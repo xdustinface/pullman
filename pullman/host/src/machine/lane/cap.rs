@@ -11,8 +11,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -20,8 +19,9 @@ use serde_json::{Value, json};
 use crate::machine::Refusal;
 use crate::machine::config::PoolConfig;
 use crate::machine::lane::pool::holder_alive;
+use crate::machine::lane::stop::Targets;
 use crate::machine::lane::{lock, whole_epoch};
-use crate::machine::processes::{self, deepest_first};
+use crate::machine::processes;
 use crate::machine::read_lines;
 use crate::machine::slots::{self, HOLD_LABEL, Slot};
 
@@ -31,10 +31,6 @@ pub(in crate::machine) const MIN_LANES: i64 = 2;
 pub(in crate::machine) const TICK: Duration = Duration::from_millis(250);
 // A claim holds the pool's lock for a few file reads, so this only runs out on a wedge.
 const LOCK_WAIT: Duration = Duration::from_secs(1);
-// How long a stopped build gets after TERM before KILL, and how long its lane may take to free.
-const TERM_GRACE: Duration = Duration::from_secs(2);
-const RELEASE_WAIT: Duration = Duration::from_secs(5);
-const POLL: Duration = Duration::from_millis(50);
 
 /// How many lanes agents may fill out of `total`, never fewer than one, as the runners clamp it.
 pub(in crate::machine) fn agent_cap(total: i64, reserve: i64) -> i64 {
@@ -454,44 +450,9 @@ fn stop_and_take(pool: &PoolConfig, build: &Slot, lanes: i64) -> bool {
     let Ok(table) = processes::read() else {
         return false;
     };
-    let targets: Vec<(i64, String)> = deepest_first(&table.rows, pid)
-        .into_iter()
-        .map(|row| (row.pid, row.command.clone()))
-        .collect();
-    for (target, _) in &targets {
-        signal(*target, libc::SIGTERM);
-    }
-    let started = Instant::now();
-    while started.elapsed() < TERM_GRACE && !take() {
-        thread::sleep(POLL);
-    }
-    if !take() {
-        // KILL reaches only a process still running the same command, so a reused pid is spared.
-        if let Ok(now) = processes::read() {
-            for (target, command) in &targets {
-                if now
-                    .rows
-                    .iter()
-                    .any(|r| r.pid == *target && &r.command == command)
-                {
-                    signal(*target, libc::SIGKILL);
-                }
-            }
-        }
-        let started = Instant::now();
-        while started.elapsed() < RELEASE_WAIT && !take() {
-            thread::sleep(POLL);
-        }
-    }
+    let targets = Targets::tree(&table.rows, pid);
+    targets.end(&mut take);
     !targets.is_empty() || taken == Some(true)
-}
-
-fn signal(pid: i64, sig: libc::c_int) {
-    if let Ok(pid) = libc::pid_t::try_from(pid)
-        && pid > 0
-    {
-        unsafe { libc::kill(pid, sig) };
-    }
 }
 
 /// Holds a stopped build's lane once it is free. None while the build still has it, and
