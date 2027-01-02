@@ -227,6 +227,11 @@ def sent_mid_turn(rec: dict) -> dict | None:
     return {"type": "user", "message": message, **{k: held.get(k) for k in ("origin", "isMeta")}}
 
 
+def _by_board(text: str) -> bool:
+    """Whether the board sent this message by itself."""
+    return any(own in text for own in BOARD_PROMPTS)
+
+
 def _answers(obj: dict, text: str) -> bool:
     """Whether the person answers the agent with this record, whose typed message is `text`.
 
@@ -242,8 +247,7 @@ def _answers(obj: dict, text: str) -> bool:
     if isinstance(result, dict) and result.get("answers"):
         return True
     raw = "".join(conversations.text_blocks(obj) or [])
-    by_board = any(own in text for own in BOARD_PROMPTS)
-    return bool(text) and not by_board and not raw.startswith(_LOCAL_COMMAND)
+    return bool(text) and not _by_board(text) and not raw.startswith(_LOCAL_COMMAND)
 
 
 def _count(obj: dict, card: dict, codex: bool) -> None:
@@ -268,7 +272,7 @@ def _count(obj: dict, card: dict, codex: bool) -> None:
             for block in (content if isinstance(content, list) else [])
             if isinstance(block, dict) and block.get("type") == "tool_use"
         ]
-    card["turns"] += bool(text)
+    card["turns"] += bool(text) and not _by_board(text)
     if _answers(message, text):
         # A replaced conversation is read after the one in use.
         card["answered_at"] = max(card["answered_at"], conversations.entry_time(obj) or 0)

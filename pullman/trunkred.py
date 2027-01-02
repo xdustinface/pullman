@@ -25,6 +25,7 @@ from . import (
     todos,
     workflow,
 )
+from .account_mover import TRUNK_REMINDER
 from .actions import claude, common, pr_sessions, work
 from .agent_driver import AgentError, load_meta
 from .providers import UnreadableState, read_state, write_json
@@ -198,8 +199,7 @@ def start_note(card: dict, open_ids: list[str]) -> str:
 def nudge_message(open_ids: list[str], trunk: str) -> str:
     return (
         f"{trunk} is still broken and your turn has ended. {_only_these(open_ids)} "
-        f"Carry on with your brief ({brief()}) and do not stop while one of them is open, unless "
-        "its fix only waits for a person to merge it."
+        f"Carry on with your brief ({brief()}). {TRUNK_REMINDER}"
     )
 
 

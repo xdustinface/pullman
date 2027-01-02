@@ -8178,7 +8178,7 @@ conversations._TRANSCRIPTS.clear()
 expect(scan(), found, "a deleted transcript took its links along")
 
 # What counts as the person answering a session, such as one that waits for approval.
-from pullman import account_mover
+from pullman import account_mover, trunkred
 
 talk = "80000000-0000-4000-8000-000000000000"
 talking = card(talk)
@@ -8196,9 +8196,10 @@ write(claude(talk), typed("<command-message>pr</command-message>\n<command-name>
 expect(answered(), BASE + 137, "a skill the person runs answers")
 turns = opened_prs.counts()[talking]["turns"]
 write(claude(talk), queued("go ahead", 138), queued("peer words", 139, origin={"kind": "peer"}),
-      queued("task words", 140, commandMode="task-notification"), queued(account_mover.REASK_PROMPT, 141))
-expect((answered(), opened_prs.counts()[talking]["turns"]), (BASE + 138, turns + 2),
-       "only a message the person sent while the agent worked answers")
+      queued("task words", 140, commandMode="task-notification"), queued(account_mover.REASK_PROMPT, 141),
+      typed(trunkred.nudge_message(["ci-ci"], "main"), 142))
+expect((answered(), opened_prs.counts()[talking]["turns"]), (BASE + 138, turns + 1),
+       "only a message the person sent while the agent worked answers or counts")
 thread = "d1111111-1111-7111-8111-111111111111"
 picking = card(agents.CODEX_PREFIX + thread)
 def output(text, at):
