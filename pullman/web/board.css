@@ -2411,7 +2411,8 @@ div.agworkh:hover { background: none; }
 .mcard .mid, .mrow .mid { min-width: 0; }
 .mcard .acts, .mrow .acts { display: flex; gap: 5px; }
 :is(.mcard, .mrow, .mrow .mid) > .l1, .mcard .l1 { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-:is(.mcard, .mrow) .l2 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-top: 2px; color: var(--mut); font-size: 11.5px; }
+:is(.mcard, .mrow) .l2 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-top: 2px; color: var(--mut); font-size: 11.5px; white-space: normal; }
+:is(.mcard, .mrow) .l2 > * { flex: 0 1 auto; min-width: 0; }
 :is(.mcard, .mrow) .what { overflow-wrap: anywhere; }
 :is(.mcard, .mrow) .ask { color: var(--ink); }
 :is(.mcard, .mrow) .age { flex: none; font-weight: 600; color: var(--ink); white-space: nowrap; }
