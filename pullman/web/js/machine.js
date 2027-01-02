@@ -658,11 +658,11 @@ function timeLine(points, max, label) {
     + `${runs.filter(pts => pts.length > 1).map(line).join("")}</svg>`;
 }
 
-function tile({ name, value, sub, tone, points, max }) {
+function tile({ name, value, sub, tone, points, max, line = name }) {
   const read = points.filter(([, v]) => v != null);
   const span = read.length > 1 ? fmtShort(read[read.length - 1][0] - read[0][0]) : "";
   return `<div class="mtile ${tone}"><div class="l1"><b>${name}</b><strong>${esc(value)}</strong></div>
-    <div class="l2"><span>${esc(sub)}</span><span>${span}</span></div>${timeLine(points, max, `${name} over the last ${span}`)}</div>`;
+    <div class="l2"><span>${esc(sub)}</span><span>${span}</span></div>${timeLine(points, max, `${line} over the last ${span}`)}</div>`;
 }
 
 const PRESSURE_TONES = { warning: "warn", critical: "bad" };
@@ -689,7 +689,7 @@ function machineTiles() {
     const points = line.map(s => [s.ts, s.swap_mb]);
     tiles.push(tile({ name: "Memory", value: `${gb(mem.used_mb)} of ${gb(mem.total_mb)} GB`, tone: PRESSURE_TONES[d.pressure] || "",
       sub: swap == null ? "" : swap < 100 ? "nothing swapped to disk" : `${fmtMb(swap)} swapped to disk`,
-      points, max: Math.max(mem.total_mb / 4, ...points.map(([, v]) => (v || 0) * 1.1)) }));
+      line: "Memory swapped to disk", points, max: Math.max(mem.total_mb / 4, ...points.map(([, v]) => (v || 0) * 1.1)) }));
   } else if (PRESSURE_TONES[d.pressure] && tiles.length) {
     return `<div class="mtiles">${tiles.join("")}</div><div class="note ${PRESSURE_TONES[d.pressure]}">Memory pressure is ${esc(d.pressure)}.</div>`;
   }

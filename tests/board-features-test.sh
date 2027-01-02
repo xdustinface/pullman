@@ -3114,6 +3114,7 @@ const names = ["rust clippy", "cargo test -p x", "cargo build", "Python -m pytes
 console.log("names", names.map(buildName).join(" | "));
 const lanes = hosted.panels.lanes.data, all = draw();
 console.log("tiles", count(all, /class="mtile /g), all.includes("31 of 32 GB"), all.includes("18.5 GB swapped to disk"), count(all, /<polyline/g));
+console.log("lines", all.match(/aria-label="[^"]* over the last [^"]*"/g).join());
 const over = (...points) => count(timeLine(points, 10, "CPU"), /<polyline/g);
 console.log("gaps", over([0, 5], [10, 5], [20, 5]), over([0, 5], [10, 5], [20, null], [30, 5], [40, 5]), over([0, 5], [10, 5], [200, 5], [210, 5]));
 console.log("shares", count(all, /%<\/b>/g), /Python tests/.test(part("Running without a lane")));
@@ -3181,6 +3182,7 @@ JS
 	expect "names Rust lint | Rust tests | Rust build | Python tests | Android build | Android build | Android tests | Gradle build | iOS tests | Xcode build | Make check | Build | Rust tests | Rust tests | Rust tests" \
 		"a build is named by what it does, never by a folder in its path, and a label no rule knows is kept"
 	expect "tiles 2 true true 2" "CPU and memory each have their number and their line"
+	expect 'lines aria-label="CPU over the last 10m",aria-label="Memory swapped to disk over the last 10m"' "and each line is named for what it plots"
 	expect "gaps 1 2 2" "a missing reading and a machine that slept each break the line"
 	expect "shares 4 true" "the CPU is split four ways, and a Python test run without a lane is named"
 	expect "devices only true 1 branch waiting to build" "without a lane pool, a build waiting for a device is still listed and counted"
