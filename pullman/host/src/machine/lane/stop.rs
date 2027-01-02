@@ -146,11 +146,11 @@ impl Targets {
 
     /// Pauses the targets and adds what they started since they were read, so none can start
     /// a process that the stop would miss. When `ps` fails, the targets stay as known.
-    /// Lane script `owner` keeps running, since a shell takes a paused foreground run for
-    /// suspended and moves it to the background.
-    fn pause(&mut self, owner: Option<i64>) {
+    /// `root` keeps running, since a shell takes a paused foreground job for suspended and
+    /// moves it to the background.
+    fn pause(&mut self) {
         for _ in 0..PAUSE_ROUNDS {
-            for &(pid, _) in self.found.iter().filter(|t| Some(t.0) != owner) {
+            for &(pid, _) in self.found.iter().filter(|t| t.0 != self.root) {
                 signal(pid, libc::SIGSTOP);
             }
             let Ok(now) = processes::read() else {
@@ -170,8 +170,8 @@ impl Targets {
     }
 
     /// Sends TERM, then KILL to what outlives the grace. Returns whether `done` came true.
-    pub(super) fn end(&mut self, owner: Option<i64>, mut done: impl FnMut(&Self) -> bool) -> bool {
-        self.pause(owner);
+    fn end(&mut self, mut done: impl FnMut(&Self) -> bool) -> bool {
+        self.pause();
         self.signal(libc::SIGTERM);
         // A paused process gets its TERM only once it runs again.
         self.signal(libc::SIGCONT);
@@ -206,7 +206,7 @@ impl Targets {
     ) -> io::Result<bool> {
         // Before any signal, so the script finds it however fast its build ends.
         write_marker(dir, owner)?;
-        let ended = self.end(Some(owner), |_| done());
+        let ended = self.end(|_| done());
         if ended && wait(EXIT_WAIT, &mut || pid_alive(Some(owner)) != Some(true)) {
             let _ = fs::remove_file(marker(dir, owner));
         }
@@ -331,7 +331,7 @@ pub(in crate::machine) fn outside(
         )));
     }
     let mut targets = Targets::tree(rows, pid);
-    let gone = targets.end(None, Targets::gone);
+    let gone = targets.end(Targets::gone);
     // An ended process its parent has not collected still has its pid, but no command.
     let left = || processes::read().is_ok_and(|now| targets.left(&now.rows).is_empty());
     if gone || left() {
@@ -345,9 +345,10 @@ pub(in crate::machine) fn outside(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::env;
-    use std::process::Command;
+    use std::process::{Child, Command, Stdio};
+    use std::thread::JoinHandle;
 
     use super::*;
     use crate::machine::lane::whole_epoch;
@@ -411,6 +412,19 @@ mod tests {
             }
             let _ = fs::remove_dir_all(&self.dir);
         }
+    }
+
+    /// Waits for `child` as a shell does and returns the first status it sees, which is a stop
+    /// when the child was paused.
+    pub(in crate::machine::lane) fn first_status(mut child: Child) -> JoinHandle<libc::c_int> {
+        let pid = libc::pid_t::try_from(child.id()).unwrap();
+        thread::spawn(move || {
+            let mut status = 0;
+            let seen = unsafe { libc::waitpid(pid, &mut status, libc::WUNTRACED) };
+            let _ = child.wait();
+            assert_eq!(seen, pid);
+            status
+        })
     }
 
     fn why(refused: Result<String, Refusal>) -> String {
@@ -494,9 +508,19 @@ mod tests {
     fn a_build_without_a_lane_is_stopped_only_as_the_process_it_was_seen_as() {
         let mut s = Scratch::new("outside");
         // Its second child starts only once the table has been read.
-        let pid = s.start(
-            "mkfifo go\nsleep 300 &\ntouch up\nread _ <go\nsleep 300 &\necho $! >late\nwait\n",
-        );
+        let script = "mkfifo go; sleep 300 & touch up; read _ <go; sleep 300 & echo $! >late; wait";
+        let child = Command::new("sh")
+            .args(["-c", script])
+            .current_dir(&s.dir)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = i64::from(child.id());
+        let shell = first_status(child);
+        s.started.push(pid);
+        let up = s.dir.join("up");
+        assert!(wait(Duration::from_secs(60), &mut || up.exists()));
         let table: PsReading = processes::read().unwrap();
         let listed = |activity| HeavyProcess::sample(&table.rows, pid, activity);
         let list = [listed(processes::ACTIVE)];
@@ -523,6 +547,7 @@ mod tests {
         };
         assert!(wait(Duration::from_secs(60), &mut || late().is_some()));
         assert!(stop(&list, started, &command).is_ok());
+        assert!(!libc::WIFSTOPPED(shell.join().unwrap()));
         let mut ended = children.iter().copied().chain(late());
         assert!(ended.all(|p| pid_alive(Some(p)) != Some(true)));
     }

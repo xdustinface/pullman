@@ -486,6 +486,7 @@ mod tests {
     use std::thread;
 
     use super::*;
+    use crate::machine::lane::stop::tests::first_status;
     use crate::machine::pid_alive;
 
     struct Scratch {
@@ -660,7 +661,7 @@ mod tests {
         let pool = s.pool();
         // The lane script outlives TERM for long enough to copy the marker it was left.
         let script = "trap : TERM; sleep 300 & touch up; wait; cp pool/.preempt-$$ told; :";
-        let mut child = Command::new("sh")
+        let child = Command::new("sh")
             .args(["-c", script])
             .current_dir(&s.dir)
             .stdout(Stdio::null())
@@ -670,15 +671,8 @@ mod tests {
         while !s.dir.join("up").exists() {
             thread::sleep(Duration::from_millis(50));
         }
-        let pid = libc::pid_t::try_from(child.id()).unwrap();
-        let build = i64::from(pid);
-        // Waits as a shell does, which takes a paused foreground run for suspended.
-        let shell = thread::spawn(move || {
-            let mut status = 0;
-            let seen = unsafe { libc::waitpid(pid, &mut status, libc::WUNTRACED) };
-            let _ = child.wait();
-            (seen, status)
-        });
+        let build = i64::from(child.id());
+        let shell = first_status(child);
         s.lane(
             4,
             build,
@@ -688,8 +682,7 @@ mod tests {
         );
         let caps = s.caps();
         let report = caps.set(&pool, 5, &[4, 2]).ok().unwrap();
-        let (seen, status) = shell.join().unwrap();
-        assert_eq!(seen, pid);
+        let status = shell.join().unwrap();
         assert!(libc::WIFEXITED(status), "{status}");
         assert_eq!(report["killed"][0]["n"], 4);
         assert_eq!(
