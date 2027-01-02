@@ -114,11 +114,13 @@ expect "survivor a build" "and the build keeps its lane"
 
 echo "== stopping a build takes its children with it =="
 # TERM the subtree, then KILL only what still runs the same command, so a
-# recycled pid is never hit.
+# recycled pid is never hit. The last child starts only once the table was read.
+mkfifo "$WORK/go"
 out=$(py "
-import os, subprocess, time
+import os, pathlib, subprocess, time
 from pullman import lanes
-top = subprocess.Popen(['bash', '-c', 'bash -c \'sleep 61457\' & sleep 61458'], start_new_session=True)
+run = 'bash -c \'sleep 61457\' & read _ <go; sleep 61458 & echo \$! >late; wait'
+top = subprocess.Popen(['bash', '-c', run], cwd='$WORK', start_new_session=True)
 time.sleep(1.5)
 
 def table():
@@ -140,10 +142,15 @@ def ours(pid):
         return False
 
 before = [r['pid'] for r in rows if r['command'].startswith('sleep 6145') and ours(r['pid'])]
-signalled = lanes.evict(table(), top.pid)
+pathlib.Path('$WORK/go').write_text(chr(10))
+late = pathlib.Path('$WORK/late')
+while not (late.exists() and late.read_text()):
+    time.sleep(0.05)
+before.append(int(late.read_text()))
+signalled = lanes.evict(rows, top.pid)
 time.sleep(0.5)
 after = [r['pid'] for r in table() if r['pid'] in before]
-print('had', len(before) > 0, 'signalled', signalled > 0, 'survivors', len(after))
+print('had', len(before) > 1, 'signalled', signalled > 0, 'survivors', len(after))
 top.wait(timeout=5)
 ")
 expect "had True signalled True survivors 0" \

@@ -11,10 +11,11 @@ import contextlib
 import os
 import secrets
 import shutil
+import signal
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 # Below this the operator's own build and an agent's cannot run at once.
@@ -240,6 +241,8 @@ TERM_GRACE_SECONDS = 2.0
 RELEASE_WAIT_SECONDS = 5.0
 # Short, since a queued build takes a freed lane within its own poll.
 LANE_POLL_SECONDS = 0.05
+# How many readings may look for children that were started before their parent was paused.
+PAUSE_ROUNDS = 5
 
 
 def _subtree_deepest_first(rows: list[dict], root: int) -> list[tuple[int, str]]:
@@ -261,28 +264,57 @@ def _subtree_deepest_first(rows: list[dict], root: int) -> list[tuple[int, str]]
     return [(pid, command) for _, pid, command in out]
 
 
+def _signal(pids: Iterable[int], sig: int) -> None:
+    for pid in pids:
+        with contextlib.suppress(OSError):
+            os.kill(pid, sig)
+
+
+def _pause(targets: list[tuple[int, str]], owner: int) -> list[tuple[int, str]]:
+    """Pauses a build and returns `targets` with what they started since they were read.
+
+    Lane script `owner` keeps running, since a shell takes a paused foreground run for suspended
+    and moves it to the background.
+    """
+    for _ in range(PAUSE_ROUNDS):
+        known = {pid for pid, _ in targets}
+        _signal(known - {owner}, signal.SIGSTOP)
+        rows = _process_table()
+        if rows is None:
+            break
+        seen = _subtree_deepest_first(rows, owner)
+        pids = {pid for pid, _ in seen}
+        # One whose parent ended is no longer under `owner`, but still paused.
+        targets = seen + [t for t in targets if t[0] not in pids]
+        if pids <= known:
+            break
+    return targets
+
+
 def evict(rows: list[dict], pid: int, sleep=time.sleep, poll=lambda: None) -> int:
     """Ends the build holding a lane, children first. Returns how many it signalled.
 
-    KILL reaches only processes still running the same command, so a recycled pid is never hit.
+    KILL reaches only processes still running the same command and what those started since, so
+    a recycled pid is never hit.
     `poll` runs throughout the grace, so a caller can act the moment the build exits.
     """
     targets = _subtree_deepest_first(rows, pid)
     if not targets:
         return 0
-    for target, _ in targets:
-        with contextlib.suppress(OSError):
-            os.kill(target, 15)
+    targets = _pause(targets, pid)
+    pids = [target for target, _ in targets]
+    _signal(pids, signal.SIGTERM)
+    # A paused process gets its TERM only once it runs again.
+    _signal(pids, signal.SIGCONT)
     for _ in range(round(TERM_GRACE_SECONDS / LANE_POLL_SECONDS)):
         poll()
         sleep(LANE_POLL_SECONDS)
     poll()
     # Unread, nothing is known to be the same command, so nothing is killed.
-    live = {row["pid"]: row["command"] for row in _process_table() or []}
-    for target, command in targets:
-        if live.get(target) == command:
-            with contextlib.suppress(OSError):
-                os.kill(target, 9)
+    now = _process_table() or []
+    live = {row["pid"]: row["command"] for row in now}
+    left = [target for target, command in targets if live.get(target) == command]
+    _signal({p for root in left for p, _ in _subtree_deepest_first(now, root)}, signal.SIGKILL)
     return len(targets)
 
 
