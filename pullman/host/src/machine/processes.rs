@@ -726,8 +726,8 @@ pub(super) fn cpu_split(
         let members = roots.into_iter().flat_map(|root| tree.subtree(root));
         members
             .filter(|row| seen.insert(row.pid))
-            .map(|row| row.cpu)
-            .sum()
+            // A sum of nothing would be -0.0.
+            .fold(0.0, |sum, row| sum + row.cpu)
     };
     let in_lane = |h: &&HeavyProcess| h.slotted || h.activity == SERVING;
     let served = heavy.iter().filter(in_lane).map(|h| h.pid);

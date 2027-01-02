@@ -631,7 +631,7 @@ Three host endpoints change the lanes and what runs, all POSTs with a JSON body.
 | `/host/api/reprioritize` | `{"pool": "build", "pid": 4242, "arrival": 1766000000, "priority": "high"}` | A `message`. `arrival` must be the waiter's own, so a reused pid is never moved. |
 | `/host/api/stop` | `{"pool": "build", "lane": 2, "pid": 4242, "since": 1766000000}` | A `message`, once the build in that lane has ended. `pid` and `since` must be the lane's own. With `{"pid", "started", "command"}` it stops a build that runs without a lane. [Stopping a build](contract.md#stopping-a-build) has the details. |
 
-An unknown pool answers `404`, a count or priority the pool cannot take `400`, and a change that could not be made `409`. `/host/api/machine` lists every lane pool under `lanes`, with its `dir`, current count (`lanes`), `max`, `min`, `agents`, and `others`: the pids of live holds the host did not write.
+An unknown pool answers `404`, a count or priority the pool cannot take `400`, and a change that could not be made `409`. `/host/api/machine` lists every lane pool under `lanes`, with its `dir`, current count (`lanes`), `max`, `min`, `agents`, and `others`: the pids of live holds the host did not write. `stop` is true on a host that answers `/host/api/stop`, and the page offers Stop only then.
 
 ### Only in the desktop app: `[desktop]`
 

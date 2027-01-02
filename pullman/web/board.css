@@ -2326,8 +2326,8 @@ div.agworkh:hover { background: none; }
 .machinesum .meter i.held, .machinesum .meter i.reserved { border-style: dashed; }
 /* Over every view, up from the bar's machine unit at its left. */
 .mscrim { position: fixed; inset: var(--tabs-h) 0 var(--sb-h); z-index: 43; background: color-mix(in srgb, var(--ink) 16%, transparent); }
-.mdrawer { position: fixed; z-index: 44; bottom: calc(var(--sb-h) + 6px); left: 8px; width: 460px; max-width: calc(100vw - 16px);
-  height: min(680px, calc(100dvh - 90px)); border-radius: var(--r-lg); box-shadow: var(--shadow-lg); }
+.mdrawer { position: fixed; z-index: 44; bottom: calc(var(--sb-h) + 6px); left: 8px; width: 500px; max-width: calc(100vw - 16px);
+  height: min(860px, calc(100dvh - 90px)); border-radius: var(--r-lg); box-shadow: var(--shadow-lg); }
 .mdrawer > header .hint { font-size: 11px; color: var(--mut); white-space: nowrap; }
 .panel {
   display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0;
@@ -2368,102 +2368,78 @@ div.agworkh:hover { background: none; }
 .grouph:first-child { margin-top: 1px; }
 .grouph::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 
-.lane {
-  display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 9px; align-items: start;
-  padding: 8px 9px; border-radius: 8px; border: 1px solid var(--line);
-  background: var(--surf2); margin-bottom: 5px;
-}
-.lane.dead { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); background: var(--warn-wash); }
-.lane.wedged { border-color: color-mix(in srgb, var(--bad) 55%, var(--line)); background: var(--bad-wash); }
-.lane.wedged .n { background: var(--bad); color: var(--bad-ink); }
-.lane.free { border-style: dashed; background: transparent; }
-/* Deliberate, so it reads like a free lane rather than a build in trouble. */
-.lane.held { border-style: dashed; background: transparent; }
-/* The user's own build. Accent means identity and "running", never status. */
-.lane.human { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-wash); }
-.lane.human .n { background: var(--accent); color: var(--accent-ink); }
-.lane .n {
-  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; margin-top: 1px;
-  background: var(--surf3); color: var(--mut); font-family: var(--mono); font-size: 11px; font-weight: 600;
-}
-.lane.busy .n { background: var(--accent); color: var(--accent-ink); }
-.lane.dead .n { background: var(--warn); color: var(--warn-ink); }
-.lane .mid, .qrow .mid { display: grid; gap: 2px; min-width: 0; }
-.lane b, .qrow .mid b {
-  font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; min-width: 0;
-}
-/* The label gets two lines, and the chips wrap rather than clip: `wedged` and
-   `gone` must never go missing. */
-.lane b .lbl, .qrow .mid b .lbl {
-  min-width: 0; overflow: hidden; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-}
-.lane b > .chip, .qrow .mid b > .chip { flex: none; }
-.lane .sub, .qrow .sub {
-  font-family: var(--mono); font-size: 10px; line-height: 1.4; color: var(--mut); overflow-wrap: anywhere;
-}
-.lane .br, .qrow .br {
-  font-family: var(--mono); font-size: 9.5px; line-height: 1.4; color: var(--faint); overflow-wrap: anywhere;
-}
-.lane .r { text-align: right; min-width: 92px; }
-.lane .age { font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
-.lane .barwrap { width: 100%; margin-top: 4px; }
-.lane .bud { font-family: var(--mono); font-size: 9.5px; line-height: 1.35; color: var(--faint); }
+/* ---- the machine drawer: its CPU and memory, the builds in the lanes, and who waits ---- */
+.mdrawer > header h2 { font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--ink); }
+.mdrawer .pbody { padding: 10px 12px 14px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.mhead { display: flex; align-items: baseline; gap: 8px; margin: 16px 2px 7px; font-size: 12px; }
+.mhead b { font-weight: 650; color: var(--ink); }
+.mhead span { color: var(--mut); font-size: 11.5px; }
+.mquiet { margin: 4px 2px; color: var(--mut); font-size: 11.5px; }
+.mtiles { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 7px; }
+.mtile { display: flex; flex-direction: column; padding: 9px 0 0; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--surf2); overflow: hidden; color: var(--accent); }
+.mtile > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 11px; }
+.mtile b { font-size: 12px; color: var(--ink); }
+.mtile strong { font-size: 16px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.mtile .l2 { padding-bottom: 7px; font-size: 11px; color: var(--mut); }
+.mtile svg { display: block; width: 100%; height: 42px; margin-top: auto; }
+.mtile polyline { fill: none; stroke: currentColor; stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.mtile path { fill: currentColor; opacity: .16; }
+.mtile.warn, .mtile.warn strong { color: var(--warn); }
+.mtile.bad, .mtile.bad strong { color: var(--bad); }
+.msplit { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; }
+.msplit i { min-width: 0; }
+.mlegend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 7px 1px 0; color: var(--mut); font-size: 11.5px; }
+.mlegend i { display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 2px; }
+.mlegend b { color: var(--ink); font-weight: 600; }
+:is(.msplit, .mlegend) .builds { background: var(--accent); }
+:is(.msplit, .mlegend) .outside { background: var(--warn); }
+:is(.msplit, .mlegend) .agents { background: var(--merged); }
+:is(.msplit, .mlegend) .other { background: var(--line2); }
 
-.lane.compact { padding: 5px 8px; gap: 7px; margin-bottom: 4px; }
-.lane.compact .n { width: 17px; height: 17px; font-size: 9.5px; border-radius: 5px; }
-.lane.compact { grid-template-columns: 17px minmax(0, 1fr) auto; }
-.lane.compact b { font-size: 11px; }
-.lane.compact .sub { font-size: 9.5px; }
-.lane.compact .age { font-size: 11px; }
-.lane.compact .r { min-width: 78px; }
-.lane.compact .barwrap { margin-top: 3px; }
-.qhead { margin: 7px 0 3px; font-size: 9.5px; font-weight: 600; color: var(--faint); }
-
-.qrow { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto auto; gap: 8px; align-items: start; padding: 6px; border-radius: 7px; font-size: 12px; }
-.qrow:hover { background: var(--surf2); }
-.qrow .p { font-family: var(--mono); font-size: 10.5px; color: var(--faint); margin-top: 2px; }
-.prchip { padding: 0 5px; font-size: 9.5px; text-decoration: none; flex: none; }
-
-.qrow .w { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--warn); }
-.qrow.gone { opacity: .5; }
+.mbox { border: 1px solid var(--line); border-radius: 9px; background: var(--surf2); }
+.mrow { padding: 7px 10px; }
+.mrow + .mrow { border-top: 1px solid var(--line); }
+.mcard, .mrow.work { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; }
+.mcard.bare, .mrow.work.bare { grid-template-columns: minmax(0, 1fr); }
+:is(.mbox, .mmore, .mtiles) + .note { margin-top: 7px; }
+.mcard { margin-bottom: 6px; padding: 8px 10px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--surf2); }
+.mcard.warn { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); background: var(--warn-wash); }
+.mcard.bad { border-color: color-mix(in srgb, var(--bad) 55%, var(--line)); background: var(--bad-wash); }
+.mcard.own { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: var(--accent-wash); }
+.mcard .bar { grid-column: 1 / -1; margin-top: 5px; }
+.mcard .mid, .mrow .mid { min-width: 0; }
+.mcard .acts, .mrow .acts { display: flex; gap: 5px; }
+:is(.mcard, .mrow, .mrow .mid) > .l1, .mcard .l1 { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+:is(.mcard, .mrow) .l2 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-top: 2px; color: var(--mut); font-size: 11.5px; }
+:is(.mcard, .mrow) .what { overflow-wrap: anywhere; }
+:is(.mcard, .mrow) .ask { color: var(--ink); }
+:is(.mcard, .mrow) .age { flex: none; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.mrow .l2 .mwork { max-width: 75%; }
+.mrow b.tx { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.l1 > .mwork { font-weight: 600; color: var(--ink); }
+/* The title gives way and the pull request's number never does. */
+.mwork { display: flex; min-width: 0; gap: 5px; }
+.mwork .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mwork .num { flex: none; font-weight: 400; color: var(--mut); text-decoration: none; }
+.mwork a.num:hover { color: var(--accent); text-decoration: underline; }
+.mlanes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 2px 0; color: var(--mut); font-size: 11.5px; }
+.mlanes b { color: var(--ink); }
+.mstep { display: inline-flex; align-items: center; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf); }
+.mstep b { min-width: 18px; text-align: center; }
+.mstep button { padding: 3px 9px; border: 0; background: none; color: var(--ink2); font: inherit; font-size: 13px; cursor: pointer; }
+.mstep button:hover:not(:disabled) { color: var(--accent); }
+.mstep button:disabled { opacity: .35; cursor: default; }
+.mstep button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: var(--r-sm); }
+.wb { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin-top: 3px; color: var(--mut); font-size: 11.5px; }
+.wb.gone { opacity: .6; }
+.wb .mini { margin-left: auto; }
+.ring { flex: none; width: 7px; height: 7px; border: 1.5px solid var(--faint); border-radius: 50%; }
+.mmore { width: 100%; justify-content: center; margin-top: 6px; }
+.mfree { display: flex; align-items: baseline; gap: 7px; margin: 14px 2px 0; color: var(--mut); font-size: 11.5px; }
 .mini { display: flex; gap: 4px; }
 .mini .btn { padding: 2px 7px; font-size: 10.5px; }
 
-.lease { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 7px; font-size: 11.5px; }
-.lease.dead { background: var(--bad-wash); }
-.lease b { font-family: var(--mono); font-size: 11px; font-weight: 500; }
-.lease .m { font-size: 10px; color: var(--mut); }
-.lease .a { font-family: var(--mono); font-size: 11px; }
-
-/* ---- dark matter: build work the lane cap never saw ---- */
-.dm { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 8px; align-items: center;
-  padding: 4px 6px; border-radius: 7px; font-size: 11.5px; }
-.dm:hover { background: var(--surf2); }
-.dm .who { min-width: 0; }
-.dm b { font-family: var(--mono); font-size: 11px; font-weight: 600; display: block;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dm .m { font-family: var(--mono); font-size: 9.5px; color: var(--mut);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dm .c { font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--bad); text-align: right; }
-.dm .r { font-family: var(--mono); font-size: 10.5px; color: var(--mut); text-align: right; }
-.dmhead { display: flex; align-items: baseline; gap: 8px; padding: 7px 9px; margin-bottom: 5px;
-  border-radius: 8px; border: 1px solid var(--line); background: var(--surf2); }
-.dmhead.hot { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); background: var(--bad-wash); }
-.dmhead { flex-wrap: wrap; }
-.dmhead .n { font-family: var(--disp); font-size: 24px; font-weight: 700; line-height: 1; color: var(--mut); }
-.dmhead.hot .n { color: var(--bad); }
-.dmhead .lab { font-size: 11.5px; font-weight: 600; color: var(--mut); }
-.dmhead.hot .lab { color: var(--ink); }
-.dmhead .sp { flex: 1; }
-.dmhead .agg { font-family: var(--mono); font-size: 10.5px; color: var(--mut); text-align: right; }
-.dmhead .why { flex-basis: 100%; margin-top: 4px; font-size: 10.5px; color: var(--mut); }
-.dmhead.hot .why { color: var(--bad); }
-.dmhead .aside { flex-basis: 100%; margin-top: 3px; font-size: 10.5px; color: var(--faint); }
-.dm .hd { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.dm .cls { font-size: 9.5px; color: var(--faint); white-space: nowrap; flex: none; }
-.dm .cls.active { color: var(--mut); }
-.dm.calm .c { color: var(--mut); }
 
 /* "Closed" rather than "evicted": the board cannot tell its own reclaim from a
    Claude that exited by itself. */
@@ -2739,9 +2715,8 @@ div.agworkh:hover { background: none; }
 .prbranch .prname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 /* The head commit never truncates, so a long branch name gives way to it. */
 .prbranch .prsha { flex: none; color: var(--faint); }
-/* In many palettes `--faint` misses AA on a status wash, so tinted cards and lanes use `--mut`. */
-.bucket.ready .card :is(.prsha, .basechip:not(.stacked)),
-.lane:is(.dead, .wedged, .human) :is(.br, .bud, .t-faint) { color: var(--mut); }
+/* In many palettes `--faint` misses AA on a status wash, so tinted cards use `--mut`. */
+.bucket.ready .card :is(.prsha, .basechip:not(.stacked)) { color: var(--mut); }
 .bucket.stale .card .prbranch { font-size: 9.5px; color: var(--faint); }
 .handbtn { margin-left: auto; }
 .card .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }

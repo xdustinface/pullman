@@ -61,6 +61,22 @@ function makeFixture(calm) {
         run: p.number * 10 + (name === "pre-commit" ? 1 : 0), rerun: state === "failed" ? p.number * 100 + i : null };
     });
   };
+  /* What a host's `/host/api/machine` would answer, with `?hosted=1`: the board's panels with
+     what only a host reads. */
+  const hostMachine = panels => {
+    const { lanes, lanes_extra, history, pools, processes } = panels;
+    const lane = p => [p.data.name || p.title, { dir: p.data.dir, lanes: p.data.total, max: p.data.total, min: 2,
+      agents: p.data.total - p.data.reserve, others: [] }];
+    const at = n => ago((60 - n) * 10), wave = n => Math.sin(n / 3) * 3 + Math.sin(n / 1.3) * 2;
+    return { stop: true, lanes: Object.fromEntries([lanes, ...lanes_extra.data].map(lane)),
+      panels: { lanes, lanes_extra, history, pools, processes: { ...processes, data: { ...processes.data,
+        unslotted: processes.data.unslotted.map(h => ({ ...h, started: ago(h.age_seconds) })),
+        memory: { total_mb: 32768, used_mb: calm ? 14900 : 31700, swap_mb: calm ? 0 : 18900 },
+        cpu_split: calm ? { builds: 180, outside: 63, agents: 96, other: 210 } : { builds: 408, outside: 392, agents: 120, other: 260 },
+        vitals: Array.from({ length: 61 }, (_, n) => ({ ts: at(n),
+          cpu: Math.min(100, (calm ? 42 : 70 + Math.min(26, n)) + wave(n)), swap_mb: calm ? 0 : Math.round(9000 + n * 165 + wave(n) * 40) })),
+      } } } };
+  };
   const configured = snap => {
     snap.pulls = snap.pulls.map(p => Object.assign({}, p, { check_list: checkList(p) }));
     if (verdict !== "artifacts") judgeByGitHub(snap, verdict);
@@ -108,6 +124,7 @@ function makeFixture(calm) {
       const waiting = new Set(snap.pulls.filter(p => p.verdict === "checks_waiting").map(p => p.number));
       snap.summary.ready = snap.summary.ready.filter(n => !waiting.has(n));
     }
+    if (snap.panels.lanes.data && snap.panels.processes.data) snap.host_machine = hostMachine(snap.panels);
     return snap;
   };
   // A task card as `todos.load` returns it, with the snapshot's session stamps.
@@ -638,8 +655,8 @@ function makeFixture(calm) {
             "target/release/deps/rocket_api-9ea37b20 --ignored --nocapture bulk_import_benchmark"),
           outside(99467, "node", 63, 2140, null, 1,
             "node node_modules/.bin/esbuild src/index.ts --bundle --minify --outdir=dist"),
-          outside(76436, "rustc", 44, 704, "audit-log", 1,
-            "rustc --crate-name serde_derive --edition=2021"),
+          outside(76436, "python3", 44, 704, "search-pagination", 3,
+            "python3 -m pytest tests/api"),
           outside(48431, "node", 0.4, 207, null, 1,
             "node ... node_modules/typescript/lib/tsserver.js", "daemon", h(31)),
           // A watcher working for lane 1's build from an unrelated process tree.
@@ -1335,6 +1352,22 @@ function makeFlowFixture(turn, item, started, at, done, run = "wf_431") {
 const withTexts = (files, ...paths) => files.map(f => (paths.includes(f.path) ? { ...f, text: fixtureText(f.path, f.patch) } : f));
 
 /* The whole text of the file `path` that `patch` changes, for the demo's diffs to expand into. */
+// What a Stop does in the demo: the lane comes free, or the build leaves the list.
+async function fixtureStop({ pool, lane, pid }) {
+  const { lanes, lanes_extra, processes } = HOST_MACHINE.panels;
+  const d = processes.data, said = "Fixture, so nothing ran.";
+  if (lane == null) {
+    const gone = d.unslotted.find(h => h.pid === pid);
+    d.unslotted = d.unslotted.filter(h => h !== gone);
+    d[gone.activity === "active" ? "active_count" : "remnant_count"] -= 1;
+    return { ok: true, message: `stopped ${gone.name} (pid ${pid}). ${said}` };
+  }
+  const slot = [lanes, ...lanes_extra.data].find(p => p.title === pool).data.slots.find(s => s.n === lane);
+  const label = slot.label;
+  Object.assign(slot, { occupied: false, pid: null, since: null, label: null, worktree: null, branch: null, alive: null });
+  return { ok: true, message: `stopped ${label} in lane ${lane}. ${said}` };
+}
+
 function fixtureText(path, patch) {
   // The unchanged lines before each hunk and after the last.
   const around = {

@@ -1248,7 +1248,7 @@ console.log("deck", el("machinesum").hidden, el("panel-mq").hidden, el("panel-wo
   el("todo-cmd").hidden, el("todo-cmd-name").textContent || "none", el("chrome").hidden);
 todoAction("close");
 console.log("machine", /not configured/.test(el("machine").innerHTML), el("machine").innerHTML.length > 0);
-const queued = el("machine").innerHTML.split("Waiting for browsers")[1] || "";
+const queued = el("machine").innerHTML.split('class="mrow"').find(row => row.includes("waiting for browsers")) || "";
 console.log("device queue", /#401/.test(queued), /gives up in 1h\b/.test(queued));
 JS
 	}
@@ -3051,7 +3051,7 @@ STATE.panels.lanes.data.slots = [
   ...[5, 6].map(n => ({ ...slots[3], n })),
 ];
 renderMachine();
-console.log("held", line(), "|", el("machine-chip").innerHTML, "|",
+console.log("held", line(), "|", el("machine-chip").textContent, "|",
   /<span class="lanes">.*? busy<\/span>/.exec(el("machinesum").innerHTML)[0]);
 STATE.panels.lanes.data.slots = slots;
 // The stand-in shows every element, so every other view is hidden first.
@@ -3087,10 +3087,95 @@ JS
 	expect "calm ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting, calm outside" \
 		"a calm machine reads as counts, and a reserved lane is not counted"
 	expect "unread ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting" "an unread process table claims nothing about outside"
-	expect 'held ok busy,busy,held,held,reserved,reserved | 2 of 2 lanes busy, nobody waiting | 2/2 lanes | <span class="lanes"><b>2 of 2</b> busy</span>' \
-		"a lane the board holds counts neither as busy nor as open, in the bar and in the panel alike"
+	expect 'held ok busy,busy,held,held,reserved,reserved | 2 of 2 lanes busy, nobody waiting | 2 branches waiting to build | <span class="lanes"><b>2 of 2</b> busy</span>' \
+		"a lane the board holds counts neither as busy nor as open, and a build waiting in another pool is still a branch waiting"
 	expect "open false false true machine" "the summary opens the panel as a drawer in front of the board"
 	expect "esc true true" "and Escape folds it again"
+fi
+
+section "the machine drawer: one row per branch, and a Stop that asks once"
+
+if have node "the machine drawer cannot be drawn"; then
+	draw_drawer() {
+		page_js - --search '?fixture=1&hosted=1' 2>&1 <<'JS'
+FIXTURE_STATE = STATE = makeFixture(false);
+const hosted = HOST_MACHINE = STATE.host_machine;
+const draw = () => { renderMachine(); return el("machine").innerHTML; };
+const part = (from, to) => draw().split(`<b>${from}</b>`)[1].split(to ? `<b>${to}</b>` : "\0")[0];
+const count = (html, re) => (html.match(re) || []).length;
+const names = ["rust clippy", "cargo test -p x", "cargo build", "Python -m pytest tests", "gradle assembleDebug", "gradle compile for testDebugUnitTest",
+  "gradle tests for testDebugUnitTest", "gradle build", "ios-test unit", "xcodebuild -scheme App build", "make check", "",
+  "/w/gradle-fix/bin/cargo test --manifest-path /w/gradle-fix/Cargo.toml", "/w/target/debug/deps/core-1f --ignored"];
+console.log("names", names.map(buildName).join(" | "));
+const lanes = hosted.panels.lanes.data, all = draw();
+console.log("tiles", count(all, /class="mtile /g), all.includes("31 of 32 GB"), all.includes("18.5 GB swapped to disk"), count(all, /<polyline/g));
+console.log("shares", count(all, /%<\/b>/g), /Python tests/.test(part("Running without a lane")));
+const cards = part("Building now", "Waiting to build");
+console.log("now", count(cards, /class="mcard/g), count(cards, /data-mstop="ask"/g), cards.includes("Stuck: nothing in it is working. It waits on sccache, pid 41902."),
+  cards.includes("Ended without giving its lane back"), cards.includes("Yours, started from the app"), cards.includes("longer than usual"));
+// Two builds of one branch share its row, and the order stays the queue's.
+lanes.waiters.push({ ...lanes.waiters[0], pid: 1, label: "cargo clippy", rank: 9 });
+const waiting = part("Waiting to build", "Running without a lane");
+console.log("grouped", count(waiting, /class="mrow"/g), count(waiting, /class="wb /g), count(waiting, />#409</g), waiting.indexOf("#409") < waiting.indexOf("#405"),
+  el("machine-chip").textContent);
+console.log("fold", count(waiting, /data-mmore/g), (lanes.waiters.push(...Array.from({ length: 6 }, (_, n) => ({ ...lanes.waiters[1], pid: 50 + n, branch: `b${n}`, worktree: null }))),
+  /Show 3 more/.test(draw())), (MACH_ALL = true, /Show fewer/.test(draw())));
+MACH_ALL = false;
+// Another repo's branch of the same name is not this repo's pull request.
+lanes.slots[1].worktree = "/src/shop/.claude/worktrees/search";
+console.log("other repo", part("Building now", "Waiting to build").includes("#412"), draw().includes("search (shop)"));
+Object.assign(lanes.slots[2], { pid: null, malformed: "the lane file could not be read" });
+console.log("unreadable", draw().includes("Lane 3 is taken"), draw().includes("the lane file could not be read"));
+
+const key = [...MACH_STOPS.keys()][0], sent = [], said = [];
+toast = (text, undo, bad) => said.push(`${bad ? "bad " : ""}${text}`);
+stopOne = async request => {
+  sent.push(JSON.stringify(request));
+  return sent.length > 1 ? { ok: true, message: "stopped the tests in lane 1" } : { ok: false, message: "the build in lane 1 has already ended" };
+};
+(async () => {
+  await machineStop("ask", key);
+  let html = draw();
+  console.log("ask", sent.length, count(html, /data-mstop="go"/g), html.includes("Stop it? Whoever started it is told and can run it again."));
+  await machineStop("keep", key);
+  console.log("keep", sent.length, count(draw(), /data-mstop="go"/g));
+  await machineStop("ask", key);
+  const going = machineStop("go", key);
+  console.log("going", draw().includes("Stopping…"));
+  await going;
+  console.log("refused", said.at(-1), draw().includes("Stopping…"));
+  await machineStop("go", key);
+  console.log("sent", sent.at(-1).replace(/"since":[\d.]+/, '"since":<since>'), "|", said.at(-1));
+  const loner = [...MACH_STOPS.values()].flat().find(r => !r.pool);
+  console.log("loner", Object.keys(loner).join());
+  delete hosted.stop;
+  console.log("old host", /data-mstop/.test(draw()), /31 of 32 GB/.test(draw()));
+  HOST_MACHINE = null;
+  const alone = draw();
+  console.log("no host", /data-mstop/.test(alone), / GB<\/strong>/.test(alone), /What is using the CPU/.test(alone), /class="mtile /.test(alone), /data-prio/.test(alone));
+})();
+JS
+	}
+	OUT=$(draw_drawer)
+	expect "names Rust lint | Rust tests | Rust build | Python tests | Android build | Android build | Android tests | Gradle build | iOS tests | Xcode build | Make check | Build | Rust tests | Rust tests" \
+		"a build is named by what it does, never by a folder in its path, and a label no rule knows is kept"
+	expect "tiles 2 true true 2" "CPU and memory each have their number and their line"
+	expect "shares 4 true" "the CPU is split four ways, and a Python test run without a lane is named"
+	expect "now 6 4 true true true true" "a stuck lane, one its build left, your own build and a slow one are each told apart, and only live builds have a Stop"
+	expect "grouped 6 7 1 true 6 branches waiting to build" "two builds of one branch share a row, in the queue's order"
+	expect "fold 0 true true" "a long queue folds"
+	expect "other repo false true" "another repo's build is named with its repo, never as this repo's pull request"
+	expect "unreadable true true" "a lane whose holder is unreadable is shown as taken"
+	expect "ask 0 1 true" "Stop asks first and sends nothing"
+	expect "keep 0 0" "Keep closes the question"
+	expect "going true" "the row says it is stopping"
+	expect "refused bad The build in lane 1 has already ended false" "a refusal is shown, and the Stop comes back"
+	expect 'sent {"pool":"build lanes","lane":1,"pid":38104,"since":<since>} | Stopped the tests in lane 1' "a stop names the pool, the lane, its holder and since when"
+	expect "loner pid,started,command" "and one without a lane by its pid, start and command"
+	expect "old host false true" "a host that cannot stop a build gets no Stop"
+	expect "no host false false false true true" "without a host there is no Stop, no memory and no split, and the queue can still be reordered"
+	grep -qE '^\.mwork \.num \{ flex: none;' "$PKG/web/board.css" &&
+		pass "a pull request's number never gives way to a long title" || fail ".mwork .num can shrink"
 fi
 
 section "the full config supplies the machine panel"

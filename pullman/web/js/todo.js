@@ -370,6 +370,11 @@ async function setLanes(p, value, stop = [], answered = false) {
 /* Sets a pool the host keeps, for every repo at once. Answers as `postSetting` does. */
 async function postHostLanes(name, lanes, stop, earlier) {
   await earlier;
+  if (FIXTURE) {
+    const kept = HOST_MACHINE.lanes[name];
+    Object.assign(kept, { agents: Math.max(1, kept.agents + Number(lanes) - kept.lanes), lanes: Number(lanes) });
+    return { ok: true, message: "saved" };
+  }
   try {
     const res = await fetchWithin(`${HOSTED.root}host/api/lanes`, {
       method: "POST",

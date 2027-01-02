@@ -88,7 +88,8 @@ impl Machine {
             .filter(|p| p.kind == Kind::Slots)
             .map(|p| (p.name.clone(), self.caps.reading(p)))
             .collect();
-        json!({ "machine": { "panels": panels, "lanes": lanes } })
+        // `stop` tells a page newer than its host whether this one can stop a build.
+        json!({ "machine": { "panels": panels, "lanes": lanes, "stop": true } })
     }
 
     /// Holds every lane pool to its stored count from now on: once at the start, taking over
