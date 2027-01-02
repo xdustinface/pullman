@@ -2392,7 +2392,7 @@ JS
 	expect "work 2 true false" "a task card waiting on the reader is marked in Tasks too, which shows in the merge queue's place"
 	expect "search slow queries true false" "a search that finds only a task card waiting on the reader points at Needs you"
 	expect "search changelog into the docs false true" "and one that finds a card only the Tasks tab draws asks GitHub"
-	expect "stages none|none|2 pull requests merged Its conversation was not found on this machine.|" "a task card draws no stage, and a quiet one's row says how far it got"
+	expect "stages none|none|2 pull requests merged Its conversation was not found on this machine.|Not started" "a task card draws no stage, and a quiet one's row says how far it got"
 	expect "state warn:Plan waits for you|idle:Idle" "and its state line says what its session is doing before the stage"
 	expect "folded none true" "its finished pull requests are one line of counts"
 	expect "unfolded 366,362,355 true" "which opens into a line each, linking to GitHub"
