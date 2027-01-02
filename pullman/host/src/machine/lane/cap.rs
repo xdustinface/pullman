@@ -482,7 +482,8 @@ pub(in crate::machine) fn store_path(host_dir: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use std::env;
-    use std::process::Command;
+    use std::process::{Command, Stdio};
+    use std::thread;
 
     use super::*;
     use crate::machine::pid_alive;
@@ -657,16 +658,27 @@ mod tests {
     fn a_build_named_to_stop_is_stopped_and_its_lane_held() {
         let s = Scratch::new("stop");
         let pool = s.pool();
-        // Detached, so the stopped build is reaped by init rather than left a zombie here. Its
-        // lane script outlives TERM for long enough to copy the marker it was left.
-        let script = "sh -c 'trap : TERM; sleep 300 & touch up; wait; cp pool/.preempt-$$ told; :' \
-                      >/dev/null 2>&1 & echo $!; until [ -e up ]; do sleep 0.05; done";
-        let out = Command::new("sh")
+        // The lane script outlives TERM for long enough to copy the marker it was left.
+        let script = "trap : TERM; sleep 300 & touch up; wait; cp pool/.preempt-$$ told; :";
+        let mut child = Command::new("sh")
             .args(["-c", script])
             .current_dir(&s.dir)
-            .output()
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
             .unwrap();
-        let build: i64 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
+        while !s.dir.join("up").exists() {
+            thread::sleep(Duration::from_millis(50));
+        }
+        let pid = libc::pid_t::try_from(child.id()).unwrap();
+        let build = i64::from(pid);
+        // Waits as a shell does, which takes a paused foreground run for suspended.
+        let shell = thread::spawn(move || {
+            let mut status = 0;
+            let seen = unsafe { libc::waitpid(pid, &mut status, libc::WUNTRACED) };
+            let _ = child.wait();
+            (seen, status)
+        });
         s.lane(
             4,
             build,
@@ -676,6 +688,9 @@ mod tests {
         );
         let caps = s.caps();
         let report = caps.set(&pool, 5, &[4, 2]).ok().unwrap();
+        let (seen, status) = shell.join().unwrap();
+        assert_eq!(seen, pid);
+        assert!(libc::WIFEXITED(status), "{status}");
         assert_eq!(report["killed"][0]["n"], 4);
         assert_eq!(
             report["message"],

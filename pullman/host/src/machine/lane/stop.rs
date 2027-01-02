@@ -146,9 +146,13 @@ impl Targets {
 
     /// Pauses the targets and adds what they started since they were read, so none can start
     /// a process that the stop would miss. When `ps` fails, the targets stay as known.
-    fn pause(&mut self) {
+    /// Lane script `owner` keeps running, since a shell takes a paused foreground run for
+    /// suspended and moves it to the background.
+    fn pause(&mut self, owner: Option<i64>) {
         for _ in 0..PAUSE_ROUNDS {
-            self.signal(libc::SIGSTOP);
+            for &(pid, _) in self.found.iter().filter(|t| Some(t.0) != owner) {
+                signal(pid, libc::SIGSTOP);
+            }
             let Ok(now) = processes::read() else {
                 return;
             };
@@ -166,8 +170,8 @@ impl Targets {
     }
 
     /// Sends TERM, then KILL to what outlives the grace. Returns whether `done` came true.
-    pub(super) fn end(&mut self, mut done: impl FnMut(&Self) -> bool) -> bool {
-        self.pause();
+    pub(super) fn end(&mut self, owner: Option<i64>, mut done: impl FnMut(&Self) -> bool) -> bool {
+        self.pause(owner);
         self.signal(libc::SIGTERM);
         // A paused process gets its TERM only once it runs again.
         self.signal(libc::SIGCONT);
@@ -202,7 +206,7 @@ impl Targets {
     ) -> io::Result<bool> {
         // Before any signal, so the script finds it however fast its build ends.
         write_marker(dir, owner)?;
-        let ended = self.end(|_| done());
+        let ended = self.end(Some(owner), |_| done());
         if ended && wait(EXIT_WAIT, &mut || pid_alive(Some(owner)) != Some(true)) {
             let _ = fs::remove_file(marker(dir, owner));
         }
@@ -327,7 +331,7 @@ pub(in crate::machine) fn outside(
         )));
     }
     let mut targets = Targets::tree(rows, pid);
-    let gone = targets.end(Targets::gone);
+    let gone = targets.end(None, Targets::gone);
     // An ended process its parent has not collected still has its pid, but no command.
     let left = || processes::read().is_ok_and(|now| targets.left(&now.rows).is_empty());
     if gone || left() {
