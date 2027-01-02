@@ -47,7 +47,8 @@ function inThisRepo(path) {
 function workOf(record) {
   const tree = record.worktree || "";
   const here = inThisRepo(tree);
-  const branch = record.branch || branchAt(tree);
+  // Git says `HEAD` for a worktree with no branch checked out, as during a rebase.
+  const branch = (record.branch === "HEAD" ? null : record.branch) || branchAt(tree);
   const pr = here && branch ? ((STATE && STATE.branch_prs) || {})[branch] : null;
   const name = here ? branch || shortPath(tree) : laneOrigin(tree);
   return { key: here && branch ? `branch:${branch}` : tree ? `tree:${tree}` : `pid:${record.pid}`, pr: pr || null,

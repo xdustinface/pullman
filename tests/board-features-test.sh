@@ -3186,6 +3186,8 @@ lanes.slots[1].worktree = "/src/shop/.claude/worktrees/search";
 console.log("other repo", part("Building now", "Waiting to build").includes("#412"), draw().includes("search (shop)"));
 const ran = root => workOfProcess({ pid: 1, worktree: "search-pagination", command: `cargo test --manifest-path ${root}/.claude/worktrees/search-pagination/Cargo.toml` });
 console.log("other process", ran("/Users/dev/repo").pr.number, ran("/src/shop").pr, ran("/src/shop").title);
+const detached = name => workOf({ worktree: `/Users/dev/repo/.claude/worktrees/${name}`, branch: "HEAD", pid: 1 });
+console.log("detached", detached("one").key !== detached("two").key, detached("one").title, detached("search-pagination").pr.number);
 Object.assign(lanes.slots[2], { pid: null, malformed: "the lane file could not be read" });
 console.log("unreadable", draw().includes("Lane 3 is taken"), draw().includes("the lane file could not be read"));
 
@@ -3237,6 +3239,7 @@ JS
 	expect "bump focus normal" "and so does a build that was moved, whose button now moves it back"
 	expect "other repo false true" "another repo's build is named with its repo, never as this repo's pull request"
 	expect "other process 412 null search-pagination" "nor is a process in another repo's worktree of the same name"
+	expect "detached true one 412" "builds in worktrees with no branch stay apart, and one that is mid-rebase takes its worktree's branch"
 	expect "unreadable true true" "a lane whose holder is unreadable is shown as taken"
 	expect "ask 0 1 true" "Stop asks first and sends nothing"
 	expect "keep 0 0" "Keep closes the question"
