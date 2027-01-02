@@ -58,15 +58,13 @@ function heldUpBy(ids) {
     .map(pr => pr.number);
 }
 
-const joinWords = words => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
-
 /* Since which change these breakages are there, and what they hold up. */
 function trunkCause(claims) {
   const seen = new Set();
   const since = claims.map(c => c.broke).filter(b => b && !seen.has(b.sha) && seen.add(b.sha))
     .map(b => `<span title="${esc(b.subject)}">${b.pr ? `#${b.pr}` : esc(b.sha.slice(0, 9))}, merged ${ageSpan(b.at, "", true)} ago</span>`);
   const held = heldUpBy(claims.map(c => String(c.id)));
-  const lines = [since.length && `Broken since ${joinWords(since)}`, held.length && `Holds up ${joinWords(held.map(n => `#${n}`))}`].filter(Boolean);
+  const lines = [since.length && `Broken since ${andList(since)}`, held.length && `Holds up ${andList(held.map(n => `#${n}`))}`].filter(Boolean);
   return lines.length ? `<div class="wcause">${lines.join("<br>")}</div>` : "";
 }
 
