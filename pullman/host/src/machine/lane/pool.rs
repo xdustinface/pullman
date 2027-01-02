@@ -18,7 +18,7 @@ use crate::machine::{files_with_prefix, pid_alive, read_lines};
 const HISTORY_MAX_LINES: usize = 20000;
 const HISTORY_KEEP_LINES: usize = 10000;
 // The scratch name a file is written under before its rename, outside `slot-*` and `wait-*`.
-const PUBLISH_PREFIX: &str = ".publish-";
+pub(super) const PUBLISH_PREFIX: &str = ".publish-";
 
 impl Pool {
     pub(super) fn dir(&self) -> &Path {

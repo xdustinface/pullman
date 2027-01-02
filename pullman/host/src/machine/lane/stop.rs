@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use crate::machine::Refusal;
 use crate::machine::config::PoolConfig;
-use crate::machine::lane::pool::holder_alive;
+use crate::machine::lane::pool::{PUBLISH_PREFIX, holder_alive};
 use crate::machine::platform::process_start;
 use crate::machine::processes::{self, HeavyProcess, PsRow, SERVING, deepest_first, subtree_pids};
 use crate::machine::slots;
@@ -41,7 +41,7 @@ fn marker(dir: &Path, owner: i64) -> PathBuf {
 }
 
 fn write_marker(dir: &Path, owner: i64) -> io::Result<()> {
-    let scratch = dir.join(format!(".publish-{}", process::id()));
+    let scratch = dir.join(format!("{PUBLISH_PREFIX}{}", process::id()));
     fs::write(
         &scratch,
         format!("{}\n{WRITER}\n{STOPPED}\n", process::id()),
