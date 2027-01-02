@@ -309,7 +309,8 @@ def waits_for_a_person(pull: dict) -> bool:
     """Whether an open fix has nothing left for its session to do."""
     return (
         not pull.get("draft")
-        and pull.get("checks") != "failed"
+        and pull.get("checks") not in ("failed", "running")
+        and pull.get("review") != "CHANGES_REQUESTED"
         and pull.get("mergeable") != "CONFLICTING"
     )
 

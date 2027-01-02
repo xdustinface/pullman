@@ -553,6 +553,11 @@ print("ready", steps(tick(700)), steps(tick(1400)), steps(tick(9000)), len(eng.p
 pulls[:] = [pull(77, checks="failed")]
 s = tick(9060)
 print("failed", steps(s), of(s, card)["ready"], len(eng.prompts))
+unready = []
+for left in ({"checks": "running"}, {"review": "CHANGES_REQUESTED"}):
+    pulls[:] = [pull(77, **left)]
+    unready.append(of(tick(9090), card)["ready"])
+print("unready", unready)
 pulls[:] = []
 print("gone", steps(tick(9700)), len(eng.prompts), sorted(trunkred.repair_prs()))
 # A fix its session opened counts when the claim does not name it.
@@ -622,6 +627,7 @@ expect "held ['elsewhere'] ['elsewhere'] ['elsewhere'] 0" "whose session is not 
 expect "ready ['nudge'] ['wait'] ['wait'] 1 77" "beside an idle one, a fix that only waits for a person is brought up once, then left alone"
 expect "failed ['nudge'] None 2" "until its checks fail"
 expect "gone ['nudge'] 3 []" "or it closed and the claim is still open"
+expect "unready [None, None]" "a fix does not wait for a person while its checks run or a review asks for changes"
 expect "own 78 ['78']" "the pull request the session itself opened counts as the fix"
 expect "parked []" "and a parked session looks after none"
 expect "working on ['wait'] []" "a session still working after the fix is not ended"
