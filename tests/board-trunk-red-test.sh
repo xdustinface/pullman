@@ -528,10 +528,11 @@ pulls[:] = [pull(77)]
 eng.held["rocket-pr-77"] = [WORKING, 0.0, False]
 claims(claim("ios-a", fix_pr=77))
 print("elsewhere", len(cards()), tick(0)["elsewhere"], len(cards()))
-eng.held.clear()
 claims(claim("ios-a", fix_pr=77, owner_alive=True))
+eng.held.clear()
 print("owner", tick(30)["elsewhere"])
-# Nobody does any more, so a card continues it.
+# That session ended, so a card continues the fix.
+eng.held["rocket-pr-77"] = [WORKING, 0.0, True]
 claims(claim("ios-a", fix_pr=77))
 s = tick(60)
 card = cards()[0]
@@ -539,6 +540,15 @@ print("continued", s["elsewhere"], "already opened as #77" in card["prompt"], so
 
 term = eng.held[name(card)]
 term[:2] = RESTING, 120.0
+# The pull request's own session holds the card back while it works or asks, also in the background.
+eng.held["rocket-pr-77"] = [WORKING, 0.0, False]
+working = steps(tick(690))
+eng.held["rocket-pr-77"][:2] = MENU, 900.0
+asking = steps(tick(692))
+eng.held["rocket-pr-77"][:2] = RESTING, 900.0
+wrote, actions.pr_sessions.subagents_wrote = actions.pr_sessions.subagents_wrote, lambda *_: True
+print("held", working, asking, steps(tick(694)), len(eng.prompts))
+actions.pr_sessions.subagents_wrote = wrote
 print("ready", steps(tick(700)), steps(tick(1400)), steps(tick(9000)), len(eng.prompts), of(tick(9030), card)["ready"])
 pulls[:] = [pull(77, checks="failed")]
 s = tick(9060)
@@ -586,12 +596,30 @@ print("no start", of(s, queued)["error"], steps(s), steps(tick(20030)))
 claims()
 tick(20060)
 print("never started", queued["id"] in {c["id"] for c in cards()})
+
+# Two cards on one fix never wake two writers.
+board = board_at("state-j")
+eng.fail = None
+eng.held.clear()
+eng.prompts.clear()
+pulls[:] = [pull(77)]
+claims(claim("a", fix_pr=77), claim("b", fix_pr=77))
+s = tick(30000)
+older, younger = cards()
+print("shared", of(s, older)["step"], of(s, younger)["step"])
+act(action="start", id=younger["id"])
+for c in (older, younger):
+    labelled(c, 77)
+    eng.held[name(c)][:2] = RESTING, 900.0
+s = tick(31000)
+print("one writer", of(s, older)["step"], of(s, younger)["step"], [n == name(older) for n, _ in eng.prompts])
 PY
 )
 expect "elsewhere 0 {'ios-a': '77'} 0" "a claim whose open fix has a live session gets no second one"
 expect "owner {'ios-a': '77'}" "also when its owner runs outside the board"
-expect "continued {} True ['77']" "a fix nobody works on any more is continued by a new card"
-expect "ready ['nudge'] ['wait'] ['wait'] 1 77" "a fix that only waits for a person is brought up once, then left alone"
+expect "continued {} True ['77']" "a fix whose session ended is continued by a new card"
+expect "held ['elsewhere'] ['elsewhere'] ['elsewhere'] 0" "whose session is not woken while another one works on the fix or asks"
+expect "ready ['nudge'] ['wait'] ['wait'] 1 77" "beside an idle one, a fix that only waits for a person is brought up once, then left alone"
 expect "failed ['nudge'] None 2" "until its checks fail"
 expect "gone ['nudge'] 3 []" "or it closed and the claim is still open"
 expect "own 78 ['78']" "the pull request the session itself opened counts as the fix"
@@ -604,6 +632,8 @@ expect "asks ['wait'] False" "a session that asks something keeps its card open"
 expect "kept [] True" "one with unsent text stays as an ordinary task"
 expect "no start the task could not be prepared: no room ['failed'] ['backoff']" "a start that fails says why and backs off"
 expect "never started False" "and a card that never started goes once the trunk works"
+expect "shared spawn elsewhere" "of two cards on one fix only the older one is started"
+expect "one writer nudge elsewhere [True]" "and only that one is reminded when both rest"
 
 echo "== in the agent view, and with every provider =="
 OUT=$(cards_py <<'PY'

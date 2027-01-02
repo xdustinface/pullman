@@ -100,18 +100,18 @@ def observe_terminal(engine: object, name: str, agent: str = agents.CLAUDE) -> s
     return "resting" if quiet is not None and quiet >= REST_SECONDS else "working"
 
 
-def observe(board: object, engine: object, card_id: str, driven: dict) -> str:
-    """What a card's session is doing in either view, or `moving` while the board restarts it.
+def observe(board: object, engine: object, pr: str, kind: str, driven: dict) -> str:
+    """What a session is doing in either view, or `moving` while the board restarts it.
 
     `driven` is `Drivers.facts`.
     """
-    name = sessions.session_name(card_id, sessions.WORK_KIND)
+    name = sessions.session_name(pr, kind)
     if account_moves.is_moving(name) or (
         board.drivers is not None and pr_sessions.awaits_rejoin(name, board.drivers)
     ):
         return "moving"
     if name not in driven:
-        return observe_terminal(engine, name, claude.session_agent(card_id, sessions.WORK_KIND))
+        return observe_terminal(engine, name, claude.session_agent(pr, kind))
     state, quiet = driven[name]
     if state in attention.DRIVER_CHOOSING:
         return "asking"
@@ -325,21 +325,53 @@ class Repairs:
         self.opened = board.opened_prs()
         self.driven = board.drivers.facts(now) if board.drivers is not None else {}
         self.live = pr_sessions.live_sessions(engine, board.drivers)
+        self.cards: list[dict] = []
         self.changed = False
+
+    def _load_cards(self) -> list[dict]:
+        """Reads the unfinished cards, oldest first."""
+        cards = filter(todos.repairing, todos.load())
+        self.cards = sorted(cards, key=lambda c: c["created_at"] or 0)
+        return self.cards
 
     def prs(self, card_id: str) -> list[str]:
         return opened_prs.linked_prs(card_id, self.pulls, self.opened.get(card_id) or {})
 
+    def fixes(self, card: dict) -> list[str]:
+        """Returns the open pull requests that fix what is still broken of a card's claims."""
+        broken = [self.claims[c] for c in card["claims"] if c in self.claims]
+        if not broken:
+            return []
+        found = dict.fromkeys([*self.prs(card["id"]), *(str(c.get("fix_pr")) for c in broken)])
+        return [n for n in found if is_open(self.pulls.get(n))]
+
+    def _at_work(self, sess: sessions.Session) -> bool:
+        """Whether a session works or asks something. One at rest can still run a workflow."""
+        state = observe(self.board, self.engine, sess.pr, sess.kind, self.driven)
+        if state == "resting":
+            return bool(
+                pr_sessions.ending_reason(sess.pr, sess.kind, self.engine, self.board.drivers)
+            )
+        return state not in ("absent", "ended")
+
     def fixed_elsewhere(self, claim: dict, card_id: str = "") -> str | None:
-        """Returns the open fix of `claim` that a session other than `card_id`'s looks after."""
+        """Returns the open fix of `claim` that a session other than `card_id`'s looks after.
+
+        Of several cards that share a fix only the oldest looks after it, so the board never
+        wakes two writers on one pull request.
+        """
         number = str(claim.get("fix_pr") or "")
         if not is_open(self.pulls.get(number)):
             return None
-        held = any(
-            sess.pr == number
-            if sess.kind != sessions.WORK_KIND
-            else sess.pr != card_id and number in self.prs(sess.pr)
+        sharing = (c["id"] for c in self.cards if not c["parked"] and number in self.fixes(c))
+        held = next(sharing, card_id) != card_id or any(
+            self._at_work(sess)
             for sess in self.live
+            if (
+                sess.pr == number
+                if sess.kind != sessions.WORK_KIND
+                else sess.pr != card_id and number in self.prs(sess.pr)
+            )
         )
         # The owner may run outside the board. A card's own session can be the owner too.
         return number if held or (not card_id and claim.get("owner_alive")) else None
@@ -355,7 +387,7 @@ class Repairs:
             del owned[cid]
         elsewhere = {}
         with todos.changing:
-            cards = [c for c in todos.load() if todos.repairing(c)]
+            cards = self._load_cards()
             new: dict[str, list[str]] = {}
             for cid, claim in self.claims.items():
                 card = next((c for c in cards if cid in c["claims"]), None)
@@ -399,7 +431,7 @@ class Repairs:
     def run(self) -> dict:
         """Moves every card on by one step, and returns what each is doing."""
         elsewhere = self.assign()
-        cards = sorted(filter(todos.repairing, todos.load()), key=lambda c: c["created_at"] or 0)
+        cards = self._load_cards()
         held = self.record.get("tasks") or {}
         tasks = self.record["tasks"] = {c["id"]: held.get(c["id"]) or {} for c in cards}
         status = {}
@@ -422,14 +454,12 @@ class Repairs:
         return {"tasks": status, "elsewhere": elsewhere}
 
     def _advance(self, card: dict, memory: dict, may_start: bool) -> dict:
-        state = observe(self.board, self.engine, card["id"], self.driven)
+        state = observe(self.board, self.engine, card["id"], sessions.WORK_KIND, self.driven)
         open_ids = [c for c in card["claims"] if c in self.claims]
         if not open_ids:
             return {"state": state, "step": self._finish(card, memory, state)}
         memory.pop("done_at", None)
-        fixes = [str(self.claims[c].get("fix_pr") or "") for c in open_ids]
-        found = dict.fromkeys([*self.prs(card["id"]), *fixes])
-        prs = [n for n in found if is_open(self.pulls.get(n))]
+        prs = self.fixes(card)
         # A parked session looks after nothing, so the coordinator may.
         memory["prs"] = [] if card["parked"] else prs
         ready = next((n for n in prs if waits_for_a_person(self.pulls[n])), None)
@@ -547,7 +577,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
     try:
         _end_old_lead(engine)
         status.update(Repairs(board, engine, claims, record, now).run())
-    except (sessions.SessionError, UnreadableState) as exc:
+    except (common.ActionError, sessions.SessionError, UnreadableState) as exc:
         # The converges below need neither the cards nor their sessions.
         status["error"] = str(exc)
 
