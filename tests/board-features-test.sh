@@ -3053,6 +3053,10 @@ STATE.panels.lanes.data.slots = [
 renderMachine();
 console.log("held", line(), "|", el("machine-chip").textContent, "|",
   /<span class="lanes">.*? busy<\/span>/.exec(el("machinesum").innerHTML)[0]);
+Object.assign(STATE.settings, { lanes_host: true, lanes_max: 6 });
+Object.assign(STATE.panels.lanes.data, { total: 6, reserve: 2 });
+renderMachine();
+console.log("agents", /Agents may run <b>(\d+)<\/b>/.exec(el("machine").innerHTML)[1]);
 STATE.panels.lanes.data.slots = slots;
 // The stand-in shows every element, so every other view is hidden first.
 ["issuedlg", "compose", "catdim", "reviewdim", "trashdim", "palette", "settings", "runner", "issueview", "prview"].forEach(id => { el(id).hidden = true; });
@@ -3089,6 +3093,7 @@ JS
 	expect "unread ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting" "an unread process table claims nothing about outside"
 	expect 'held ok busy,busy,held,held,reserved,reserved | 2 of 2 lanes busy, nobody waiting | 2 branches waiting to build | <span class="lanes"><b>2 of 2</b> busy</span>' \
 		"a lane the board holds counts neither as busy nor as open, and a build waiting in another pool is still a branch waiting"
+	expect "agents 2" "and on a board whose lanes the host keeps, the builds agents may run leave out the held lanes"
 	expect "open false false true machine" "the summary opens the panel as a drawer in front of the board"
 	expect "esc true true" "and Escape folds it again"
 fi

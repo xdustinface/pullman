@@ -241,7 +241,7 @@ function lanesLine(pools) {
   const kept = own ? ` ${own === 1 ? "One more lane is" : `${own} more lanes are`} kept for your own.` : "";
   const many = n => `${n === 1 ? "build" : "builds"} at once.${kept}`;
   if (!found || found.kept) {
-    const n = Math.max(1, (primary.data.total || 0) - own);
+    const n = Math.max(1, (primary.data.total || 0) - own - (primary.data.slots || []).filter(s => s.held).length);
     return `<div class="mlanes"><span>Agents may run <b>${n}</b> ${many(n)}</span></div>`;
   }
   const v = laneValue(found), n = laneAgents(v, found), lock = settingSaving(found.key);
