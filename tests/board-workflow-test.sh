@@ -53,7 +53,7 @@ import os
 from pullman import workflow
 from pathlib import Path
 exit_file = Path('$WORK/state/workflow/gate-9.exit')
-workflow.record_gate('9', os.getpid(), 'ddd444', '$WORK/state/workflow/gate-9.log', str(exit_file), 70, 71)
+workflow.record_gate('9', os.getpid(), 'ddd444', '$WORK/state/workflow/gate-9.log', str(exit_file), 70, 71, 75)
 snap = workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}])
 print(snap['9']['gate'])
 exit_file.write_text('0')
@@ -63,6 +63,8 @@ print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}])['9']['gate'])
 exit_file.write_text('70')
 print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}])['9']['gate'])
 exit_file.write_text('71')
+print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}])['9']['gate'])
+exit_file.write_text('75')
 print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}])['9']['gate'])
 workflow.record_gate('9', os.getpid(), 'ddd444', '$WORK/state/workflow/gate-9.log', str(exit_file))
 print(workflow.snapshot([{'number': 9, 'head_sha': 'ddd444'}])['9']['gate'], '(no codes)')
@@ -76,9 +78,11 @@ print(workflow.snapshot([{'number': 10, 'head_sha': 'eee555'}])['10']['gate'], '
 	&& pass "the blocked exit is its own state, not a failure" || fail "gate blocked: $out"
 [ "$(echo "$out" | sed -n 5p)" = "superseded" ] \
 	&& pass "and so is the superseded exit" || fail "gate superseded: $out"
-[ "$(echo "$out" | sed -n 6p)" = "failed (no codes)" ] \
+[ "$(echo "$out" | sed -n 6p)" = "stopped" ] \
+	&& pass "and so is the stopped exit" || fail "gate stopped: $out"
+[ "$(echo "$out" | sed -n 7p)" = "failed (no codes)" ] \
 	&& pass "a run started without those codes reads any non-zero exit as a failure" || fail "gate plain: $out"
-[ "$(echo "$out" | sed -n 7p)" = "failed (killed run)" ] \
+[ "$(echo "$out" | sed -n 8p)" = "failed (killed run)" ] \
 	&& pass "a dead pid with no exit file is a failure, not something to wait on" || fail "gate killed: $out"
 # The board's blocked exit code matches the one the gate helper stand-in writes.
 shell_blocked=$(sed -n 's/^GATE_BLOCKED_EXIT=\([0-9]*\).*/\1/p' "$FIXTURES/gate-tree.sh" | head -n 1)

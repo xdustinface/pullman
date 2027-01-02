@@ -232,8 +232,8 @@ check("extLink renders a refused URL as text", extLink("javascript:alert(1)", `c
 check("and a missing one", extLink("", `class="x"`, "go"), `<span class="x">go</span>`);
 check("or as nothing when the link is all there is", extLink(undefined, `class="x"`, "go", ""), "");
 for (const url of ["javascript:alert(1)", "", undefined]) {
-  const chip = prChip("b", { b: { url, number: 5, title: "t" } });
-  check(`a PR chip for ${JSON.stringify(url)} is text`, /<a|href/.test(chip) ? chip : "text", "text");
+  const chip = workTitle({ pr: { url, number: 5 }, title: "t" });
+  check(`a PR number for ${JSON.stringify(url)} is text`, /<a|href/.test(chip) ? chip : "text", "text");
   const overview = ghOverviewHTML({ url, number: 5, body: "" });
   check(`and the overview offers no GitHub link for it`,
     /href|Open on GitHub/.test(overview) ? overview : "none", "none");

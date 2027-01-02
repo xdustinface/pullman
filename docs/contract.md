@@ -527,13 +527,30 @@ A `kind = "slots"` pool is a directory your build script manages. The board read
 
 - `slot-<n>`, for `n` from 1 to `total`, exists while lane `n` is held. Its lines: holder pid, start epoch, label, worktree, branch, the holder's share of compile jobs, and its kind (`agent`, `human` or `app`). Every line after the second may be empty. A label starting `board: lane cap` is a lane held back on purpose, by a board or by the host.
 - `wait-<pid>` is a queued build. Its lines: pid, arrival epoch, label, priority, worktree, branch, the lane cap the waiter sees, `v=2` when the waiter re-reads its priority, optionally the epoch it ranks from, and optionally `supersede` when a newer run of the same work may replace it. Priority is `trunk-red`, `high` or `normal`, or `2`, `1` or `0`. A writer stores the digit. A newer format would change the marker, and `pullman lane` refuses a marker it does not know rather than misread the queue.
-- `history.log` gets one line per event: `<YYYY-MM-DDTHH:MM:SS> <event> key=value ...`, local time. A `label=` runs to the end of the line, or to a following ` branch=`. Values like `90s` read as seconds. The board reads `release` events for each label's typical hold. `pullman lane` writes `acquire`, `release`, `giveup`, `superseded` and `reprioritize`.
+- `history.log` gets one line per event: `<YYYY-MM-DDTHH:MM:SS> <event> key=value ...`, local time. A `label=` runs to the end of the line, or to a following ` branch=`. Values like `90s` read as seconds. The board reads `release` events for each label's typical hold. `pullman lane` writes `acquire`, `release`, `giveup`, `superseded`, `preempted` and `reprioritize`. `preempted` stands in for `release` when the build was stopped on request, so a stopped build never counts toward a label's typical hold.
+- `.preempt-<pid>` asks the lane script with that pid to report its build as stopped, not failed. Its lines: the writer's pid, a readable name for it such as `Pullman` or `the board`, and `stopped` when a person stopped the build. An app run that takes the lane writes only the first two. See [Stopping a build](#stopping-a-build).
 - `.lock/` is the pool's mutex, taken with `mkdir`. Its holder writes `ts`, `nonce` and then `pid`, and anything that writes a lane or a ticket holds it. A lock whose holder died, or that never got a `pid` and is over 120 seconds old, is removed under the second mutex `.lock-steal/`, and only if it still names the same pid and nonce.
 - Files are written whole under a name outside `slot-*` and `wait-*`, such as `.publish-<pid>`, then renamed into place.
 
 `pullman lane run` (see [the machine's file](configuration.md#running-a-command-in-a-lane-pullman-lane)) queues and claims lanes by these files, as a build script does, so both can share a pool.
 
 With `control`, the board calls `<control> reprioritize [--pool <control_pool>] --pid <pid> --arrival <epoch> --priority <priority>` to reorder the queue, and shows its last output line. It offers this only when the script's text contains `reprioritize`, and for a second pool only when it also takes `--pool`.
+
+#### Stopping a build
+
+Under `pullman host`, the page can stop the build in a lane. `POST /host/api/stop` with `{"pool", "lane", "pid", "since"}` names the build by what its lane file says, and a lane whose `pid` or `since` has changed answers `409`. The host then, in this order:
+
+1. writes `.preempt-<pid>` in the pool's directory with the third line `stopped`, `<pid>` being the lane's holder,
+2. pauses every process under the holder with `STOP`, so none can start another while they are being ended, then sends each `TERM` and `CONT`, the deepest first, and `KILL` to what is left 2 seconds later. It never signals the holder itself,
+3. waits up to 5 seconds more for the lane to be given back.
+
+A lane script that supports this looks for its marker once its build has ended. If it finds one, it removes the marker, gives the lane back and exits with `75`, whatever the build's own code was. `75` means that the build was ended on purpose and neither passed nor failed, so whoever started it can run it again. The marker's third line says where in the queue: with `stopped`, a person wanted the lane for something else, so a script that starts the build again itself should join at the end of the queue. Without it, an app run took the lane, and the build can go back to its old place. `pullman lane run` does all of this, except that it never starts the command again itself. It prints which of the two happened. A script that does not look gives its lane back as it always does, and its caller sees a build that failed. It should also remove a marker for its own pid before it takes a lane, since one left for an earlier process with that pid is not meant for it. Markers of dead processes are removed by the host at the next stop and by `pullman lane run`.
+
+A holder that runs nothing under itself has nothing to stop, and answers `409`. So does one that still holds its lane after all its processes have ended, with its pid in the answer. The host leaves both running.
+
+Lowering the lane count writes the same marker for each build it stops, but it also sends the holder `TERM`. The holder gets `KILL` only if it still keeps its lane 1 second after its build got `KILL`. A board that keeps the count itself does the same, as `the board`.
+
+`POST /host/api/stop` with `{"pid", "started", "command"}` stops a build that runs without a lane, with everything under it. The three must match a build the `processes` panel of `/host/api/machine` lists under `unslotted`, which the host reads again for each request. Anything else answers `409`, including a daemon working for a build that holds a lane and a build with a lane holder under it. No marker is written, since no lane script waits for it.
 
 ### Leases
 

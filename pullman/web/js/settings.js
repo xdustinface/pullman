@@ -625,6 +625,8 @@ function setPrompts(key, value) {
 
 /* Lowering pool `p`'s count past running builds asks which to stop, under its row. */
 function askFewerLanes(p, wanted, running) {
+  // The machine drawer can ask too, and it would cover the question.
+  showMachine(false);
   openSettings("lanes");
   SETTINGS_FOLD = { kind: "lanes", pool: p.key, value: wanted, picks: new Set(), running };
   renderSettings();

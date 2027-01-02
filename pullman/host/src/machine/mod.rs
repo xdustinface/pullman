@@ -15,12 +15,13 @@ mod panels;
 mod platform;
 mod processes;
 mod slots;
+mod vitals;
 
 use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -30,8 +31,10 @@ use crate::HOST_DIR;
 use crate::machine::config::{Kind, PoolConfig};
 use crate::machine::lane::cap::{self, Caps};
 pub use crate::machine::lane::main as lane_main;
+use crate::machine::lane::stop;
 use crate::machine::processes::PsReading;
 use crate::machine::slots::HistoryReading;
+use crate::machine::vitals::Vitals;
 
 /// Reads the machine for the host, caching what is slow to read.
 pub(crate) struct Machine {
@@ -41,6 +44,7 @@ pub(crate) struct Machine {
     // Keyed by the pool's directory and how many lines it reads.
     history: Mutex<HashMap<(PathBuf, usize), Cached<HistoryReading>>>,
     caps: Caps,
+    vitals: Mutex<Vitals>,
 }
 
 /// Why the host turned down a change to a pool.
@@ -61,6 +65,7 @@ impl Machine {
             state_root,
             ps: Arc::new(Mutex::new(Cached::default())),
             history: Mutex::new(HashMap::new()),
+            vitals: Mutex::new(Vitals::default()),
         }
     }
 
@@ -74,14 +79,17 @@ impl Machine {
             Err(why) => return json!({ "machine": { "panels": panels::unreadable(&why) } }),
         };
         let ps = cfg.processes.as_ref().map(|p| self.ps_entry(p.ttl, now));
-        let panels = panels::build(&cfg, ps.as_ref(), |pool| self.history_entry(pool, now), now);
+        let vitals = self.vitals().samples();
+        let history = |pool: &PoolConfig| self.history_entry(pool, now);
+        let panels = panels::build(&cfg, ps.as_ref(), &vitals, history, now);
         let lanes: Map<String, Value> = cfg
             .pools
             .iter()
             .filter(|p| p.kind == Kind::Slots)
             .map(|p| (p.name.clone(), self.caps.reading(p)))
             .collect();
-        json!({ "machine": { "panels": panels, "lanes": lanes } })
+        // `stop` tells a page newer than its host whether this one can stop a build.
+        json!({ "machine": { "panels": panels, "lanes": lanes, "stop": true } })
     }
 
     /// Holds every lane pool to its stored count from now on: once at the start, taking over
@@ -105,10 +113,66 @@ impl Machine {
         });
     }
 
+    /// Samples the machine's CPU and swap from now on, also while no page is open.
+    pub(crate) fn watch_vitals(self: &Arc<Self>) {
+        let machine = self.clone();
+        thread::spawn(move || {
+            loop {
+                machine.vitals().sample(epoch());
+                thread::sleep(vitals::TICK);
+            }
+        });
+    }
+
+    fn vitals(&self) -> MutexGuard<'_, Vitals> {
+        self.vitals.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Stops the build in lane `lane` of pool `name`, which `pid` has held since `since`.
+    /// Waits for the build to end, so it runs off the async workers.
+    pub(crate) fn stop_lane(
+        &self,
+        name: &str,
+        lane: i64,
+        pid: i64,
+        since: f64,
+    ) -> Result<String, Refusal> {
+        let done = stop::lane(&self.lane_pool(name)?, lane, pid, since);
+        self.reread_ps();
+        done
+    }
+
+    /// Stops the process tree at `pid`, which must be a build running without a lane, still
+    /// running `command` since `started`. Waits for it to end, as `stop_lane` does.
+    pub(crate) fn stop_outside(
+        &self,
+        pid: i64,
+        started: f64,
+        command: &str,
+    ) -> Result<String, Refusal> {
+        let cfg = config::load(&self.config, &self.state_root).map_err(Refusal::Failed)?;
+        let Some((cfg, rules)) = cfg.as_ref().and_then(|c| Some((c, c.processes.as_ref()?))) else {
+            return Err(Refusal::Failed(format!(
+                "{} does not ask for the builds outside the lanes to be read",
+                self.config.display()
+            )));
+        };
+        // The list is read again here, never taken from the page or from the kept reading.
+        let table = processes::read().map_err(Refusal::Failed)?;
+        let (listed, holders) = panels::without_a_lane(cfg, rules, &table.rows);
+        let done = stop::outside(&listed, &holders, &table.rows, pid, started, command);
+        self.reread_ps();
+        done
+    }
+
     /// Sets how many of pool `name`'s lanes builds may use, stopping the builds in lanes `stop`
     /// that stand where a hold must go. Waits on the pool, so it runs off the async workers.
     pub(crate) fn set_lanes(&self, name: &str, lanes: i64, stop: &[i64]) -> Result<Value, Refusal> {
-        self.caps.set(&self.lane_pool(name)?, lanes, stop)
+        let done = self.caps.set(&self.lane_pool(name)?, lanes, stop);
+        if !stop.is_empty() {
+            self.reread_ps();
+        }
+        done
     }
 
     /// Moves a waiter of pool `name` to `priority`, as `pullman-lane reprioritize` does.
@@ -164,11 +228,26 @@ impl Machine {
             thread::spawn(move || {
                 let read = processes::read().map(|r| r.since(before.as_deref(), ttl));
                 let mut cached = slot.lock().unwrap_or_else(PoisonError::into_inner);
-                cached.store(read, epoch());
+                cached.store_newer(read);
                 cached.refreshing = false;
             });
         }
         cached.entry()
+    }
+
+    /// Reads the process table in the calling thread and keeps it, whatever the age of the
+    /// kept one. After a stop, the page's next read then no longer has the ended build.
+    fn reread_ps(&self) {
+        let Ok(Some(cfg)) = config::load(&self.config, &self.state_root) else {
+            return;
+        };
+        let Some(rules) = cfg.processes else {
+            return;
+        };
+        let lock = || self.ps.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = lock().value.clone();
+        let read = processes::read().map(|r| r.since(before.as_deref(), rules.ttl));
+        lock().store_newer(read);
     }
 
     fn history_entry(&self, pool: &config::PoolConfig, now: f64) -> Entry<HistoryReading> {
@@ -225,6 +304,17 @@ impl<T> Cached<T> {
             ts: self.ts,
             error: self.error.clone(),
             stale: self.value.is_some() && (self.refreshing || self.error.is_some()),
+        }
+    }
+}
+
+impl Cached<PsReading> {
+    /// Stores `read`, unless the kept reading began later, as one taken after a stop does
+    /// while a refresh still runs.
+    fn store_newer(&mut self, read: Result<PsReading, String>) {
+        let older = |r: &PsReading| self.value.as_ref().is_some_and(|kept| r.taken < kept.taken);
+        if !read.as_ref().is_ok_and(older) {
+            self.store(read, epoch());
         }
     }
 }

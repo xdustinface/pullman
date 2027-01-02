@@ -30,9 +30,14 @@ COMMAND_CHARS = 160
 # How many space-separated tokens an executable path with spaces may span.
 MAX_PATH_TOKENS = 4
 WORKTREE_RE = re.compile(r"worktrees/([^/\s]+)")
+# A pattern's word, or `-m` with the module after it.
+PHRASE_RE = re.compile(r"-m \S+|\S+")
 
 # `%CPU` on macOS is a decaying average, so a process under this has been quiet a while.
 IDLE_PERCENT = 0.5
+
+# The agents a board can start, by executable name.
+AGENTS = ("claude", "codex", "agy")
 
 ACTIVE = "active"
 DAEMON = "daemon"
@@ -315,16 +320,24 @@ def matches(command: str, name: str, patterns: tuple[str, ...]) -> str | None:
     """Returns the first pattern this command matches, or None.
 
     A pattern's first term must equal the executable `name`, or with a `/` appear in
-    the command. Each other term must appear in the command. The first term is not a
-    substring match, so a `zsh -c "cargo test"` wrapper is not taken for `cargo`.
+    the command. One ending in `*` must start the name, in any case, as `python*` does
+    for `Python` and `python3.14`. Each other term must appear in the command, and `-m`
+    together with the module after it. The first term is not a substring match, so a
+    `zsh -c "cargo test"` wrapper is not taken for `cargo`.
     """
     for pattern in patterns:
         terms = pattern.split()
         if not terms:
             continue
         head = terms[0]
-        head_found = head in command if "/" in head else head == name
-        if head_found and all(term in command for term in terms[1:]):
+        if "/" in head:
+            head_found = head in command
+        elif head.endswith("*"):
+            head_found = name.lower().startswith(head[:-1].lower())
+        else:
+            head_found = head == name
+        phrases = PHRASE_RE.findall(" ".join(terms[1:]))
+        if head_found and all(phrase in command for phrase in phrases):
             return pattern
     return None
 
@@ -400,8 +413,8 @@ def classify(
 ) -> list[HeavyProcess]:
     """Rolls matched processes up to their roots and marks each slotted or not.
 
-    `slot_owners` maps a lane holder's pid to its lane. A root takes the lane of
-    its nearest ancestor holding one.
+    `slot_owners` maps a lane holder's pid to its lane. A root takes the lane of its
+    nearest ancestor holding one, or of the sccache client it compiles for.
     """
     by_pid = {row["pid"]: row for row in rows}
     orphans = platforms.orphan_parents(rows)
@@ -449,15 +462,26 @@ def classify(
             stack.extend(children.get(current, []))
         return out
 
+    def lane_of(pid: int) -> int | None:
+        if pid in slot_owners:
+            return slot_owners[pid]
+        return next(
+            (slot_owners[a["pid"]] for a in ancestors(pid) if a["pid"] in slot_owners), None
+        )
+
+    handed_over = {
+        unit: lane
+        for row in rows
+        if (unit := client_unit(row)) is not None and (lane := lane_of(row["pid"])) is not None
+    }
+
     heavy: list[HeavyProcess] = []
     for pid in roots:
         row = by_pid[pid]
         tree = subtree(pid)
-        lane = slot_owners.get(pid)
+        lane = lane_of(pid)
         if lane is None:
-            lane = next(
-                (slot_owners[a["pid"]] for a in ancestors(pid) if a["pid"] in slot_owners), None
-            )
+            lane = handed_over.get(compile_unit(row["command"]))
         worktree = next((w for w in (worktree_of(r["command"]) for r in tree) if w), None)
         cpu = round(sum(r["cpu"] for r in tree), 1)
         # The oldest process's age, since a root can be younger than what it re-exec'd.
@@ -554,7 +578,7 @@ def attribute(by_pid: dict[int, dict], pid: int, cfg: ProcessConfig) -> Attribut
             break
         chain.append(current)
 
-    if any(row["exe"] == cfg.agent_process for row in chain):
+    if any(row["exe"] in (cfg.agent_process, *AGENTS) for row in chain):
         return None
     # Each app is checked against the whole chain in configured order.
     for app in cfg.interactive_apps:
@@ -649,6 +673,15 @@ def compile_unit(command: str) -> tuple[str, str] | None:
     return metadata.group(1), out_dir.group(1)
 
 
+def client_unit(row: dict) -> tuple[str, str] | None:
+    """Returns the compile unit an sccache client waits for, or None.
+
+    Its compile runs as a rustc child of the shared server, outside the client's tree,
+    and only the unit links the two.
+    """
+    return compile_unit(row["command"]) if row["exe"] == "sccache" else None
+
+
 def lane_activity(rows: list[dict], holder_pid: int | None) -> LaneActivity:
     """Sums what the lane holder's process tree is doing, plus its sccache server compiles.
 
@@ -691,14 +724,11 @@ def lane_activity(rows: list[dict], holder_pid: int | None) -> LaneActivity:
             deepest = (depth, row)
         queue.extend((child, depth + 1) for child in children.get(pid, []))
 
-    # An sccache client's compile runs as a rustc child of the shared server, outside
-    # the tree. Its compile unit finds that child, whose descendants are counted too.
+    # The compiles handed to the sccache server, whose descendants are counted too.
     wanted = {
         unit
         for pid in visited
-        if (row := by_pid.get(pid)) is not None
-        and row["exe"] == "sccache"
-        and (unit := compile_unit(row["command"])) is not None
+        if (row := by_pid.get(pid)) is not None and (unit := client_unit(row)) is not None
     }
     delegated = [
         row["pid"]

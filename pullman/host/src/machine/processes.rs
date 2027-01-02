@@ -7,6 +7,7 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Read;
+use std::iter;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -15,7 +16,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::machine::config::ProcessConfig;
-use crate::machine::platform::{self, CpuTicks, pressure_rank};
+use crate::machine::platform::{self, CpuTicks, Memory, pressure_rank};
 use crate::machine::round_to;
 
 // `-ww` stops macOS `ps` cutting a command at the terminal's width.
@@ -26,6 +27,8 @@ const COMMAND_CHARS: usize = 160;
 const MAX_PATH_TOKENS: usize = 4;
 // `%CPU` on macOS is a decaying average, so a process under this has been quiet a while.
 const IDLE_PERCENT: f64 = 0.5;
+// The agents a board can start.
+const AGENTS: [&str; 3] = ["claude", "codex", "agy"];
 // How many refreshes old a reading may be and still be compared with the next for `cpu_busy`.
 const CPU_BASELINE_REFRESHES: f64 = 6.0;
 
@@ -54,8 +57,10 @@ pub(super) struct PsReading {
     /// The percent of core time spent busy since the reading before, once `since` set it.
     pub(super) cpu_busy: Option<f64>,
     pub(super) pressure: Option<&'static str>,
+    pub(super) memory: Memory,
     ticks: Option<CpuTicks>,
-    taken: Instant,
+    /// When the reading began, so a later one never holds older rows.
+    pub(super) taken: Instant,
 }
 
 impl PsReading {
@@ -74,6 +79,7 @@ impl PsReading {
 }
 
 pub(super) fn read() -> Result<PsReading, String> {
+    let taken = Instant::now();
     let rows = parse_ps(&run_ps()?);
     let cores = platform::cores();
     let load = platform::load();
@@ -84,8 +90,9 @@ pub(super) fn read() -> Result<PsReading, String> {
         load_per_core: load.map(|l| round_to(l[0] / cores as f64, 2)),
         cpu_busy: None,
         pressure: platform::memory_pressure(),
+        memory: platform::memory(),
         ticks: platform::cpu_ticks(),
-        taken: Instant::now(),
+        taken,
     })
 }
 
@@ -224,8 +231,10 @@ fn exe_name(command: &str) -> String {
 /// Returns the first pattern this command matches, or None.
 ///
 /// A pattern's first term must equal the executable `name`, or with a `/` appear in the
-/// command. Each other term must appear in the command. The first term is no substring
-/// match, so a `zsh -c "cargo test"` wrapper is not taken for `cargo`.
+/// command. One ending in `*` must start the name, in any case, as `python*` does for
+/// `Python` and `python3.14`. Each other term must appear in the command, and `-m` together
+/// with the module after it. The first term is no substring match, so a
+/// `zsh -c "cargo test"` wrapper is not taken for `cargo`.
 fn matches<'a>(command: &str, name: &str, patterns: &'a [String]) -> Option<&'a str> {
     patterns.iter().map(String::as_str).find(|pattern| {
         let mut terms = pattern.split_whitespace();
@@ -234,10 +243,18 @@ fn matches<'a>(command: &str, name: &str, patterns: &'a [String]) -> Option<&'a 
         };
         let head_found = if head.contains('/') {
             command.contains(head)
+        } else if let Some(start) = head.strip_suffix('*') {
+            name.to_lowercase().starts_with(&start.to_lowercase())
         } else {
             head == name
         };
-        head_found && terms.all(|term| command.contains(term))
+        head_found
+            && iter::from_fn(|| {
+                let term = terms.next()?;
+                let value = (term == "-m").then(|| terms.next()).flatten();
+                Some(value.map_or(term.to_string(), |v| format!("{term} {v}")))
+            })
+            .all(|phrase| command.contains(&phrase))
     })
 }
 
@@ -272,6 +289,12 @@ fn compile_unit(command: &str) -> Option<(&str, &str)> {
     let metadata = capture(command, "metadata=", &[], |_| false)?;
     let out_dir = capture(command, "--out-dir", &[' ', '='], |_| false)?;
     Some((metadata, out_dir))
+}
+
+/// The compile unit an sccache client waits for. Its compile runs as a rustc child of the
+/// shared server, outside the client's tree, and only the unit links the two.
+fn client_unit(row: &PsRow) -> Option<(&str, &str)> {
+    compile_unit(&row.command).filter(|_| exe_name(&row.command) == "sccache")
 }
 
 /// Whether this is a build daemon, marked by an argument or main class anywhere in it.
@@ -421,8 +444,8 @@ fn activity_class(
 pub(super) struct HeavyProcess {
     pub(super) pid: i64,
     ppid: i64,
-    name: String,
-    command: String,
+    pub(super) name: String,
+    pub(super) command: String,
     pub(super) cpu: f64,
     pub(super) rss_mb: f64,
     own_cpu: f64,
@@ -433,10 +456,38 @@ pub(super) struct HeavyProcess {
     age_seconds: Option<f64>,
     worktree: Option<String>,
     matched: String,
+    /// When the process started, in epoch seconds, which tells it from one that reuses its pid.
+    pub(super) started: Option<f64>,
+}
+
+#[cfg(test)]
+impl HeavyProcess {
+    /// The tree at `pid` as the list of builds would show it.
+    pub(super) fn sample(rows: &[PsRow], pid: i64, activity: &'static str) -> Self {
+        let row = rows.iter().find(|r| r.pid == pid).unwrap();
+        Self {
+            pid,
+            ppid: row.ppid,
+            name: exe_name(&row.command),
+            command: clip(&row.command),
+            cpu: row.cpu,
+            rss_mb: 0.0,
+            own_cpu: row.cpu,
+            processes: 1,
+            slotted: false,
+            slot: None,
+            activity,
+            age_seconds: row.age_seconds,
+            worktree: None,
+            matched: String::new(),
+            started: None,
+        }
+    }
 }
 
 /// Rolls matched processes up to their roots and marks each slotted or not, active work first.
-/// `owners` maps a lane holder's pid to its lane. A root takes its nearest holding ancestor's lane.
+/// `owners` maps a lane holder's pid to its lane. A root takes its nearest holding ancestor's
+/// lane, or the lane of the sccache client it compiles for.
 pub(super) fn classify(
     rows: &[PsRow],
     cfg: &ProcessConfig,
@@ -461,15 +512,23 @@ pub(super) fn classify(
             .iter()
             .any(|a| matched.contains_key(&a.pid))
     });
+    let lane_of = |pid: i64| {
+        owners.get(&pid).copied().or_else(|| {
+            tree.ancestors(pid)
+                .iter()
+                .find_map(|a| owners.get(&a.pid).copied())
+        })
+    };
+    let handed_over: HashMap<(&str, &str), i64> = rows
+        .iter()
+        .filter_map(|row| Some((client_unit(row)?, lane_of(row.pid)?)))
+        .collect();
     let mut heavy: Vec<HeavyProcess> = roots
         .map(|pid| {
             let row = tree.by_pid[&pid];
             let subtree = tree.subtree(pid);
-            let lane = owners.get(&pid).copied().or_else(|| {
-                tree.ancestors(pid)
-                    .iter()
-                    .find_map(|a| owners.get(&a.pid).copied())
-            });
+            let lane =
+                lane_of(pid).or_else(|| handed_over.get(&compile_unit(&row.command)?).copied());
             let cpu = round_to(subtree.iter().map(|r| r.cpu).sum(), 1);
             // The oldest process's age, since a root can be younger than what it re-exec'd.
             let age = subtree
@@ -502,6 +561,7 @@ pub(super) fn classify(
                     .find_map(|r| worktree_of(&r.command))
                     .map(str::to_string),
                 matched: matched[&pid].to_string(),
+                started: None,
             }
         })
         .collect();
@@ -521,6 +581,11 @@ pub(super) fn classify(
     heavy
 }
 
+/// Whether this executable is an agent: one a board can start, or the configured one.
+fn is_agent(name: &str, cfg: &ProcessConfig) -> bool {
+    name == cfg.agent_process || AGENTS.contains(&name)
+}
+
 /// Whose build a tree is, and the IDE instance it belongs to. A terminal build has none.
 struct Attribution {
     kind: String,
@@ -537,7 +602,7 @@ fn attribute(tree: &Tree, pid: i64, cfg: &ProcessConfig) -> Option<Attribution> 
     let chain = tree.ancestors(pid);
     if chain
         .iter()
-        .any(|row| exe_name(&row.command) == cfg.agent_process)
+        .any(|row| is_agent(&exe_name(&row.command), cfg))
     {
         return None;
     }
@@ -665,6 +730,58 @@ pub(super) fn interactive_builds(
     found
 }
 
+/// Who uses the CPU, each in percent of one core. The four add up to every process's CPU.
+#[derive(Debug, PartialEq, Serialize)]
+pub(super) struct CpuSplit {
+    /// Builds holding a lane, with the daemons working for them.
+    builds: f64,
+    /// Build work that holds no lane.
+    outside: f64,
+    /// Agents, without the builds they started.
+    agents: f64,
+    other: f64,
+}
+
+/// Splits the CPU by who uses it. A process counts once: as a lane's first, then as work
+/// without a lane, then as an agent's.
+pub(super) fn cpu_split(
+    rows: &[PsRow],
+    heavy: &[HeavyProcess],
+    owners: &HashMap<i64, i64>,
+    cfg: &ProcessConfig,
+) -> CpuSplit {
+    let tree = Tree::new(rows);
+    let mut seen: HashSet<i64> = HashSet::new();
+    let mut take = |roots: Vec<i64>| -> f64 {
+        let members = roots.into_iter().flat_map(|root| tree.subtree(root));
+        members
+            .filter(|row| seen.insert(row.pid))
+            // A sum of nothing would be -0.0.
+            .fold(0.0, |sum, row| sum + row.cpu)
+    };
+    let in_lane = |h: &&HeavyProcess| h.slotted || h.activity == SERVING;
+    let served = heavy.iter().filter(in_lane).map(|h| h.pid);
+    let builds = take(owners.keys().copied().chain(served).collect());
+    let outside = take(
+        heavy
+            .iter()
+            .filter(|h| !in_lane(h))
+            .map(|h| h.pid)
+            .collect(),
+    );
+    let agents = rows
+        .iter()
+        .filter(|row| is_agent(&exe_name(&row.command), cfg));
+    let agents = take(agents.map(|row| row.pid).collect());
+    let other = take(rows.iter().map(|row| row.pid).collect());
+    CpuSplit {
+        builds: round_to(builds, 1),
+        outside: round_to(outside, 1),
+        agents: round_to(agents, 1),
+        other: round_to(other, 1),
+    }
+}
+
 #[derive(Serialize)]
 pub(super) struct LaneActivity {
     pub(super) found: bool,
@@ -733,13 +850,10 @@ pub(super) fn lane_activity(rows: &[PsRow], holder: Option<i64>) -> LaneActivity
         }
         queue.extend(tree.children(pid).iter().map(|&c| (c, depth + 1)));
     }
-    // An sccache client's compile runs as a rustc child of the shared server, outside the
-    // tree. Its compile unit finds that child, whose descendants are counted too.
+    // The compiles handed to the sccache server, whose descendants are counted too.
     let wanted: HashSet<(&str, &str)> = visited
         .iter()
-        .filter_map(|pid| tree.by_pid.get(pid))
-        .filter(|row| exe_name(&row.command) == "sccache")
-        .filter_map(|row| compile_unit(&row.command))
+        .filter_map(|pid| client_unit(tree.by_pid.get(pid)?))
         .collect();
     let mut delegated: Vec<i64> = rows
         .iter()
@@ -1005,6 +1119,18 @@ mod tests {
             matches("/w/target/debug/deps/x-1", "x-1", &patterns),
             Some("/target/debug/deps/")
         );
+        let tests = ["python* -m pytest".to_string()];
+        for exe in ["Python", "python3.14"] {
+            let run = format!("/opt/{exe} -m pytest tests");
+            assert_eq!(matches(&run, exe, &tests), Some("python* -m pytest"));
+        }
+        assert_eq!(matches("zsh -c python -m pytest", "zsh", &tests), None);
+        for other in ["python3 -m http.server", "python3 -m pip install pytest"] {
+            assert_eq!(matches(other, "python3", &tests), None);
+        }
+        let lint = ["java -jar detekt".to_string()];
+        let run = "java -Xmx1g -jar /opt/detekt.jar";
+        assert_eq!(matches(run, "java", &lint), Some("java -jar detekt"));
         assert_eq!(
             worktree_of("cd /w/worktrees/ /w/worktrees/feat-b/src"),
             Some("feat-b")
@@ -1029,7 +1155,8 @@ mod tests {
             summary,
             [
                 (110, ACTIVE, Some(2), 300.0),
-                (501, ACTIVE, None, 90.0),
+                // The sccache server compiles it for a client in the lane.
+                (501, ACTIVE, Some(2), 90.0),
                 (201, ACTIVE, Some(2), 30.0),
                 (300, DAEMON, None, 1.0),
                 (120, REMNANT, None, 0.0),
@@ -1040,8 +1167,39 @@ mod tests {
     }
 
     #[test]
+    fn every_process_counts_once_in_the_cpu_split() {
+        let rows = parse_ps(&format!(
+            "{TABLE}  202 200 4.0 01:00 0:10.00 100 rg needle\n  210 1 6.0 01:00 0:10.00 100 codex\n"
+        ));
+        let split = |owners: HashMap<i64, i64>| {
+            let heavy = classify(&rows, &cfg(), &owners, false);
+            cpu_split(&rows, &heavy, &owners, &cfg())
+        };
+        let parts = |builds, outside, agents, other| CpuSplit {
+            builds,
+            outside,
+            agents,
+            other,
+        };
+        // The cargo an agent runs is work without a lane, and only the agent's own CPU is its.
+        assert_eq!(split(HashMap::new()), parts(0.0, 421.0, 10.0, 80.0));
+        assert_eq!(
+            split(HashMap::from([(110, 1)])),
+            parts(300.0, 121.0, 10.0, 80.0)
+        );
+        // A lane holder's whole tree is the lane's, even an agent in it.
+        assert_eq!(
+            split(HashMap::from([(101, 1)])),
+            parts(424.0, 1.0, 6.0, 80.0)
+        );
+    }
+
+    #[test]
     fn a_persons_build_is_told_from_an_agents() {
-        let rows = parse_ps(TABLE);
+        let rows = parse_ps(&format!(
+            "{TABLE}  800 101 0.0 01:00 0:10.00 100 codex\n  801 800 30.0 01:00 0:10.00 100 cargo test\n  \
+             810 101 0.0 01:00 0:10.00 100 agy\n  811 810 30.0 01:00 0:10.00 100 cargo test\n"
+        ));
         let heavy = classify(&rows, &cfg(), &HashMap::new(), false);
         let refs: Vec<&HeavyProcess> = heavy.iter().collect();
         let builds = interactive_builds(&rows, &refs, &cfg());
@@ -1097,6 +1255,7 @@ mod tests {
             load_per_core: None,
             cpu_busy: None,
             pressure: None,
+            memory: Memory::default(),
             ticks: ticks.map(|(busy, idle)| CpuTicks { busy, idle }),
             taken: start + Duration::from_secs(seconds),
         };

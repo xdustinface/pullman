@@ -1,47 +1,65 @@
 "use strict";
 
 // ---------------------------------------------------------------------------
-// Machine: lanes, the queue, pool leases.
+// Machine: its CPU and memory, the lanes, who waits for one, and the devices in use.
 // ---------------------------------------------------------------------------
-function prChip(branch, prs) {
-  const pr = branch ? prs[branch] : null;
-  if (!pr) return "";
-  return extLink(pr.url, `class="chip prchip" title="${esc(pr.title)}"`, `#${esc(pr.number)}`);
+/* A build's name in plain words, from its label or its command line: what it builds, then
+   whether it builds, tests or checks. A label no rule knows is shown as it is written. */
+function buildName(text) {
+  const written = String(text || "").trim();
+  if (!written) return "Build";
+  if (/target\/(debug|release)\/deps\//.test(written)) return "Rust tests";
+  // Without the folders, whose names say nothing about the build.
+  const s = written.replace(/\S*\//g, "");
+  const has = re => re.test(s);
+  if (has(/\b(pytest|unittest)\b/)) return "Python tests";
+  if (has(/clippy/)) return "Rust lint";
+  if (has(/llvm-cov/)) return "Rust coverage";
+  if (has(/gradle/i)) {
+    const kind = has(/android|assemble|debug|release/i) ? "Android" : "Gradle";
+    if (has(/\b(lint|detekt|ktlint)/i)) return `${kind} lint`;
+    return `${kind} ${has(/test/i) && !has(/\b(compile|assemble|install|bundle)/i) ? "tests" : "build"}`;
+  }
+  if (has(/\b(cargo|rust|rustc)\b/)) {
+    return has(/coverage/) ? "Rust coverage" : has(/\b(tests?|nextest|bench(es)?)\b/) ? "Rust tests" : "Rust build";
+  }
+  if (has(/\bios\b/i)) return has(/\btests?\b/i) ? "iOS tests" : "iOS build";
+  if (has(/xcodebuild/)) return has(/\btest/) ? "Xcode tests" : "Xcode build";
+  if (has(/swiftc|swift-frontend|\bswift build/)) return "Swift build";
+  if (has(/kotlinc|KotlinCompile/)) return "Kotlin build";
+  if (has(/\b(vitest|jest)\b/)) return "Web tests";
+  if (has(/\beslint\b/)) return "Web lint";
+  if (has(/\b(vite|webpack|esbuild)\b/)) return "Web build";
+  // Only the first letter, since the rest can hold names written in their own case.
+  return written.charAt(0).toUpperCase() + written.slice(1);
 }
 
-// Keeps both ends, because the informative half of a label is often its tail.
-function midEllipsis(text, budget) {
-  const s = String(text || "");
-  if (s.length <= budget) return s;
-  const head = Math.ceil((budget - 1) / 2);
-  const tail = Math.floor((budget - 1) / 2);
-  return s.slice(0, head) + "…" + s.slice(s.length - tail);
+// Whether `path` is a checkout of this page's repo. A host's pools hold every repo's builds.
+function inThisRepo(path) {
+  if (!path || !HOST_MACHINE || !STATE) return true;
+  const root = (STATE.project || {}).root;
+  return (STATE.worktrees || []).some(t => t.path === path) || (!!root && `${path}/`.startsWith(`${root}/`));
 }
 
-// Shortens a label past two wrapped lines, measured rather than guessed from a
-// character count, since where words break decides what fits.
-function fitLabels(root) {
-  root.querySelectorAll(".lbl[data-full]").forEach(node => {
-    const full = node.getAttribute("data-full");
-    if (node.scrollHeight <= node.clientHeight) return;
-    let fits = 8, tooLong = full.length;
-    while (fits < tooLong) {
-      const mid = Math.ceil((fits + tooLong) / 2);
-      node.textContent = midEllipsis(full, mid);
-      if (node.scrollHeight <= node.clientHeight) fits = mid; else tooLong = mid - 1;
-    }
-    node.textContent = midEllipsis(full, fits);
-  });
+/* Whose work a lane, a ticket or a process is: its pull request's title and number, else the
+   branch, else the worktree, with the repo when it is another one. `key` is the same for all
+   the work of one branch. */
+function workOf(record) {
+  const tree = record.worktree || "";
+  const here = inThisRepo(tree);
+  // Git says `HEAD` for a worktree with no branch checked out, as during a rebase.
+  const branch = (record.branch === "HEAD" ? null : record.branch) || branchAt(tree);
+  const pr = here && branch ? ((STATE && STATE.branch_prs) || {})[branch] : null;
+  const name = here ? branch || shortPath(tree) : laneOrigin(tree);
+  return { key: here && branch ? `branch:${branch}` : tree ? `tree:${tree}` : `pid:${record.pid}`, pr: pr || null,
+    title: pr ? pr.title : name, known: !!name };
 }
 
-// Absent fields are named, since a blank line reads as a build from nowhere.
-function originRow(record) {
-  const bits = [];
-  if (record.worktree) bits.push(esc(shortPath(record.worktree)));
-  if (record.branch) bits.push(esc(record.branch));
-  return `<div class="br">${bits.length
-    ? bits.join(" · ")
-    : `<span class="t-faint">no worktree or branch recorded</span>`}</div>`;
+/* Work's title, cut short where it must be, and its pull request number, which never is. */
+function workTitle(work, fallback = "No branch recorded") {
+  const title = work.title || fallback;
+  return `<span class="mwork"><span class="tx" title="${esc(title)}">${esc(title)}</span>${work.pr
+    ? extLink(work.pr.url, `class="num"`, `#${esc(work.pr.number)}`) : ""}</span>`;
 }
 
 // The bar runs against this label's typical hold, or the pool's budget when its
@@ -56,13 +74,13 @@ function laneProgress(lane, data, typical) {
   const pct = age == null ? 0 : Math.min(100, (age / against) * 100);
   let note;
   if (!recorded) {
-    note = `of ${fmtShort(budget)}`;
+    note = "";
   } else if (!known) {
-    note = `typically ${fmtShort(recorded.low)} to ${fmtShort(recorded.high)}`;
+    note = `usually ${fmtShort(recorded.low)} to ${fmtShort(recorded.high)}`;
   } else if (age != null && age > known.median) {
-    note = `${fmtShort(age - known.median)} over typical`;
+    note = `${fmtShort(age - known.median)} longer than usual`;
   } else {
-    note = `typically ~${fmtShort(known.median)}`;
+    note = `usually about ${fmtShort(known.median)}`;
   }
   const holds = recorded
     ? `the last ${recorded.count} hold${recorded.count === 1 ? "" : "s"} of this label`
@@ -82,119 +100,218 @@ function laneProgress(lane, data, typical) {
   return { pct, note, title, over: known != null && age != null && age > known.median };
 }
 
-// The readout the wedge verdict is drawn from, so an idle tree explains itself.
-function laneBurn(activity) {
-  if (!activity) return null;
-  const cores = activity.cpu_percent / 100;
-  if (cores < 0.1) return "tree idle";
-  return `burning ~${cores < 1 ? cores.toFixed(1) : Math.round(cores)} core${
-    cores >= 1.5 ? "s" : ""}`;
+// ---------------------------------------------------------------------------
+// Stopping a build. Only a host can, and each Stop asks once, in its own row.
+// ---------------------------------------------------------------------------
+// The stop being asked about, and the ones sent, by the key `stopControl` gives them.
+let MACH_ASK = null;
+const MACH_STOPPING = new Set();
+// What each Stop drawn now would send, one request per process tree.
+let MACH_STOPS = new Map();
+// A host ends a build within 8 seconds, and a loaded machine needs some more.
+const STOP_TIMEOUT_MS = 30000;
+
+/* The Stop of a row: a button, then the question with both answers. Returns the controls and,
+   while it asks, the question. Empty under a host that cannot stop a build. */
+function stopControl(key, requests, name, verb = "Stop", question = "Stop it? Whoever started it is told and can run it again.") {
+  if (!HOST_MACHINE || !HOST_MACHINE.stop) return { html: "", ask: "" };
+  MACH_STOPS.set(key, requests);
+  const button = (act, label, kind, title) => `<button class="btn sm ${kind}" data-mstop="${act}" data-key="${esc(key)}"`
+    + ` aria-label="${esc(title)}">${label}</button>`;
+  if (MACH_STOPPING.has(key)) return { html: `<button class="btn sm" disabled>Stopping…</button>`, ask: "" };
+  if (MACH_ASK !== key) return { html: button("ask", verb, "", `${verb} ${name}`), ask: "" };
+  return { html: button("go", verb, "primary", `Yes, ${verb.toLowerCase()} ${name}`) + button("keep", "Keep", "", `Keep ${name}`),
+    ask: question };
 }
 
-function laneRow(lane, data, wedge, typical, activity, prs, compact, human) {
-  if (lane.occupied && lane.pid == null) {
-    return `<div class="lane ${compact ? "compact " : ""}dead"><div class="n">${lane.n}</div>
-      <div class="mid"><b><span class="lbl t-warn">held, holder unreadable</span></b>
-        <div class="sub">${esc(lane.malformed || "the lane file could not be parsed")}</div></div>
-      <div class="r"><span class="chip warn">taken</span></div></div>`;
+async function stopOne(request) {
+  if (FIXTURE) return fixtureStop(request);
+  try {
+    const res = await fetchWithin(`${HOSTED.root}host/api/stop`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+    }, STOP_TIMEOUT_MS);
+    const body = await res.json().catch(() => ({}));
+    return res.ok && body.ok ? { ok: true, message: body.message }
+      : { ok: false, message: body.error || `the host refused this (${res.status})` };
+  } catch (err) {
+    return { ok: false, message: `the host did not answer: ${err}` };
   }
-  if (!lane.occupied) {
-    // A build started by hand bypasses the cap, so its lane is still free.
-    if (human) return humanLaneRow(lane, human, compact);
-    if (compact) {
-      return `<div class="lane compact free"><div class="n">${lane.n}</div>
-        <div class="mid"><b><span class="lbl t-mut">${lane.reserved ? "reserved" : "free"}</span>
-          <span class="sub">${lane.reserved ? "interactive builds only" : ""}</span></b></div>
-        <div class="r"><span class="chip">idle</span></div></div>`;
-    }
-    return `<div class="lane free"><div class="n">${lane.n}</div>
-      <div class="mid"><b><span class="lbl t-mut">${lane.reserved ? "reserved" : "free"}</span></b>
-        <div class="sub">${lane.reserved ? "interactive builds only" : "no holder"}</div></div>
-      <div class="r"><span class="chip">idle</span></div></div>`;
+}
+
+/* Answers a click on a Stop: asks, keeps the build, or stops it. */
+async function machineStop(act, key) {
+  MACH_ASK = act === "ask" ? key : null;
+  const requests = act === "go" ? MACH_STOPS.get(key) : null;
+  if (requests) MACH_STOPPING.add(key);
+  renderMachine();
+  // Keep is the safe answer, so Return on the button just pressed never stops a build.
+  const next = [...el("machine").querySelectorAll("[data-mstop]")]
+    .find(b => b.dataset.key === key && b.dataset.mstop === (act === "ask" ? "keep" : "ask"));
+  if (next) next.focus();
+  if (!requests) return;
+  const answers = await Promise.all(requests.map(stopOne));
+  MACH_STOPPING.delete(key);
+  const failed = answers.find(a => !a.ok);
+  const message = failed ? failed.message : answers.length > 1 ? `stopped ${answers.length} leftovers` : answers[0].message;
+  toast(message.charAt(0).toUpperCase() + message.slice(1), null, !!failed);
+  renderMachine();
+  if (!FIXTURE) readMachine();
+}
+
+// ---------------------------------------------------------------------------
+// The builds in the lanes.
+// ---------------------------------------------------------------------------
+/* Every lane pool: the primary, then the others, each with its name, its readings and how its
+   queue is reordered. */
+function lanePanels() {
+  const main = machinePanel("lanes"), extra = machinePanel("lanes_extra");
+  const acts = (machinePanel("processes").data || {}).lane_activity || {};
+  const typical = (machinePanel("history").data || {}).typical || {};
+  const pools = main.present && main.data ? [{ p: main, name: null, data: main.data, typical }] : [];
+  for (const p of (extra.present && extra.data) || []) {
+    if (p.present && p.data) pools.push({ p, name: p.title, data: p.data, typical: p.data.typical || {} });
   }
-  // A lane the board holds to cap the machine carries no build, so no runtime or bar.
-  if (lane.held) {
-    return `<div class="lane ${compact ? "compact " : ""}held"><div class="n">${lane.n}</div>
-      <div class="mid"><b><span class="lbl t-mut">${esc(lane.label || "held by the board")}</span></b>
-        <div class="sub">kept out of use so fewer builds run at once</div></div>
-      <div class="r"><span class="chip">held</span></div></div>`;
+  return pools.map(x => ({ ...x, acts: acts[x.p.title] || {}, control: control(x.data) }));
+}
+
+/* A card of `Building now`. `tone` is bad or warn for a lane in trouble, `note` says what is
+   usual or what is wrong, and `pct` fills the bar. */
+function buildCard({ work, build, title, age, note, tone = "", over = false, pct = null, stop = { html: "", ask: "" }, kind = "" }) {
+  return `<div class="mcard ${tone} ${kind} ${stop.html ? "" : "bare"}" title="${esc(title || "")}"><div class="mid">
+      <div class="l1">${workTitle(work, build)}${stop.ask ? "" : `<span class="age ${over ? "t-warn" : ""}">${age}</span>`}</div>
+      <div class="l2">${stop.ask ? `<span class="ask">${esc(stop.ask)}</span>`
+        : `<span class="what">${esc(work.known ? build : "")}</span><span class="usual ${over ? "t-warn" : ""}">${esc(note || "")}</span>`}</div></div>
+    ${stop.html ? `<div class="acts">${stop.html}</div>` : ""}
+    ${pct == null ? "" : `<div class="bar"><i class="${tone || (over ? "warn" : "")}" style="width:${pct.toFixed(0)}%"></i></div>`}</div>`;
+}
+
+/* One taken lane: a build, or a lane in trouble, which says what is wrong with it. */
+function laneCard(lane, pool) {
+  const where = pool.name ? ` · ${pool.name}` : "";
+  const work = workOf(lane);
+  const build = buildName(lane.label) + where;
+  if (lane.pid == null) {
+    return buildCard({ work: { title: `Lane ${lane.n} is taken${where}`, known: true }, build: "Its holder is unreadable", age: "", tone: "warn",
+      note: lane.malformed || "the lane file could not be parsed" });
   }
-  const dead = lane.alive === false;
-  const progress = laneProgress(lane, data, typical);
-  const burn = laneBurn(activity);
-  // Wedged: held by a live process doing nothing, unlike a slow build.
-  const badge = dead
-    ? ' <span class="chip warn">gone</span>'
-    : wedge
-      ? ' <span class="chip bad">wedged</span>'
-      : "";
-  const sub = wedge
-    ? `pid ${lane.pid} · tree idle at ${wedge.cpu_percent.toFixed(1)}% cpu · kill ${
-        wedge.idle_name || "it"} pid ${wedge.idle_pid == null ? lane.pid : wedge.idle_pid}`
-    : [`pid ${lane.pid}`, burn].filter(Boolean).join(" · ");
-  const note = dead ? "reclaimed on next build" : wedge ? "not running" : progress.note;
-  const title = [lane.label, wedge ? wedge.idle_command : progress.title].filter(Boolean).join(" — ");
-  return `<div class="lane ${compact ? "compact " : ""}${wedge ? "wedged" : dead ? "dead" : "busy"}" title="${
-      esc(title)}"><div class="n">${lane.n}</div>
-    <div class="mid"><b><span class="lbl" data-full="${esc(lane.label || "unlabelled")}">${esc(lane.label || "unlabelled")}</span>${
-      prChip(lane.branch, prs || {})}${badge}</b>
-      <div class="sub">${esc(sub)}</div>
-      ${compact ? "" : originRow(lane)}</div>
-    <div class="r"><div class="age ${wedge ? "t-bad" : dead ? "t-warn" : ""}">${ageSpan(lane.since)}</div>
-      <div class="barwrap"><div class="bar"><i class="${
-        wedge ? "bad" : dead ? "warn" : progress.over ? "warn" : ""}" style="width:${
-        dead || wedge ? 100 : progress.pct.toFixed(0)}%"></i></div></div>
-      <div class="bud ${progress.over && !dead && !wedge ? "t-warn" : ""}">${esc(note)}</div></div></div>`;
+  const age = ageSpan(lane.since);
+  const title = [lane.label, `lane ${lane.n}, pid ${lane.pid}`].filter(Boolean).join(", ");
+  if (lane.alive === false) {
+    return buildCard({ work, build, title, age, tone: "warn", pct: 100, note: "Ended without giving its lane back. The next build takes it." });
+  }
+  const act = pool.acts[String(lane.n)];
+  const stop = stopControl(`lane:${pool.p.title}:${lane.n}:${lane.pid}:${lane.since}`,
+    [{ pool: pool.control.pool, lane: lane.n, pid: lane.pid, since: lane.since }], work.title ? `${build} of ${work.title}` : build);
+  // Only a pool the host keeps can be stopped through it.
+  const mine = pool.control.host ? stop : { html: "", ask: "" };
+  if (act && act.wedged) {
+    const idle = act.idle_pid == null ? lane.pid : act.idle_pid;
+    return buildCard({ work, build, age, tone: "bad", pct: 100, stop: mine, title: [title, act.idle_command].filter(Boolean).join(", "),
+      note: `Stuck: nothing in it is working. It waits on ${act.idle_name || "a process"}, pid ${idle}.` });
+  }
+  const progress = laneProgress(lane, pool.data, pool.typical[lane.label]);
+  return buildCard({ work, build, age, note: progress.note, over: progress.over, pct: progress.pct, stop: mine,
+    title: `${title}. ${progress.title}` });
 }
 
 // The user's own build, in accent rather than a status colour: it is never a problem.
-function humanLaneRow(lane, build, compact) {
-  const cores = build.cpu / 100;
-  const burning = cores < 0.1
-    ? "starting up"
-    : `burning ~${cores < 1 ? cores.toFixed(1) : Math.round(cores)} core${cores >= 1.5 ? "s" : ""}`;
-  // Several process trees are summed here, and the pid names only one.
-  const groups = (build.pids || []).length;
-  const meta = [`pid ${build.pid}`, burning,
-    build.processes > 1 ? `${build.processes} processes` : null,
-    groups > 1 ? `${groups} process groups` : null].filter(Boolean).join(" · ");
-  return `<div class="lane ${compact ? "compact " : ""}human" title="${esc(build.command || "")}">
-    <div class="n">${lane.n}</div>
-    <div class="mid"><b><span class="lbl">${esc(build.label)}</span>
-      <span class="chip accent">outside admission</span></b>
-      <div class="sub">${esc(meta)}</div>
-      <div class="br">started ${build.kind === "terminal" ? "from your terminal" : "from the app"
-        }, so the cap never saw it. The lane itself is still free.</div>
-    </div>
-    <div class="r"><span class="chip accent">${
-      build.kind === "terminal" ? "yours · terminal" : "yours"}</span></div></div>`;
+function ownCard(build) {
+  return buildCard({ work: { title: build.label, known: true }, kind: "own", title: build.command, age: coresText(build.cpu),
+    build: build.kind === "terminal" ? "Yours, started from your terminal" : "Yours, started from the app", note: "takes no lane" });
 }
 
-function queueRows(data, control) {
-  const prs = (STATE && STATE.branch_prs) || {};
-  const waiters = data.waiters || [];
-  if (!waiters.length) {
-    return `<div class="qrow"><span class="p">–</span><div><b class="t-mut">Nobody is waiting</b>
-      <div class="sub">every build that asked for a lane got one</div></div><span></span><span></span></div>`;
+function buildingNow(pools) {
+  const own = ((machinePanel("processes").data || {}).interactive || []).slice();
+  const cards = pools.flatMap(pool => (pool.data.slots || []).map(lane => {
+    if (lane.occupied) return lane.held ? "" : laneCard(lane, pool);
+    // The snapshot pairs each free reserved lane with a build of yours, in this order.
+    return !pool.name && lane.reserved && own.length ? ownCard(own.shift()) : "";
+  })).filter(Boolean);
+  return `<div class="mhead"><b>Building now</b></div>`
+    + (cards.join("") || `<div class="mquiet">No build is running in a lane.</div>`);
+}
+
+/* How many builds agents may run at once, with the lanes setting's own steps. */
+function lanesLine(pools) {
+  const primary = pools.find(p => !p.name);
+  if (!primary) return "";
+  const found = lanePools().find(p => p.host ? p.dir === primary.data.dir : true);
+  const own = primary.data.reserve || 0;
+  const kept = own ? ` ${own === 1 ? "One more lane is" : `${own} more lanes are`} kept for your own.` : "";
+  const many = n => `${n === 1 ? "build" : "builds"} at once.${kept}`;
+  if (!found || found.kept) {
+    const n = Math.max(1, (primary.data.total || 0) - own - (primary.data.slots || []).filter(s => s.held).length);
+    return `<div class="mlanes"><span>Agents may run <b>${n}</b> ${many(n)}</span></div>`;
   }
-  const rows = waiters.map(w => waiterRow(w, waiterControls(w, control, control.pool), prs)).join("");
-  return rows + queueNote(waiters, control);
+  const v = laneValue(found), n = laneAgents(v, found), lock = settingSaving(found.key);
+  // Not `disabled`, which would drop the keyboard focus while a pick is saved.
+  const step = (by, label, off) => `<button data-mlanes="${by}" data-pool="${esc(found.key)}" aria-label="${label}"${
+    lock || off ? ` aria-disabled="true"` : ""}>${by < 0 ? "−" : "+"}</button>`;
+  const others = found.others.length ? ` Pid ${found.others.join(", ")} also holds lanes here, so restart that board.` : "";
+  return `<div class="mlanes"><span>Agents may run</span><span class="mstep">${step(-1, "Fewer builds at once", v <= found.min)}<b>${n}</b>${
+    step(1, "More builds at once", v >= found.max)}</span><span>${many(n)}${esc(others)}</span></div>`;
 }
 
-function waiterRow(w, controls, prs) {
-  const meta = [`pid ${w.pid}`, w.priority].filter(Boolean).join(" · ")
-    + (w.alive ? "" : " · process gone")
-    + (w.alive && w.deadline != null ? ` · gives up in ${fmtShort(Math.max(0, w.deadline - now()))}` : "")
-    + (w.malformed ? " · " + w.malformed : "");
-  return `<div class="qrow ${w.alive ? "" : "gone"}" title="${esc(w.label || "")}">
-    <span class="p">${w.rank == null ? "·" : w.rank}</span>
-    <div class="mid"><b><span class="lbl" data-full="${esc(w.label || "unlabelled")}">${esc(w.label || "unlabelled")}</span>${
-      prChip(w.branch || branchAt(w.worktree), prs)}</b>
-      <div class="sub">${esc(meta)}</div>
-      ${originRow(w)}
-      ${w.cap_note ? `<div class="br t-faint">${esc(w.cap_note)}</div>` : ""}</div>
-    <span class="w">${ageSpan(w.arrival)}</span>
-    <span class="mini">${controls}</span></div>`;
+// ---------------------------------------------------------------------------
+// The branches waiting.
+// ---------------------------------------------------------------------------
+// How many branches show before the rest fold, and whether they are unfolded.
+const MACH_ROWS = 9;
+let MACH_ALL = false;
+
+/* The branches waiting for a lane or a device, in the order their queues report them: the
+   primary pool's first. Each has its `work`, its waiting `builds` and when the first joined. */
+function waitingBranches(pools) {
+  const rows = new Map();
+  const add = (waiter, build, controls) => {
+    const work = workOf(waiter);
+    const row = rows.get(work.key) || { work, builds: [], since: null };
+    row.builds.push({ waiter, build, controls });
+    if (waiter.arrival != null) row.since = Math.min(row.since ?? Infinity, waiter.arrival);
+    rows.set(work.key, row);
+  };
+  for (const pool of pools) {
+    for (const w of pool.data.waiters || []) {
+      add(w, buildName(w.label) + (pool.name ? ` · ${pool.name}` : ""), waiterControls(w, pool.control, pool.control.pool));
+    }
+  }
+  const devices = machinePanel("pools");
+  for (const p of (devices.present && devices.data) || []) {
+    for (const w of (p.data || {}).waiters || []) add(w, `waiting for ${p.title}`, "");
+  }
+  return [...rows.values()];
+}
+
+/* What a waiting build needs said beside its name, the rare states only. */
+function waiterNotes(w) {
+  return [
+    w.priority === "trunk-red" ? "repairs the trunk, goes first" : w.priority === "high" ? "goes first" : "",
+    w.alive ? "" : "its process is gone",
+    w.alive && w.deadline != null ? `gives up in ${fmtShort(Math.max(0, w.deadline - now()))}` : "",
+    w.malformed || "", w.cap_note || "",
+  ].filter(Boolean).join(", ");
+}
+
+function branchRow(row) {
+  const builds = row.builds.map(({ waiter, build, controls }) => {
+    const notes = waiterNotes(waiter);
+    return `<div class="wb ${waiter.alive ? "" : "gone"}" title="${esc([waiter.label, `pid ${waiter.pid}`].filter(Boolean).join(", "))}">
+      <i class="ring"></i><span class="what">${esc(build)}</span>${notes ? `<span class="t-faint">${esc(notes)}</span>` : ""}
+      ${controls ? `<span class="mini">${controls}</span>` : ""}</div>`;
+  }).join("");
+  return `<div class="mrow"><div class="l1">${workTitle(row.work)}<span class="age">${row.since == null ? "—" : ageSpan(row.since)}</span></div>${builds}</div>`;
+}
+
+function waitingList(pools) {
+  const rows = waitingBranches(pools);
+  const shown = MACH_ALL ? rows : rows.slice(0, MACH_ROWS);
+  const folded = rows.length - MACH_ROWS;
+  return `<div class="mhead"><b>Waiting to build</b>${rows.length ? `<span>in this order</span>` : ""}</div>`
+    + (rows.length ? `<div class="mbox">${shown.map(branchRow).join("")}</div>` : `<div class="mquiet">Nobody is waiting.</div>`)
+    + (folded > 0 ? `<button class="btn mmore" data-mmore="1">${MACH_ALL ? "Show fewer" : `Show ${folded} more`}</button>` : "")
+    + pools.filter(p => (p.data.waiters || []).length).map(p => queueNote(p.data.waiters, p.control, p.name)).join("");
 }
 
 // The branch checked out at a worktree path, for a ticket that names only the path.
@@ -216,51 +333,64 @@ function waiterControls(w, control, pool) {
     + `data-from="${esc(w.priority)}" data-pool="${esc(pool || "")}"${control.host ? ` data-host="1"` : ""}>${label}</button>`;
 }
 
-function queueNote(waiters, control) {
+function queueNote(waiters, control, name) {
   if (!control.reprioritize) {
-    return `<div class="note">Queue order cannot be changed from here. ${esc(control.reason || "")}</div>`;
+    return `<div class="note">The order${name ? ` of ${esc(name)}` : ""} cannot be changed from here. ${esc(control.reason || "")}</div>`;
   }
   const old = waiters.filter(w => w.alive && w.format_version < 2).length;
   if (old) {
-    return `<div class="note">${old} waiter(s) run an older copy of the control script. `
-      + `Those rank themselves from a priority they read at startup, so a rewrite would not reach them, and the board will not offer one.</div>`;
+    return `<div class="note">${old === 1 ? "One build here runs" : `${old} builds here run`} an older copy of the control script, which reads `
+      + `its place once at the start. ${old === 1 ? "It" : "They"} cannot be moved from here.</div>`;
   }
   return "";
 }
 
-function leaseRows(pools) {
-  return pools.map(p => {
-    if (!p.present) return "";
-    const data = p.data || {};
-    if (!data.exists) {
-      return `<div class="note"><b>${esc(p.title)}</b> has never been used on this machine `
-        + `(${esc(data.dir || "")} does not exist), so nothing is leased.</div>`;
-    }
-    const leases = data.leases || [];
-    if (!leases.length) return `<div class="lease"><span class="dot hollow"></span>
-      <div><b>${esc(p.title)}</b> <span class="m">nothing leased</span></div><span class="a t-faint">—</span></div>`;
-    return leases.map(l => {
-      const dead = l.alive === false;
-      const unknown = l.owner == null;
-      const extra = Object.entries(l.extra || {}).map(([k, v]) => `${k} ${shortPath(v)}`).join(" · ");
-      const who = unknown ? esc(l.malformed || "owner unknown") : `pid ${l.owner}${dead ? " gone" : ""}`;
-      return `<div class="lease ${dead ? "dead" : ""}"><span class="dot ${
-        unknown ? "hollow" : dead ? "bad" : "ok"}"></span>
-        <div><b>${esc(data.key)} ${esc(shortKey(l.key))}</b> <span class="m">${esc(p.title)} · ${who}${
-          extra ? " · " + esc(extra) : ""}</span></div>
-        <span class="a ${dead ? "t-bad" : ""}">${l.since != null ? ageSpan(l.since) : "—"}</span></div>`;
-    }).join("");
-  }).join("");
+/* The devices held: who holds each and for how long, with a holder that is gone or unreadable
+   named. Device pools nothing is held in go on the `Free:` line instead. */
+function devicesInUse() {
+  const pools = machinePanel("pools");
+  if (!pools.present) return "";
+  const list = (pools.data || []).filter(p => p.present);
+  const rows = list.flatMap(p => ((p.data || {}).leases || []).map(l => {
+    const dead = l.alive === false, unknown = l.owner == null;
+    const work = workOf({ worktree: (l.extra || {}).worktree, pid: l.owner });
+    const name = (l.extra || {}).model || `${p.title} ${shortKey(l.key)}`;
+    const extra = Object.entries(l.extra || {}).filter(([k]) => k !== "worktree" && k !== "model").map(([k, v]) => `${k} ${shortPath(v)}`);
+    const trouble = unknown ? l.malformed || "its holder is unreadable" : dead ? `pid ${l.owner} is gone and never gave it back` : "";
+    return `<div class="mrow" title="${esc([`${(p.data || {}).key || "key"} ${l.key}`, l.owner != null ? `pid ${l.owner}` : "", ...extra].filter(Boolean).join(", "))}">
+      <div class="l1"><b class="tx">${esc(name)}</b><span class="age ${dead ? "t-bad" : ""}">${l.since != null ? ageSpan(l.since) : "—"}</span></div>
+      <div class="l2">${trouble ? `<span class="${dead ? "t-bad" : "t-warn"}">${esc(trouble)}</span>` : ""}${
+        work.known ? workTitle(work) : trouble ? "" : `<span>pid ${l.owner}</span>`}</div></div>`;
+  }));
+  // The name follows the pools, since a repo's devices can be browsers as well.
+  const sims = list.length && list.every(p => /sim|emu/i.test(p.title));
+  return panelNotes(pools) + list.map(panelNotes).join("")
+    + (rows.length ? `<div class="mhead"><b>${sims ? "Simulators" : "Devices"} in use</b></div><div class="mbox">${rows.join("")}</div>` : "");
 }
 
-// Who waits for one of the pool's devices. Builds queued here hold no lane, so the
-// lane queue above reads empty while they wait.
-function leaseQueue(p) {
-  const waiters = ((p.data || {}).waiters || []);
-  if (!waiters.length) return "";
-  const prs = (STATE && STATE.branch_prs) || {};
-  return `<div class="grouph">Waiting for ${esc(p.title)}</div>`
-    + waiters.map(w => waiterRow(w, "", prs)).join("");
+/* Everything idle, on one line: lanes nobody uses, device pools with nothing held, and the
+   build helpers that wait between builds. */
+function freeLine(pools) {
+  const d = machinePanel("processes").data || {};
+  const own = (d.interactive || []).length;
+  const free = pools.flatMap(pool => {
+    const slots = (pool.data.slots || []).filter(s => !s.occupied);
+    const open = slots.filter(s => !s.reserved).length;
+    const kept = slots.length - open - (pool.name ? 0 : own);
+    const lanes = n => `${n} ${pool.name ? `of ${pool.name}` : n === 1 ? "lane" : "lanes"}`;
+    return [open ? lanes(open) : "", kept > 0 ? `${lanes(kept)} kept for your own builds` : ""];
+  });
+  const devices = machinePanel("pools");
+  for (const p of (devices.present && devices.data) || []) {
+    const data = p.data || {};
+    if (p.present && data.exists && !(data.leases || []).length) free.push(p.title);
+    if (p.present && data.exists === false) free.push(`${p.title} (never used here)`);
+  }
+  if (d.daemon_count) {
+    free.push(`${d.daemon_count} idle build helper${d.daemon_count === 1 ? "" : "s"}${d.daemon_rss_mb ? ` holding ${fmtMb(d.daemon_rss_mb)}` : ""}`);
+  }
+  const items = free.filter(Boolean);
+  return items.length ? `<div class="mfree"><i class="ring"></i><span>Free: ${esc(items.join(", "))}</span></div>` : "";
 }
 
 // The panels of the machine's lanes, devices and builds: the host's reading when it has one.
@@ -285,87 +415,66 @@ function machineShown() {
   return Boolean(HOST_MACHINE) || feature("machine");
 }
 
+function coresText(percent) {
+  const cores = (percent || 0) / 100;
+  return cores < 0.05 ? "idle" : `${cores.toFixed(1)} ${cores.toFixed(1) === "1.0" ? "core" : "cores"}`;
+}
+
+/* The work of a process, which names its worktree only by directory. Another repo can have a
+   worktree of the same name, which the path in the command tells apart. */
+function workOfProcess(h) {
+  const elsewhere = path => h.command.includes(`/worktrees/${h.worktree}`) && !h.command.includes(path);
+  const tree = h.worktree ? ((STATE && STATE.worktrees) || []).find(t => shortPath(t.path) === h.worktree && !elsewhere(t.path)) : null;
+  return tree ? workOf({ worktree: tree.path, branch: tree.branch, pid: h.pid }) : { pr: null, title: h.worktree, known: !!h.worktree };
+}
+
+const stopRequest = h => ({ pid: h.pid, started: h.started, command: h.command });
+
 // Builds the lane cap never saw, which can load the machine while the lanes look calm.
-function darkMatter() {
+function withoutALane() {
   const p = machinePanel("processes");
   if (!p.present) return "";
   const d = p.data || {};
-  let html = `<div class="grouph">Outside the lanes ${panelChip(p)}</div>` + panelNotes(p);
-  if (p.error && d.heavy_count == null) return html;
-  if (p.ts == null) {
-    // No zero before the first read: "nothing" and "not looked yet" differ.
-    return html + `<div class="note">Reading the process table. `
-      + `<code>ps</code> takes a few seconds on a machine that is already loaded, `
-      + `which is exactly when this matters.</div>`;
-  }
-  if (!d.lanes_known) {
-    return html + `<div class="note"><b>Cannot tell slotted from unslotted.</b> `
-      + `The build lanes are not being read, so there is nothing to compare `
-      + `${d.heavy_count || 0} matched process(es) against.</div>`;
-  }
-  // The headline counts only what is running. Daemons and leftovers get their own line.
-  const running = d.active_count || 0;
-  const parked = d.daemon_count || 0;
-  const left = d.remnant_count || 0;
-  const total = d.unslotted_count || 0;
   const hot = d.level === "alarm";
-  const load = (d.load || [])[0];
-  // In cores, the load average's unit.
-  const cores = d.active_cpu != null && d.cores ? d.active_cpu / 100 : null;
-  const meta = [
-    cores != null && running
-      ? `${cores < 1 ? "under 1" : "about " + Math.round(cores)} of ${d.cores} cores`
-      : null,
-    d.active_rss_mb ? fmtMb(d.active_rss_mb) : null,
-  ].filter(Boolean).join(" · ");
-  const health = [
-    load != null ? `machine load ${Math.round(load)}` : null,
-    d.pressure ? `memory ${d.pressure}` : null,
-  ].filter(Boolean).join(" · ");
+  const head = `<div class="mhead"><b>Running without a lane</b><span>${d.active_count ? "these slow the builds above" : ""}</span></div>` + panelNotes(p);
+  if (p.error && d.heavy_count == null) return head;
+  // No zero before the first read: "nothing" and "not looked yet" differ.
+  if (p.ts == null) return head + `<div class="mquiet">Reading what runs on this machine. This takes a few seconds under load.</div>`;
+  if (!d.lanes_known) {
+    return head + `<div class="note">The build lanes are not being read, so the ${d.heavy_count || 0} builds found cannot be told apart `
+      + `from those that hold one.</div>`;
+  }
+  const why = d.level_reason && d.condition !== "calm" ? `<div class="note ${hot ? "bad" : "warn"}">${esc(d.level_reason)}</div>` : "";
+  const list = d.unslotted || [];
+  const row = (title, sub, cores, rss, stop, tip) => `<div class="mrow work ${stop.html ? "" : "bare"}" title="${esc(tip)}"><div class="mid">
+      <div class="l1"><b class="tx">${esc(title)}</b>${stop.ask ? "" : `<span class="age">${esc(cores)}</span>`}</div>
+      <div class="l2">${stop.ask ? `<span class="ask">${esc(stop.ask)}</span>` : `${sub}<span class="usual">${esc(rss)}</span>`}</div></div>
+    ${stop.html ? `<div class="acts">${stop.html}</div>` : ""}</div>`;
+  const rows = list.filter(h => h.activity === "active").map(h => {
+    const work = workOfProcess(h), name = buildName(h.command.length > h.name.length ? h.command : h.name);
+    const plain = name.length > 40 ? h.name : name;
+    const stop = h.started == null ? { html: "", ask: "" } : stopControl(`pid:${h.pid}:${h.started}`, [stopRequest(h)], plain,
+      "Stop", "Stop it? Whoever started it sees it fail.");
+    return row(plain, work.known ? workTitle(work) : `<span class="what">no branch in its command</span>`, coresText(h.cpu), fmtMb(h.rss_mb), stop,
+      `${h.command}, pid ${h.pid}${h.processes > 1 ? `, ${h.processes} processes` : ""}`);
+  });
+  const left = list.filter(h => h.activity === "remnant");
+  if (left.length) {
+    const gone = left.filter(h => h.started != null);
+    const names = [...new Set(left.map(h => buildName(h.command)))].join(", ");
+    const oldest = Math.max(0, ...left.map(h => h.age_seconds || 0));
+    const stop = gone.length ? stopControl(`left:${gone.map(h => `${h.pid}:${h.started}`).join()}`, gone.map(stopRequest), "the leftovers",
+      "Clean up", `End ${gone.length === 1 ? "it" : `all ${gone.length}`}? Nothing is waiting for ${gone.length === 1 ? "it" : "them"}.`) : { html: "", ask: "" };
+    rows.push(row(left.length === 1 ? `Leftover: ${names}` : `${left.length} leftovers: ${names}`, `<span class="what">${left.length === 1 ? "started" : "the oldest started"} ${fmtShort(oldest)} ago</span>`,
+      "idle", fmtMb(left.reduce((sum, h) => sum + h.rss_mb, 0)), stop, left.map(h => `pid ${h.pid}: ${h.command}`).join("\n")));
+  }
+  const drawn = list.filter(h => h.activity === "active").length + left.length;
+  const more = (d.active_count || 0) + (d.remnant_count || 0) - drawn;
   const serving = d.serving_count || 0;
-  const aside = [
-    serving ? `${serving} daemon${serving === 1 ? "" : "s"} working for a slotted build` : null,
-    parked ? `${parked} build daemon${parked === 1 ? "" : "s"} parked` : null,
-    left ? `${left} idle leftover${left === 1 ? "" : "s"} worth reaping` : null,
-  ].filter(Boolean).join(" · ");
-  html += `<div class="dmhead ${hot ? "hot" : ""}">
-      <span class="n">${running}</span>
-      <span class="lab">${running === 1 ? "build running outside the cap" : "builds running outside the cap"}</span>
-      <span class="sp"></span>
-      <span class="agg">${esc(meta)}${health ? (meta ? "<br>" : "") + esc(health) : ""}</span>
-      ${aside ? `<div class="aside">${esc(aside)}</div>` : ""}
-      ${d.level_reason ? `<div class="why">${esc(d.level_reason)}</div>` : ""}</div>`;
-  if (!total) {
-    html += `<div class="empty">Every build running on this machine holds a lane`
-      + `${d.slotted_count ? ` (${d.slotted_count} of them)` : ""}.</div>`;
-    return html;
-  }
-  html += (d.unslotted || []).map(h => `
-    <div class="dm ${hot && h.activity === "active" ? "" : "calm"}" title="${esc(h.command)}">
-      <div class="who"><div class="hd"><b>${esc(h.name)}</b><span class="cls ${
-          esc(h.activity)}">${esc(classWord(h))}</span></div>
-        <div class="m">pid ${h.pid} · ${esc(h.worktree || "no worktree in its command")}${
-          h.processes > 1 ? ` · ${h.processes} processes` : ""}</div></div>
-      <span class="c">${h.cpu.toFixed(0)}%</span>
-      <span class="r">${fmtMb(h.rss_mb)}</span></div>`).join("");
-  if (total > (d.unslotted || []).length) {
-    html += `<div class="empty">+${total - (d.unslotted || []).length} more</div>`;
-  }
-  if (d.slotted_count) {
-    html += `<div class="note">${d.slotted_count} other build${
-      d.slotted_count === 1 ? " holds" : "s hold"} a lane, so the cap knows about ${
-      d.slotted_count === 1 ? "it" : "those"}.</div>`;
-  }
-  return html;
-}
-
-function classWord(h) {
-  if (h.activity === "serving") return "daemon, building for a slotted gradle";
-  if (h.activity === "daemon") return "daemon, parked";
-  if (h.activity === "remnant") {
-    return h.age_seconds ? `idle leftover, ${fmtShort(h.age_seconds)} old` : "idle leftover";
-  }
-  return "building";
+  return head + why
+    + (rows.length ? `<div class="mbox">${rows.join("")}</div>` : `<div class="mquiet">Every build on this machine holds a lane.</div>`)
+    + (more > 0 ? `<div class="mquiet">${more} more without a lane.</div>` : "")
+    + (serving ? `<div class="mquiet">${serving} build helper${serving === 1 ? " works" : "s work"} for a build that holds a lane.</div>` : "");
 }
 
 function fmtMb(mb) {
@@ -389,33 +498,6 @@ function control(pool) {
   }
   const found = queues.find(q => q.name === pool.name);
   return { ...(found ? found.control : caps.reprioritize || {}), pool: pool.name };
-}
-
-// Every slots pool after the primary, compact. An empty pool still draws.
-function extraLanes(laneActs, prs) {
-  const extra = machinePanel("lanes_extra");
-  if (!extra.present) return "";
-  return (extra.data || []).map(pool => {
-    const d = pool.data || {};
-    if (!pool.present) return "";
-    const acts = laneActs[pool.title] || {};
-    const typicals = d.typical || {};
-    let out = `<div class="grouph">${esc(pool.title)} ${panelChip(pool)}</div>` + panelNotes(pool);
-    if (!d.exists) {
-      out += `<div class="note">Nothing has used this pool on this machine yet `
-        + `(${esc(d.dir || "its directory")} does not exist), so every lane is free by `
-        + `definition rather than by observation.</div>`;
-    }
-    out += (d.slots || []).map(s => {
-      const act = acts[String(s.n)];
-      return laneRow(s, d, act && act.wedged ? act : null, typicals[s.label], act, prs, true);
-    }).join("");
-    if ((d.waiters || []).length) {
-      out += `<div class="qhead">Waiting for ${esc(pool.title)}</div>`
-        + queueRows(d, control(d));
-    }
-    return out;
-  }).join("");
 }
 
 /* Shows the panel of the tab picked. Without a merge queue, Tasks is all there is. */
@@ -552,62 +634,116 @@ function renderMachineSummary() {
   return s;
 }
 
-function leaseSection(pools) {
-  if (!pools.present) return "";
-  const list = pools.data || [];
-  // Queues follow every pool's leases, so no lease row lands under a "Waiting for" heading.
-  return `<div class="grouph">Pool leases ${panelChip(pools)}</div>` + leaseRows(list)
-    + list.filter(p => p.present).map(leaseQueue).join("");
+// ---------------------------------------------------------------------------
+// The machine itself: its CPU and memory, and who uses the CPU.
+// ---------------------------------------------------------------------------
+// Readings further apart than this, in seconds, had a sleeping machine between them, as in vitals.rs.
+const MACH_GAP = 60;
+
+/* A line over time, scaled to `max`. A gap in the readings breaks it. */
+function timeLine(points, max, label) {
+  const W = 200, H = 44;
+  const read = points.filter(([, v]) => v != null);
+  if (read.length < 2) return "";
+  const from = read[0][0], span = read[read.length - 1][0] - from;
+  if (!(span > 0)) return "";
+  const x = ts => ((ts - from) / span * W).toFixed(1);
+  const runs = [];
+  let last = null;
+  for (const [ts, v] of points) {
+    if (v != null) {
+      if (last == null || ts - last > MACH_GAP) runs.push([]);
+      runs[runs.length - 1].push([x(ts), (H - 2 - Math.min(1, v / max) * (H - 4)).toFixed(1)]);
+    }
+    last = v == null ? null : ts;
+  }
+  const line = pts => `<path d="M${pts[0][0]},${H} L${pts.join(" L")} L${pts[pts.length - 1][0]},${H} Z"/><polyline points="${pts.join(" ")}"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">`
+    + `${runs.filter(pts => pts.length > 1).map(line).join("")}</svg>`;
 }
 
+function tile({ name, value, sub, tone, points, max, line = name }) {
+  const read = points.filter(([, v]) => v != null);
+  const span = read.length > 1 ? fmtShort(read[read.length - 1][0] - read[0][0]) : "";
+  return `<div class="mtile ${tone}"><div class="l1"><b>${name}</b><strong>${esc(value)}</strong></div>
+    <div class="l2"><span>${esc(sub)}</span><span>${span}</span></div>${timeLine(points, max, `${line} over the last ${span}`)}</div>`;
+}
+
+const PRESSURE_TONES = { warning: "warn", critical: "bad" };
+
+/* CPU and memory with their last ten minutes. Without the host's own line the CPU falls back to
+   the two minutes this page saw, and memory that nobody read is left out. */
+function machineTiles() {
+  const p = machinePanel("processes");
+  const d = (p.present && p.data) || {};
+  const line = d.vitals || [];
+  const cpu = cpuPercent(d), load = (d.load || [])[0];
+  const seen = line.some(s => s.cpu != null) ? line.map(s => [s.ts, s.cpu]) : MACH_CPU;
+  const tiles = [];
+  if (cpu != null) {
+    const busy = d.cores ? Math.round(cpu / 100 * d.cores) : null;
+    tiles.push(tile({ name: "CPU", value: `${cpu}%`, tone: cpuTone(cpu), points: seen, max: 100,
+      sub: busy == null ? "busy" : busy >= d.cores ? `all ${d.cores} cores busy` : `${busy} of ${d.cores} cores busy` }));
+  } else if (load != null && d.cores) {
+    tiles.push(tile({ name: "CPU", value: `load ${Math.round(load)}`, tone: "", points: [], max: 100, sub: `on ${d.cores} cores` }));
+  }
+  const mem = d.memory || {};
+  if (mem.total_mb && mem.used_mb != null) {
+    const gb = mb => Math.round(mb / 1024), swap = mem.swap_mb;
+    const points = line.map(s => [s.ts, s.swap_mb]);
+    tiles.push(tile({ name: "Memory", value: `${gb(mem.used_mb)} of ${gb(mem.total_mb)} GB`, tone: PRESSURE_TONES[d.pressure] || "",
+      sub: swap == null ? "" : swap < 100 ? "nothing swapped to disk" : `${fmtMb(swap)} swapped to disk`,
+      line: "Memory swapped to disk", points, max: Math.max(mem.total_mb / 4, ...points.map(([, v]) => (v || 0) * 1.1)) }));
+  } else if (PRESSURE_TONES[d.pressure] && tiles.length) {
+    return `<div class="mtiles">${tiles.join("")}</div><div class="note ${PRESSURE_TONES[d.pressure]}">Memory pressure is ${esc(d.pressure)}.</div>`;
+  }
+  return tiles.length ? `<div class="mtiles">${tiles.join("")}</div>` : "";
+}
+
+const CPU_PARTS = [["builds", "Builds"], ["outside", "Without a lane"], ["agents", "Agents"], ["other", "Everything else"]];
+
+/* Who uses the CPU now, each as a share of what is used. Only a host splits it. */
+function cpuShares() {
+  const p = machinePanel("processes");
+  const split = (p.present && (p.data || {}).cpu_split) || null;
+  const total = split ? CPU_PARTS.reduce((sum, [key]) => sum + (split[key] || 0), 0) : 0;
+  if (total < 10) return "";
+  const share = key => (split[key] || 0) / total * 100;
+  return `<div class="mhead"><b>What is using the CPU</b></div><div class="msplit" aria-hidden="true">${
+    CPU_PARTS.map(([key]) => `<i class="${key}" style="width:${share(key).toFixed(1)}%"></i>`).join("")}</div>
+    <div class="mlegend">${CPU_PARTS.map(([key, name]) => `<span title="${esc(coresText(split[key]))}"><i class="${key}"></i>${name} <b>${
+      Math.round(share(key))}%</b></span>`).join("")}</div>`;
+}
+
+/* The drawer, top to bottom: the machine, the builds in the lanes, the branches waiting, what
+   runs without a lane, the devices, and what is free. */
 function renderMachine() {
   layoutDeck();
   if (!machineShown()) return;
-  const { busy, open, read } = renderMachineSummary();
+  renderMachineSummary();
   const lanes = machinePanel("lanes");
-  const pools = machinePanel("pools");
-  el("machine-chip").innerHTML = read ? `${busy}/${open} lanes` : "";
+  const pools = lanePanels();
   dim("panel-machine", lanes);
-
-  if (!lanes.present || !lanes.data) {
-    el("machine").innerHTML = panelNotes(lanes) + darkMatter() + providerPanels() + leaseSection(pools);
-    return;
-  }
-  const data = lanes.data || {};
-  let html = panelNotes(lanes);
-  if (!data.exists) {
-    html += `<div class="note"><b>No build has run on this machine yet.</b> `
-      + `${esc(data.dir || "the lane directory")} does not exist, so every lane is free by definition rather than by observation.</div>`;
-  }
-  html += `<div class="grouph">Build lanes ${panelChip(lanes)}</div>`;
-  const laneActs = (machinePanel("processes").data || {}).lane_activity || {};
-  const typicals = (machinePanel("history").data || {}).typical || {};
-  const prs = (STATE && STATE.branch_prs) || {};
-  const acts = laneActs[lanes.title] || {};
-  const human = ((machinePanel("processes").data || {}).interactive || []).slice();
-  html += (data.slots || []).map(s => {
-    const act = acts[String(s.n)];
-    // The snapshot's order, so this agrees with the outside-the-lanes panel.
-    const mine = (s.reserved && !s.occupied) ? human.shift() : null;
-    return laneRow(s, data, act && act.wedged ? act : null, typicals[s.label], act, prs,
-      !s.occupied && !mine, mine);
-  }).join("");
-  if (data.reserve) {
-    html += `<div class="note">${data.reserve} of ${data.total} lanes is held back for interactive builds. `
-      + `Agents fill from the lowest lane, so the top one is what they never reach.</div>`;
-  }
-  // The queue sits right under the lanes. An alarming outside-the-lanes panel
-  // comes next, above the other pools.
-  const dm = darkMatter();
-  const loud = (machinePanel("processes").data || {}).level === "alarm";
-  html += `<div class="grouph">Waiting for a lane</div>` + queueRows(data, control(data));
-  if (loud) html += dm;
-  html += extraLanes(laneActs, prs);
-  if (!loud) html += dm;
-  html += providerPanels();
-  html += leaseSection(pools);
-  el("machine").innerHTML = html;
-  fitLabels(el("machine"));
+  const box = el("machine");
+  const active = document.activeElement, prio = active?.dataset?.prio;
+  // A moved build's button names its new priority, so it is found by its ticket alone.
+  const held = !box.contains || !box.contains(active) ? ""
+    : prio ? `[data-prio="${prio}"][data-arrival="${active.dataset.arrival}"]` : controlSelector(active);
+  MACH_STOPS = new Map();
+  const waiting = waitingBranches(pools).length;
+  el("machine-chip").textContent = waiting ? `${waiting} branch${waiting === 1 ? "" : "es"} waiting to build`
+    : lanes.present && lanes.data ? "nobody is waiting to build" : "";
+  // A first reading, or one that failed, is said before anything drawn from it.
+  const unused = pools.filter(p => !p.data.exists).map(p =>
+    `<div class="note">No build has used ${p.name ? esc(p.name) : "the lanes"} on this machine yet (${
+      esc(p.data.dir || "the directory")} does not exist).</div>`).join("");
+  box.innerHTML = machineTiles() + cpuShares() + panelNotes(lanes) + pools.filter(p => p.name).map(p => panelNotes(p.p)).join("")
+    + (pools.length ? buildingNow(pools) + lanesLine(pools) + unused : "")
+    + (pools.length || waiting ? waitingList(pools) : "")
+    + withoutALane() + providerPanels() + devicesInUse() + freeLine(pools);
+  // A drawn-again button keeps the keyboard where it was.
+  const again = held && box.querySelector(held);
+  if (again) again.focus({ preventScroll: true });
 }
 
 // Every `[[providers]]` panel, in config order. Shape: providers/exec_provider.py.

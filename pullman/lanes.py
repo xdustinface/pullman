@@ -11,10 +11,11 @@ import contextlib
 import os
 import secrets
 import shutil
+import signal
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 # Below this the operator's own build and an agent's cannot run at once.
@@ -238,8 +239,12 @@ def plan(pool_dir: Path, total: int, pool_total: int, reserve: int) -> dict:
 # How long a build gets after TERM before KILL, and how long its lane may take to come back.
 TERM_GRACE_SECONDS = 2.0
 RELEASE_WAIT_SECONDS = 5.0
+# How long a lane script gets to give its lane back once its build is gone.
+EXIT_WAIT_SECONDS = 1.0
 # Short, since a queued build takes a freed lane within its own poll.
 LANE_POLL_SECONDS = 0.05
+# How many readings may look for children that were started before their parent was paused.
+PAUSE_ROUNDS = 5
 
 
 def _subtree_deepest_first(rows: list[dict], root: int) -> list[tuple[int, str]]:
@@ -261,28 +266,74 @@ def _subtree_deepest_first(rows: list[dict], root: int) -> list[tuple[int, str]]
     return [(pid, command) for _, pid, command in out]
 
 
-def evict(rows: list[dict], pid: int, sleep=time.sleep, poll=lambda: None) -> int:
-    """Ends the build holding a lane, children first. Returns how many it signalled.
+def _signal(pids: Iterable[int], sig: int) -> None:
+    for pid in pids:
+        with contextlib.suppress(OSError):
+            os.kill(pid, sig)
 
-    KILL reaches only processes still running the same command, so a recycled pid is never hit.
-    `poll` runs throughout the grace, so a caller can act the moment the build exits.
+
+def _pause(targets: list[tuple[int, str]], owner: int) -> list[tuple[int, str]]:
+    """Pauses a build and returns `targets` with what they started since they were read.
+
+    Lane script `owner` keeps running, since a shell takes a paused foreground run for suspended
+    and moves it to the background.
+    """
+    for _ in range(PAUSE_ROUNDS):
+        known = {pid for pid, _ in targets}
+        _signal(known - {owner}, signal.SIGSTOP)
+        rows = _process_table()
+        if rows is None:
+            break
+        seen = _subtree_deepest_first(rows, owner)
+        pids = {pid for pid, _ in seen}
+        # One whose parent ended is no longer under `owner`, but still paused.
+        targets = seen + [t for t in targets if t[0] not in pids]
+        if pids <= known:
+            break
+    return targets
+
+
+def _kill_left(targets: list[tuple[int, str]], roots: Iterable[int]) -> set[int]:
+    """Sends KILL to each of `roots` still running its command in `targets`, with its children.
+
+    Returns the targets still running. Unread, nothing is known to be the same command, so
+    nothing is killed.
+    """
+    now = _process_table() or []
+    live = {row["pid"]: row["command"] for row in now}
+    left = {target for target, command in targets if live.get(target) == command}
+    trees = [_subtree_deepest_first(now, root) for root in left.intersection(roots)]
+    _signal({pid for tree in trees for pid, _ in tree}, signal.SIGKILL)
+    return left
+
+
+def evict(rows: list[dict], pid: int, sleep=time.sleep, poll=lambda: False) -> int:
+    """Ends the build of lane script `pid`, children first. Returns how many it signalled.
+
+    KILL reaches only processes still running the same command and what those started since, so
+    a recycled pid is never hit. The lane script gets KILL only if it keeps its lane once its
+    build is gone.
+    `poll` runs throughout, so a caller can act the moment the lane is free. It returns whether
+    the lane is free.
     """
     targets = _subtree_deepest_first(rows, pid)
     if not targets:
         return 0
-    for target, _ in targets:
-        with contextlib.suppress(OSError):
-            os.kill(target, 15)
+    targets = _pause(targets, pid)
+    pids = [target for target, _ in targets]
+    _signal(pids, signal.SIGTERM)
+    # A paused process gets its TERM only once it runs again.
+    _signal(pids, signal.SIGCONT)
     for _ in range(round(TERM_GRACE_SECONDS / LANE_POLL_SECONDS)):
         poll()
         sleep(LANE_POLL_SECONDS)
     poll()
-    # Unread, nothing is known to be the same command, so nothing is killed.
-    live = {row["pid"]: row["command"] for row in _process_table() or []}
-    for target, command in targets:
-        if live.get(target) == command:
-            with contextlib.suppress(OSError):
-                os.kill(target, 9)
+    if pid in _kill_left(targets, [target for target in pids if target != pid]):
+        for _ in range(round(EXIT_WAIT_SECONDS / LANE_POLL_SECONDS)):
+            if poll():
+                return len(targets)
+            sleep(LANE_POLL_SECONDS)
+        _kill_left(targets, [pid])
     return len(targets)
 
 
@@ -369,25 +420,41 @@ def _take_freed_lane(pool_dir: Path, held: dict, total: int) -> bool | None:
     return True if hold(pool_dir, lane, total) else None
 
 
+def _tell_stopped(pool_dir: Path, pid: int) -> Path:
+    """Leaves lane script `pid` the marker that says its build was stopped and did not fail."""
+    marker = pool_dir / f".preempt-{pid}"
+    scratch = pool_dir / f".publish-{os.getpid()}"
+    scratch.write_text(f"{os.getpid()}\nthe board\nstopped\n", "utf-8")
+    return scratch.replace(marker)
+
+
 def _stop_and_take(pool_dir: Path, held: dict, total: int, sleep) -> bool:
-    """Stops the build in a lane and holds the lane the instant it frees.
+    """Stops the build in a lane, telling its lane script, and holds the lane the instant it frees.
 
     False when nothing was signalled and the lane is still the build's.
     """
     taken: bool | None = None
 
-    def take() -> None:
+    def take() -> bool:
         nonlocal taken
         if taken is None:
             taken = _take_freed_lane(pool_dir, held, total)
+        return taken is not None
 
     rows = _process_table()
     if rows is None:
         return False
+    try:
+        # Before any signal, so the script finds it however fast its build ends.
+        marker = _tell_stopped(pool_dir, held["pid"])
+    except OSError:
+        return False
     signalled = evict(rows, held["pid"], sleep=sleep, poll=take)
     for _ in range(round(RELEASE_WAIT_SECONDS / LANE_POLL_SECONDS)):
-        take()
-        if taken is not None:
+        if take():
             break
         sleep(LANE_POLL_SECONDS)
+    if not alive(held["pid"]):
+        with contextlib.suppress(OSError):
+            marker.unlink()
     return signalled > 0 or taken is True

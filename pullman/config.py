@@ -37,6 +37,11 @@ DEFAULT_PATTERNS = (
     # A test or benchmark binary run directly carries no toolchain name.
     "/target/release/deps/",
     "/target/debug/deps/",
+    # The interpreter is the executable, so a Python test run is told by its arguments.
+    "pytest",
+    "python* -m pytest",
+    "python* /bin/pytest",
+    "python* -m unittest",
 )
 
 
@@ -229,7 +234,8 @@ class GateConfig:
     The rest are off when unset. A label in `tiered_labels` may pass on a fast tier, which
     counts only when `tier_script` says the diff asks no more. A push-recorded artifact under
     `push_subset_label` covers only part of the gate. A run exiting `blocked_exit` tested
-    nothing and one exiting `superseded_exit` was replaced by a newer run: neither is a red.
+    nothing, one exiting `superseded_exit` was replaced by a newer run and one exiting
+    `stopped_exit` was ended on request: none is a red.
     """
 
     run: str | None = None
@@ -240,6 +246,7 @@ class GateConfig:
     push_subset_label: str | None = None
     blocked_exit: int | None = None
     superseded_exit: int | None = None
+    stopped_exit: int | None = None
 
 
 @dataclass(frozen=True)
@@ -1801,6 +1808,7 @@ def _gate(table: object, repo_root: Path, source: Path | None) -> GateConfig | N
         push_subset_label=text("push_subset_label"),
         blocked_exit=code("blocked_exit"),
         superseded_exit=code("superseded_exit"),
+        stopped_exit=code("stopped_exit"),
     )
 
 

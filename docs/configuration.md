@@ -244,8 +244,9 @@ What the Run gate button runs, and how gate records are read. A gate run records
 | `push_subset_label` | none | The label a push hook also records. Such a pass ran only part of the gate, so it vouches for nothing until the gate itself runs. A [gate record](contract.md#gate-artifacts) of any label can say the same with `partial` |
 | `blocked_exit` | none | The exit code (1 to 255) a gate uses to say it was refused before it ran |
 | `superseded_exit` | none | The exit code (1 to 255) a gate uses to say a newer run replaced it |
+| `stopped_exit` | none | The exit code (1 to 255) a gate uses to say it was stopped on request. Set `75` for a gate that runs through [`pullman lane run`](#running-a-command-in-a-lane-pullman-lane), or a stop from the Machine drawer reads as a failure |
 
-Without `blocked_exit` and `superseded_exit`, every non-zero exit is a failure.
+Without `blocked_exit`, `superseded_exit` and `stopped_exit`, every non-zero exit is a failure.
 
 ## `[actions]`
 
@@ -388,7 +389,7 @@ Build work running outside the lanes. The lane pool only bounds builds that ask 
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `cache_seconds` | `10` | How long a `ps` reading is cached. It is refreshed in the background |
-| `patterns` | built-in set | Replaces the build patterns. The built-in set covers rustc, clippy-driver, cargo, the Swift and Kotlin compilers, xcodebuild, the Gradle and Kotlin daemons, and Cargo's test and bench binaries |
+| `patterns` | built-in set | Replaces the build patterns. The built-in set covers rustc, clippy-driver, cargo, the Swift and Kotlin compilers, xcodebuild, the Gradle and Kotlin daemons, Cargo's test and bench binaries, and pytest and unittest runs |
 | `extra_patterns` | `[]` | Added to the patterns |
 | `daemon_patterns` | Gradle, Kotlin and sccache daemons | Build daemons that idle between builds by design, matched as substrings of the command line |
 | `active_cpu_percent` | `5.0` | A process above this CPU counts as building |
@@ -399,13 +400,13 @@ Build work running outside the lanes. The lane pool only bounds builds that ask 
 | `alarm_cpu_percent` | `400.0` | Total CPU outside the lanes that raises an alarm. 400 is four cores' worth |
 | `alarm_rss_gb` | `8.0` | Total resident memory outside the lanes that raises an alarm |
 | `alarm_pressure_level` | `4` | Memory pressure that raises an alarm: 1 normal, 2 warning, 4 critical |
-| `agent_process` | `"claude"` | The agent process a build's ancestry is checked for first |
+| `agent_process` | `"claude"` | An agent's process name, checked for first in a build's ancestry. Claude, Codex and Antigravity (`claude`, `codex`, `agy`) are always checked as well |
 | `terminal_markers` | `/usr/bin/login`, iTerm, Terminal | How a login shell reaches a terminal on this platform |
 | `gradle_markers` | `["gradle"]` | What a lane holder's process tree must mention for a busy Gradle daemon to count as working for it |
 | `top` | `8` | Rows shown. The counts always cover everything |
 | `wedge_cpu_percent` | `1.0` | A lane past its `long_hold_seconds` whose whole process tree is under this CPU is reported wedged |
 
-A pattern's first word names the executable and must equal its basename, unless it contains a `/`, in which case it matches the command line as a path. Every later word must appear in the command line. So `rustc` catches any rustc and `java GradleDaemon` catches only that JVM.
+A pattern's first word names the executable and must equal its basename, unless it contains a `/`, in which case it matches the command line as a path. A first word ending in `*` must start the basename, in any case, so `python* -m pytest` covers `Python` and `python3.14`. Every later word must appear in the command line. `-m` must appear together with the word after it, which keeps `python3 -m pip install pytest` from matching that pattern. So `rustc` catches any rustc and `java GradleDaemon` catches only that JVM.
 
 An alarm needs at least `alert_unslotted` running builds and one of the load, CPU, memory or pressure signals. Parked daemons and idle leftovers never raise one.
 
@@ -623,14 +624,15 @@ Under the host, Settings > Build lanes has one row for each lane pool of `machin
 - The first time a host starts, it takes over a cap a board set before, so the lanes held back stay held back.
 - While a host runs, a board leaves a pool `machine.toml` declares to the host, and its own lanes setting for that pool says so. A board on its own, or a pool the file does not declare, keeps its own count as before. A board started before this change still applies its own count until it restarts, and the row names its pid.
 
-Two host endpoints serve this, both POSTs with a JSON body. Like every POST to the host, they need its token and must come from its own Origin:
+Three host endpoints change the lanes and what runs, all POSTs with a JSON body. Like every POST to the host, they need its token and must come from its own Origin:
 
 | Endpoint | Body | Answer |
 |----------|------|--------|
 | `/host/api/lanes` | `{"pool": "build", "lanes": 4, "stop": [3]}` | The new count, the lanes held, the builds stopped and a `message`. `stop` names lanes whose build may be stopped, and only a lane the new count takes can be stopped. |
 | `/host/api/reprioritize` | `{"pool": "build", "pid": 4242, "arrival": 1766000000, "priority": "high"}` | A `message`. `arrival` must be the waiter's own, so a reused pid is never moved. |
+| `/host/api/stop` | `{"pool": "build", "lane": 2, "pid": 4242, "since": 1766000000}` | A `message`, once the build in that lane has ended. `pid` and `since` must be the lane's own. With `{"pid", "started", "command"}` it stops a build that runs without a lane. [Stopping a build](contract.md#stopping-a-build) has the details. |
 
-An unknown pool answers `404`, a count or priority the pool cannot take `400`, and a change that could not be made `409`. `/host/api/machine` lists every lane pool under `lanes`, with its `dir`, current count (`lanes`), `max`, `min`, `agents`, and `others`: the pids of live holds the host did not write.
+An unknown pool answers `404`, a count or priority the pool cannot take `400`, and a change that could not be made `409`. `/host/api/machine` lists every lane pool under `lanes`, with its `dir`, current count (`lanes`), `max`, `min`, `agents`, and `others`: the pids of live holds the host did not write. `stop` is true on a host that answers `/host/api/stop`, and the page offers Stop only then.
 
 ### Only in the desktop app: `[desktop]`
 
@@ -663,7 +665,7 @@ It queues by the files a build script's pool holds (see [Build lanes](contract.m
 
 `pullman lane status [--pool NAME]` lists each lane's holder and the queue in order, for every pool `machine.toml` declares or for the one named. `--history [LINES]` prints the end of the pool's log. `pullman lane reprioritize --pool NAME --pid PID --arrival EPOCH --priority high|normal` moves a waiting run to another priority. It takes the arguments a pool's `control` script takes.
 
-`pullman lane` is the Rust program `pullman-lane` in `pullman/host/`. Like `pullman host`, it is compiled the first time it runs and after it changes, so it needs Rust and a clone of Pullman. Its exit code is the command's, or one of its own, after which the command did not run:
+`pullman lane` is the Rust program `pullman-lane` in `pullman/host/`. Like `pullman host`, it is compiled the first time it runs and after it changes, so it needs Rust and a clone of Pullman. Its exit code is the command's, or one of its own. After any of its own but `75` the command did not run:
 
 | Exit | Meaning |
 |------|---------|
@@ -671,6 +673,7 @@ It queues by the files a build script's pool holds (see [Build lanes](contract.m
 | `65` | A queue ticket is in a newer format than this `pullman-lane` reads |
 | `70` | It could not queue, such as when the pool's lock stays held by a stuck process for 15 minutes |
 | `71` | A newer run of the same work arrived, or `HEAD` moved, while it waited (`--supersede`) |
+| `75` | The command was [stopped on request](contract.md#stopping-a-build) while it ran. It neither passed nor failed, and can be run again |
 | `76` | `--wait` ran out |
 | `126`, `127` | The command could not be started, or was not found |
 

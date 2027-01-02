@@ -11,8 +11,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -20,8 +19,9 @@ use serde_json::{Value, json};
 use crate::machine::Refusal;
 use crate::machine::config::PoolConfig;
 use crate::machine::lane::pool::holder_alive;
+use crate::machine::lane::stop::Targets;
 use crate::machine::lane::{lock, whole_epoch};
-use crate::machine::processes::{self, deepest_first};
+use crate::machine::processes;
 use crate::machine::read_lines;
 use crate::machine::slots::{self, HOLD_LABEL, Slot};
 
@@ -31,10 +31,6 @@ pub(in crate::machine) const MIN_LANES: i64 = 2;
 pub(in crate::machine) const TICK: Duration = Duration::from_millis(250);
 // A claim holds the pool's lock for a few file reads, so this only runs out on a wedge.
 const LOCK_WAIT: Duration = Duration::from_secs(1);
-// How long a stopped build gets after TERM before KILL, and how long its lane may take to free.
-const TERM_GRACE: Duration = Duration::from_secs(2);
-const RELEASE_WAIT: Duration = Duration::from_secs(5);
-const POLL: Duration = Duration::from_millis(50);
 
 /// How many lanes agents may fill out of `total`, never fewer than one, as the runners clamp it.
 pub(in crate::machine) fn agent_cap(total: i64, reserve: i64) -> i64 {
@@ -438,60 +434,26 @@ fn release_locked(pool: &PoolConfig, n: i64) {
     }
 }
 
-/// Stops the build in a lane, children first, and holds the lane the moment it frees.
+/// Stops the build in a lane, children first, and holds the lane the moment it frees. Its
+/// lane script is told, and killed only if it keeps the lane once its build is gone.
 /// False when nothing could be signalled and the lane is still the build's.
 fn stop_and_take(pool: &PoolConfig, build: &Slot, lanes: i64) -> bool {
     let Some(pid) = build.pid else {
         return false;
     };
-    let mut taken = None;
-    let mut take = || {
-        if taken.is_none() {
-            taken = take_freed(pool, build, lanes);
-        }
-        taken.is_some()
-    };
     let Ok(table) = processes::read() else {
         return false;
     };
-    let targets: Vec<(i64, String)> = deepest_first(&table.rows, pid)
-        .into_iter()
-        .map(|row| (row.pid, row.command.clone()))
-        .collect();
-    for (target, _) in &targets {
-        signal(*target, libc::SIGTERM);
+    let mut targets = Targets::tree(&table.rows, pid);
+    if targets.is_empty() {
+        return take_freed(pool, build, lanes) == Some(true);
     }
-    let started = Instant::now();
-    while started.elapsed() < TERM_GRACE && !take() {
-        thread::sleep(POLL);
-    }
-    if !take() {
-        // KILL reaches only a process still running the same command, so a reused pid is spared.
-        if let Ok(now) = processes::read() {
-            for (target, command) in &targets {
-                if now
-                    .rows
-                    .iter()
-                    .any(|r| r.pid == *target && &r.command == command)
-                {
-                    signal(*target, libc::SIGKILL);
-                }
-            }
-        }
-        let started = Instant::now();
-        while started.elapsed() < RELEASE_WAIT && !take() {
-            thread::sleep(POLL);
-        }
-    }
-    !targets.is_empty() || taken == Some(true)
-}
-
-fn signal(pid: i64, sig: libc::c_int) {
-    if let Ok(pid) = libc::pid_t::try_from(pid)
-        && pid > 0
-    {
-        unsafe { libc::kill(pid, sig) };
-    }
+    let mut taken = false;
+    let take = || {
+        taken = taken || take_freed(pool, build, lanes).is_some();
+        taken
+    };
+    targets.end_told(&pool.dir, pid, take).is_ok()
 }
 
 /// Holds a stopped build's lane once it is free. None while the build still has it, and
@@ -520,9 +482,11 @@ pub(in crate::machine) fn store_path(host_dir: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use std::env;
-    use std::process::Command;
+    use std::process::{Command, Stdio};
+    use std::thread;
 
     use super::*;
+    use crate::machine::lane::stop::tests::first_status;
     use crate::machine::pid_alive;
 
     struct Scratch {
@@ -693,30 +657,63 @@ mod tests {
 
     #[test]
     fn a_build_named_to_stop_is_stopped_and_its_lane_held() {
-        let s = Scratch::new("stop");
-        let pool = s.pool();
-        // Detached, so the stopped build is reaped by init rather than left a zombie here.
-        let out = Command::new("sh")
-            .args(["-c", "sleep 300 >/dev/null 2>&1 & echo $!"])
-            .output()
-            .unwrap();
-        let build: i64 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
-        s.lane(
-            4,
-            build,
-            whole_epoch(),
-            "cargo",
-            "/src/rocket/.claude/worktrees/feat-x",
-        );
-        let caps = s.caps();
-        let report = caps.set(&pool, 5, &[4, 2]).ok().unwrap();
-        assert_eq!(report["killed"][0]["n"], 4);
-        assert_eq!(
-            report["message"],
-            "build: 5 of 6 lanes, 3 for agents. Stopped 1 build in feat-x (rocket). Lane 2 had nothing to stop"
-        );
-        assert_eq!(s.holder(4).unwrap().0, me());
-        assert_ne!(pid_alive(Some(build)), Some(true));
+        // A lane script outlives TERM until its build is gone, then copies the marker it was left.
+        // The second build ends only on KILL, and the last script never gives its lane back.
+        for (name, script, lets_go) in [
+            (
+                "stop",
+                "trap : TERM; sleep 300 & touch up; wait; cp pool/.preempt-$$ told; :",
+                true,
+            ),
+            (
+                "stop-deaf",
+                "trap : TERM; (trap '' TERM; touch up; while :; do sleep 1; done) & wait; wait $!; \
+                 cp pool/.preempt-$$ told; rm pool/slot-4; :",
+                true,
+            ),
+            (
+                "stop-keeps",
+                "trap '' TERM; touch up; while :; do sleep 1; done",
+                false,
+            ),
+        ] {
+            let s = Scratch::new(name);
+            let pool = s.pool();
+            let child = Command::new("sh")
+                .args(["-c", script])
+                .current_dir(&s.dir)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            while !s.dir.join("up").exists() {
+                thread::sleep(Duration::from_millis(50));
+            }
+            let build = i64::from(child.id());
+            let shell = first_status(child);
+            s.lane(
+                4,
+                build,
+                whole_epoch(),
+                "cargo",
+                "/src/rocket/.claude/worktrees/feat-x",
+            );
+            let caps = s.caps();
+            let report = caps.set(&pool, 5, &[4, 2]).ok().unwrap();
+            let status = shell.join().unwrap();
+            assert_eq!(libc::WIFEXITED(status), lets_go, "{name}: {status}");
+            assert_eq!(report["killed"][0]["n"], 4);
+            assert_eq!(
+                report["message"],
+                "build: 5 of 6 lanes, 3 for agents. Stopped 1 build in feat-x (rocket). Lane 2 had nothing to stop"
+            );
+            assert_eq!(s.holder(4).unwrap().0, me());
+            assert_ne!(pid_alive(Some(build)), Some(true));
+            let told = fs::read_to_string(s.dir.join("told")).ok();
+            let marker = format!("{}\nPullman\nstopped\n", me());
+            assert_eq!(told, lets_go.then_some(marker), "{name}");
+            assert!(!pool.dir.join(format!(".preempt-{build}")).exists());
+        }
     }
 
     #[test]

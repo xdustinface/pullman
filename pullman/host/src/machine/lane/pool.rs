@@ -8,6 +8,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process;
 
+use crate::machine::lane::stop::sweep_markers;
 use crate::machine::lane::{Pool, stamp};
 use crate::machine::platform::process_start;
 use crate::machine::slots::{self, Lanes, TICKET_VERSION, Waiter, priority_rank};
@@ -17,7 +18,7 @@ use crate::machine::{files_with_prefix, pid_alive, read_lines};
 const HISTORY_MAX_LINES: usize = 20000;
 const HISTORY_KEEP_LINES: usize = 10000;
 // The scratch name a file is written under before its rename, outside `slot-*` and `wait-*`.
-const PUBLISH_PREFIX: &str = ".publish-";
+pub(super) const PUBLISH_PREFIX: &str = ".publish-";
 
 impl Pool {
     pub(super) fn dir(&self) -> &Path {
@@ -77,7 +78,8 @@ impl Pool {
         }
     }
 
-    /// Removes what dead processes left: their lanes, their tickets and their scratch files.
+    /// Removes what dead processes left: their lanes, their tickets, the requests to stop them
+    /// and their scratch files.
     /// A lane is never taken by age. Runs under the lock.
     pub(super) fn reap(&self) {
         for path in files_with_prefix(self.dir(), "slot-") {
@@ -94,6 +96,7 @@ impl Pool {
                 let _ = fs::remove_file(&path);
             }
         }
+        sweep_markers(self.dir());
         for path in files_with_prefix(self.dir(), PUBLISH_PREFIX) {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             let owner = name[PUBLISH_PREFIX.len()..].parse().ok();

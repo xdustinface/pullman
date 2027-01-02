@@ -434,11 +434,13 @@ for _ in range(100):
 # change between readings.
 DROPPED = {"ts", "stale", "control"}
 LOAD = {"load", "load_per_core", "cpu_busy", "pressure", "level", "level_reason", "condition"}
+# What only the host reads.
+HOST_ONLY = {"memory", "vitals", "cpu_split", "started"}
 
 
 def plain(value, key=None):
     if isinstance(value, dict):
-        drop = DROPPED | (LOAD if key == "processes" else set())
+        drop = DROPPED | HOST_ONLY | (LOAD if key == "processes" else set())
         return {k: plain(v, k) for k, v in value.items() if k not in drop}
     if isinstance(value, list):
         return [plain(v) for v in value]
@@ -473,9 +475,11 @@ expect "read 4 [1, None] ['analyzer', 'build'] True ['terminal'] 0" \
 
 section "the host keeps each machine pool's lane count, for every repo"
 C=$(mktemp -d)
-mkdir -p "$C/cap" "$C/q"
-printf '[[pools]]\nname = "cap"\ndir = "%s"\ntotal = 4\n\n[[pools]]\nname = "q"\ndir = "%s"\ntotal = 1\n' \
-    "$C/cap" "$C/q" >"$MACHINE_TOML"
+mkdir -p "$C/cap" "$C/q" "$C/s"
+printf '[[pools]]\nname = "cap"\ndir = "%s"\ntotal = 4\n\n[[pools]]\nname = "q"\ndir = "%s"\ntotal = 1\n
+[[pools]]\nname = "s"\ndir = "%s"\ntotal = 1\n\n[processes]\ncache_seconds = 3\npatterns = ["%s/loner.sh", "%s/app.sh"]\n' \
+    "$C/cap" "$C/q" "$C/s" "$C" "$C" >"$MACHINE_TOML"
+printf 'sleep 600 &\nwait\n' | tee "$C/loner.sh" >"$C/app.sh"
 # A board's cap already in force, and a run waiting in the one-lane pool.
 sleep 600 &
 BOARD_PID=$!
@@ -550,6 +554,51 @@ print("moved", moved[0], moved[1].get("message"), (C / "q" / f"wait-{waiter}").r
 stale = call(base, token, "/host/api/reprioritize", {"pool": "q", "pid": int(waiter), "arrival": 999, "priority": "normal"})
 print("cas", stale[0], "not the waiter this call named" in stale[1].get("error", ""))
 
+# Builds this test starts: one in a lane, and one the lanes never saw.
+lane_bin = str(pathlib.Path(os.environ["HOST_BIN"]).with_name("pullman-lane"))
+build = subprocess.Popen([lane_bin, "run", "--pool", "s", "--label", "app build", "--", "sh", str(C / "app.sh")],
+                         stderr=subprocess.PIPE, text=True)
+loner = subprocess.Popen(["sh", str(C / "loner.sh")])
+
+
+def machine():
+    return call(base, token, "/host/api/machine")[1]["machine"]["panels"]
+
+
+def held():
+    return next((p["data"]["slots"][0] for p in machine()["lanes_extra"]["data"] if p["title"] == "s"), {})
+
+
+def outside():
+    return [h for h in machine()["processes"]["data"]["unslotted"] if h["pid"] == loner.pid and h["processes"] == 2]
+
+
+until(lambda: held().get("pid") == build.pid, "the build takes its lane")
+until(lambda: machine()["processes"]["data"]["lane_activity"].get("s", {}).get("1", {}).get("processes", 0) >= 3, "the build starts")
+slot = held()
+ask = {"pool": "s", "lane": 1, "pid": slot["pid"], "since": slot["since"]}
+print("stop cas", call(base, token, "/host/api/stop", {**ask, "since": slot["since"] - 1})[0], build.poll())
+print("stop shape", call(base, token, "/host/api/stop", {"pid": slot["pid"]})[0],
+      call(base, token, "/host/api/stop", {**ask, "pool": "nope"})[0],
+      call(base, token, "/host/api/stop", ask, origin="http://evil.example")[0])
+status, answer = call(base, token, "/host/api/stop", ask)
+data = machine()["processes"]["data"]
+print("lane after", [h for h in data["unslotted"] if "app.sh" in h["command"]], data["cpu_busy"] is not None)
+print("stopped", status, answer.get("message"), build.wait(timeout=30), holder(1, "s"), sorted(p.name for p in (C / "s").glob(".preempt-*")))
+
+until(outside, "the build without a lane is listed")
+seen = outside()[0]
+ask = {k: seen[k] for k in ("pid", "started", "command")}
+# A live process that is no build, such as this test, cannot be stopped.
+print("outside refused", call(base, token, "/host/api/stop", {**ask, "pid": os.getpid()})[0],
+      call(base, token, "/host/api/stop", {**ask, "started": seen["started"] - 9})[0], loner.poll())
+status, answer = call(base, token, "/host/api/stop", ask)
+print("outside stopped", status, answer.get("message") == f"stopped sh (pid {loner.pid})", loner.wait(timeout=30))
+data = machine()["processes"]["data"]
+print("busy", data["cpu_busy"] is not None)
+print("vitals", sorted(data["memory"]), data["memory"]["used_mb"] <= data["memory"]["total_mb"],
+      sorted(data["vitals"][0]), sorted(data["cpu_split"]))
+
 # As `pm --restart` does: the host is stopped, its holds are left naming a dead pid, and a new one starts.
 host.terminate()
 host.wait(timeout=10)
@@ -568,7 +617,7 @@ PY
 { kill "$BOARD_PID" "$WAITER" && wait "$BOARD_PID" "$WAITER"; } 2>/dev/null
 expect "adopted 3 [] True {'pools': {'cap': 3}}" \
     "a host that starts takes over the cap a board left in force, and stores it as the machine's count"
-expect "listed ['cap', 'q'] 1 2" "every lane pool is listed, a one-lane pool with nothing to hold back"
+expect "listed ['cap', 'q', 's'] 1 2" "every lane pool is listed, a one-lane pool with nothing to hold back"
 expect "set 200 cap: 2 of 4 lanes, 2 for agents [3, 4] True {'pools': {'cap': 2}}" \
     "setting a count stores it and holds the lanes in the host's name"
 expect "origin 403" "a POST from another origin is refused"
@@ -579,6 +628,16 @@ expect "token 401" "and nothing is set without the host's token"
 expect "moved 200 pid $WAITER reprioritized from normal to high 1" \
     "a waiter of any machine pool is reordered through the host"
 expect "cas 409 True" "but only the waiter that joined at the time the page showed"
+expect "stop cas 409 None" "a build that took the lane since the page drew it is not stopped"
+expect "stop shape 400 404 403" "a stop needs the whole build, a known pool and the host's own page"
+expect "stopped 200 stopped app build in lane 1 75 None []" \
+    "a build in a lane is stopped, its run exits 75, and its lane is free"
+expect "lane after [] True" "the reading right after that lists no ended build without a lane, and has the CPU share"
+expect "outside refused 409 409 None" "a process outside the list, or one that reuses a pid, is not stopped"
+expect "outside stopped 200 True -15" "a build running without a lane is stopped with everything under it"
+expect "busy True" "and the reading right after the stop still has the CPU share"
+expect "vitals ['swap_mb', 'total_mb', 'used_mb'] True ['cpu', 'swap_mb', 'ts'] ['agents', 'builds', 'other', 'outside']" \
+    "the processes panel carries the memory, the CPU and swap line, and who uses the CPU"
 expect "left True True" "a stopped host leaves its holds behind"
 expect "restarted True True 2" "and the next host takes them back with the stored count, so nothing blocks its start"
 expect "raised 200 None None {'pools': {}}" "raising to the total gives every lane back and stores nothing"

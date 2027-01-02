@@ -775,13 +775,14 @@ tiered_labels = ["unit"]
 push_subset_label = "lint"
 blocked_exit = 75
 superseded_exit = 76
+stopped_exit = 77
 """)
 g = full.gate
-print("full", g.run, g.dir, g.labels, g.tier_script == (work / "repo").resolve() / "tools/tier.sh", g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit)
+print("full", g.run, g.dir, g.labels, g.tier_script == (work / "repo").resolve() / "tools/tier.sh", g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit, g.stopped_exit)
 print("full on", features.of(full)["gate"])
 plain = load("name = \"rocket\"\n[gate]\nlabels = [\"test\"]\n")
 g = plain.gate
-print("plain", g.run, g.dir, g.labels, g.tier_script, g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit)
+print("plain", g.run, g.dir, g.labels, g.tier_script, g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit, g.stopped_exit)
 print("plain on", features.of(plain)["gate"], features.of(plain)["gate_verdicts"])
 print("no labels", features.of(load("name = \"rocket\"\n[gate]\nrun = \"x\"\n"))["gate_verdicts"])
 print("off", load("name = \"rocket\"\n[gate]\nenabled = false\nrun = \"x\"\n").gate)
@@ -799,9 +800,9 @@ for bad in ("blocked_exit = 0", "blocked_exit = \"70\"", "labels = \"unit\"", "r
     except config.ConfigError:
         print("refused")
 ')
-expect "full make check .checks ('unit', 'lint') True ('unit',) lint 75 76" "every [gate] key is read"
+expect "full make check .checks ('unit', 'lint') True ('unit',) lint 75 76 77" "every [gate] key is read"
 expect "full on True" "and a run command turns on the Run gate button"
-expect "plain None .gate-runs ('test',) None () None None None" "unset tier and exit keys mean plain pass and fail"
+expect "plain None .gate-runs ('test',) None () None None None None" "unset tier and exit keys mean plain pass and fail"
 expect "plain on False True" "a gate with no run command draws no Run gate button, but its labels still give verdicts"
 expect "no labels False" "a gate with no labels gives no verdict to show"
 expect "off None" "[gate] enabled = false turns the gate off"
@@ -1248,7 +1249,7 @@ console.log("deck", el("machinesum").hidden, el("panel-mq").hidden, el("panel-wo
   el("todo-cmd").hidden, el("todo-cmd-name").textContent || "none", el("chrome").hidden);
 todoAction("close");
 console.log("machine", /not configured/.test(el("machine").innerHTML), el("machine").innerHTML.length > 0);
-const queued = el("machine").innerHTML.split("Waiting for browsers")[1] || "";
+const queued = el("machine").innerHTML.split('class="mrow"').find(row => row.includes("waiting for browsers")) || "";
 console.log("device queue", /#401/.test(queued), /gives up in 1h\b/.test(queued));
 JS
 	}
@@ -3051,8 +3052,12 @@ STATE.panels.lanes.data.slots = [
   ...[5, 6].map(n => ({ ...slots[3], n })),
 ];
 renderMachine();
-console.log("held", line(), "|", el("machine-chip").innerHTML, "|",
+console.log("held", line(), "|", el("machine-chip").textContent, "|",
   /<span class="lanes">.*? busy<\/span>/.exec(el("machinesum").innerHTML)[0]);
+Object.assign(STATE.settings, { lanes_host: true, lanes_max: 6 });
+Object.assign(STATE.panels.lanes.data, { total: 6, reserve: 2 });
+renderMachine();
+console.log("agents", /Agents may run <b>(\d+)<\/b>/.exec(el("machine").innerHTML)[1]);
 STATE.panels.lanes.data.slots = slots;
 // The stand-in shows every element, so every other view is hidden first.
 ["issuedlg", "compose", "catdim", "reviewdim", "trashdim", "palette", "settings", "runner", "issueview", "prview"].forEach(id => { el(id).hidden = true; });
@@ -3087,10 +3092,171 @@ JS
 	expect "calm ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting, calm outside" \
 		"a calm machine reads as counts, and a reserved lane is not counted"
 	expect "unread ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting" "an unread process table claims nothing about outside"
-	expect 'held ok busy,busy,held,held,reserved,reserved | 2 of 2 lanes busy, nobody waiting | 2/2 lanes | <span class="lanes"><b>2 of 2</b> busy</span>' \
-		"a lane the board holds counts neither as busy nor as open, in the bar and in the panel alike"
+	expect 'held ok busy,busy,held,held,reserved,reserved | 2 of 2 lanes busy, nobody waiting | 2 branches waiting to build | <span class="lanes"><b>2 of 2</b> busy</span>' \
+		"a lane the board holds counts neither as busy nor as open, and a build waiting in another pool is still a branch waiting"
+	expect "agents 2" "and on a board whose lanes the host keeps, the builds agents may run leave out the held lanes"
 	expect "open false false true machine" "the summary opens the panel as a drawer in front of the board"
 	expect "esc true true" "and Escape folds it again"
+fi
+
+section "the machine drawer: one row per branch, and a Stop that asks once"
+
+if have node "the machine drawer cannot be drawn"; then
+	draw_drawer() {
+		page_js - --search '?fixture=1&hosted=1' 2>&1 <<'JS'
+FIXTURE_STATE = STATE = makeFixture(false);
+const hosted = HOST_MACHINE = STATE.host_machine;
+const draw = () => { renderMachine(); return el("machine").innerHTML; };
+const part = (from, to) => draw().split(`<b>${from}</b>`)[1].split(to ? `<b>${to}</b>` : "\0")[0];
+const count = (html, re) => (html.match(re) || []).length;
+const names = ["rust clippy", "cargo test -p x", "cargo build", "Python -m pytest tests", "gradle assembleDebug", "gradle compile for testDebugUnitTest",
+  "gradle tests for testDebugUnitTest", "gradle build", "ios-test unit", "xcodebuild -scheme App build", "make check", "",
+  "/w/gradle-fix/bin/cargo test --manifest-path /w/gradle-fix/Cargo.toml", "/w/target/debug/deps/core-1f --ignored", "rust tests"];
+console.log("names", names.map(buildName).join(" | "));
+const lanes = hosted.panels.lanes.data, all = draw();
+console.log("tiles", count(all, /class="mtile /g), all.includes("31 of 32 GB"), all.includes("18.5 GB swapped to disk"), count(all, /<polyline/g));
+console.log("lines", all.match(/aria-label="[^"]* over the last [^"]*"/g).join());
+const over = (...points) => count(timeLine(points, 10, "CPU"), /<polyline/g);
+console.log("gaps", over([0, 5], [10, 5], [20, 5]), over([0, 5], [10, 5], [20, null], [30, 5], [40, 5]), over([0, 5], [10, 5], [200, 5], [210, 5]));
+console.log("shares", count(all, /%<\/b>/g), /Python tests/.test(part("Running without a lane")));
+const outsiders = hosted.panels.processes.data, listed = outsiders.unslotted;
+const leftover = () => part("Running without a lane").match(/(?:the oldest )?started \S+ ago/)?.[0];
+console.log("leftovers", leftover(), "|", (outsiders.unslotted = listed.filter(h => h.pid !== 61880), leftover()));
+outsiders.unslotted = listed;
+// A machine with device pools and no lane pool still has builds waiting for a device.
+const { lanes: mainLanes, lanes_extra: otherLanes } = hosted.panels, browsers = hosted.panels.pools.data[0].data, queue = browsers.waiters;
+hosted.panels.lanes = hosted.panels.lanes_extra = { present: false };
+console.log("devices only", draw().includes("waiting for browsers"), el("machine-chip").textContent);
+browsers.waiters = [];
+console.log("no queue", draw().includes("Waiting to build"), `[${el("machine-chip").textContent}]`);
+browsers.waiters = queue;
+Object.assign(hosted.panels, { lanes: mainLanes, lanes_extra: otherLanes });
+renderSettings = () => {};
+showMachine(true);
+el("settings").hidden = true;
+setLanes(lanePool("lanes:build lanes"), 2);
+console.log("fewer", SETTINGS_FOLD.running.map(s => s.n).join(), el("panel-machine").hidden, el("settings").hidden);
+SETTINGS_FOLD = null;
+const cards = part("Building now", "Waiting to build");
+console.log("now", count(cards, /class="mcard/g), count(cards, /data-mstop="ask"/g), cards.includes("Stuck: nothing in it is working. It waits on sccache, pid 41902."),
+  cards.includes("Ended without giving its lane back"), cards.includes("Yours, started from the app"), cards.includes("longer than usual"));
+// Two builds of one branch share its row, and the order stays the queue's.
+lanes.waiters.push({ ...lanes.waiters[0], pid: 1, label: "cargo clippy", rank: 9 });
+const waiting = part("Waiting to build", "Running without a lane");
+console.log("grouped", count(waiting, /class="mrow"/g), count(waiting, /class="wb /g), count(waiting, />#409</g), waiting.indexOf("#409") < waiting.indexOf("#405"),
+  el("machine-chip").textContent);
+console.log("fold", count(waiting, /data-mmore/g), (lanes.waiters.push(...Array.from({ length: 6 }, (_, n) => ({ ...lanes.waiters[1], pid: 50 + n, branch: `b${n}`, worktree: null }))),
+  /Show 3 more/.test(draw())), (MACH_ALL = true, /Show fewer/.test(draw())));
+MACH_ALL = false;
+{
+  const box = el("machine"), { contains, querySelector } = box, saved = { setLanes, settingSaving }, asked = [];
+  globalThis.CSS = { escape: text => text };
+  box.contains = node => !!node;
+  // Finds a button in the drawer's markup, as the browser would after a redraw.
+  box.querySelector = selector => {
+    const wanted = [...selector.matchAll(/\[([^\]]*)\]/g)].map(m => " " + m[1]);
+    const tag = box.innerHTML.match(/<button[^>]*>/g).find(t => wanted.every(w => t.includes(w)));
+    const attributes = [...(tag || "").matchAll(/([\w-]+)="([^"]*)"/g)].map(([, name, value]) => ({ name, value }));
+    const get = name => attributes.find(a => a.name === name)?.value ?? null;
+    return tag ? { tagName: "BUTTON", attributes, getAttribute: get,
+      dataset: Object.fromEntries(attributes.filter(a => a.name.startsWith("data-")).map(a => [a.name.slice(5), a.value])),
+      closest(sel) { return attributes.some(a => sel === `[${a.name}]`) ? this : null; },
+      focus() { document.activeElement = this; } } : null;
+  };
+  const click = document.listeners.click.find(fn => String(fn).includes("[data-mlanes]"));
+  // The attribute `name` of what has the focus once the button was drawn again, or "lost".
+  const after = (selector, name, act) => {
+    const node = document.activeElement = box.querySelector(selector);
+    act(node);
+    return document.activeElement === node ? "lost" : document.activeElement.getAttribute(name);
+  };
+  const press = node => click({ target: node });
+  let saving = false;
+  settingSaving = () => saving;
+  setLanes = (pool, value) => { asked.push(value); saving = true; };
+  draw();
+  const fewer = '[data-mlanes="-1"]';
+  console.log("step focus", after(fewer, "data-mlanes", press), box.querySelector(fewer).getAttribute("aria-disabled"), asked.length);
+  press(box.querySelector(fewer));
+  console.log("step saving", asked.length);
+  console.log("more focus", after('[data-mmore="1"]', "data-mmore", press), MACH_ALL);
+  console.log("bump focus", after(`[data-prio="${lanes.waiters[1].pid}"]`, "data-to", () => { lanes.waiters[1].priority = "high"; draw(); }));
+  MACH_ALL = false;
+  ({ setLanes, settingSaving } = saved);
+  Object.assign(box, { contains, querySelector });
+  document.activeElement = null;
+}
+// Another repo's branch of the same name is not this repo's pull request.
+lanes.slots[1].worktree = "/src/shop/.claude/worktrees/search";
+console.log("other repo", part("Building now", "Waiting to build").includes("#412"), draw().includes("search (shop)"));
+const ran = root => workOfProcess({ pid: 1, worktree: "search-pagination", command: `cargo test --manifest-path ${root}/.claude/worktrees/search-pagination/Cargo.toml` });
+console.log("other process", ran("/Users/dev/repo").pr.number, ran("/src/shop").pr, ran("/src/shop").title);
+const detached = name => workOf({ worktree: `/Users/dev/repo/.claude/worktrees/${name}`, branch: "HEAD", pid: 1 });
+console.log("detached", detached("one").key !== detached("two").key, detached("one").title, detached("search-pagination").pr.number);
+Object.assign(lanes.slots[2], { pid: null, malformed: "the lane file could not be read" });
+console.log("unreadable", draw().includes("Lane 3 is taken"), draw().includes("the lane file could not be read"));
+
+const key = [...MACH_STOPS.keys()][0], sent = [], said = [];
+toast = (text, undo, bad) => said.push(`${bad ? "bad " : ""}${text}`);
+stopOne = async request => {
+  sent.push(JSON.stringify(request));
+  return sent.length > 1 ? { ok: true, message: "stopped the tests in lane 1" } : { ok: false, message: "the build in lane 1 has already ended" };
+};
+(async () => {
+  await machineStop("ask", key);
+  let html = draw();
+  console.log("ask", sent.length, count(html, /data-mstop="go"/g), html.includes("Stop it? Whoever started it is told and can run it again."));
+  await machineStop("keep", key);
+  console.log("keep", sent.length, count(draw(), /data-mstop="go"/g));
+  await machineStop("ask", key);
+  const going = machineStop("go", key);
+  console.log("going", draw().includes("Stopping…"));
+  await going;
+  console.log("refused", said.at(-1), draw().includes("Stopping…"));
+  await machineStop("go", key);
+  console.log("sent", sent.at(-1).replace(/"since":[\d.]+/, '"since":<since>'), "|", said.at(-1));
+  const loner = [...MACH_STOPS.values()].flat().find(r => !r.pool);
+  console.log("loner", Object.keys(loner).join());
+  delete hosted.stop;
+  console.log("old host", /data-mstop/.test(draw()), /31 of 32 GB/.test(draw()));
+  HOST_MACHINE = null;
+  const alone = draw();
+  console.log("no host", /data-mstop/.test(alone), / GB<\/strong>/.test(alone), /What is using the CPU/.test(alone), /class="mtile /.test(alone), /data-prio/.test(alone));
+})();
+JS
+	}
+	OUT=$(draw_drawer)
+	expect "names Rust lint | Rust tests | Rust build | Python tests | Android build | Android build | Android tests | Gradle build | iOS tests | Xcode build | Make check | Build | Rust tests | Rust tests | Rust tests" \
+		"a build is named by what it does, never by a folder in its path, and a label no rule knows is kept"
+	expect "tiles 2 true true 2" "CPU and memory each have their number and their line"
+	expect 'lines aria-label="CPU over the last 10m",aria-label="Memory swapped to disk over the last 10m"' "and each line is named for what it plots"
+	expect "gaps 1 2 2" "a missing reading and a machine that slept each break the line"
+	expect "shares 4 true" "the CPU is split four ways, and a Python test run without a lane is named"
+	expect "leftovers the oldest started 2h ago | started 41m ago" "a leftover says when it started, since nobody knows how long it has been idle"
+	expect "devices only true 1 branch waiting to build" "without a lane pool, a build waiting for a device is still listed and counted"
+	expect "no queue false []" "and with nobody waiting there is no list"
+	expect "fewer 2 true false" "lowering the lane count past a running build closes the drawer, which would cover the question in Settings"
+	expect "now 6 4 true true true true" "a stuck lane, one its build left, your own build and a slow one are each told apart, and only live builds have a Stop"
+	expect "grouped 6 7 1 true 6 branches waiting to build" "two builds of one branch share a row, in the queue's order"
+	expect "fold 0 true true" "a long queue folds"
+	expect "step focus -1 true 1" "a lane step keeps the keyboard focus while its pick is saved"
+	expect "step saving 1" "and a press meanwhile sends nothing"
+	expect "more focus 1 true" "unfolding the queue keeps the focus on its button"
+	expect "bump focus normal" "and so does a build that was moved, whose button now moves it back"
+	expect "other repo false true" "another repo's build is named with its repo, never as this repo's pull request"
+	expect "other process 412 null search-pagination" "nor is a process in another repo's worktree of the same name"
+	expect "detached true one 412" "builds in worktrees with no branch stay apart, and one that is mid-rebase takes its worktree's branch"
+	expect "unreadable true true" "a lane whose holder is unreadable is shown as taken"
+	expect "ask 0 1 true" "Stop asks first and sends nothing"
+	expect "keep 0 0" "Keep closes the question"
+	expect "going true" "the row says it is stopping"
+	expect "refused bad The build in lane 1 has already ended false" "a refusal is shown, and the Stop comes back"
+	expect 'sent {"pool":"build lanes","lane":1,"pid":38104,"since":<since>} | Stopped the tests in lane 1' "a stop names the pool, the lane, its holder and since when"
+	expect "loner pid,started,command" "and one without a lane by its pid, start and command"
+	expect "old host false true" "a host that cannot stop a build gets no Stop"
+	expect "no host false false false true true" "without a host there is no Stop, no memory and no split, and the queue can still be reordered"
+	grep -qE '^\.mwork \.num \{ flex: none;' "$PKG/web/board.css" &&
+		pass "a pull request's number never gives way to a long title" || fail ".mwork .num can shrink"
 fi
 
 section "the full config supplies the machine panel"

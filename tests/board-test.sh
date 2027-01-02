@@ -1115,6 +1115,10 @@ cat >"$WORK/ps-human.txt" <<EOF
  8000   620 140.0    02:30.00   4:00.00 260000 /Users/dev/.cargo/bin/cargo test --workspace
  8100   650 155.0    02:20.00   4:10.00 270000 /Users/dev/.cargo/bin/cargo clippy --workspace --all-targets
  8200     1 120.0    02:10.00   3:30.00 240000 /Users/dev/.cargo/bin/cargo build --release
+  660   630   0.2    02:00:00   5:00.00 120000 codex --yolo
+ 8300   660 130.0    02:00.00   3:30.00 240000 /Users/dev/.cargo/bin/cargo test
+  670   630   0.2    02:00:00   5:00.00 120000 agy
+ 8400   670 130.0    02:00.00   3:30.00 240000 /Users/dev/.cargo/bin/cargo test
 EOF
 
 HUMAN=$(python3 - <<PYEOF 2>&1
@@ -1189,6 +1193,7 @@ print(eval(sys.argv[2]))' "$WORK/human.json" "$expr" 2>&1)
     hcheck "by[8000]['label'] == 'Your build from the terminal'" "and is labelled as theirs"
     hcheck "8100 not in by" \
         "the same command under a claude ancestor is the agent's, though the shell is identical"
+    hcheck "8300 not in by and 8400 not in by" "and so is one under codex or agy"
     hcheck "8200 not in by" \
         "and an orphan with no chain at all is left unattributed rather than guessed at"
     hcheck "len(d) == 3" "which leaves exactly the three builds that are provably the user's"
@@ -1458,6 +1463,36 @@ if dump "$WORK/serving-cargo.toml" "$WORK/serving-cargo.out"; then
         "and its CPU is back in the footprint the alarm is weighed on"
 fi
 
+section "a Python test run is build work, by any interpreter's name"
+out=$(PYTHONPATH="$BOARD" python3 - <<'PYEOF' 2>&1
+from pullman.config import DEFAULT_PATTERNS
+from pullman.providers.processes import exe_name, matches
+
+for command in ("Python -m pytest tests -q", "python3.14 /w/.venv/bin/pytest -x", "pytest tests",
+                "python3 -m unittest", "zsh -c python -m pytest", "python3 -m http.server", "python3 -m pip install pytest"):
+    print(matches(command, exe_name(command), DEFAULT_PATTERNS))
+print(matches("java -Xmx1g -jar /opt/detekt.jar", "java", ("java -jar detekt",)))
+PYEOF
+)
+[ "$out" = "python* -m pytest
+python* /bin/pytest
+pytest
+python* -m unittest
+None
+None
+None
+java -jar detekt" ] && pass "pytest and unittest match whatever the interpreter is called, nothing else Python runs does, and only \`-m\` is tied to the word after it" ||
+    fail "python patterns: $out"
+# One list for both, or the host and a board on its own would count different builds.
+PYTHONPATH="$BOARD" python3 - "$PKG/host/src/machine/config.rs" <<'PYEOF' && pass "the host's default patterns are the board's" ||
+import re, sys
+from pullman.config import DEFAULT_PATTERNS
+block = re.search(r"const DEFAULT_PATTERNS: &\[&str\] = &\[(.*?)\n\];", open(sys.argv[1]).read(), re.S).group(1)
+block = re.sub(r"//.*", "", block)
+sys.exit(tuple(re.findall(r'"([^"]+)"', block)) != DEFAULT_PATTERNS)
+PYEOF
+    fail "the default build patterns in config.py and config.rs differ"
+
 section "the alarm is health-weighted, so a count alone is never red"
 # The states share one fixture with only the machine's health changed.
 STATES=$(python3 - <<PYEOF 2>&1
@@ -1633,6 +1668,8 @@ if dump "$WORK/wedge.toml" "$WORK/wedge.out"; then
         "a lane whose compile the sccache server runs for it is not wedged"
     check "$WORK/wedge.out" "${ACT}['3']['cpu_percent'] == 225.0 and ${ACT}['3']['processes'] == 5" \
         "and is credited that compile and its linker, but not another build's"
+    check "$WORK/wedge.out" "[h['pid'] for h in d['panels']['processes']['data']['unslotted']] == [8200]" \
+        "so that compile holds its client's lane, and only the other build's runs without one"
     check "$WORK/wedge.out" "'4' not in $W and ${ACT}['4']['served']" \
         "a lane whose compile is queued at a busy sccache server is waiting, not wedged"
     check "$WORK/wedge.out" "not ${ACT}['1']['served']" \

@@ -149,6 +149,7 @@ function repoPageReady() {
 function startSysbar() {
   if (!FIXTURE) document.addEventListener("visibilitychange", pageShownOrHidden);
   if (!HOSTED) return;
+  if (FIXTURE) HOST_MACHINE = FIXTURE_STATE.host_machine || null;
   el("deck").classList.add("hosted");
   el("sysbar").hidden = false;
   if (el("boot").classList.contains("opening")) {

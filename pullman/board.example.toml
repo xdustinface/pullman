@@ -219,10 +219,12 @@ check_noise_seconds = 5.0
 # the gate, so it vouches for nothing until the gate itself runs. A record can
 # also say this itself with `"partial": true`, for any label.
 # push_subset_label = "hooks"
-# The exit codes a gate uses to say it was refused before it ran, and that a
-# newer run replaced it. Leave them out and every non-zero exit is a failure.
+# The exit codes a gate uses to say it was refused before it ran, that a newer
+# run replaced it, and that it was stopped on request. Leave them out and every
+# non-zero exit is a failure. These are the codes of `pullman lane run`.
 # blocked_exit    = 70
 # superseded_exit = 71
+# stopped_exit    = 75
 
 # ---------------------------------------------------------------------------
 # What the PR view's buttons type into the PR's agent session.
@@ -404,14 +406,16 @@ check_noise_seconds = 5.0
 # cache_seconds = 10
 # Added to the built-in set. A pattern's first term names the executable and
 # must equal its basename, unless it contains a `/`, in which case it matches
-# the command line as a path. Every later term must appear in the command line.
+# the command line as a path. One ending in `*` must start the basename, in any
+# case. Every later term must appear in the command line, and `-m` together with
+# the word after it.
 # So `rustc` catches any rustc, `java GradleDaemon` catches only that JVM, and
 # `/target/release/deps/` catches a compiled benchmark run directly.
 # extra_patterns = []
 # Replaces the built-in set outright. Leave it out to keep the defaults, which
 # cover rustc, clippy-driver, cargo, the Swift and Kotlin compilers,
-# xcodebuild, the Gradle and Kotlin daemons, and Cargo's own test/bench
-# binaries.
+# xcodebuild, the Gradle and Kotlin daemons, Cargo's own test/bench binaries,
+# and pytest and unittest runs.
 # patterns = ["rustc", "cargo"]
 # Each matched process is classed as building, a parked daemon or a leftover,
 # and only running builds count in the headline and the alarm. CPU decides
