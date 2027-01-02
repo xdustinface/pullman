@@ -2235,7 +2235,7 @@ JS
 	expect "review true false none" "a board without [review] never opens the tab"
 fi
 
-section "Needs you: what waits on the reader leaves its column"
+section "Needs you: only coordinated pull requests keep their cards"
 
 if have node "the Needs you column cannot be drawn"; then
 	draw_needs() {
@@ -2263,7 +2263,11 @@ const words = need => text(needLine(need));
 console.log("approve", words(prNeed({ number: 407 })), "|", rowOf("#407").includes("It connects to a host outside this machine"), Math.round((STATE.now - prNeed({ number: 407 }).since) / 60));
 for (const asked of [{ kind: "command", text: "rm -f *.tmp && echo <b>`x`</b>", titled: true }, { kind: "file_change", text: "/a/b/app.py", titled: true },
   { kind: "permissions", text: "Grant permissions", titled: true, reason: "needs <net>" },
-  { kind: "question", text: "Both change it. Rebase **first**?", more: 2 }, { at: 5 }]) console.log("words", words(choiceNeed(asked)));
+  { kind: "question", text: "Both change it. Rebase **first**?", more: 2 }, { at: 5 }]) {
+  const need = choiceNeed(asked);
+  console.log("words", words(need));
+  console.log("hint", needHint(need));
+}
 const line = (need, said) => { WORK_CARDS = { x: { facts: { said } } }; return JSON.stringify(text(needLine(need, "x"))); };
 const plan = { kind: "plan", since: 5, ask: "The plan is written" };
 console.log("bare plan", line(plan, ""), line({ ...plan, since: null }, "Building."), line(plan, "**Branch:** `feat/x` Task: y"),
@@ -2282,7 +2286,7 @@ WORK_CARDS = { "4d5e6f708192": { facts: { said: "Tidying up." } } };
 console.log("line", workSays({ id: "4d5e6f708192" }));
 WORK_CARDS = {};
 WORK_CHOOSING["4d5e6f708192"] = { at: STATE.now - 600 };
-console.log("left", /prnum">#40[57]</.test(el("b-ready").innerHTML + el("b-active").innerHTML));
+console.log("left", nums("b-ready").includes("405"), nums("b-active").includes("407"));
 console.log("idle", /idle <span class="age/.test(el("b-ready").innerHTML), /class="card [^"]*waiting/.test(el("b-ready").innerHTML));
 showDeck("work");
 console.log("work", (el("work").innerHTML.match(/class="wc ask"/g) || []).length, el("panel-mq").hidden, el("panel-work").hidden);
@@ -2356,6 +2360,30 @@ renderMergeQueue();
 console.log("land", groups().startsWith("Ready to merge 1: Keep the sidebar width on reload #409 | Questions"),
   el("b-needs").innerHTML.includes('data-need-pr="409" data-need-session=""'),
   /prnum">#409</.test(el("b-ready").innerHTML), /can land/.test(el("b-ready").innerHTML));
+const { pulls: allPulls, coordinated } = STATE;
+STATE.pulls = allPulls.filter(p => p.number === 409);
+STATE.coordinated = [];
+const alsoLands = () => [el("b-needs").innerHTML.includes('data-need-pr="409"'), nums("b-ready"), /can land/.test(el("b-ready").innerHTML)].join(" ");
+renderMergeQueue();
+console.log("land uncoordinated", alsoLands());
+const [only] = STATE.pulls, { draft, mergeable } = only;
+console.log("land held", [[], coordinated].flatMap(list => [{ draft: true }, { mergeable: "CONFLICTING" }].map(hold => {
+  STATE.coordinated = list;
+  Object.assign(only, { draft, mergeable }, hold);
+  renderMergeQueue();
+  return /can land as it stands.<\/b> Every finished pull request is still a draft/.test(el("b-ready").innerHTML);
+})).join(" "));
+Object.assign(only, { draft, mergeable });
+STATE.coordinated = [];
+const landing = WFLOW["409"], readyNow = STATE.summary.ready;
+delete WFLOW["409"];
+STATE.summary.ready = [];
+renderMergeQueue();
+console.log("land none", alsoLands());
+WFLOW["409"] = landing;
+STATE.summary.ready = readyNow;
+STATE.pulls = allPulls;
+STATE.coordinated = coordinated;
 STATE.pulls.find(p => p.number === 409).base = "feat/web-invoice-export";
 STATE.features.coordinator = false;
 renderMergeQueue();
@@ -2385,9 +2413,11 @@ JS
 	expect "words Edit app.py" "an edit names its file"
 	expect "words Grant permissions · needs &lt;net&gt;" "a grant says why it is asked"
 	expect "words Rebase <strong>first</strong>?+2 more" "a question is its asking sentence, with the others counted"
+	expect "hint Edit app.py" "a hint names an edit as its row does"
+	expect "hint Rebase **first**? +2 more" "and counts the other questions"
 	expect "words Its session stopped on a menu, an approval or a question." "a terminal's menu keeps the general words"
 	expect 'line <b class="t-warn">Approve a command:</b> Run it' "a task card in Tasks says it too, in place of what the session said last"
-	expect "left false" "a pull request in Needs you is not drawn in its own column too"
+	expect "left true false" "a waiting pull request stays in Coordinated but still leaves WIP"
 	expect "idle true false" "a session at rest with nothing asked keeps its column with a quiet idle chip, not the waiting tint"
 	expect "choose true true false 6" \
 		"a menu in a task session folded into the card opens that task session, which the pull request's own sessions leave out"
@@ -2407,7 +2437,10 @@ JS
 		"a held-out step without its waiting label holds up nothing once the checks passed, but still shows while they have not"
 	expect "older false" "a board server without the stages draws the cards without them"
 	expect "alone true true" "and without the Needs you column as well"
-	expect "land true true false false" "a pull request ready to merge is the first group of Needs you, and still counts as landable"
+	expect "land true true true false" "a merge-ready pull request in Needs you stays in Coordinated and still counts as landable"
+	expect "land uncoordinated true none false" "and one the coordinator does not have counts too, though only Needs you shows it"
+	expect "land held true true true true" "a draft or conflicting one cannot land, coordinated or not, and the column says so"
+	expect "land none false none true" "while without a verdict nothing can land, and the column says so"
 	expect "stacked false true" "a stacked pull request reviewed and gated stays in In progress, since merging it lands in its parent's branch"
 	expect "empty true 0" "with nothing waiting the column says so"
 fi
@@ -2909,6 +2942,23 @@ const show = tag => console.log(tag, words(), nums("b-ready"), nums("b-active"),
 renderPRView = () => {};
 renderMergeQueue();
 show("start");
+const hinted = n => card("b-ready", n).includes(">Needs you</span>");
+console.log("hints", hinted(405), hinted(415), hinted(412), card("b-ready", 405).includes(prNeed({ number: 405 }).ask));
+const otherNeeds = otherRepoNeeds;
+otherRepoNeeds = () => [{ repo: "cursors", pr: { number: 412 }, need: { kind: "question", since: 0, ask: "Elsewhere?" }, html: `<div data-other-repo="cursors"></div>` }];
+renderMergeQueue();
+console.log("elsewhere", el("b-needs").innerHTML.includes('data-other-repo="cursors"'), hinted(412));
+otherRepoNeeds = otherNeeds;
+const waiting = WFLOW["405"];
+WFLOW["405"] = { converge_session: "running" };
+renderMergeQueue();
+console.log("answered", !!card("b-ready", 405), hinted(405), el("b-needs").innerHTML.includes('data-need-pr="405"'));
+WFLOW["405"] = waiting;
+el("mqq").value = "405";
+renderMergeQueue();
+console.log("matched", nums("b-ready"), hinted(405), el("c-needs").textContent);
+el("mqq").value = "";
+renderMergeQueue();
 console.log("tint", card("b-ready", 412).startsWith("plain"), card("b-ready", 401).startsWith("plain"));
 console.log("button", card("b-ready", 412).includes('data-pr-hand="412"'), card("b-ready", 412).includes(">Take back</button>"),
   card("b-ready", 412).includes('draggable="true"'));
@@ -2947,6 +2997,8 @@ const over = name => ({ closest: () => (name ? at(name) : null) });
   console.log("held", el("b-ready").innerHTML === "held");
   endDrag();
   console.log("released", DRAGGED, el("b-ready").innerHTML !== "held");
+  await handPR(405, false);
+  console.log("taken back", !!card("b-ready", 405), !!card("b-active", 405), el("b-needs").innerHTML.includes('data-need-pr="405"'));
   STATE.coordinated = [];
   HAND_PENDING.clear();
   STATE.pulls.find(p => p.bucket === "stale").worktree = "/w";
@@ -2981,17 +3033,21 @@ const over = name => ({ closest: () => (name ? at(name) : null) });
   STATE.pulls = everyPull;
   STATE.features.coordinator = false;
   renderMergeQueue();
-  console.log("off", words(), el("b-ready").innerHTML.includes("data-pr-hand"), el("b-ready").innerHTML.includes("draggable"));
+  console.log("off", words(), !!card("b-ready", 405), el("b-ready").innerHTML.includes("data-pr-hand"), el("b-ready").innerHTML.includes("draggable"));
 })();
 JS
 	}
 	OUT=$(draw_owners)
-	expect "start Coordinated/WIP 412,409,403,401,415 410 5 1" "what the coordinator works on is in Coordinated, ready ones first, and the rest is in WIP"
+	expect "start Coordinated/WIP 412,409,403,405,401,415 410 6 1" "what the coordinator works on is in Coordinated, ready ones first, and the rest is in WIP"
+	expect "hints true true false true" "both session and coordinator questions mark their cards, with the question in the hint"
+	expect "elsewhere true false" "another repo's ask never marks the card with the same number here"
+	expect "answered true false false" "answering clears the hint and the row while keeping the coordinated card"
+	expect "matched 405 true 1" "search keeps the matching card and its one Needs you row"
 	expect "tint false true" "only one that passed is tinted green"
 	expect "button true true true" "its card can be taken back by button or by dragging"
 	expect "no worktree false false" "one with no worktree cannot be handed over, since the coordinator would have nowhere to work"
 	expect "needs true false" "a row under Needs you cannot be dragged, since it stays there whoever has it"
-	expect "pressed Coordinated/WIP 409,403,401,415 412,410 4 2" "a press moves the card before the board has answered"
+	expect "pressed Coordinated/WIP 409,403,405,401,415 412,410 5 2" "a press moves the card before the board has answered"
 	expect "toast #412 is back in WIP, and the coordinator leaves it alone" "and says what it did once the board took it"
 	expect "wip true 0" "in WIP the card offers to hand it over"
 	expect "refused true" "a press the board refuses puts the card back"
@@ -3001,6 +3057,8 @@ JS
 	expect "drop true null null" "a drop counts only over the other of the two columns"
 	expect "held true" "the queue is not redrawn under a drag, which would end it"
 	expect "released null true" "and is once the drag ends"
+	expect "taken back false false true" "taking a waiting card back leaves its Needs you row in place"
+	expect "toast #405 stays in Needs you, and the coordinator leaves it alone" "the message says where the waiting pull request remains"
 	expect "revived Coordinated/WIP 356 412,409,403,401,415,410 1 6" "a stale pull request the coordinator has is drawn in Coordinated, not in Stale"
 	expect "stale pressed b-active" "taking a stale one back moves it to WIP at once, since the Stale column may be hidden"
 	expect "stale taken back b-active" "and it stays there once the board agrees"
@@ -3010,7 +3068,7 @@ JS
 	expect "stacked none 401 false false" "a stacked pull request is in WIP and cannot be handed over, though it has a worktree"
 	expect 'stacked away none <div class="empty">1 stacked, hidden</div>' "and WIP says how many it hides once the stacked ones are hidden"
 	expect "stacked tip Show the 1 pull request aimed at another branch, in WIP" "and the Stacked checkbox names the column by its coordinator title"
-	expect "off Review/In progress false false" "without a coordinator the columns are Review and In progress, and nothing can be handed over"
+	expect "off Review/In progress false false false" "without a coordinator the columns are Review and In progress, and nothing can be handed over"
 fi
 
 section "the machine folds into one line in the band"

@@ -1168,8 +1168,8 @@ async function handPR(number, want, choice = want) {
   // A press before the next poll, such as Undo, reads this as its own `before`.
   if (pull) pull.handed = choice;
   // Undoing a first hand over returns the card to its default column, which can be Stale.
-  const place = choice === null ? "where it was" : "in WIP";
-  toast(want ? `#${pr} is with the coordinator, which picks it up on its next pass` : `#${pr} is back ${place}, and the coordinator leaves it alone`,
+  const place = pull && prNeed(pull) ? "stays in Needs you" : choice === null ? "is back where it was" : "is back in WIP";
+  toast(want ? `#${pr} is with the coordinator, which picks it up on its next pass` : `#${pr} ${place}, and the coordinator leaves it alone`,
     () => handPR(pr, !want, before));
   ETAG = null;
   poll();

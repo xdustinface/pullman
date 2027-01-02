@@ -73,6 +73,9 @@ check("the ready column says why nothing can land, and only when nothing can", (
      "no gated card at all says there is no artifact");
   eq(cannotLandReason([], gated, gated), "", "one ready to merge means something can land");
   eq(cannotLandReason([{ number: 2 }], [], []), "", "and so does one whose work is done");
+  eq(cannotLandReason([], [], [], [{ number: 2 }]), "Every finished pull request is still a draft or conflicts with the trunk.",
+     "a finished one that is held is not blamed on a missing gate artifact");
+  eq(cannotLandReason([{ number: 2 }], [], [], [{ number: 3 }]), "", "and does not hide one that can land");
   STATE = { features: { check_verdicts: true } };
   eq(cannotLandReason([], [], gated).includes("passing checks"), true, "with checks, a passing card is named for them");
   eq(cannotLandReason([], [], []), "No open pull request has its checks passing.", "and none passing says so");

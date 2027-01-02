@@ -2769,7 +2769,7 @@ div.agworkh:hover { background: none; }
 .bucket.stale .card .foot > :not(.handbtn) { display: none; }
 
 /* ---- the Tasks tab ---- */
-/* A session at rest with nothing asked. Quiet, since an ask moves its card to Needs you. */
+/* A session at rest with nothing asked. Quiet, since only an ask is urgent, and an ask appears in Needs you. */
 .chip.idle { color: var(--mut); background: none; }
 .mtabs .mono i { font-style: normal; color: var(--ok); }
 .wlab { font-size: 12px; color: var(--mut); }

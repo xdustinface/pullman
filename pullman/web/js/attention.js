@@ -302,6 +302,12 @@ function otherView(pr, work, need) {
   return card && card.session ? `work=${card.session}` : `pr=${pr.number}`;
 }
 
+// The row and its card in Coordinated explain the same request.
+function needHint(need, pr) {
+  const ask = need.kind === "merge" ? mergeHolds(pr) || need.ask : need.path ? `Edit ${need.ask}` : need.ask;
+  return [ask && need.more ? `${ask} +${need.more} more` : ask, need.reason].filter(Boolean).join("\n");
+}
+
 /* One row of Needs you. All of it is the button that opens the session that asks, or the pull
    request to merge. A coordinator's question opens on its page. A row from another repo opens it on that repo's page. A converge question
    no session asks any more carries `data-reask`, so the click has it asked again, or has the session
@@ -315,8 +321,7 @@ function needRow({ pr, todo, need, repo }) {
     : `data-need-pr="${pr.number}" data-need-session="${esc(need.session)}"`) + reask;
   // Only a plain word is capitalised, so a name like `iOS` keeps its own spelling.
   const title = pr ? `${esc(bareTitle(pr.title).replace(/^[a-z]+(?=[\s-])/, w => w[0].toUpperCase() + w.slice(1)))} <span class="num">#${pr.number}</span>` : todo ? esc(cardName(todo)) : "Coordinator";
-  const hint = [need.kind === "merge" ? mergeHolds(pr) || need.ask : need.ask, need.reason].filter(Boolean).join("\n");
-  return `<button class="nyrow" ${opens} title="${esc(hint)}"><span class="tx"><span class="nm">${title}</span>${needLine(need, work, pr)}</span>`
+  return `<button class="nyrow" ${opens} title="${esc(needHint(need, pr))}"><span class="tx"><span class="nm">${title}</span>${needLine(need, work, pr)}</span>`
     + (need.since ? `<span class="age" title="How long it has waited for you">${ageSpan(need.since, "", true)}</span>` : "")
     + `<span class="chev" aria-hidden="true">›</span></button>`;
 }
@@ -380,7 +385,7 @@ function needsColumn(items) {
 const IDLE_NOTE = "Opening it does not reset this. Only a prompt, or the session starting work again, does.";
 
 /* A quiet chip for a session at rest with nothing asked. Only an ask is urgent, and an ask
-   moves its card to Needs you. `why` starts the chip's title. */
+   appears in Needs you. `why` starts the chip's title. */
 function idleChip(since, why) {
   return `<span class="chip idle mono" title="${esc(why)} ${IDLE_NOTE}">idle ${ageSpan(since, "", true)}</span>`;
 }
