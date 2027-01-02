@@ -352,6 +352,27 @@ const go = async (id, kind, failing = {}) => {
   STATE.trash = [{ id: "run", prompt: "p", session: "s", moved_to: "shop", removed_at: 1 }, { id: "new", prompt: "q", moved_to: "shop", removed_at: 1 }];
   renderTrash();
   console.log("trash", (el("trash-list").innerHTML.match(/moved to [\w-]+/g) || []).join());
+  STATE.trash = [{ id: "t1", title: "Fix the Login page", prompt: "the button jumps", issues: [41], removed_at: 3 },
+    { pr: "604", title: "feat: add a login hint", kinds: [], removed_at: 2 }, { id: "t2", prompt: "draw the cart", moved_to: "shop", removed_at: 1 }];
+  const typed = value => {
+    const box = el("trash-q");
+    box.value = value;
+    document.listeners.input.forEach(fn => fn({ type: "input", target: box }));
+  };
+  const rows = () => `${(el("trash-list").innerHTML.match(/data-(?:id|pr-restore)="\w+"/g) || []).map(r => r.split("\"")[1]).join()}`
+    + ` ${el("trash-count").textContent}`;
+  for (const q of ["LOGIN", "login jumps", "#41", "604", "#604", "shop", " "]) { typed(q); console.log(`search [${q}]`, rows()); }
+  typed("nowhere");
+  console.log("search none", rows(), el("trash-list").innerHTML.includes("Nothing deleted matches that."), el("trashbtn").hidden);
+  typed("cart");
+  renderTrash();
+  console.log("search redrawn", rows());
+  let focused = 0;
+  el("trash-q").focus = () => { focused++; };
+  await todoAction("trash");
+  console.log("search reopened", JSON.stringify(el("trash-q").value), rows(), focused);
+
+  STATE.trash = [{ id: "run", prompt: "p", session: "s", moved_to: "shop", removed_at: 1 }, { id: "new", prompt: "q", moved_to: "shop", removed_at: 1 }];
   let asked = [];
   askConfirm = async text => { asked.push(text); return false; };
   sent.length = 0;
@@ -411,6 +432,16 @@ expect 'number typed: "Apart from #15, an issue or pull request number without a
 expect "number again 1" "a card moved again keeps the note of its first repo"
 expect "twice handover@/ add@/b/shop/ remove@/ start@/b/shop/" "a second press while a move runs does nothing"
 expect "trash moved to shop,moved to shop" "Recently deleted says where a card went"
+expect "search [LOGIN] t1,604 2 of 3" "a search finds removed tasks and pull requests by name, in any case"
+expect "search [login jumps] t1 1 of 3" "every word has to match, in the name or the prompt"
+expect "search [#41] t1 1 of 3" "an issue number finds its task"
+expect "search [604] 604 1 of 3" "a pull request is found by its number"
+expect "search [#604] 604 1 of 3" "also with the # before it"
+expect "search [shop] t2 1 of 3" "a moved task is found by the repo it went to"
+expect "search [ ] t1,604,t2 3" "blanks alone hide nothing"
+expect "search none  0 of 3 true false" "a search without a match says so, and the Deleted button stays"
+expect "search redrawn t2 1 of 3" "a redraw keeps the search"
+expect 'search reopened "" t1,604,t2 3 1' "opening the list again starts an empty search with the cursor in it"
 expect "asked 1 -" "putting back one that had a session asks first"
 expect "unasked 1 restore@/" "and one that never started does not"
 OUT=$(printf '%s' "${PAGE_JS}" | page_js - --search '?fixture=1' 2>&1)

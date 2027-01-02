@@ -254,12 +254,8 @@ def _trash_items() -> list[dict]:
     return [item for item in read_state(_trash(), list) if isinstance(item, dict)]
 
 
-# Fewer than `MAX_TRASH`, so the recovery list can be scanned without scrolling.
-RECOVERABLE = 20
-
-
 def recently_removed() -> list[dict]:
-    """Returns up to `RECOVERABLE` removed cards to offer back, newest first."""
+    """Returns the removed cards to offer back, newest first."""
     items = []
     # `restore` leaves the trash entry in place, so a live id, or an older copy of
     # a listed one, would be a row that restores nothing new.
@@ -270,8 +266,6 @@ def recently_removed() -> list[dict]:
         if str(entry["id"]) in seen:
             continue
         seen.add(str(entry["id"]))
-        if len(items) >= RECOVERABLE:
-            break
         items.append(
             {
                 "id": str(entry["id"]),

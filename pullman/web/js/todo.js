@@ -389,16 +389,25 @@ async function postHostLanes(name, lanes, stop, earlier) {
   }
 }
 
+/* Whether every word is in a removed row's name, prompt, numbers or the repo it moved to. */
+function trashMatches(t, words) {
+  const text = (t.pr ? [`#${t.pr}`, t.title]
+    : [cardName(t), t.prompt, ...(t.issues || []).map(n => `#${n}`), t.moved_to && movedTo(t)]).join(" ").toLowerCase();
+  return words.every(w => text.includes(w));
+}
+
 function renderTrash() {
-  const items = (STATE && STATE.trash) || [];
+  const all = (STATE && STATE.trash) || [];
+  const words = (el("trash-q").value || "").toLowerCase().split(/\s+/).filter(Boolean);
+  const items = all.filter(t => trashMatches(t, words));
   const btn = el("trashbtn");
-  if (btn) btn.hidden = items.length === 0;
+  if (btn) btn.hidden = all.length === 0;
   const chip = el("trash-count");
-  if (chip) chip.textContent = items.length ? `${items.length}` : "";
+  if (chip) chip.textContent = !all.length ? "" : words.length ? `${items.length} of ${all.length}` : `${all.length}`;
   const list = el("trash-list");
   if (!list) return;
   if (!items.length) {
-    list.innerHTML = `<div class="trashempty">Nothing has been removed recently.</div>`;
+    list.innerHTML = `<div class="trashempty">${all.length ? "Nothing deleted matches that." : "Nothing has been removed recently."}</div>`;
     return;
   }
   list.innerHTML = items.map(t => {
@@ -955,7 +964,13 @@ async function todoAction(kind, id, confirmed = null) {
   }
   if (kind === "close") { el("compose").hidden = true; composeReset(); setViewHash(shownHash()); return; }
   if (Object.hasOwn(COMPOSE_CMD_ACTS, kind)) { COMPOSE_CMD_ACTS[kind](id); return; }
-  if (kind === "trash") { renderTrash(); el("trashdim").hidden = false; return; }
+  if (kind === "trash") {
+    el("trash-q").value = "";
+    renderTrash();
+    el("trashdim").hidden = false;
+    el("trash-q").focus();
+    return;
+  }
   if (kind === "trashclose") { el("trashdim").hidden = true; return; }
   if (kind === "unremove") {
     const gone = ((STATE && STATE.trash) || []).find(t => t.id === id && !t.pr);
