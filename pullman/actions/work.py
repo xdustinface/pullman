@@ -1,4 +1,4 @@
-"""Tasks started from a prompt: todos, the backlog, the coordinator and the trunk-red lead."""
+"""Tasks started from a prompt: todos, the backlog, the coordinator and trunk repairs."""
 
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ from .claude import (
 from .common import ActionError, ActionResult
 from .pr_sessions import (
     keep_settings,
+    launch_lock,
     opens_in_driver,
     park_sessions,
     refuse_rejoining,
@@ -154,7 +155,9 @@ def todo_action(
         item = next((i for i in todos.load() if i["id"] == wanted), None)
         if item is None:
             raise ActionError("no saved prompt with that id")
-        ended = _park_card(item, drivers)
+        with launch_lock(sessions.session_name(wanted, sessions.WORK_KIND)):
+            ended = _park_card(item, drivers)
+            todos.mark_parked(wanted)
         # The card keeps `started_at`, so the next start resumes instead of retyping the prompt.
         return ActionResult(True, 0, "parked" if ended else "nothing to park", []), None
     raise ActionError(
@@ -308,14 +311,42 @@ def _refuse_lost_conversation(item: dict, name: str, engine: object, drivers) ->
     )
 
 
+def start_repair(
+    repo_root: Path, card_id: str, note: str = "", drivers=None
+) -> ActionResult | None:
+    """Starts the card of a broken trunk on a new conversation, or returns None to leave it.
+
+    Never resumed, since a resumed conversation can open on a menu, or on what ended it before.
+    `note` goes after the card's prompt. A card the user parked or removed meanwhile is left.
+    """
+    with launch_lock(sessions.session_name(card_id, sessions.WORK_KIND)):
+        item = next((i for i in todos.load() if i["id"] == card_id), None)
+        if item is None or item["parked"] or not todos.repairing(item):
+            return None
+        sent = f"{item['prompt']}\n\n{note}" if note else item["prompt"]
+        return _todo_start(repo_root, item, None, drivers, anew=sent)[0]
+
+
 def _todo_start(
-    repo_root: Path, item: dict, prefix: str | None, drivers=None, again: bool = False
+    repo_root: Path,
+    item: dict,
+    prefix: str | None,
+    drivers=None,
+    again: bool = False,
+    anew: str | None = None,
 ) -> tuple[ActionResult, str]:
     """Starts this prompt's session, or resumes its conversation.
 
     The agent starts on the prompt when the conversation is new, or when it is gone and
-    `again` confirms starting over.
+    `again` confirms starting over. `anew` always starts a new conversation, with that prompt.
     """
+    with launch_lock(sessions.session_name(item["id"], sessions.WORK_KIND)):
+        return _start_card(repo_root, item, prefix, drivers, again, anew)
+
+
+def _start_card(
+    repo_root: Path, item: dict, prefix: str | None, drivers, again: bool, anew: str | None
+) -> tuple[ActionResult, str]:
     engine = backends.current()
     first_time = not item.get("started_at")
     name = sessions.session_name(item["id"], "work")
@@ -325,16 +356,17 @@ def _todo_start(
     # their transcripts are filed where every board looks. `resuming` is read
     # first because `_launch_command` silently starts fresh when nothing is found.
     home = todos.main_checkout(repo_root)
-    resuming = resumable_conversation(item["id"], "work", home)
-    if not (first_time or resuming or again):
+    resuming = anew is None and resumable_conversation(item["id"], "work", home)
+    if not (first_time or resuming or again or anew):
         _refuse_lost_conversation(item, name, engine, drivers)
     agent = next_agent(item["id"], "work", item.get("model"))
     google = (session_agent(item["id"], "work") if resuming else agent) == agents.ANTIGRAVITY
     lead = "" if google or item.get("plain") or not prefix else agents.skill_call(prefix, agent)
-    prompt = lead + item["prompt"] if first_time or not resuming else None
+    prompt = lead + (anew or item["prompt"]) if first_time or not resuming else None
     # Without `fresh`, a launch always resumes a recorded Antigravity conversation.
     held = workflow.claude_id(item["id"], "work")
-    fresh = not resuming and agents.of_conversation(held) == agents.ANTIGRAVITY
+    lost = not resuming and agents.of_conversation(held) == agents.ANTIGRAVITY
+    fresh = lost or anew is not None
     picks = {"model": item.get("model"), "effort": item.get("effort")}
     try:
         if google and drivers is None:
@@ -393,31 +425,6 @@ def _brief_kept_session(engine: object, name: str, prompt: str, what: str) -> No
             f"{what} started, but its first prompt did not reach it, so it was ended to retry",
             409,
         )
-
-
-def start_trunk_red_lead(repo_root: Path, prompt: str, engine: object | None = None) -> str:
-    """Starts the trunk-red lead in the main checkout on a fresh conversation, with its brief.
-
-    Always fresh: the brief rebuilds its state from the claim record, so a lead
-    that died is replaced rather than resumed into whatever killed it.
-    """
-    engine = engine if engine is not None else backends.current()
-    if not engine.available():
-        raise ActionError("no session backend is installed, so the lead cannot be held", 409)
-    home = todos.main_checkout(repo_root)
-    command, where = _claude_command(
-        sessions.TRUNK_RED_ID, sessions.TRUNK_RED_KIND, home, fresh=True
-    )
-    try:
-        name, started = engine.ensure(
-            sessions.TRUNK_RED_ID, where, command, sessions.TRUNK_RED_KIND
-        )
-        if not started:
-            return name
-        _brief_kept_session(engine, name, prompt, "the trunk-red lead")
-    except sessions.SessionError as exc:
-        raise ActionError(f"the trunk-red lead could not be started: {exc}", 409) from exc
-    return name
 
 
 def start_coordinator(

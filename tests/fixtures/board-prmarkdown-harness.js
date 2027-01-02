@@ -147,8 +147,7 @@ viewHost.hidden = true;
 
 // A link to this board opens here, since the desktop app would hand it to a browser without the cookie.
 STATE = { project: { sessions: { ask: "rocket-ask", coordinator: "rocket-coordinator" } }, pulls: [{ number: 7 }], review_pulls: [],
-  todos: [{ id: "c1", session: "rocket-work-a1" }],
-  panels: { trunk_red: { data: { lead_session: "rocket-trunk-red", supervisor: { lead: "working" } } } } };
+  todos: [{ id: "c1", session: "rocket-work-a1" }], panels: {} };
 const real = { todoAction, openViewForHash, openIssue, toast, hidePRView, showPRTab };
 todoAction = (kind, id) => { opened.push(`${kind} ${id}`); };
 // A link opens a view anew, never as a step back, which would drop a late answer from the board.
@@ -172,7 +171,6 @@ for (const [name, href, want] of [
   ["also by the name localhost", "http://localhost:8000/#work=rocket-work-a1", "opensession c1"],
   ["also from before the app took a new port", `${MOVED}#work=rocket-work-a1`, "opensession c1"],
   ["and the coordinator's", `${MOVED}#work=rocket-coordinator`, "view work=rocket-coordinator"],
-  ["and the running trunk-red lead's", `${HERE}#work=rocket-trunk-red`, "view work=rocket-trunk-red"],
   ["a card that is gone is said, never attached to", `${HERE}#work=rocket-work-b2`, "That task is not on this board."],
   ["another board's card goes to the browser", `${MOVED}#work=comet-work-a1`, "|followed"],
   ["a pull request opens", `${HERE}#pr=7/checks`, "view pr=7/checks"],
@@ -185,8 +183,6 @@ for (const [name, href, want] of [
   ["so does a relative link", "#usage", "|followed"],
   ["so does another host's", "https://evil.test/#work=rocket-work-a1", "|followed"],
 ]) check(name, clickLink(href), want);
-STATE.panels.trunk_red.data.supervisor.lead = "absent";
-check("a lead that is not running is never attached to", clickLink(`${HERE}#work=rocket-trunk-red`), "That task is not on this board.");
 const cardLink = `${HERE}#work=rocket-work-a1`;
 check("a cmd-click on a board link opens a browser tab", clickLink(cardLink, { metaKey: true }), "|followed");
 document.documentElement.classList.add("shell");

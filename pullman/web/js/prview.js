@@ -340,9 +340,9 @@ function wfStampAge(run) {
    `held_by`. A stop naming none waits on every open claim. Null while the record
    is unreadable. */
 function heldTrunkRedClaims(named) {
-  const p = panel("trunk_red");
-  if (!p.present || !p.ok) return null;
-  const open = ((p.data || {}).claims || []).map(c => String(c.id));
+  const claims = trunkClaims();
+  if (!claims) return null;
+  const open = claims.map(c => String(c.id));
   return named.length ? named.filter(id => open.includes(id)) : open;
 }
 
@@ -480,14 +480,14 @@ function wfDisplay(number) {
   // contradict an artifact claiming the run died.
   const workAlive = ws === "running" || ws === "idle";
   const parked = cv && !cv.moved ? cv.stop : null;
-  // The trunk-red lead fixes the trunk and the board restarts this converge, so it
+  // A task card fixes the trunk and the board restarts this converge, so it
   // is never drawn as waiting on the reader.
   if (cv && cv.stop === "base-broken" && !cv.running) {
     const named = cv.trunk_red_claims || [];
     const held = heldTrunkRedClaims(named);
     const trunk = trunkRedName();
     if (held && !held.length) {
-      const sweep = ((panel("trunk_red").data || {}).supervisor || {}).cards || {};
+      const sweep = trunkSupervisor().cards || {};
       const refused = (sweep.refused || {})[String(number)];
       return { tone: "idle", label: refused
         ? `${trunk} is fixed, but converge could not restart yet: ${refused.replace(/\.$/, "")}. The board tries again shortly`
@@ -915,9 +915,8 @@ function pressDeck(tab) {
 function sessionEnded(hash) {
   const session = (hash.match(/^work=(.+)$/) || [])[1];
   const { coordinator } = sessionNames();
-  // The board starts these two again itself.
+  // The board starts the coordinator again itself.
   if (!session || !STATE || isAskSession(session) || session === coordinator) return false;
-  if (session === (panel("trunk_red").data || {}).lead_session) return !trunkRedLead();
   const card = (STATE.todos || []).find(t => t.session === session);
   return !card || (!card.running && !card.session_unknown);
 }
@@ -1194,7 +1193,7 @@ function openBoardLink(href) {
   const card = session && ((STATE && STATE.todos) || []).find(t => t.session === session);
   // Session names are unique to a board, so they hold when the app takes a new port at its next start.
   if (card) { todoAction("opensession", card.id); return true; }
-  if (session && (isAskSession(session) || [names.coordinator, trunkRedLead()].includes(session))) { openViewForHash(hash, false); return true; }
+  if (session && (isAskSession(session) || session === names.coordinator)) { openViewForHash(hash, false); return true; }
   if (!LOOPBACK.test(location.hostname) || url.port !== location.port) return false;
   // Attaching to a session that is not there would create an empty one under its name.
   if (session) { toast("That task is not on this board.", null, true); return true; }
@@ -2277,8 +2276,8 @@ function setPRState(text) {
 const SESSION_SWITCH = `<button class="pvq" id="pv-backlog-toggle"></button>
   <span class="pvviews" role="group" aria-label="Session view"><span id="pv-current"></span><button id="pv-switch" data-pv-switch hidden></button></span>`;
 
-/* Draws a task's session, the coordinator or the trunk-red lead. `item` is the task's card. */
-function renderWorkView(work, item, coord, lead) {
+/* Draws a task's session or the coordinator. `item` is the task's card. */
+function renderWorkView(work, item, coord) {
   el("pv-num").textContent = "";
   el("pv-gh").hidden = true;
   if (PRVIEW_BUILT !== PRVIEW) {
@@ -2291,7 +2290,7 @@ function renderWorkView(work, item, coord, lead) {
       <button class="rbtn" id="pv-coord-term"
         title="The coordinator's own session, where it works and where you can talk to it directly"></button>
       <button class="rbtn" id="pv-fresh">Fresh chat</button>`
-      : lead ? "" : `${SESSION_SWITCH}
+      : `${SESSION_SWITCH}
       <button class="rbtn" id="pv-park" data-todo="park" title="${PARK_TASK_HINT}">Park</button>`;
     // The coordinator opens on its briefing each time, whatever the view showed before.
     COORD_TERM = false;
@@ -2319,33 +2318,26 @@ function renderWorkView(work, item, coord, lead) {
     renderCoordView();
     return;
   }
-  if (lead) {
-    issueWrite(el("pv-pill"), "");
-    setPRTitle(`${trunkRedName()}-red lead`);
-    setPRState(`The board's own session. It fixes every open claim on ${trunkRedName()} and merges its own fix.`);
-    return;
-  }
   const title = item ? cardName(item) : work, status = item ? workState(item) : { tone: "idle", word: "Checking…" };
   setPRTitle(title);
   setPRState("");
   issueWrite(el("pv-pill"), `<span class="pvwork s-${status.tone}"${status.why ? ` title="${esc(status.why)}"` : ""}><i></i>${status.word}</span>`);
   labelBacklogToggle();
   const park = el("pv-park");
-  // The trunk-red lead's view has none, and stays open when the panel loses its data.
-  if (!park) return;
   park.hidden = !item || !item.running || !!item.session_unknown;
-  if (item) park.dataset.id = item.id;
+  if (!item) return;
+  park.dataset.id = item.id;
+  park.title = parkHint(item);
 }
 
 function renderPRView() {
   if (el("prview").hidden || !PRVIEW) return;
   const work = String(PRVIEW).startsWith("work:") ? String(PRVIEW).slice(5) : null;
-  const lead = work && work === (panel("trunk_red").data || {}).lead_session;
   const coord = !!work && work === sessionNames().coordinator;
-  const item = work && !lead && !coord && STATE?.todos?.find(t => t.session === work);
+  const item = work && !coord && STATE?.todos?.find(t => t.session === work);
   renderRelated(work, item);
   if (isAskSession(work)) return;
-  if (work) { renderWorkView(work, item, coord, lead); return; }
+  if (work) { renderWorkView(work, item, coord); return; }
   refreshPRDetail();
   const pr = viewPull(PRVIEW);
   const detail = viewDetail(PRVIEW);

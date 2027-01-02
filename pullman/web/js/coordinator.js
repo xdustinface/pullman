@@ -478,7 +478,7 @@ function sendCoordOwn(field) {
   answerCoordinator(coordAskIndex(field.dataset.keep), field.value);
 }
 
-async function mergeFromCoordinator(pr) {
+async function openAndMerge(pr) {
   // The merge runs in the pull request's own session, which comes to the front.
   await openPRView(pr);
   // The reader may have opened another pull request while this one loaded.
@@ -493,7 +493,7 @@ document.addEventListener("click", ev => {
   if (act === "send") sendCoordMessage();
   else if (act === "merging") toggleCoordMerging();
   else if (act === "merge") {
-    if (!(ev.detail > 1)) mergeFromCoordinator(b.dataset.pr);
+    if (!(ev.detail > 1)) openAndMerge(b.dataset.pr);
   }
   else if (act === "answer") {
     const need = (((coordState() || {}).report || {}).needs_you || [])[+b.dataset.q];

@@ -25,7 +25,7 @@ RETRY_AFTER = (60.0, 300.0, 900.0, 1800.0, 3600.0)
 # work it stopped may have been dropped since.
 RETRY_WITHIN = 86400.0
 # Sessions their own supervisor wakes, which a prompt from here would type over.
-SUPERVISED = (sessions.COORD_KIND, sessions.TRUNK_RED_KIND)
+SUPERVISED = (sessions.COORD_KIND,)
 
 # Errors no retry clears: the login, the account or the conversation itself is the problem.
 NEEDS_A_PERSON = re.compile(

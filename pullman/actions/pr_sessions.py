@@ -86,10 +86,10 @@ RESUMABLE_KINDS = ("main", "converge")
 MERGE_HOSTS = ("converge", "main")
 
 
-# The board's own sessions that never leave a terminal. The coordinator and the trunk-red lead
-# run unattended, and the board briefs them and watches them through their terminal. They stay
-# there until the agent view has carried real work for a while. The chat session is a plain
-# conversation, so it follows Settings like any other.
+# The board's own sessions that never leave a terminal. The coordinator runs unattended, and the
+# board briefs it and watches it through its terminal. It stays there until the agent view has
+# carried real work for a while. The chat session is a plain conversation, so it follows Settings
+# like any other.
 TERMINAL_ONLY = frozenset(sessions.FIXED) - {sessions.ASK_KIND}
 
 
@@ -575,11 +575,12 @@ def converge_launch(
 
 # Held from the check that nothing runs a session until its launch is registered. Without it two
 # starts could both pass the check, and the second would end the agent the first one started.
-_launch_locks: dict[str, threading.Lock] = {}
+# Take it before `todos.changing`, never the other way round.
+_launch_locks: dict[str, threading.RLock] = {}
 
 
-def _launch_lock(name: str) -> threading.Lock:
-    return _launch_locks.setdefault(name, threading.Lock())
+def launch_lock(name: str) -> threading.RLock:
+    return _launch_locks.setdefault(name, threading.RLock())
 
 
 def session_ended(name: str, engine: object, drivers) -> bool:
@@ -718,7 +719,7 @@ def session_action(
             409,
         )
 
-    with _launch_lock(name):
+    with launch_lock(name):
         # During an account move the session's name is briefly gone, so opening it
         # would create a duplicate.
         refuse_restarting(name, drivers, bool(send or text), f"#{pr}'s session")
@@ -1049,7 +1050,7 @@ def switch_view(
             if session_ended(name, engine, drivers) or (where is not None and not where.is_dir()):
                 restore()
         # `restore` can take minutes, so it runs outside this lock, which every start takes.
-        with _launch_lock(name):
+        with launch_lock(name):
             started = driver is None and drivers.running(name) is not None
             if started or (not had_terminal and engine.exists(name)):
                 raise ActionError("the session was started meanwhile, try again", 409)

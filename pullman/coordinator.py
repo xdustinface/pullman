@@ -4,7 +4,7 @@ The board does the watching and the session only the judging, so it is woken onl
 with the pull request lines that changed into a state needing action. A machine
 problem (memory pressure, swap, low disk) shows on the button as it stands, and is
 told when the `health_every_minutes` check finds it, at most once a day. A dead session
-is started again with the trunk-red lead's backoff. A conversation past
+is started again with the backoff of a trunk repair. A conversation past
 `fresh_above_tokens`, or past `fresh_when_idle_tokens` after an hour of silence, starts
 fresh at its next pass or when a dead session is started again.
 """
@@ -143,9 +143,9 @@ def passive(line: str) -> bool:
 def out_of_scope(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] = ()) -> str | None:
     """Why the coordinator leaves this pull request alone, or None when it is in scope.
 
-    The operator's own choice beats the defaults, which leave a draft or a dormant one alone.
-    A stacked one stays out even when handed over, because its base keeps moving until it
-    targets the trunk.
+    The operator's own choice beats the defaults, which leave a draft, a dormant one or one a
+    trunk repair works on alone. A stacked one stays out even when handed over,
+    because its base keeps moving until it targets the trunk.
     """
     if str(pull.get("state") or "OPEN") != "OPEN":
         return "closed"
@@ -154,6 +154,8 @@ def out_of_scope(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] =
         return "taken back"
     if pull.get("draft") and not handed:
         return "draft"
+    if pull.get("repair") and not handed:
+        return "trunk repair"
     if not pull.get("worktree"):
         return "no worktree"
     if not config.on_trunk(pull.get("base") or trunk, trunk, patterns):
@@ -751,7 +753,7 @@ def tell(
     name = sessions.fixed_name(sessions.COORD_KIND)
     if account_moves.is_moving(name):
         raise common.ActionError("the coordinator is restarting, try again shortly", 409)
-    state = trunkred.observe_lead(engine, name)
+    state = trunkred.observe_terminal(engine, name)
     if state in ("absent", "ended"):
         raise common.ActionError("the coordinator is not running. Open it to start it again.", 409)
     if state == "asking":
@@ -957,7 +959,7 @@ def _supervise(board: object, engine: object | None, now: float | None) -> dict:
     moved = changes(told, lines)
     actionable = [m for m in moved if not passive(m)]
     name = sessions.fixed_name(sessions.COORD_KIND)
-    state = "moving" if account_moves.is_moving(name) else trunkred.observe_lead(engine, name)
+    state = "moving" if account_moves.is_moving(name) else trunkred.observe_terminal(engine, name)
     merge = merging(cfg)
     # A pull request can enter the merge queue with its line unchanged, so while the
     # session may merge one, only a heartbeat notices.

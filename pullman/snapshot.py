@@ -33,6 +33,7 @@ from . import (
     settings,
     state,
     todos,
+    trunkred,
     work_facts,
     workflow,
 )
@@ -307,7 +308,6 @@ class Board:
                 "trunk": trunk,
                 "claims": (entry.value or {}).get("claims") or [],
                 "lead_enabled": self.trunk_red.cfg.lead,
-                "lead_session": sessions.fixed_name(sessions.TRUNK_RED_KIND),
                 "supervisor": self.trunk_red_status,
             },
         )
@@ -1080,6 +1080,7 @@ class Board:
         pulls = []
         by_branch = {w.branch: w for w in worktrees if w.branch}
         by_head = {w.head: w for w in worktrees if w.head}
+        repairs = trunkred.repair_prs() if self.trunk_red and self.trunk_red.cfg.lead else set()
         for record in records:
             pull = to_pull_request(record, cfg)
             if pull is None:
@@ -1107,6 +1108,7 @@ class Board:
                 remote_head={"sha": pull.head_sha} if pull.head_sha else None,
                 hold=ready_hold(pull, self.cfg),
                 handed=workflow.handed(str(pull.number)),
+                repair=str(pull.number) in repairs,
             )
             pulls.append(pull)
         pulls = describe_heads(pulls, self.cfg.repo_root)

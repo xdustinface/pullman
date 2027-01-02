@@ -9392,13 +9392,15 @@ print('reaped', pool.killed)
 print('named', '--name rocket-ask' in fresh_cmd, '--name rocket-ask' in moved[0],
       '--name' not in actions.claude._claude_command('7', 'main', home, fresh=True)[0])
 lead = '0b7e2a51-6c1d-4f3e-9a80-2d5c7e1f4b39'
-workflow.set_claude_id(sessions.TRUNK_RED_ID, sessions.TRUNK_RED_KIND, lead)
-transcript(lead)
+repair, other = todos.add('fix it', claims=['web-unit'])['id'], todos.add('something else')['id']
+for card, cid in ((repair, lead), (other, lead.replace('0b7e', '1c8f'))):
+    workflow.set_claude_id(card, sessions.WORK_KIND, cid)
+    transcript(cid)
 actions.claude.adopt(actions.claude._CLAUDE, (('ROCKET_TRUNK_RED', '1'),))
-led = actions.accounts.move_command(sessions.Session(sessions.fixed_name(sessions.TRUNK_RED_KIND), sessions.TRUNK_RED_ID,
-                                            sessions.TRUNK_RED_KIND, 1.0), home, home, None)
-print('trunkred', ' ROCKET_TRUNK_RED=1 ' in led[0], f'--resume {lead}' in led[0],
-      'ROCKET_TRUNK_RED' not in moved[0])
+led, usual = (actions.accounts.move_command(sessions.Session(sessions.session_name(i, sessions.WORK_KIND), i,
+                                            sessions.WORK_KIND, 1.0), home, home, None) for i in (repair, other))
+print('trunkred', ' ROCKET_TRUNK_RED=1;' in led[0], f'--resume {lead}' in led[0],
+      'ROCKET_TRUNK_RED' not in moved[0] + usual[0])
 pr_line = actions.claude._claude_command('7', 'main', home, fresh=True)[0]
 pr_brief = actions.claude._brief('main', '7')
 transcript(workflow.claude_id('7', 'main'))
@@ -9421,7 +9423,7 @@ echo "$OUT" | contains -x "pr brief True True True True True" \
     && pass "PR sessions know their number, tasks save each result in their artifact folder as they go and the board asks agents to qualify GitHub references" \
     || fail "pr brief: $OUT"
 echo "$OUT" | contains -x "trunkred True True True" \
-    && pass "an account switch relaunches the trunk-red lead still carrying its session_env, and no other session" \
+    && pass "an account switch relaunches a card that fixes the trunk still carrying session_env, and no other session" \
     || fail "trunk-red relaunch: $OUT"
 [ "$(echo "$OUT" | sed -n 1p)" = "moved True True" ] \
     && pass "a move to another account resumes it and keeps the brief" || fail "ask move: $OUT"

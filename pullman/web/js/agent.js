@@ -2477,14 +2477,13 @@ function agentUnfollow() {
 }
 
 /* Labels the switch that moves the shown session to its other view. The
-   coordinator and the trunk-red lead run only in a terminal, so they get no button. A session
-   that is moving already shows as in the view it moves to. */
+   coordinator runs only in a terminal, so it gets no button. A session that is moving already
+   shows as in the view it moves to. */
 function labelViewSwitch() {
   const b = el("pv-switch");
   if (!b) return;
   const session = shownSession();
-  const fixed = isCoordSession(session) || session === (panel("trunk_red").data || {}).lead_session;
-  b.hidden = FIXTURE || fixed || !session || !!(AGENT_VIEW && AGENT_VIEW.rest)
+  b.hidden = FIXTURE || isCoordSession(session) || !session || !!(AGENT_VIEW && AGENT_VIEW.rest)
     || AGENT_SESSIONS[session]?.agent === "antigravity" || !!AGENT_SESSIONS[session]?.hosted;
   if (b.hidden) return;
   const shows = VIEW_MOVES.get(session) || (AGENT_SESSIONS[session] ? "agent" : "terminal");

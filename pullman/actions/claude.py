@@ -1,7 +1,7 @@
 """Launching an agent: the command line, the conversation it resumes, and its brief.
 
-Claude runs every session unless a Codex model is picked. The board's own sessions (ask,
-coordinator and trunk-red lead) always run Claude, since their briefs are written for it.
+Claude runs every session unless a Codex model is picked. The board's own sessions (ask
+and coordinator) always run Claude, since their briefs are written for it.
 """
 
 from __future__ import annotations
@@ -31,10 +31,12 @@ from .. import (
 from ..agent_driver import (
     AgentDriver,
     AgentError,
+    adopt_repair_env,
     board_env_pairs,
     deliver,
     load_meta,
     log_path,
+    repair_env,
 )
 from ..antigravity_driver import conversation_missing
 from ..cache import Cache
@@ -46,20 +48,18 @@ from .common import ActionError
 
 _CLAUDE = ClaudeConfig()
 _CODEX = CodexConfig()
-# `[trunk_red] session_env` as `(NAME, value)` pairs.
-_LEAD_ENV: tuple[tuple[str, str], ...] = ()
 
 
 def adopt(
     claude: ClaudeConfig,
-    lead_env: tuple[tuple[str, str], ...] = (),
+    for_repairs: tuple[tuple[str, str], ...] = (),
     codex: CodexConfig | None = None,
 ) -> None:
-    """Launches later sessions as `claude` and `codex` say, the trunk-red lead with `lead_env`."""
-    global _CLAUDE, _CODEX, _LEAD_ENV
+    """Launches later sessions as `claude` and `codex` say, and trunk repairs with `for_repairs`."""
+    global _CLAUDE, _CODEX
     _CLAUDE = claude
     _CODEX = codex or CodexConfig()
-    _LEAD_ENV = tuple(lead_env)
+    adopt_repair_env(for_repairs)
     agents.adopt(_CLAUDE.command, _CODEX.command)
 
 
@@ -415,6 +415,7 @@ def _codex_launch(
     effort: object = None,
     folder: Path | None = None,
     cwd: Path = Path(),
+    session: str | None = None,
 ) -> str:
     """Returns the Codex launch line, resuming the thread `resume` when given.
 
@@ -463,7 +464,7 @@ def _codex_launch(
         words.append(f'-c "developer_instructions=$(cat {_state_word(brief)})"')
     if resume:
         words.append(resume)
-    return f"{board_env()} {before}{' '.join(words)}"
+    return f"{board_env(session)} {before}{' '.join(words)}"
 
 
 def _claude_launch(
@@ -475,6 +476,7 @@ def _claude_launch(
     effort: object = None,
     folder: Path | None = None,
     resumed: bool = False,
+    session: str | None = None,
 ) -> str:
     """Returns the Claude launch line for a session, before any conversation flag.
 
@@ -491,11 +493,11 @@ def _claude_launch(
         extra = f"--add-dir {_state_word(folder)} {extra}".rstrip()
     if brief:
         extra = f"--append-system-prompt-file {_state_word(brief)} {extra}".rstrip()
-    env = "".join(f"{name}={shlex.quote(value)} " for name, value in _session_env(kind))
-    env += shlex.join(agents.account_words(agents.CLAUDE, _account_home(agents.CLAUDE), "session"))
+    env = shlex.join(agents.account_words(agents.CLAUDE, _account_home(agents.CLAUDE), "session"))
     level = _chosen_effort(effort, _claude_model(model), resumed)
     flags = _model_flag(model) + (f" --effort {level}" if level else "")
-    return f"{board_env()} {before}{env} {claude_cmd(mode)}{flags}{' ' + extra if extra else ''}"
+    tail = f" {extra}" if extra else ""
+    return f"{board_env(session)} {before}{env} {claude_cmd(mode)}{flags}{tail}"
 
 
 def chat_directory(session: str) -> Path:
@@ -510,7 +512,7 @@ def claude_argv(
 
     The model, the effort, the permission mode and the conversation are the driver's to add.
     """
-    env = [*CLAUDE_ENV_SET, *board_env_pairs(session), *_session_env(kind)]
+    env = [*CLAUDE_ENV_SET, *board_env_pairs(session)]
     directory = chat_directory(session) if kind == sessions.QUESTION_KIND else folder
     return [
         "env",
@@ -547,12 +549,6 @@ def _claude_args(kind: str, brief: Path | None) -> list[str]:
         ]
     name = _fixed_name(kind)
     return args + ["--name", name] if name else args
-
-
-def _session_env(kind: str) -> tuple[tuple[str, str], ...]:
-    """Returns the extra environment a session of this kind runs in."""
-    # Applied to every launch line, so an account-switch relaunch keeps it too.
-    return _LEAD_ENV if kind == sessions.TRUNK_RED_KIND else ()
 
 
 MODEL_LABELS_TTL = 3600
@@ -623,12 +619,13 @@ def _account_home(agent: str, account: accounts.Account | None = None) -> Path:
     return account.home
 
 
-def board_env() -> str:
-    """Returns the command that exports which board started a session and where its state is.
+def board_env(session: str | None = None) -> str:
+    """Returns the command that exports which board started `session` and where its state is.
 
     It opens every launch line, so later words name state files through `_state_word`.
     """
-    pairs = " ".join(f"{name}={shlex.quote(value)}" for name, value in board_env_pairs())
+    variables = [*board_env_pairs(), *repair_env(session)]
+    pairs = " ".join(f"{name}={shlex.quote(value)}" for name, value in variables)
     return f"export {pairs};"
 
 
@@ -973,6 +970,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
 def _terminal_line(launch: Launch) -> str:
     """Returns the line that runs `launch` in a terminal."""
     pr, kind, cid, prompt = launch.pr, launch.kind, launch.conversation, launch.prompt
+    name = sessions.session_name(pr, kind)
     folder = session_outputs.artifact_folder(kind, pr)
     if launch.agent == agents.ANTIGRAVITY:
         raise ActionError("Google Antigravity runs in Agent view only", 409)
@@ -992,6 +990,7 @@ def _terminal_line(launch: Launch) -> str:
                 launch.effort,
                 folder,
                 launch.cwd,
+                session=name,
             )
             return f"{line}{args}"
         cmd = _claude_launch(
@@ -1003,6 +1002,7 @@ def _terminal_line(launch: Launch) -> str:
             launch.effort,
             folder,
             resumed=True,
+            session=name,
         )
         return f"{cmd} --resume {cid}{args}"
     # The line stays in the shell's history, so a replay after Claude exits must
@@ -1016,7 +1016,7 @@ def _terminal_line(launch: Launch) -> str:
         f"then set -- --resume {cid}; else set -- --session-id {cid}{first}; fi; "
     )
     cmd = _claude_launch(
-        kind, launch.model, launch.brief, launch.mode, before, launch.effort, folder
+        kind, launch.model, launch.brief, launch.mode, before, launch.effort, folder, session=name
     )
     return f'{cmd} "$@"'
 

@@ -64,6 +64,8 @@ def stage(card: dict, prs: list[dict], stamp: dict, branch: str, branches: set[s
     unmerged = [p for p in prs if p.get("state", "OPEN") == "OPEN"]
     if unmerged:
         return "build" if all(p.get("draft") for p in unmerged) else "review"
+    if card.get("finished_at"):
+        return "merged"
     # A stamp from before the newest pull request is about that one, which is finished.
     newest = max((p.get("created_ts") or 0 for p in prs), default=0)
     if not stamp.get("stop") and (stamp.get("at") or 0) > newest:

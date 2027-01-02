@@ -221,9 +221,14 @@ def move_command(
     cid, where = found
     folder = session_outputs.artifact_folder(sess.kind, sess.pr)
     if agents.of_conversation(cid) == agents.CODEX:
-        return _codex_launch(resume=agents.codex_id(cid), folder=folder, cwd=where), where
+        line = _codex_launch(
+            resume=agents.codex_id(cid), folder=folder, cwd=where, session=sess.name
+        )
+        return line, where
     brief = _brief(sess.kind, sess.pr)
-    launch = _claude_launch(sess.kind, model, brief, effort=effort, folder=folder, resumed=True)
+    launch = _claude_launch(
+        sess.kind, model, brief, effort=effort, folder=folder, resumed=True, session=sess.name
+    )
     return f"{launch} --resume {cid}", where
 
 

@@ -202,7 +202,7 @@ function convergeState(pr) {
   const below = stackedOn(pr), due = !below, waits = below && `It can run once #${below.number} has merged.`;
   const need = prNeed(pr), shown = wfDisplay(pr.number), failed = convergeFailure(pr.number), err = wf.api_error;
   if (need && need.session === "converge") {
-    return says(NEED_GROUPS[NEED_KINDS[need.kind].group][2], CONVERGE_WAITS[need.kind] || "Converge asks you", needDetail(need), need.since);
+    return says(NEED_GROUPS[needGroup(need)][2], CONVERGE_WAITS[need.kind] || "Converge asks you", needDetail(need), need.since);
   }
   if (err && err.session === "converge") return says("warn", "Converge stopped on an API error", esc(capitalised(apiRetryWhen(err))), err.at);
   if (live) return says("run", "Converge is working", esc(flowHead(live, AGENT_VIEW.m)[0]), null, { note: flowCount(live) });

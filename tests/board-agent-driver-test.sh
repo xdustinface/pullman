@@ -4875,7 +4875,7 @@ saved.write_text(whole)
 settings.set_personal("repo", {"job_main": None})
 agent_driver.save_meta("rocket-pr-7", meta)
 back = board.running("rocket-pr-7")
-for name, view in (("rocket-pr-9", "agent"), ("rocket-coordinator", "agent"), ("rocket-trunk-red-lead", "agent"), ("rocket-pr-7", "tui")):
+for name, view in (("rocket-pr-9", "agent"), ("rocket-coordinator", "agent"), ("rocket-pr-7", "tui")):
     try:
         pr_sessions.switch_view(WORK, name, view, term, board)
         raise SystemExit(name + " moved to " + view)

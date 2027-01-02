@@ -21,16 +21,12 @@ WORK_KIND = "work"
 QUESTION_KIND = "chat-question"
 QUESTION_ID_RE = re.compile(r"ask-[0-9a-f]{12}")
 # Sessions that belong to no card, each with one fixed name `<board>-<id>` outside both
-# namespaces, so no PR teardown or card reap can match it. Changing the trunk-red kind or id
-# would orphan a running lead, whose conversation is stored under them.
-TRUNK_RED_KIND = "trunkred"
-TRUNK_RED_ID = "trunk-red-lead"
+# namespaces, so no PR teardown or card reap can match it.
 ASK_KIND = "ask"
 ASK_ID = "ask"
 COORD_KIND = "coordinator"
 COORD_ID = "coordinator"
 FIXED = {
-    TRUNK_RED_KIND: TRUNK_RED_ID,
     ASK_KIND: ASK_ID,
     COORD_KIND: COORD_ID,
 }

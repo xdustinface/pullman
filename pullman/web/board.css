@@ -828,9 +828,17 @@ button { font: inherit; color: inherit; }
 /* Under a host the bar already names the repo on screen. */
 .deck.hosted .ident { display: none; }
 .sysbar #ident-meta { flex: none; color: var(--mut); font-size: 12px; max-width: 12vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sysbar #ident-meta:has(.trunkstate) { max-width: none; overflow: visible; }
+.trunkstate { display: inline-flex; align-items: center; gap: 7px; padding: 0; border: 0; border-radius: 7px; background: none;
+  color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.ident .trunkstate { display: flex; }
+.sysbar .trunkstate { padding: 5px 9px; color: var(--ink2); }
+.trunkstate:hover { color: var(--ink); } .sysbar .trunkstate:hover { background: var(--surf3); }
+.trunkstate i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+.trunkstate i.ok { background: var(--ok); } .trunkstate i.warn { background: var(--warn); } .trunkstate i.bad { background: var(--bad); }
 .sysbar .link { border: none; padding-inline: 8px; }
 .sysbar .repotabs { flex-shrink: 1; overflow-x: auto; scrollbar-width: thin; padding: 2px; }
-.band .trunkred { order: 1; max-width: 100%; white-space: normal; margin: 6px 0; }
+.band .cleanup { order: 1; max-width: 100%; white-space: normal; margin: 6px 0; }
 #todobtn { margin-left: auto; height: 32px; font-size: 13px; border-radius: 8px; white-space: nowrap; }
 .band :is(.mtabs, #todobtn) svg { width: 16px; height: 16px; fill: none; stroke: currentColor;
   stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
@@ -1285,11 +1293,8 @@ pre.picfile.sheet { font: calc(12.5px * var(--code-size-scale, 1))/1.6 var(--mon
   font-family: inherit; cursor: pointer;
 }
 .runnerbtn:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
-.runnerbtn.trunkred { border-color: color-mix(in srgb, var(--bad) 45%, transparent);
-  background: var(--bad-wash); color: var(--bad); font-weight: 500; }
-.runnerbtn.trunkred.waiting { border-color: color-mix(in srgb, var(--warn) 45%, transparent);
-  background: var(--warn-wash); color: var(--warn); }
-.runnerbtn.trunkred.absent { border-color: var(--line2); background: var(--surf2); color: var(--mut); }
+.runnerbtn.cleanup { border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: var(--warn-wash); color: var(--warn); font-weight: 500; }
 
 .ipop.updatepanel { width: 348px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 14px 16px; font-size: 13px; line-height: 1.5; }
 .updatepanel b { display: block; margin-bottom: 4px; font-size: 14px; }
@@ -2648,6 +2653,9 @@ div.agworkh:hover { background: none; }
 .nyrow .age { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--mut); }
 .nyrow .chev { flex: none; font-size: 16px; line-height: 1; color: var(--faint); }
 .nyrow:hover .chev { color: var(--accent); }
+.nyrow.fix { flex-wrap: wrap; box-sizing: border-box; }
+.nyrow.fix .tx { flex-basis: 150px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.nyrow.fix .rbtn { flex: none; white-space: nowrap; }
 
 /* --- how the board folds as it narrows ---------------------------------
    Below each width the least time-critical column moves under the queue rather
@@ -2835,6 +2843,13 @@ div.agworkh:hover { background: none; }
 .wf .sp { flex: 1; }
 .wf .br { max-width: 100%; font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wc[draggable], .wrow[draggable] { cursor: grab; }
+/* A fix for the trunk, with its button under the words so neither is squeezed. */
+.ws.ask.fix { display: grid; justify-items: start; }
+.ws.ask .rbtn.go, .nyrow .rbtn.go { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.wcause { font-size: 12px; line-height: 1.45; color: var(--mut); }
+.wcol.fixing { border-color: color-mix(in srgb, var(--bad) 38%, var(--line)); }
+.wcol.fixing > h3 { background: var(--bad-wash); }
+.wc.claim { cursor: default; }
 /* Quiet cards, a row each under a heading per group that folds them. */
 .wgroup { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 4px 6px; border: 0; border-radius: var(--r-sm);
   background: none; font: 650 12.5px var(--ui); color: var(--ink2); text-align: left; cursor: pointer; }

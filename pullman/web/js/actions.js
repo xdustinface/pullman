@@ -269,6 +269,14 @@ document.addEventListener("click", ev => {
   const deck = ev.target.closest("[data-deck]");
   if (deck) { pressDeck(deck.dataset.deck); return; }
   if (filterClick(ev) || workClick(ev) || issueClick(ev) || pullsClick(ev)) return;
+  // Before the card's own click, which opens its session.
+  const fix = ev.target.closest("[data-fix]");
+  if (fix) {
+    if (ev.detail > 1) return;
+    if ("fixMerge" in fix.dataset) openAndMerge(fix.dataset.fix);
+    else openPRView(fix.dataset.fix);
+    return;
+  }
   // A link in a task card's ask opens that link, not the session.
   const td = ev.target.closest("[data-todo]");
   if (td && !ev.target.closest("a[href]")) {
@@ -356,12 +364,7 @@ document.addEventListener("click", ev => {
     return;
   }
   if (ev.target.closest("#cleanupbtn")) { explainCleanup(); return; }
-  if (ev.target.closest("#trunkred")) {
-    const lead = trunkRedLead();
-    if (lead) openWorkSession(lead);
-    else toast(`no ${trunkRedName()}-red lead session is running`, null, true);
-    return;
-  }
+  if (ev.target.closest("[data-trunk]")) { showDeck("work"); return; }
   if (ev.target.closest("#mq-refresh")) { refreshMergeQueue(); return; }
   const prio = ev.target.closest("[data-prio]");
   if (prio) {

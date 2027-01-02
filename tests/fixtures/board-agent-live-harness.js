@@ -387,13 +387,10 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   AUTO_READY = true;
   poll = pollReal;
   refreshWorkflow = workflowReal;
-  panel("trunk_red").data.lead_session = "rocket-trunk-red";
-  for (const name of [sessionNames().coordinator, "rocket-trunk-red"]) {
-    button.hidden = false;
-    TERM_SESSION = name;
-    labelViewSwitch();
-    check(`the board's own ${name} offers no other view`, button.hidden, button.hidden);
-  }
+  button.hidden = false;
+  TERM_SESSION = sessionNames().coordinator;
+  labelViewSwitch();
+  check("the coordinator offers no other view", button.hidden, button.hidden);
   TERM_SESSION = null;
   AGENT_SESSIONS["rocket-pr-7"] = { view: "agent", agent: "codex" };
 

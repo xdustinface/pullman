@@ -194,6 +194,8 @@ class PullRequest:
     hold: str | None = None
     # The operator's choice to hand it to the coordinator or take it back, or None for neither.
     handed: bool | None = None
+    # Whether it fixes a broken trunk and its own session still looks after it.
+    repair: bool = False
     checks: str = "none"
     checks_detail: str | None = None
     # The names of the checks that failed, when `checks` is `failed`.

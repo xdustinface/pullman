@@ -265,12 +265,13 @@ def pull(n, **kw):
     return base
 pulls = [pull(1, pr_run={"verdict": "READY"}, hold="no checks ran"), pull(2, hold="it conflicts with the trunk"),
          pull(3, pr_run={"verdict": "READY"}), pull(4, draft=True, pr_run={"verdict": "READY"}, hold="it is a draft"),
-         pull(5, worktree=None), pull(6, updated_ts=now - 8 * 86400), pull(7, draft=True), pull(8, state="MERGED"),
+         pull(11, repair=True), pull(5, worktree=None), pull(6, updated_ts=now - 8 * 86400), pull(7, draft=True), pull(8, state="MERGED"),
          pull(9, handed=False, pr_run={"verdict": "READY"}, hold="no checks ran"),
          pull(10, base="feat/parent", handed=True, pr_run={"verdict": "READY"}, hold="it is stacked on feat/parent")]
 lines = coordinator.digest(pulls, "dev", now)
 print("alone", sorted(lines), coordinator.left_alone(pulls, "dev", now))
 print("held", coordinator.held_back(pulls, lines))
+print("repair", coordinator.out_of_scope(pull(11, repair=True, handed=True), "dev", now))
 PY
 )
 expect "clear None None" "a green pull request that merges cleanly is held by nothing"
@@ -282,7 +283,8 @@ expect "conflict it conflicts with the trunk" "a conflict holds it"
 expect "unknown GitHub has not said whether it merges cleanly" "and so does GitHub not knowing yet"
 expect "review a review is still required None" "a required review holds it under a GitHub verdict, never under artifacts"
 expect "behind it is too far behind the trunk for its gate to count None" "and trunk distance only under artifacts"
-expect "alone ['1', '2', '3'] {'draft': 2, 'no worktree': 1, 'dormant': 1, 'taken back': 1, 'stacked': 1}" "open pull requests out of scope are counted by reason, a closed one never"
+expect "alone ['1', '2', '3'] {'draft': 2, 'trunk repair': 1, 'no worktree': 1, 'dormant': 1, 'taken back': 1, 'stacked': 1}" "open pull requests out of scope are counted by reason, a closed one never"
+expect "repair None" "a fix for the trunk is coordinated once handed over"
 expect "held [{'pr': 1, 'why': 'no checks ran'}]" "only an in-scope pull request found READY is named as unable to merge"
 
 JS="$WORK/coord-line.js"
@@ -420,9 +422,9 @@ renderCoordView = () => {};
 toast = () => {};
 postSetting = async () => ({ ok: true, message: "ok" });
 (async () => {
-  await mergeFromCoordinator("7");
+  await openAndMerge("7");
   openPRView = async () => { PRVIEW = "9"; };
-  await mergeFromCoordinator("8");
+  await openAndMerge("8");
   console.log("merged", merged.join(","));
   await toggleCoordMerging();
   console.log("switched", c.merge);
