@@ -1147,14 +1147,17 @@ const URL_MIDDLE = String.raw`${URL_APOSTROPHE}|(?!${URL_PAIR}|[([{][^\s<>()[\]{
 // The host of a web address, with its user name and port. It holds no apostrophe, comma or bracket,
 // so "https://example.test's" is linked without the `'s`.
 const URL_HOST = String.raw`[\p{L}\p{N}](?:(?:(?!${URL_GLUED})[\p{L}\p{M}\p{N}._~%:@-])*(?!${URL_GLUED})[\p{L}\p{M}\p{N}])?`;
-// A placeholder such as `<id>` in `esc`-ed text. An HTML tag that often follows an address is none.
-const URL_PLACEHOLDER = String.raw`&lt;(?!(?:br|hr|b|i|em|strong|sub|sup|code|p|td|li)&gt;)\p{L}[\p{L}\p{N}_ .-]*&gt;`;
+// A placeholder such as `<id>` or `<owner/repo>` in `esc`-ed text: anything in angle brackets but a closing
+// tag, a comment, an address or an HTML tag that often follows one. Right after `=`, as in `?code=<code>`,
+// such a tag name is a placeholder too.
+const URL_PLACEHOLDER = String.raw`&lt;(?![/!]|https?://|(?<!=&lt;)(?:br|hr|b|i|em|strong|sub|sup|code|p|td|li) ?/?&gt;)[^\s<>&][^<>&\n]*&gt;`;
 // A link, code or any other tag, or an address with a placeholder in its host or port, such as
-// "http://localhost:$PORT" or "https://preview-*.example.test", which all stay as they are. Or a bare web
-// address and what shows that it is not whole: a `…` or a `URL_PLACEHOLDER`. Chinese and Japanese put no
-// space before an address, so only a Latin letter or a digit before it makes it part of a word.
+// "http://localhost:$PORT" or "https://preview-*.example.test", which all stay as they are. A `*` or a `[…]`
+// right after the host is one only when the address goes on, since emphasis or a note can follow too. Or a
+// bare web address and what shows that it is not whole: a `…` or a `URL_PLACEHOLDER`. Chinese and Japanese put
+// no space before an address, so only a Latin letter or a digit before it makes it part of a word.
 const BARE_URL = new RegExp(String.raw`<a\b[\s\S]*?</a>|<code>[\s\S]*?</code>|<[^>]*>`
-  + String.raw`|https?://${URL_HOST}(?:[-._:@]*(?=[{$])|[-._:@]+(?=&lt;)|[-_:@]+(?=\[)|[-._:@]*\*(?=/|[.:-]?[\p{L}\p{N}]))`
+  + String.raw`|https?://${URL_HOST}(?:[-._:@]*(?=[{$])|[-_:@]+(?=\[)|:\*|[-._:@]*(?:\*|\[[^\s<>()[\]{}]+\])(?=/|[.:-]?[\p{L}\p{N}]))`
   + String.raw`|(?<![\p{Script=Latin}\p{N}])(https?://${URL_HOST}(?:\.?(?=[/?#])(?:${urlPiece()}|${URL_MIDDLE})*(?:${urlPiece(URL_TRAILING)}))?)((?:[${URL_TRAILING}([{%@-]|&#39;)*(?:…|${URL_PLACEHOLDER}))?`, "gu");
 
 /* Links every web address in `html` that is no link yet, one of a pull request or issue as a mention. `html` must be built from `esc`-ed text. */

@@ -159,13 +159,19 @@ for (const [name, body, want] of [
     "http://localhost:<port>/ http://localhost:$PORT/health http://localhost:{port}/a https://api.{region}.x.test/a "
     + "https://api.<region>.x.test/a https://api-{region}.x.test/a https://api-$R.x.test/a http://localhost:[port]/ https://me@<host>/a "
     + "https://pr<number>.x.test/ https://pr{n}.x.test/a https://pr$N.x.test/a https://preview-*.x.test/a http://localhost:*/ "
-    + "http://127.0.0.1:8839/?t=<token> https://x.test/<id>/a",
+    + "http://127.0.0.1:8839/?t=<token> https://x.test/<id>/a https://x.test/<owner/repo>/a https://x.test/cb?code=<code> "
+    + "http://localhost[:port]/a https://pr[number].x.test/ http://localhost:*",
     "<p>http://localhost:&lt;port&gt;/ http://localhost:$PORT/health http://localhost:{port}/a https://api.{region}.x.test/a "
     + "https://api.&lt;region&gt;.x.test/a https://api-{region}.x.test/a https://api-$R.x.test/a http://localhost:[port]/ https://me@&lt;host&gt;/a "
     + "https://pr&lt;number&gt;.x.test/ https://pr{n}.x.test/a https://pr$N.x.test/a https://preview-*.x.test/a http://localhost:*/ "
-    + "http://127.0.0.1:8839/?t=&lt;token&gt; https://x.test/&lt;id&gt;/a</p>"],
-  ["but one that emphasis or an HTML tag follows is a link", "*See https://x.test.* *https://x.test*. https://x.test/a<br>b",
-    `<p>*See ${web("https://x.test")}.* *${web("https://x.test")}*. ${web("https://x.test/a")}&lt;br&gt;b</p>`],
+    + "http://127.0.0.1:8839/?t=&lt;token&gt; https://x.test/&lt;id&gt;/a https://x.test/&lt;owner/repo&gt;/a https://x.test/cb?code=&lt;code&gt; "
+    + "http://localhost[:port]/a https://pr[number].x.test/ http://localhost:*</p>"],
+  ["but one that emphasis, a note or an HTML tag follows is a link",
+    "*See https://x.test.* *https://x.test*. https://x.test[1]. https://x.test/a<br>b https://x.test.<br/>b https://x.test/a</b> "
+    + "https://x.test/a<!--b--> https://x.test/a<https://x.test/b>",
+    `<p>*See ${web("https://x.test")}.* *${web("https://x.test")}*. ${web("https://x.test")}[1]. ${web("https://x.test/a")}&lt;br&gt;b `
+    + `${web("https://x.test")}.&lt;br/&gt;b ${web("https://x.test/a")}&lt;/b&gt; ${web("https://x.test/a")}&lt;!--b--&gt; `
+    + `${web("https://x.test/a")}&lt;${web("https://x.test/b")}&gt;</p>`],
   ["but one right after Chinese text is a link", "详见https://x.test/a。", `<p>详见${web("https://x.test/a")}。</p>`],
   ["nor one cut short at a bracket or an apostrophe",
     "https://x.test/Foo_(ba… https://x.test/Foo_(… (https://x.test/Foo_(ba…) https://x.test/Rubik'…",
