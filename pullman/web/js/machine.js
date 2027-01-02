@@ -123,14 +123,18 @@ function stopControl(key, requests, name, verb = "Stop", question = "Stop it? Wh
     ask: question };
 }
 
-async function stopOne(request) {
-  if (FIXTURE) return fixtureStop(request);
+function stopOne(request) {
+  return FIXTURE ? fixtureStop(request) : askHost("stop", request, STOP_TIMEOUT_MS);
+}
+
+// Posts a change of the machine to the host and returns whether it was made, and its message.
+async function askHost(what, request, timeout) {
   try {
-    const res = await fetchWithin(`${HOSTED.root}host/api/stop`, {
+    const res = await fetchWithin(`${HOSTED.root}host/api/${what}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(request),
-    }, STOP_TIMEOUT_MS);
+    }, timeout);
     const body = await res.json().catch(() => ({}));
     return res.ok && body.ok ? { ok: true, message: body.message }
       : { ok: false, message: body.error || `the host refused this (${res.status})` };
@@ -261,19 +265,21 @@ const MACH_ROWS = 9;
 let MACH_ALL = false;
 
 /* The branches waiting for a lane or a device, in the order their queues report them: the
-   primary pool's first. Each has its `work`, its waiting `builds` and when the first joined. */
+   primary pool's first. Each has its `work`, its waiting `builds`, when the first joined and
+   the `trees` they wait in. */
 function waitingBranches(pools) {
-  const rows = new Map();
+  const rows = new Map(), ordered = nextPool(pools);
   const add = (waiter, build, controls) => {
     const work = workOf(waiter);
-    const row = rows.get(work.key) || { work, builds: [], since: null };
-    row.builds.push({ waiter, build, controls });
+    const row = rows.get(work.key) || { work, builds: [], since: null, trees: [] };
+    row.builds.push({ waiter, build, controls, main: !!ordered && (ordered.data.waiters || []).includes(waiter) });
+    if (waiter.worktree && !row.trees.includes(waiter.worktree)) row.trees.push(waiter.worktree);
     if (waiter.arrival != null) row.since = Math.min(row.since ?? Infinity, waiter.arrival);
     rows.set(work.key, row);
   };
   for (const pool of pools) {
     for (const w of pool.data.waiters || []) {
-      add(w, buildName(w.label) + (pool.name ? ` · ${pool.name}` : ""), waiterControls(w, pool.control, pool.control.pool));
+      add(w, buildName(w.label) + (pool.name ? ` · ${pool.name}` : ""), ordered ? "" : waiterControls(w, pool.control, pool.control.pool));
     }
   }
   const devices = machinePanel("pools");
@@ -283,33 +289,40 @@ function waitingBranches(pools) {
   return [...rows.values()];
 }
 
-/* What a waiting build needs said beside its name, the rare states only. */
-function waiterNotes(w) {
+/* What a waiting build needs said beside its name, the rare states only. `high` says what
+   high priority gets it. */
+function waiterNotes(w, high) {
   return [
-    w.priority === "trunk-red" ? "repairs the trunk, goes first" : w.priority === "high" ? "goes first" : "",
+    w.priority === "trunk-red" ? "repairs the trunk, goes first" : w.priority === "high" ? high : "",
     w.alive ? "" : "its process is gone",
     w.alive && w.deadline != null ? `gives up in ${fmtShort(Math.max(0, w.deadline - now()))}` : "",
     w.malformed || "", w.cap_note || "",
   ].filter(Boolean).join(", ");
 }
 
-function branchRow(row) {
+// A branch's title, how long it waits and its builds.
+function branchLines(row, high = "goes first") {
   const builds = row.builds.map(({ waiter, build, controls }) => {
-    const notes = waiterNotes(waiter);
+    const notes = waiterNotes(waiter, high);
     return `<div class="wb ${waiter.alive ? "" : "gone"}" title="${esc([waiter.label, `pid ${waiter.pid}`].filter(Boolean).join(", "))}">
       <i class="ring"></i><span class="what">${esc(build)}</span>${notes ? `<span class="t-faint">${esc(notes)}</span>` : ""}
       ${controls ? `<span class="mini">${controls}</span>` : ""}</div>`;
   }).join("");
-  return `<div class="mrow"><div class="l1">${workTitle(row.work)}<span class="age">${row.since == null ? "—" : ageSpan(row.since)}</span></div>${builds}</div>`;
+  return `<div class="l1">${workTitle(row.work)}<span class="age">${row.since == null ? "" : ageSpan(row.since)}</span></div>${builds}`;
+}
+
+// The rows of a list of branches, the ones past the first few folded.
+function queueRows(rows, draw) {
+  const folded = rows.length - MACH_ROWS;
+  return `<div class="mbox">${(MACH_ALL ? rows : rows.slice(0, MACH_ROWS)).map(draw).join("")}</div>`
+    + (folded > 0 ? `<button class="btn mmore" data-mmore="1">${MACH_ALL ? "Show fewer" : `Show ${folded} more`}</button>` : "");
 }
 
 function waitingList(pools) {
-  const rows = waitingBranches(pools);
-  const shown = MACH_ALL ? rows : rows.slice(0, MACH_ROWS);
-  const folded = rows.length - MACH_ROWS;
+  const rows = waitingBranches(pools), ordered = nextPool(pools);
+  if (ordered && (rows.length || ordered.next.length)) return nextLists(pools, ordered, rows);
   return `<div class="mhead"><b>Waiting to build</b>${rows.length ? `<span>in this order</span>` : ""}</div>`
-    + (rows.length ? `<div class="mbox">${shown.map(branchRow).join("")}</div>` : `<div class="mquiet">Nobody is waiting.</div>`)
-    + (folded > 0 ? `<button class="btn mmore" data-mmore="1">${MACH_ALL ? "Show fewer" : `Show ${folded} more`}</button>` : "")
+    + (rows.length ? queueRows(rows, row => `<div class="mrow">${branchLines(row)}</div>`) : `<div class="mquiet">Nobody is waiting.</div>`)
     + pools.filter(p => (p.data.waiters || []).length).map(p => queueNote(p.data.waiters, p.control, p.name)).join("");
 }
 
@@ -343,6 +356,159 @@ function queueNote(waiters, control, name) {
   }
   return "";
 }
+
+// ---------------------------------------------------------------------------
+// What builds next: the branches picked by hand, in their order, then the rest on their own.
+// ---------------------------------------------------------------------------
+// The picks asked for and not yet read back from the host, which the lists show meanwhile.
+let NEXT_WANTED = null;
+// The last request, so the next one waits for it and the newest order is the one that stays.
+let NEXT_SENT = Promise.resolve();
+// The worktree of the branch being dragged.
+let NEXT_DRAG = null;
+const NEXT_TIMEOUT_MS = 15000;
+
+/* The pool whose queue can be put in order, with its picks as `next`, or null. Only a host
+   writes the picks, and it reports a list only for a pool whose lane script ranks by them. */
+function nextPool(pools = lanePanels()) {
+  const pool = pools.find(p => !p.name && p.control.host && Array.isArray(p.data.next));
+  return pool ? { ...pool, next: NEXT_WANTED || pool.data.next } : null;
+}
+
+/* The worktree a waiting branch is picked by, or null, and then `why` says what stands in the
+   way. A build that repairs the trunk goes before every pick already. */
+function pickable(row) {
+  const builds = row.builds.filter(b => b.main && b.waiter.alive && b.waiter.arrival != null).map(b => b.waiter);
+  if (!builds.length || builds.some(w => w.priority === "trunk-red")) return { tree: null };
+  const ranks = builds.find(w => w.picks && w.worktree);
+  return ranks ? { tree: ranks.worktree } : { tree: null, why: builds.some(w => !w.picks) ? "older script" : "" };
+}
+
+const nextName = work => (work.pr ? `#${work.pr.number}` : work.title || "the branch");
+
+function nextLists(pools, ordered, rows) {
+  const picked = ordered.next.map(tree => ({ tree, row: rows.find(r => r.trees.includes(tree)) }));
+  const rest = rows.filter(r => !picked.some(p => p.row === r));
+  const held = tree => pools.some(p => (p.data.slots || []).some(s => s.occupied && s.worktree === tree));
+  const pick = ({ tree, row }, i) => {
+    const work = row ? row.work : workOf({ worktree: tree }), name = esc(nextName(work));
+    const older = row && pickable(row).why;
+    const lines = row ? branchLines(row, "") : `<div class="l1">${workTitle(work)}</div>
+      <div class="wb"><span class="what">${held(tree) ? "building now" : "nothing waiting right now"}</span></div>`;
+    return `<div class="mrow work pick" draggable="true" data-tree="${esc(tree)}">
+      <span class="grip" role="button" tabindex="0" data-grip="${esc(tree)}" title="Drag to reorder, or press the up and down arrows"
+        aria-label="Move ${name}, number ${i + 1} of ${picked.length}. Press the up or down arrow.">⋮⋮</span>
+      <span class="pos">${i + 1}</span><div class="mid">${lines}</div>
+      <div class="acts">${older ? `<span class="chip">${older}</span>` : ""}<button class="btn sm" data-next="drop" data-of="${esc(tree)}"
+        title="Back to automatic" aria-label="Put ${name} back to automatic">✕</button></div></div>`;
+  };
+  const other = row => {
+    const { tree, why } = pickable(row);
+    const act = tree ? `<button class="btn sm" data-next="add" data-of="${esc(tree)}" aria-label="Build ${esc(nextName(row.work))} next">Next</button>`
+      : why ? `<span class="chip">${why}</span>` : "";
+    return `<div class="mrow work ${act ? "" : "bare"}"${tree ? ` draggable="true" data-tree="${esc(tree)}"` : ""}><div class="mid">${branchLines(row, "ahead of the rest")}</div>${
+      act ? `<div class="acts">${act}</div>` : ""}</div>`;
+  };
+  const old = (ordered.data.waiters || []).filter(w => w.alive && w.arrival != null && !w.picks).length;
+  return `<div class="mhead"><b>Next, picked by you</b>${picked.length > 1 ? "<span>in this order</span>" : ""}</div>
+    <div class="mbox" data-zone="picked">${picked.map(pick).join("") || `<div class="mhint">Nothing picked. Drag a branch here or press Next.</div>`}</div>
+    <div data-zone="rest"><div class="mhead"><b>Then automatically</b>${rest.length > 1 ? "<span>longest waiting first</span>" : ""}</div>`
+    + (rest.length ? queueRows(rest, other) : `<div class="mquiet">Nobody else is waiting.</div>`)
+    + (old ? `<div class="note">${old === 1 ? "One build here runs" : `${old} builds here run`} an older copy of the lane script, which does not read your order. ${
+      old === 1 ? "It keeps its" : "They keep their"} place until the branch has the newer one.</div>` : "") + "</div>";
+}
+
+/* Puts the branch at `tree` at place `to` of the picks, from 0, or back to automatic with null. */
+function pickNext(tree, to) {
+  const ordered = nextPool();
+  if (!ordered) return;
+  const rest = ordered.next.filter(t => t !== tree);
+  // Past the end means after the last pick.
+  if (to != null) to = Math.min(to, rest.length);
+  const picks = to == null ? rest : [...rest.slice(0, to), tree, ...rest.slice(to)];
+  if (picks.join("\n") === ordered.next.join("\n")) return;
+  const row = waitingBranches(lanePanels()).find(r => r.trees.includes(tree));
+  const name = nextName(row ? row.work : workOf({ worktree: tree }));
+  const said = to == null ? `${name} is back to automatic` : to ? `${name} is number ${to + 1} to build next` : `${name} builds next`;
+  setNext(picks, said.charAt(0).toUpperCase() + said.slice(1));
+}
+
+async function setNext(picks, said) {
+  const ordered = nextPool();
+  if (!ordered) return;
+  const before = ordered.next;
+  NEXT_WANTED = picks;
+  renderMachine();
+  const send = () => (FIXTURE ? fixtureNext(picks) : askHost("next", { pool: ordered.control.pool, worktrees: picks }, NEXT_TIMEOUT_MS));
+  const sent = NEXT_SENT = NEXT_SENT.then(send);
+  const done = await sent;
+  if (sent !== NEXT_SENT) return;
+  if (!FIXTURE) await readMachine();
+  if (sent !== NEXT_SENT) return;
+  NEXT_WANTED = null;
+  renderMachine();
+  if (done.ok) toast(said, () => setNext(before, "Put back as it was"));
+  else toast(done.message.charAt(0).toUpperCase() + done.message.slice(1), null, true);
+}
+
+/* Where the dragged branch would land under the pointer: the place among the picks as `to`, or
+   null for back to automatic, and the `node` to mark with `mark`. Null where a drop does nothing. */
+function nextDrop(ev) {
+  const zone = NEXT_DRAG && ev.target.closest && ev.target.closest("[data-zone]");
+  const ordered = zone && nextPool();
+  if (!ordered) return null;
+  const rest = ordered.next.filter(t => t !== NEXT_DRAG);
+  if (zone.dataset.zone === "rest") return rest.length < ordered.next.length ? { to: null, node: zone, mark: "into" } : null;
+  const row = ev.target.closest("[data-tree]");
+  if (!row) return { to: rest.length, node: zone, mark: "into" };
+  if (row.dataset.tree === NEXT_DRAG) return null;
+  const box = row.getBoundingClientRect(), below = ev.clientY > box.top + box.height / 2;
+  return { to: rest.indexOf(row.dataset.tree) + (below ? 1 : 0), node: row, mark: below ? "below" : "above" };
+}
+
+function markNextDrop(drop) {
+  for (const node of document.querySelectorAll("#machine :is(.into, .above, .below)")) node.classList.remove("into", "above", "below");
+  if (drop) drop.node.classList.add(drop.mark);
+}
+
+function endNextDrag() {
+  if (!NEXT_DRAG) return;
+  NEXT_DRAG = null;
+  renderMachine();
+}
+
+document.addEventListener("dragstart", ev => {
+  // A link inside the row drags as a link.
+  if (!ev.target.matches || !ev.target.matches(".mrow[draggable]")) return;
+  NEXT_DRAG = ev.target.dataset.tree;
+  ev.target.classList.add("dragged");
+  ev.dataTransfer.effectAllowed = "move";
+  ev.dataTransfer.setData("application/x-pullman-branch", NEXT_DRAG);
+});
+document.addEventListener("dragover", ev => {
+  if (!NEXT_DRAG) return;
+  const drop = nextDrop(ev);
+  markNextDrop(drop);
+  if (drop) ev.preventDefault();
+});
+document.addEventListener("drop", ev => {
+  const drop = nextDrop(ev), tree = NEXT_DRAG;
+  if (!drop) return;
+  ev.preventDefault();
+  endNextDrag();
+  pickNext(tree, drop.to);
+});
+document.addEventListener("dragend", endNextDrag);
+// A drag whose end never arrived would hold the panel still.
+document.addEventListener("pointerdown", endNextDrag);
+document.addEventListener("keydown", ev => {
+  const by = { ArrowUp: -1, ArrowDown: 1 }[ev.key];
+  const grip = by && ev.target.closest && ev.target.closest("[data-grip]");
+  if (!grip) return;
+  ev.preventDefault();
+  const ordered = nextPool(), to = ordered ? ordered.next.indexOf(grip.dataset.grip) + by : -1;
+  if (to >= 0 && to < ordered.next.length) pickNext(grip.dataset.grip, to);
+});
 
 /* The devices held: who holds each and for how long, with a holder that is gone or unreadable
    named. Device pools nothing is held in go on the `Free:` line instead. */
@@ -723,11 +889,15 @@ function renderMachine() {
   const lanes = machinePanel("lanes");
   const pools = lanePanels();
   dim("panel-machine", lanes);
+  // A redraw would take the row being dragged from under the pointer.
+  if (NEXT_DRAG) return;
   const box = el("machine");
   const active = document.activeElement, prio = active?.dataset?.prio;
   // A moved build's button names its new priority, so it is found by its ticket alone.
   const held = !box.contains || !box.contains(active) ? ""
     : prio ? `[data-prio="${prio}"][data-arrival="${active.dataset.arrival}"]` : controlSelector(active);
+  // A branch that moved to the other list lost the button pressed, so its first control is found instead.
+  const tree = held && CSS.escape(active.dataset.grip || active.dataset.of || "");
   MACH_STOPS = new Map();
   const waiting = waitingBranches(pools).length;
   el("machine-chip").textContent = waiting ? `${waiting} branch${waiting === 1 ? "" : "es"} waiting to build`
@@ -741,7 +911,7 @@ function renderMachine() {
     + (pools.length || waiting ? waitingList(pools) : "")
     + withoutALane() + providerPanels() + devicesInUse() + freeLine(pools);
   // A drawn-again button keeps the keyboard where it was.
-  const again = held && box.querySelector(held);
+  const again = held && (box.querySelector(held) || (tree && box.querySelector(`[data-grip="${tree}"], [data-of="${tree}"]`)));
   if (again) again.focus({ preventScroll: true });
 }
 

@@ -138,6 +138,7 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
         (&Method::POST, "/host/api/order") => order_route(req, host).await,
         (&Method::POST, "/host/api/lanes") => lanes_route(req, host).await,
         (&Method::POST, "/host/api/reprioritize") => reprioritize_route(req, host).await,
+        (&Method::POST, "/host/api/next") => next_route(req, host).await,
         (&Method::POST, "/host/api/stop") => stop_route(req, host).await,
         _ => match path.strip_prefix("/b/").map(|rest| rest.split_once('/')) {
             // The page loads its files relative to its own path, so that path ends in a slash.
@@ -547,6 +548,32 @@ async fn reprioritize_route(req: Request<Incoming>, host: &Host) -> Response<Bod
         Err(e) => error(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!("reprioritizing failed: {e}"),
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+struct NextRequest {
+    pool: String,
+    worktrees: Vec<String>,
+}
+
+/// Sets which worktrees a machine pool builds next, in order, from any repo's page.
+async fn next_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
+    let shape = "{\"pool\": \"<pool>\", \"worktrees\": [\"<path>\"]}, every pick in order";
+    let NextRequest { pool, worktrees } = match json_body(req, shape).await {
+        Ok(body) => body,
+        Err(res) => return res,
+    };
+    let machine = host.machine.clone();
+    match tokio::task::spawn_blocking(move || machine.set_next(&pool, &worktrees)).await {
+        Ok(Ok(message)) => {
+            json_response(StatusCode::OK, &json!({ "ok": true, "message": message }))
+        }
+        Ok(Err(refusal)) => refused(refusal),
+        Err(e) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("setting what builds next failed: {e}"),
         ),
     }
 }

@@ -435,7 +435,7 @@ for _ in range(100):
 DROPPED = {"ts", "stale", "control"}
 LOAD = {"load", "load_per_core", "cpu_busy", "pressure", "level", "level_reason", "condition"}
 # What only the host reads.
-HOST_ONLY = {"memory", "vitals", "cpu_split", "started"}
+HOST_ONLY = {"memory", "vitals", "cpu_split", "started", "next", "picks"}
 
 
 def plain(value, key=None):
@@ -599,6 +599,15 @@ print("busy", data["cpu_busy"] is not None)
 print("vitals", sorted(data["memory"]), data["memory"]["used_mb"] <= data["memory"]["total_mb"],
       sorted(data["vitals"][0]), sorted(data["cpu_split"]))
 
+picks, tree = C / "q" / ".next", "/w/a b"
+pick = lambda *trees, pool="q": call(base, token, "/host/api/next", {"pool": pool, "worktrees": list(trees)})
+before = pick(tree)
+picks.touch()
+done = pick(tree, "/w/c")
+print("picked", before[0], done[0], [line.split("\t")[0] for line in picks.read_text().splitlines()],
+      call(base, token, "/host/api/machine")[1]["machine"]["panels"]["lanes_extra"]["data"][0]["data"]["next"], pick()[0], picks.read_text() == "")
+print("bad picks", pick("w/a")[0], pick(tree, tree)[0], pick("/w/a\tb")[0], pick(tree, pool="nope")[0])
+
 # As `pm --restart` does: the host is stopped, its holds are left naming a dead pid, and a new one starts.
 host.terminate()
 host.wait(timeout=10)
@@ -638,6 +647,9 @@ expect "outside stopped 200 True -15" "a build running without a lane is stopped
 expect "busy True" "and the reading right after the stop still has the CPU share"
 expect "vitals ['swap_mb', 'total_mb', 'used_mb'] True ['cpu', 'swap_mb', 'ts'] ['agents', 'builds', 'other', 'outside']" \
     "the processes panel carries the memory, the CPU and swap line, and who uses the CPU"
+expect "picked 409 200 ['/w/a b', '/w/c'] ['/w/a b', '/w/c'] 200 True" \
+    "what builds next is set as one list and read back, once the pool's lane script has made its file"
+expect "bad picks 400 400 400 404" "and a path that is not absolute, named twice or not one line is refused"
 expect "left True True" "a stopped host leaves its holds behind"
 expect "restarted True True 2" "and the next host takes them back with the stored count, so nothing blocks its start"
 expect "raised 200 None None {'pools': {}}" "raising to the total gives every lane back and stores nothing"

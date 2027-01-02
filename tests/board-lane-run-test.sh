@@ -182,10 +182,23 @@ until_true "[ -e '$IN/c' ]" || fail "the high run never got the lane"
 [ $? = 76 ] && ! ls "$POOL" | contains "^wait-$" && grep -q "giveup pid=" "$POOL/history.log" &&
     pass "a run whose wait runs out exits 76, leaves no ticket and logs giveup" ||
     fail "wait: $(cat "$T/err")"
+[ "$(line 11 "$POOL/wait-$B")" = picks ] && [ -e "$POOL/.next" ] &&
+    pass "a ticket says its run reads the picks, and the pool says it can be ordered" || fail "picks: $(cat "$POOL/wait-$B")"
+# Outside the picked worktree.
+cd "$T" || exit 1
+hold d --pool test --label unpicked --priority high
+D=$LAST
+cd "$R" || exit 1
+until_true "[ -s '$POOL/wait-$D' ]" || fail "the second high run took no ticket"
+printf '%s\t%s\n' "$(line 5 "$POOL/wait-$B")" "$(($(date +%s) - 100))" >"$T/next" && mv "$T/next" "$POOL/.next"
 touch "$GO/c"
-until_true "[ -e '$IN/b' ]" || fail "the normal run never got the lane"
-touch "$GO/b"
-wait "$A" "$B" "$C" && pass "every run of the queue ended well" || fail "a queued run failed"
+until_true "[ -e '$IN/b' ] || [ -e '$IN/d' ]" || fail "neither run got the lane"
+[ -e "$IN/b" ] && [ ! -e "$IN/d" ] &&
+    pass "a run of a picked worktree goes before a high one of another" || fail "the pick did not go first"
+[ "$(cut -f2 "$POOL/.next")" -gt "$(($(date +%s) - 90))" ] &&
+    pass "a pick is renewed while its worktree queues" || fail "the pick was not renewed: $(cat "$POOL/.next")"
+touch "$GO/b" "$GO/d"
+wait "$A" "$B" "$C" "$D" && pass "every run of the queue ended well" || fail "a queued run failed"
 rm -f "$GO"/*
 
 section "status and reprioritize"
@@ -368,7 +381,7 @@ for pid in "${pids[@]}"; do wait "$pid" || ok=0; done
     pass "six runs, three of each, share two lanes without a third command ever inside" ||
     fail "shared pool: overflow=$([ -e "$T/overflow" ] && echo yes), $(ls "$GO")"
 [ "$(grep -c ' acquire ' "$SHARED/history.log")" = 6 ] && [ "$(grep -c ' release ' "$SHARED/history.log")" = 6 ] &&
-    [ "$(ls -A "$SHARED")" = history.log ] &&
+    [ "$(ls -A "$SHARED" | sort | paste -sd' ' -)" = ".next history.log" ] &&
     pass "both log each lane taken and given back, and leave nothing behind" ||
     fail "shared pool left: $(ls -a "$SHARED")"
 # A holder that died before it wrote `ts` leaves a lock that ages from its folder's own time.

@@ -11,7 +11,6 @@ use std::ptr;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
-use crate::machine::files_with_prefix;
 use crate::machine::lane::guard::Guard;
 use crate::machine::lane::lock;
 use crate::machine::lane::pool::{Me, pick, place, priority_digit};
@@ -21,7 +20,8 @@ use crate::machine::lane::{
     epoch, exec, find_pool, is_agent, one_line, say, start_failure, whole_epoch,
 };
 use crate::machine::platform::cores;
-use crate::machine::slots::{self, Lanes, SUPERSEDE_MARK};
+use crate::machine::slots::{self, Lanes, PICKS_MARK, SUPERSEDE_MARK};
+use crate::machine::{files_with_prefix, picks};
 
 /// Set for the command, naming the pool and lane it holds. A run that finds it set runs
 /// straight through, so a run inside another can never wait on its own lane.
@@ -128,6 +128,8 @@ pub(super) fn main(args: &[String]) -> i32 {
         ));
         return EXIT_FAILED;
     }
+    // Without the file the queue is only not ordered, and the run is none the worse.
+    let _ = picks::offer(pool.dir());
     let wake = match listen() {
         Ok(wake) => wake,
         Err(e) => {
@@ -291,9 +293,16 @@ impl Runner {
         if self.options.supersede && self.replace_older(&lanes, rank_epoch)? {
             self.write_ticket(*priority, *rank_epoch)?;
         }
+        let worktree = &self.origin.worktree;
+        let next = lanes.next.as_deref().unwrap_or_default();
+        let picked = next.iter().position(|w| w == worktree);
+        if picked.is_some() {
+            self.pool.renew_pick(worktree);
+        }
         let me = Me {
             pid: i64::from(self.pid),
             priority: *priority,
+            pick: picked,
             rank_epoch: *rank_epoch,
             cap: self.cap,
         };
@@ -362,7 +371,12 @@ impl Runner {
     }
 
     fn write_ticket(&self, priority: u8, rank_epoch: f64) -> Result<(), Leave> {
-        let mut lines = vec![
+        let supersede = if self.options.supersede {
+            SUPERSEDE_MARK
+        } else {
+            ""
+        };
+        let lines = [
             self.pid.to_string(),
             self.arrival.to_string(),
             self.label.clone(),
@@ -372,10 +386,9 @@ impl Runner {
             self.cap.to_string(),
             "v=2".to_string(),
             (rank_epoch as i64).to_string(),
+            supersede.to_string(),
+            PICKS_MARK.to_string(),
         ];
-        if self.options.supersede {
-            lines.push(SUPERSEDE_MARK.to_string());
-        }
         self.pool
             .publish(&self.pool.ticket(self.pid), &lines)
             .map_err(|e| Leave::Failed(format!("cannot write the queue ticket: {e}")))
