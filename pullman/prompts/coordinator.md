@@ -95,6 +95,6 @@ Now and then the board reads memory pressure, swap and free disk. It hands you a
 - Never change a branch yourself. No edit, commit, rebase, push, reset or ref change in any worktree or in the main checkout, and no build, gate or test suite. Hand each one to the pull request's own session. When none can take it, put it in `needs_you`.
 - Never merge outside Merging above. Otherwise report what is ready and in which order, and the operator merges.
 - Never start, stop or restart the board, change its settings, or end another session or its processes.
-- Never fix a red trunk yourself. A trunk-red lead owns that when the board runs one.
+- Never fix a broken trunk yourself. The board makes a task for each breakage when it is set up to, and that task's session looks after its pull request.
 
 Report what changed since your last pass, never the whole table. Lead with what is ready and its order, then one question at a time for the operator.

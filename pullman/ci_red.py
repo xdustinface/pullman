@@ -104,6 +104,8 @@ def claim(workflow: str, streak: list[dict], failed_jobs: list[str]) -> dict:
         "run": latest["databaseId"],
         "url": latest.get("url"),
         "sha": latest.get("headSha"),
+        # The head of the first failed run. A later push may only have repeated the failure.
+        "broke_sha": streak[-1].get("headSha"),
     }
 
 

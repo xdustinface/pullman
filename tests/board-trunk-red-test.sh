@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A red trunk, as the board reads it and acts on it: the claim record read through
-# the repo's own script, one lead session kept alive while a claim is open, and
+# the repo's own script, a task card per breakage kept at work until it is fixed, and
 # each converge parked `base-broken` restarted once, when its claims are fixed.
 #
 # The record is a stand-in `scripts/trunk-red.py` run through the provider. The
@@ -129,6 +129,29 @@ PY
 )
 expect "present True True main red main ['ios-a'] False" "open claims come through the script, a fixed or malformed one never does"
 
+blame() {
+	GIT_COMMITTER_DATE="1796637600 +0000" git -C "$CHECKOUT" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$1"
+	git -C "$CHECKOUT" rev-parse HEAD
+}
+CLAIMS=""
+for sha in "$(blame "feat: a wider sidebar (#402)")" "$(blame "Merge pull request #403 from x/y")" \
+	"$(blame "fix #404 by hand")" "$(printf '%040d' 1)" "--all" ""; do
+	CLAIMS="$CLAIMS,{\"id\":\"c$sha\",\"status\":\"confirmed\",\"broke_sha\":\"$sha\"}"
+done
+echo "[${CLAIMS#,}]" >"$FAKE_CLAIMS"
+OUT=$(py <<'PY'
+import pathlib, sys
+from pullman import config, state
+from pullman.snapshot import Board
+work = pathlib.Path(sys.argv[1])
+state.adopt(work / "state-a")
+board = Board(config.load(str(work / "board.toml")))
+blamed = [c["broke"] for c in board._trunk_red_panel(blocking=True).data["claims"]]
+print("blamed", [b and b["pr"] for b in blamed], blamed[0]["at"], blamed[0]["subject"])
+PY
+)
+expect "blamed [402, 403, None, None, None, None] 1796637600.0 feat: a wider sidebar (#402)" "a claim names the change that broke the trunk, when this checkout knows it"
+
 echo "== the built-in script reads GitHub CI =="
 mkdir -p "$WORK/bin"
 # Answers the five reads from the files the test writes, logs every call, and fails on demand.
@@ -193,7 +216,7 @@ print("green", claims([run(2, "CI", "success", 10), run(1, "CI", "failure", 5)])
 one = claims([run(2, "CI", "failure", 10), run(1, "CI", "success", 5)])[0]
 print("one", brief(one), one["half"], one["confirmed_at"], [t["target"] for t in one["targets"]])
 two = claims([run(3, "CI", "failure", 20), run(2, "CI", "failure", 10), run(1, "CI", "failure", 0, status="completed")])[0]
-print("two", brief(two), two["created_at"] == 1796637600.0, two["confirmed_at"] == 1796638260.0)
+print("two", brief(two), two["created_at"] == 1796637600.0, two["confirmed_at"] == 1796638260.0, two["broke_sha"])
 print("rerun", [brief(c) for c in claims([run(4, "CI", "failure", 10, attempt=2)])])
 print("pending", [brief(c) for c in claims([
     run(5, "CI", "", 30, status="in_progress"), run(4, "CI", "cancelled", 20), run(3, "CI", "failure", 10)])])
@@ -221,7 +244,7 @@ PY
 )
 expect "green []" "a trunk whose every workflow last passed has no claim"
 expect "one ci-ci:suspected:1:2 CI None ['test (3.11)', 'test (3.13)']" "one failed run is a suspected claim per workflow, naming its failed jobs"
-expect "two ci-ci:confirmed:3:3 True True" "failed runs in a row confirm it, dated from the first failure and confirmed at the second"
+expect "two ci-ci:confirmed:3:3 True True s1" "failed runs in a row confirm it, dated and blamed from the first failure and confirmed at the second"
 expect "rerun ['ci-ci:confirmed:1:4']" "a failed re-run confirms it too"
 expect "pending ['ci-ci:suspected:1:3']" "a run still going or cancelled decides nothing, so the last finished one does"
 expect "workflows ['ci-tauri-shell:suspected:1:6']" "each workflow is judged on its own runs"
@@ -267,122 +290,506 @@ expect "unnamed []" "a stop that named none carries none"
 expect "held ['z', 'y']" "and then waits on every open claim rather than on nothing"
 expect "ready [] False" "a run that did not stop base-broken waits on nothing"
 
-echo "== the lead session =="
+echo "== a task card per breakage =="
 config "$CHECKOUT" "$RED"$'\nlead = true\nttl = 0\nsession_env = { ROCKET_TRUNK_RED = "1", NOTE = "a b" }'
-OUT=$(py <<'PY'
-import json, os, pathlib, sys
-import pullman.actions.claude
-from pullman import actions, config, sessions, state, trunkred
+# Shared by the sections below: a board on its own state dir, and terminals that start nothing.
+cat >"$WORK/fakes.py" <<'PY'
+import json, os, pathlib, sys, threading
+from pullman import (actions, backends, config, labels, sessions, settings, state, todos, trunkred,
+                     workflow)
+from pullman.actions import work as tasks
 from pullman.snapshot import Board
 work = pathlib.Path(sys.argv[1])
-state.adopt(work / "state-b")
-board = Board(config.load(str(work / "board.toml")))
-board.snapshot = lambda **_: {"pulls": []}
 claims_file = pathlib.Path(os.environ["FAKE_CLAIMS"])
-
-def claims(*ids):
-    claims_file.write_text(json.dumps(
-        [{"id": i, "status": "confirmed", "half": "ios", "owner_alive": True, "targets": []} for i in ids]))
-
 WORKING = "────\n❯\n────\n  ⏵⏵ bypass permissions on\n⏺ Running the gate"
 RESTING = "────\n❯\n────\n  ⏵⏵ bypass permissions on"
+TYPED = "────\n❯ wait, not yet\n────\n  ⏵⏵ bypass permissions on"
+MENU = "Resume this session?\n❯ 1. Resume from summary\n  2. Resume full session\n\nEnter to confirm · Esc to cancel"
 
 class Engine:
+    """Terminals by name. Each is `[screen, seconds quiet, ended]`."""
     def __init__(self):
-        self.up, self.ended, self.view, self.quiet = False, False, "", 0.0
-        self.started, self.prompts, self.commands = [], [], []
+        self.held, self.started, self.commands, self.prompts, self.killed = {}, [], [], [], []
+        self.fail = None
     def available(self): return True
-    def exists(self, name): return self.up and name == sessions.fixed_name(sessions.TRUNK_RED_KIND)
-    def exited(self, name): return self.ended
-    def screen(self, name): return self.view
-    def silent_for(self, name): return self.quiet
+    def live(self):
+        return [sessions.Session(n, *p, 1.0) for n in self.held if (p := sessions.parse_name(n))]
+    def exists(self, name): return name in self.held
+    def exited(self, name): return self.held[name][2]
+    def screen(self, name): return self.held[name][0]
+    def silent_for(self, name): return self.held[name][1]
+    def launched(self, name): return None, 1 << 30
+    def touch(self, name): pass
+    def kill(self, name):
+        self.killed.append(name)
+        self.held.pop(name, None)
     def ensure(self, pr, cwd, command, kind):
+        if self.fail:
+            raise sessions.SessionError(self.fail)
         name = sessions.session_name(pr, kind)
-        fresh = not self.up or self.ended
-        if fresh:
-            self.started.append((name, str(cwd)))
-            self.commands.append(command)
-            self.up, self.ended, self.view, self.quiet = True, False, WORKING, 0.0
-        return name, fresh
+        if name in self.held and not self.held[name][2]:
+            return name, False
+        self.started.append((name, str(cwd)))
+        self.commands.append(command)
+        self.held[name] = [WORKING, 0.0, False]
+        return name, True
     def wait_until_ready(self, name, timeout): return True
     def send_prompt(self, name, text, prefix=""):
-        self.prompts.append(text)
+        self.prompts.append((name, text))
         return True
 
 eng = Engine()
+backends.current = lambda: eng
+pulls = []
+
+def board_at(name):
+    state.adopt(work / name)
+    labels.LABELS_DIR = work / f"{name}-labels"
+    labels.LABELS_DIR.mkdir()
+    board = Board(config.load(str(work / "board.toml")))
+    board.snapshot = lambda **_: {"pulls": pulls}
+    board.opened_prs = lambda: {}
+    return board
+
+def claim(id, **more):
+    return {"id": id, "status": "confirmed", "half": "ios", "targets": [], **more}
+def claims(*items):
+    claims_file.write_text(json.dumps([claim(i) if isinstance(i, str) else i for i in items]))
+def name(card): return sessions.session_name(card["id"], "work")
+def cards(): return sorted(todos.load(), key=lambda c: c["created_at"])
+def steps(status): return [t["step"] for t in status["tasks"].values()]
+def act(**payload): return tasks.todo_action(board.cfg.repo_root, payload)
 t = 1_000_000.0
 def tick(at):
-    return trunkred.supervise(board, engine=eng, now=at)
-
+    status = trunkred.supervise(board, engine=eng, now=t + at)
+    for sending in threading.enumerate():
+        if sending.name == "board-prompt":
+            sending.join(5)
+    return status
+PY
+cards_py() {
+	{ cat "$WORK/fakes.py"; cat; } | py
+}
+OUT=$(cards_py <<'PY'
+board = board_at("state-b")
 claims()
-s = tick(t)
-print("none", len(eng.started), s["step"])
+s = tick(0)
+print("none", len(cards()), len(eng.started), s["tasks"])
 
-claims("ios-a")
-s = tick(t + 1)
-print("appears", len(eng.started), eng.started[0][0], eng.started[0][1] == str(board.trunk_red.checkout))
-print("briefed", str(trunkred.brief()) in eng.prompts[0], "ios-a" in eng.prompts[0], "red main" in eng.prompts[0], f"script: {board.trunk_red.script}." in eng.prompts[0])
-print("env", " ROCKET_TRUNK_RED=1 NOTE='a b' " in eng.commands[0], eng.commands[0].index("ROCKET_TRUNK_RED=1") < eng.commands[0].index(" " + actions.claude.claude_cmd() + " "))
-print("ask env", "ROCKET_TRUNK_RED" in actions.claude._claude_launch(sessions.ASK_KIND))
-s = tick(t + 31)
-print("alive", len(eng.started), s["lead"])
+claims(claim("ios-a", targets=[{"kind": "test", "target": "sync"}, {"kind": "test", "target": "send"}]))
+s = tick(1)
+card = cards()[0]
+print("appears", len(cards()), card["claims"], card["plain"], card["auto_title"], steps(s))
+print("started", eng.started == [(name(card), str(board.trunk_red.checkout))], bool(card["started_at"]))
+prompt = card["prompt"]
+print("briefed", str(trunkred.brief()) in prompt, "only these: ios-a." in prompt, prompt.startswith("main is broken"),
+      f"script: {board.trunk_red.script}." in prompt)
+print("env", "ROCKET_TRUNK_RED=1 NOTE='a b'" in eng.commands[0])
+plain = todos.add("something else")
+act(action="start", id=plain["id"])
+print("other env", "ROCKET_TRUNK_RED" in eng.commands[-1], "ROCKET_TRUNK_RED" in actions.claude._claude_launch(sessions.ASK_KIND))
+todos.remove(plain["id"])
+eng.started.pop()
+s = tick(31)
+print("alive", len(eng.started), steps(s), [x["state"] for x in s["tasks"].values()])
 
-# Dies: back after a minute, then after two, then four.
-eng.ended = True
-s = tick(t + 40)
-print("too-soon", len(eng.started), s["step"])
-s = tick(t + 61)
-print("respawn-1", len(eng.started))
-eng.ended = True
-s = tick(t + 120)
-print("backoff-2", len(eng.started), s["step"], s["next_spawn_at"] - (t + 61))
-s = tick(t + 182)
-print("respawn-2", len(eng.started))
-eng.ended = True
-s = tick(t + 300)
-print("backoff-3", len(eng.started), s["next_spawn_at"] - (t + 182))
+# It dies: back after a minute, then after two, then four.
+first = workflow.claude_id(card["id"], "work")
+eng.held[name(card)][2] = True
+print("too-soon", steps(tick(40)), len(eng.started))
+tick(61)
+again = workflow.claude_id(card["id"], "work")
+print("respawn-1", len(eng.started), again != first, first in eng.commands[-1])
+eng.held[name(card)][2] = True
+s = tick(120)
+print("backoff-2", steps(s), s["tasks"][card["id"]]["next_spawn_at"] - (t + 61))
+tick(182)
+del eng.held[name(card)]
+s = tick(300)
+print("backoff-3", len(eng.started), s["tasks"][card["id"]]["next_spawn_at"] - (t + 182))
+tick(430)
+print("respawn-3", len(eng.started), len(cards()))
 
-# A lead resting at its prompt is nudged, not restarted, and only when there is
-# something new or enough time has passed.
-eng.ended, eng.view, eng.quiet = False, RESTING, 120.0
-s = tick(t + 400)
-print("rest-known", len(eng.started), s["step"])
+# At its prompt it is reminded, never restarted, and only after a while.
+term = eng.held[name(card)]
+term[:2] = RESTING, 120.0
+print("rest-early", steps(tick(500)), len(eng.prompts))
+print("rest-late", steps(tick(1100)), len(eng.prompts), "only these: ios-a." in eng.prompts[-1][1])
+term[0] = TYPED
+print("typed", steps(tick(1800)), len(eng.prompts))
+term[0] = MENU
+s = tick(1900)
+print("menu", steps(s), s["tasks"][card["id"]]["state"], len(eng.prompts))
+
+# A second breakage gets its own card while the first one shows a menu.
 claims("ios-a", "hooks-b")
-before = len(eng.prompts)
-s = tick(t + 430)
-print("rest-new", len(eng.started), s["step"], len(eng.prompts) - before, "hooks-b" in eng.prompts[-1])
-s = tick(t + 460)
-print("rest-told", s["step"])
+tick(1930)
+print("second", len(cards()), cards()[1]["claims"], len(eng.started), "ios-a" in cards()[1]["prompt"])
+s = tick(1960)
+print("told apart", steps(s), len(eng.prompts))
 
-# Fixed: nothing is started, whatever the lead is doing.
-claims()
-eng.up = False
-s = tick(t + 2000)
-print("fixed", len(eng.started), s["step"])
-
-# A record that could not be read is never taken for a green trunk.
+# An unreadable record is never taken for a fixed trunk.
 claims_file.write_text("not json")
-eng.up = False
-s = tick(t + 9000)
-print("unreadable", len(eng.started), "error" in s and s.get("open") is None)
+s = tick(1990)
+print("unreadable", bool(s["error"]), "open" in s, [todos.repairing(c) for c in cards()])
 PY
 )
-expect "none 0 wait" "no lead is started while no claim is open"
-expect "appears 1 rocket-trunk-red-lead True" "a claim appearing starts exactly one lead, in the main checkout"
-expect "briefed True True True True" "and hands it the checked-in brief, the claims, the trunk and the script"
-expect "env True True" "and launches Claude with session_env set, each value quoted, so everything it runs inherits it"
-expect "ask env False" "no other session gets it"
-expect "alive 1 working" "a lead that is alive is never started again"
-expect "too-soon 1 backoff" "a lead that died is not restarted inside its delay"
-expect "respawn-1 2" "and is restarted once the delay has passed"
-expect "backoff-2 2 backoff 120.0" "a second death in the hour doubles the delay"
-expect "respawn-2 3" "and the lead comes back once it has passed"
-expect "backoff-3 3 240.0" "a third doubles it again, so a crash loop cannot fork a session per tick"
-expect "rest-known 3 wait" "a lead resting at its prompt over claims it was told of is left alone"
-expect "rest-new 3 nudge 1 True" "a new claim reaches a resting lead as a nudge, never as a second lead"
-expect "rest-told wait" "and is said once"
-expect "fixed 3 wait" "no lead is started once every claim is fixed"
-expect "unreadable 3 True" "an unreadable record starts nothing and says why"
+expect "none 0 0 {}" "no card is made while nothing is broken"
+expect "appears 1 ['ios-a'] True Fix main: ios, sync and 1 more ['spawn']" "a breakage gets one task card, named after the check and typed in without the [work] prefix"
+expect "started True True" "whose session starts at once in the main checkout"
+expect "briefed True True True True" "with the brief, its own claims, the trunk and the script"
+expect "env True" "and session_env, each value quoted, so everything it runs inherits it"
+expect "other env False False" "no other session gets that"
+expect "alive 1 ['wait'] ['working']" "a working session is left alone"
+expect "too-soon ['backoff'] 1" "one that died is not restarted inside its delay"
+expect "respawn-1 2 True False" "then starts again on a new conversation, which cannot open on a menu"
+expect "backoff-2 ['backoff'] 120.0" "a second death in the hour doubles the delay"
+expect "backoff-3 3 240.0" "a third doubles it again, so a crash loop cannot start a session per tick"
+expect "respawn-3 4 1" "and it is still the same card"
+expect "rest-early ['wait'] 0" "a session at its prompt is not reminded at once"
+expect "rest-late ['nudge'] 1 True" "and is after ten minutes, of its own claims"
+expect "typed ['wait'] 1" "never over text somebody typed and did not send"
+expect "menu ['wait'] asking 1" "nor at a menu, which would answer it"
+expect "second 2 ['hooks-b'] 5 False" "a second breakage gets its own card and session, whatever the first one waits on"
+expect "told apart ['wait', 'wait'] 1" "and the first session is not bothered with it"
+expect "unreadable True False [True, True]" "an unreadable record finishes and starts nothing, and says why"
+
+echo "== which card a claim belongs to =="
+OUT=$(cards_py <<'PY'
+from pullman import drivers
+board = board_at("state-e")
+claims(claim("a", broke_sha="abc1234"), claim("b", broke_sha="abc1234"), "c", "d")
+s = tick(0)
+print("grouped", [c["claims"] for c in cards()], sorted(steps(s)))
+tick(30); tick(60)
+print("one per tick", len(eng.started))
+
+eng.held[name(cards()[0])][:2] = RESTING, 120.0
+claims(claim("a", broke_sha="abc1234"), claim("b", broke_sha="abc1234"), claim("e", broke_sha="abc1234"), "c", "d")
+tick(90)
+print("joined", cards()[0]["claims"], len(cards()), [n == name(cards()[0]) and "a, b, e" in p for n, p in eng.prompts])
+
+# The same claim blaming a later commit stays where it is.
+claims(claim("a", broke_sha="def5678"), "c", "d")
+tick(120)
+print("newer sha", len(cards()))
+
+# Parked and removed cards stay that way for as long as the claim is open.
+c, d = cards()[1:3]
+act(action="park", id=c["id"])
+act(action="remove", id=d["id"], end=True)
+before = len(eng.started)
+s = tick(5000)
+print("left alone", len(eng.started) - before, s["tasks"][c["id"]]["step"], len(cards()), d["id"] in s["tasks"])
+# A message to the parked session resumes it in its view.
+actions.pr_sessions.switch_view(board.cfg.repo_root, name(c), "terminal", eng, drivers.Drivers())
+print("resumed", [x["parked"] for x in cards() if x["id"] == c["id"]], name(c) in eng.held)
+act(action="park", id=c["id"])
+act(action="start", id=c["id"], again=True)
+print("taken up again", [x["parked"] for x in cards() if x["id"] == c["id"]], tick(5030)["tasks"][c["id"]]["step"])
+
+# A claim that closes and comes back is a new breakage, also for a removed card.
+claims(claim("a", broke_sha="def5678"), "c")
+tick(5060)
+claims(claim("a", broke_sha="def5678"), "c", "d")
+tick(5090)
+print("comes back", cards()[-1]["claims"], cards()[-1]["id"] != d["id"])
+
+# Lost memory must not double the cards, which name their claims themselves.
+record = workflow.directory() / trunkred.RECORD
+record.unlink()
+tick(5120)
+print("forgotten", len(cards()))
+record.write_text("{")
+claims("z")
+s = tick(5150)
+print("broken record", "trunk-red.json" in s["error"], len(cards()), s["tasks"])
+record.unlink()
+(todos.state_dir() / "todos.json").write_text("{")
+s = tick(5180)
+print("broken cards", "todos.json" in s["error"], "waiting" in s["cards"])
+
+# A claim can join a card before its first start, and between two sessions.
+board = board_at("state-k")
+a, b, e = (claim(i, broke_sha="abc1234") for i in "abe")
+eng.fail = "no room"
+claims(a)
+tick(0)
+eng.fail = None
+def sent():
+    text = (todos.state_dir() / "launch-prompts" / f"{cards()[0]['id']}-work.txt").read_text()
+    return text.rpartition("only these: ")[2].partition(".")[0], text.count("replaces any earlier one"), "An earlier session" in text
+claims(a, b)
+tick(100)
+print("joined early", *sent())
+eng.held[name(cards()[0])][2] = True
+claims(a, b, e)
+tick(300)
+print("joined between", *sent())
+PY
+)
+expect "grouped [['a', 'b'], ['c'], ['d']] ['spawn', 'wait', 'wait']" "claims broken by one commit share a card, and claims that name none never do"
+expect "one per tick 3" "one session starts per tick"
+expect "joined ['a', 'b', 'e'] 3 [True]" "a later claim from the same commit joins the card, and its session is told at once"
+expect "newer sha 3" "a claim keeps its card when it blames a later commit"
+expect "left alone 0 parked 2 False" "a card the user parked or removed is not started or made again"
+expect "resumed [False] True" "until the user resumes its session"
+expect "taken up again [False] wait" "or starts it"
+expect "comes back ['d'] True" "a claim that was fixed and comes back gets a new card"
+expect "forgotten 3" "a lost record does not double the cards"
+expect "broken record True 3 {}" "an unreadable one makes, starts and finishes nothing"
+expect "broken cards True True" "and unreadable cards do not hold up the waiting converges"
+expect "joined early a, b 1 False" "a claim that joins before the first start is named as the session's own"
+expect "joined between a, b, e 1 True" "and so is one that joins before a restart"
+
+echo "== the fix, and the end of a card =="
+OUT=$(cards_py <<'PY'
+board = board_at("state-f")
+def pull(n, **more): return {"number": n, "state": "OPEN", "checks": "passed", "mergeable": "MERGEABLE", "branch": f"fix/{n}", **more}
+def labelled(card, pr): (labels.LABELS_DIR / workflow.claude_id(card["id"], "work")).write_text(f"activity=pr\npr=#{pr}\n")
+def of(status, card): return status["tasks"][card["id"]]
+
+# Another live session looks after the fix already.
+pulls[:] = [pull(77)]
+eng.held["rocket-pr-77"] = [WORKING, 0.0, False]
+claims(claim("ios-a", fix_pr=77))
+print("elsewhere", len(cards()), tick(0)["elsewhere"], len(cards()))
+claims(claim("ios-a", fix_pr=77, owner_alive=True))
+eng.held.clear()
+print("owner", tick(30)["elsewhere"])
+# That session ended, so a card continues the fix.
+eng.held["rocket-pr-77"] = [WORKING, 0.0, True]
+claims(claim("ios-a", fix_pr=77))
+s = tick(60)
+card = cards()[0]
+print("continued", s["elsewhere"], "already opened as #77" in card["prompt"], sorted(trunkred.repair_prs()))
+
+term = eng.held[name(card)]
+term[:2] = RESTING, 120.0
+# The pull request's own session holds the card back while it works or asks, also in the background.
+eng.held["rocket-pr-77"] = [WORKING, 0.0, False]
+working = steps(tick(690))
+eng.held["rocket-pr-77"][:2] = MENU, 900.0
+asking = steps(tick(692))
+eng.held["rocket-pr-77"][:2] = RESTING, 900.0
+wrote, actions.pr_sessions.subagents_wrote = actions.pr_sessions.subagents_wrote, lambda *_: True
+print("held", working, asking, steps(tick(694)), len(eng.prompts))
+actions.pr_sessions.subagents_wrote = wrote
+print("ready", steps(tick(700)), steps(tick(1400)), steps(tick(9000)), len(eng.prompts), of(tick(9030), card)["ready"])
+pulls[:] = [pull(77, checks="failed")]
+s = tick(9060)
+print("failed", steps(s), of(s, card)["ready"], len(eng.prompts))
+unready = []
+for left in ({"checks": "running"}, {"review": "CHANGES_REQUESTED"}):
+    pulls[:] = [pull(77, **left)]
+    unready.append(of(tick(9090), card)["ready"])
+print("unready", unready)
+pulls[:] = []
+print("gone", steps(tick(9700)), len(eng.prompts), sorted(trunkred.repair_prs()))
+# A fix its session opened counts when the claim does not name it.
+claims("ios-a")
+pulls[:] = [pull(78)]
+labelled(card, 78)
+print("own", of(tick(9730), card)["ready"], sorted(trunkred.repair_prs()))
+act(action="park", id=card["id"])
+tick(9760)
+print("parked", sorted(trunkred.repair_prs()))
+act(action="start", id=card["id"], again=True)
+
+# Fixed. The session gets time to report, and the card is finished once it rested.
+claims()
+term = eng.held[name(card)]
+eng.killed.clear()
+print("working on", steps(tick(10000)), eng.killed)
+term[:2] = RESTING, 120.0
+print("reports", steps(tick(10030)), steps(tick(10600)), eng.killed)
+print("finished", steps(tick(10640)), eng.killed == [name(card)], bool(cards()[0]["finished_at"]), tick(10700)["tasks"])
+claims("ios-a")
+tick(10730)
+print("new card", len(cards()), cards()[1]["claims"])
+
+# One that waits on an answer, or holds unsent text, keeps its session.
+other = cards()[1]
+claims()
+eng.held[name(other)][:2] = MENU, 900.0
+print("asks", steps(tick(12000)), bool(cards()[1]["finished_at"]))
+eng.held[name(other)][:2] = TYPED, 900.0
+eng.killed.clear()
+tick(12030); tick(12700)
+print("kept", eng.killed, bool(cards()[1]["finished_at"]))
+
+# A card that never started, because every start failed, goes with its claim.
+eng.fail = "no room"
+claims("ios-q")
+s = tick(20000)
+queued = cards()[-1]
+print("no start", of(s, queued)["error"], steps(s), steps(tick(20030)))
+claims()
+tick(20060)
+print("never started", queued["id"] in {c["id"] for c in cards()})
+
+# Two cards on one fix never wake two writers.
+board = board_at("state-j")
+eng.fail = None
+eng.held.clear()
+eng.prompts.clear()
+pulls[:] = [pull(77)]
+claims(claim("a", fix_pr=77), claim("b", fix_pr=77))
+s = tick(30000)
+older, younger = cards()
+print("shared", of(s, older)["step"], of(s, younger)["step"])
+act(action="start", id=younger["id"])
+for c in (older, younger):
+    labelled(c, 77)
+    eng.held[name(c)][:2] = RESTING, 900.0
+s = tick(31000)
+print("one writer", of(s, older)["step"], of(s, younger)["step"], [n == name(older) for n, _ in eng.prompts])
+PY
+)
+expect "elsewhere 0 {'ios-a': '77'} 0" "a claim whose open fix has a live session gets no second one"
+expect "owner {'ios-a': '77'}" "also when its owner runs outside the board"
+expect "continued {} True ['77']" "a fix whose session ended is continued by a new card"
+expect "held ['elsewhere'] ['elsewhere'] ['elsewhere'] 0" "whose session is not woken while another one works on the fix or asks"
+expect "ready ['nudge'] ['wait'] ['wait'] 1 77" "beside an idle one, a fix that only waits for a person is brought up once, then left alone"
+expect "failed ['nudge'] None 2" "until its checks fail"
+expect "gone ['nudge'] 3 []" "or it closed and the claim is still open"
+expect "unready [None, None]" "a fix does not wait for a person while its checks run or a review asks for changes"
+expect "own 78 ['78']" "the pull request the session itself opened counts as the fix"
+expect "parked []" "and a parked session looks after none"
+expect "working on ['wait'] []" "a session still working after the fix is not ended"
+expect "reports ['wait'] ['wait'] []" "nor one that just reported"
+expect "finished ['finished'] True True {}" "after a rest it is ended and its card finished"
+expect "new card 2 ['ios-a']" "a finished card is never used again"
+expect "asks ['wait'] False" "a session that asks something keeps its card open"
+expect "kept [] True" "one with unsent text stays as an ordinary task"
+expect "no start the task could not be prepared: no room ['failed'] ['backoff']" "a start that fails says why and backs off"
+expect "never started False" "and a card that never started goes once the trunk works"
+expect "shared spawn elsewhere" "of two cards on one fix only the older one is started"
+expect "one writer nudge elsewhere [True]" "and only that one is reminded when both rest"
+
+echo "== in the agent view, and with every provider =="
+OUT=$(cards_py <<'PY'
+from pullman import account_moves, agent_driver
+board = board_at("state-h")
+class Drivers:
+    """The board's drivers, each session with a state and how long it was quiet."""
+    def __init__(self): self.at, self.sent, self.joining, self.ended = {}, [], set(), []
+    def facts(self, now): return dict(self.at)
+    def live(self): return [sessions.Session(n, *sessions.parse_name(n), 1.0) for n in self.at]
+    def unjoined(self): return [sessions.Session(n, *sessions.parse_name(n), 1.0) for n in self.joining]
+    def rejoining(self, name): return name in self.joining
+    def running(self, name): return self if name in self.at else None
+board.drivers = drivers = Drivers()
+seen = []
+tasks.start_repair = lambda root, card, note, drivers: seen.append((card, bool(note))) or todos.mark_started(card, sessions.session_name(card, "work"))
+trunkred.error_retry.send_claimed = lambda server, engine, name, driven, text, label: (seen.append(("prompt", driven)), account_moves.release(name))
+claims("ios-a")
+tick(0)
+card = cards()[0]
+me = name(card)
+def at(when, state, quiet=0.0):
+    drivers.at = {me: (state, quiet)}
+    s = tick(when)["tasks"][card["id"]]
+    return s["state"], s["step"]
+print("driven", at(30, "starting"), at(60, "working"), at(900, "waiting_input", 500.0), at(930, "idle", 30.0))
+print("rests", at(960, "idle", 200.0), at(2000, "error", 200.0), seen[1:])
+drivers.at, drivers.joining = {}, {me}
+print("rejoining", tick(3000)["tasks"][card["id"]]["state"])
+drivers.joining = set()
+account_moves.claim(me)
+print("moving", tick(3030)["tasks"][card["id"]]["state"], len(seen))
+account_moves.release(me)
+tick(3060)
+print("restarted", seen[-1] == (card["id"], True))
+
+pairs = agent_driver.board_env_pairs
+print("env", pairs(me)[-2:], len(pairs("rocket-work-ffffffffffff")), len(pairs("rocket-pr-7")), pairs()[-1][0])
+print("codex", "ROCKET_TRUNK_RED=1" in actions.claude._codex_launch(session=me), "ROCKET" in actions.claude._codex_launch(session="rocket-pr-7"))
+print("claude", "ROCKET_TRUNK_RED=1" in actions.claude.claude_argv("work", None, me))
+
+from pullman import agents
+print("any model", [settings._valid_pick("job_trunkred", m) for m in ("opus", "codex:gpt-6-sol", agents.NEON, "nonsense")])
+PY
+)
+expect "driven ('working', 'wait') ('working', 'wait') ('asking', 'wait') ('working', 'wait')" "a session in the agent view is read from its driver, and a pause is not rest"
+expect "rests ('resting', 'nudge') ('resting', 'nudge') [('prompt', True), ('prompt', True)]" "one at rest, or stopped on an error, is reminded through its driver"
+expect "rejoining moving" "one the board has yet to rejoin after a restart is not started twice"
+expect "moving moving 3" "nor one that changes accounts"
+expect "restarted True" "and one that is gone starts again, told that there was an earlier one"
+expect "env [('ROCKET_TRUNK_RED', '1'), ('NOTE', 'a b')] 3 3 PULLMAN_STATE_DIR" "session_env reaches the agent view of a repair, and no other session"
+expect "codex True False" "Codex in a terminal gets it too"
+expect "claude True" "and Claude in the agent view"
+expect "any model [True, True, True, False]" "a repair runs on any model a task can"
+
+OUT=$(cards_py <<'PY'
+from pullman import accounts, agents
+from pullman.accounts import store
+def repairing(at, model, drivers=None):
+    """Breaks the trunk on a fresh board whose repairs run on `model`."""
+    board = board_at(at)
+    board.drivers = drivers
+    settings.set_personal("repo", {"job_trunkred": model})
+    claims("ios-a")
+    return board
+
+board = repairing("state-l", "codex:gpt-6-luna")
+def sent():
+    return [p.read_text() for p in (todos.state_dir() / "launch-prompts").glob(f"{card['id']}-work-*.txt")]
+def on_codex(): return " codex " in eng.commands[-1] and " -m gpt-6-luna " in eng.commands[-1]
+s = tick(0)
+card = cards()[0]
+print("codex", steps(s), on_codex(), sent() == [card["prompt"]])
+# Codex names its conversation once it runs. A restart must not resume it.
+workflow.set_claude_id(card["id"], "work", "codex:11111111-1111-7111-8111-111111111111")
+actions.claude.conversation_cwd = lambda *_, **__: board.trunk_red.checkout
+eng.held[name(card)][2] = True
+print("codex again", steps(tick(100)), on_codex(), " resume " in eng.commands[-1],
+      sorted("An earlier session" in text for text in sent()))
+
+class Drivers:
+    """The board's drivers, which record each launch and run nothing."""
+    def __init__(self): self.launches = []
+    def facts(self, now): return {}
+    def live(self): return []
+    def unjoined(self): return []
+    def rejoining(self, name): return False
+    def running(self, name): return None
+    def launch(self, name, agent, cwd, conversation, model, mode, prompt, **_):
+        self.launches.append((name, agent, conversation, model, prompt))
+google = Drivers()
+accounts.in_use = lambda provider: store.InUse(store.Account(provider, "antigravity-0a1b2c"))
+accounts.prepare = lambda account: None
+board = repairing("state-m", agents.NEON, google)
+s = tick(0)
+card = cards()[0]
+print("google", steps(s), google.launches == [(name(card), agents.ANTIGRAVITY, None, agents.NEON, card["prompt"])])
+workflow.set_claude_id(card["id"], "work", agents.ANTIGRAVITY_PREFIX + "conv-17")
+print("google again", steps(tick(100)), google.launches[-1][1:3], "An earlier session" in google.launches[-1][4])
+
+board = repairing("state-n", agents.NEON)
+s = tick(0)
+print("google in a terminal", steps(s), [x["error"] for x in s["tasks"].values()])
+PY
+)
+expect "codex ['spawn'] True True" "a repair on a Codex model starts Codex in a terminal on the card's prompt"
+expect "codex again ['spawn'] True False [False, True]" "and restarts it on a new conversation"
+expect "google ['spawn'] True" "one on Antigravity starts in the agent view on the same prompt"
+expect "google again ['spawn'] ('antigravity', None) True" "and restarts on a new conversation too"
+expect "google in a terminal ['failed'] ['Google Antigravity requires Agent view']" "without the agent view it says what it needs"
+
+echo "== a board upgraded while its old lead runs =="
+OUT=$(cards_py <<'PY'
+board = board_at("state-g")
+eng.held["rocket-trunk-red-lead"] = [MENU, 90000.0, False]
+trunkred.store({"lead": {"spawns": [1.0]}, "woken": {"5": "x"}})
+claims("ios-a")
+tick(0)
+print("old lead", eng.killed, len(eng.started), sorted(trunkred.load()))
+print("parse", sessions.parse_name("rocket-trunk-red-lead"))
+PY
+)
+expect "old lead ['rocket-trunk-red-lead'] 1 ['owned', 'sweep', 'tasks', 'woken']" "the session that fixed every claim is ended before a card starts"
+expect "parse None" "and its name means nothing to the board any more"
 
 echo "== converges waiting on the trunk =="
 OUT=$(py <<'PY'
@@ -408,7 +815,8 @@ board.drivers = drivers.Drivers()
 
 class Engine:
     def available(self): return True
-    def exists(self, name): return True
+    def live(self): return []
+    def exists(self, name): return "-pr-" in name
     def exited(self, name): return False
     def screen(self, name): return "⏺ busy"
     def silent_for(self, name): return 0.0
@@ -424,6 +832,7 @@ def fake_start(root, payload, cwd=None, pulls=None, **kw):
     models.append(payload.get("model", "none"))
     seen_drivers.append(kw.get("drivers") is board.drivers)
 actions.pr_sessions.session_action = fake_start
+trunkred.work.start_repair = lambda *_: None
 
 t = 2_000_000.0
 claims("ios-a", "ios-b")
@@ -479,63 +888,105 @@ expect "once [('1', 'converge', '$WORK'), ('2', 'converge', '$WORK')]" "and each
 expect "again [('1', 'converge', '$WORK'), ('2', 'converge', '$WORK'), ('1', 'converge', '$WORK')]" "a later base-broken stop on the same card is a new transition"
 expect "models codex:gpt-5 none none none 7" "a restart keeps the model of the last run, and an older, unknown or unreadable one is left out"
 
-echo "== the lead is no pull request's and no card's =="
-OUT=$(py <<'PY'
-import pathlib, sys
-from pullman import backends, sessions, state
-state.adopt(pathlib.Path(sys.argv[1]) / "state-d")
-print("name", sessions.session_name(sessions.TRUNK_RED_ID, sessions.TRUNK_RED_KIND))
-print("parse", sessions.parse_name("rocket-trunk-red-lead"))
-class Pool(backends.PoolPolicy):
-    def __init__(self):
-        self.killed = []
-        self.held = [sessions.Session(n, *sessions.parse_name(n), 1.0)
-                     for n in ("rocket-trunk-red-lead", "rocket-pr-7")]
-    def live(self): return self.held
-    def kill(self, name): self.killed.append(name)
-pool = Pool()
-pool.reap(open_prs=set(), ttl=1.0, now=10_000.0)
-print("reaped", pool.killed)
-PY
-)
-expect "name rocket-trunk-red-lead" "the lead has one fixed name"
-expect "parse ('trunk-red-lead', 'trunkred')" "which parses back as the board's own, so its terminal can be opened"
-expect "reaped ['rocket-pr-7']" "a closed-PR or idle reap never takes the lead"
-
 if command -v node >/dev/null 2>&1; then
-	echo "== the band line =="
+	echo "== what the page shows =="
 	JS="$WORK/trunkred.js"
 	cat >"$JS" <<'PAGEJS'
-fmtShort = s => Math.round(s) + "s";
-STATE = { project: { trunk: "main" } };
-const show = (p, pulls) => { const l = trunkRedLine(p, pulls || [], 1000); console.log(l ? `${l.tone}|${l.text}` : "hidden"); };
-show({ present: false, reason: "no [trunk_red] in the board config" });
-show({ present: true, ok: false, error: "there is no scripts/trunk-red.py in /x" });
-show({ present: true, data: { trunk: "main", claims: [], lead_enabled: true, supervisor: {} } });
-show({ present: true, data: { trunk: "main", lead_enabled: true, supervisor: { lead: "working" },
-  claims: [{ id: "a", status: "confirmed", fix_pr: 77 }, { id: "b", status: "suspected" }] } },
-  [{ pr_run: { stop: "base-broken" } }]);
-show({ present: true, data: { trunk: "main", lead_enabled: true, supervisor: { lead: "ended", next_spawn_at: 1060 },
-  claims: [{ id: "a", status: "confirmed" }] } });
-show({ present: true, data: { trunk: "main", claims: [], lead_enabled: true, supervisor: {} } }, [{ pr_run: { stop: "base-broken" } }]);
-console.log("titles", trunkRedLine({ present: true, data: { trunk: "main", supervisor: {}, claims: [
-  { id: "ci-ci", status: "suspected" }, { id: "a", status: "confirmed", owner_alive: false },
-  { id: "b", status: "confirmed", owner_alive: true }] } }, [], 1000).title);
-// The page with no [trunk_red] at all: no band button, and no word about it.
-STATE = { project: { trunk: "main" }, features: {}, panels: {}, pulls: [] };
-renderTrunkRed();
-console.log("absent button", el("trunkred").hidden);
+Date.now = () => 1000_000;
+FETCHED_AT = 1000;
+const text = html => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+const claim = (id, extra) => ({ id, status: "confirmed", half: "web", targets: [{ target: `${id}.spec` }], ...extra });
+const card = (id, claims, extra) => ({ id, prompt: "p", title: `Fix ${id}`, claims, session: `rocket-work-${id}`, running: false, started_at: 1, created_at: 1, ...extra });
+const board = (claims, todos = [], data = {}, pulls = []) => {
+  WFLOW = {}; WORK_CARDS = {}; WORK_ATTENTION = {}; WORK_WAITS = {};
+  STATE = { now: 1000, project: { trunk: "main" }, features: {}, todos, pulls,
+    panels: { trunk_red: { present: true, ok: true, data: { trunk: "main", claims, lead_enabled: true, supervisor: {}, ...data } } } };
+};
+const badge = name => { const s = trunkState(); console.log(name, s ? `${s.tone}|main ${s.word}` : "nothing", "|", s ? s.why : ""); };
+const column = (name, searching = false) => console.log(name, text(trunkColumn(STATE.todos, searching)) || "nothing");
+
+board([]); STATE.panels.trunk_red = { present: false, reason: "no [trunk_red]" };
+badge("unwatched"); column("unwatched column"); console.log("unwatched bar", trunkBadge() === "");
+STATE.panels.trunk_red = { present: true, ok: false, error: "there is no script" };
+badge("unread");
+board([]); badge("green"); column("green column");
+board([claim("a", { status: "suspected" })]); badge("suspected");
+board([claim("a"), claim("b", { status: "suspected" })]); badge("no task yet");
+board([claim("a")], [card("c1", ["a"], { running: true })]); badge("running");
+board([claim("a")], [card("c1", ["a"])], { supervisor: { error: "no claude" } }); badge("refused");
+board([claim("a")], [card("c1", ["a"], { parked: true })]); badge("parked"); column("parked column");
+board([claim("a")], [], { supervisor: { elsewhere: { a: 9 }, open: ["a"] } }); badge("elsewhere"); column("elsewhere column");
+
+// What caused it, and what waits for it.
+const broke = { sha: "abcdef0123456", at: 400, subject: "feat: x", pr: 12 };
+board([claim("a", { broke }), claim("b", { broke })], [card("c1", ["a", "b"])],
+  { supervisor: { tasks: { c1: { step: "backoff", next_spawn_at: 1600 } } } }, [{ number: 5 }, { number: 6 }, { number: 7 }]);
+WFLOW = { 5: { converge: { stop: "base-broken", trunk_red_claims: ["a"] } }, 6: { converge: { stop: "base-broken", trunk_red_claims: [] } },
+  7: { converge: { stop: "base-broken", trunk_red_claims: ["fixed-long-ago"] } } };
+console.log("cause", text(trunkCause(trunkClaims())));
+console.log("held", STATE.pulls.map(heldByTrunk).join(), gateStep(STATE.pulls[0]).word, gateStep(STATE.pulls[2]).word === "on hold");
+console.log("backoff", trunkTaskState(STATE.todos[0]).word);
+board([claim("a", { broke: { ...broke, pr: null, subject: "<img>" } })]);
+console.log("no pull", text(trunkCause(trunkClaims())), trunkCause(trunkClaims()).includes("<img>"));
+
+// A breakage without a card.
+board([claim("a", { targets: [{ target: "x<b>" }, { target: "y" }] })]);
+column("loose"); column("searching", true);
+STATE.panels.trunk_red.data.supervisor = { open: ["a"] }; column("removed");
+STATE.panels.trunk_red.data.lead_enabled = false; column("by hand");
+
+// The fix that waits for the reader.
+const pr = { number: 9, title: "fix: wait for the layout", state: "OPEN" };
+board([claim("a")], [card("c1", ["a"])], { supervisor: { tasks: { c1: { step: "wait", ready: 9 } } } }, [pr]);
+let holds = "";
+mergeHolds = () => holds;
+badge("ready");
+const need = prNeed(pr);
+console.log("need", needGroup(need), need.trunk, text(needsColumn([{ pr, need }])));
+console.log("button", /data-fix="9"/.test(fixButton(pr)), "fixMerge", fixButton(pr).includes("data-fix-merge"), text(fixButton(pr)));
+holds = "1 check fails"; console.log("held button", fixButton(pr).includes("data-fix-merge"), text(fixButton(pr)));
+STATE.todos[0].running = true; console.log("still at work", fixOnPR(pr) === undefined);
+STATE.todos[0].running = false; STATE.panels.trunk_red.data.claims = []; console.log("already fixed", fixOnPR(pr) === undefined);
+
+// Presses on the fix inside its card.
+const did = [], boardClick = document.listeners.click.find(fn => String(fn).includes("openMention"));
+openAndMerge = n => did.push(`merge ${n}`); openPRView = n => did.push(`open ${n}`); todoAction = () => did.push("session");
+const press = (dataset, detail = 1) => boardClick({ type: "click", button: 0, detail, preventDefault() {},
+  target: { dataset, closest: q => (q === "[data-fix]" || q === "[data-todo]" ? { dataset } : null) } });
+press({ fix: "9", fixMerge: "" }); press({ fix: "9", fixMerge: "" }, 2); press({ fix: "9" });
+console.log("pressed", did.join());
 PAGEJS
 	OUT=$(page_js "$JS" 2>&1)
-	expect "hidden" "a board never configured for it says nothing in the band"
-	expect "absent|main-red record not readable" "a configured record that cannot be read says so, never reads as green"
-	expect "|main red · 2 claims (1 suspected) · lead working · fix #77 · 1 converge waiting" "a red trunk is one line naming it: claims, lead, fix PRs, waiting converges"
-	expect "|main red · 1 claim · lead restarts in 60s" "a dead lead says when it comes back"
-	expect "waiting|main fixed · 1 converge waiting" "a fixed trunk with converges still to restart says so"
-	expect "titles Open claims: ci-ci (suspected), a (confirmed, owner gone), b (confirmed). " "only a claim whose owner died says owner gone, never one read from CI"
-	expect "absent button true" "and without [trunk_red] the band draws no button"
+	expect "unwatched nothing | " "a board never configured for it says nothing about the trunk's health"
+	expect "unwatched column nothing" "and has no column for it"
+	expect "unwatched bar true" "and no mark in the top bar"
+	expect "unread idle|main not known | there is no script" "a record that cannot be read never reads as working"
+	expect "green ok|main works | Nothing is known to be broken." "a working trunk says so"
+	expect "green column nothing" "and takes no column"
+	expect "suspected bad|main may be broken | a (not confirmed)" "a breakage nobody confirmed only may be one"
+	expect "no task yet bad|main broken | a, b (not confirmed)" "one without a task is not called being fixed"
+	expect "running bad|main broken, being fixed | a" "a task at work is"
+	expect "refused bad|main broken | a" "a task that cannot start is not"
+	expect "parked bad|main broken | a" "nor is one the reader parked"
+	expect "elsewhere bad|main broken, being fixed | a" "a fix of another session counts"
+	expect "elsewhere column Fixing main 1 web, a.spec Another session fixes it" "and its breakage says who has it"
+	expect "cause Broken since #12, merged 10m ago Holds up #5 and #6" "a card names the change that broke the trunk once, and the pull requests that wait"
+	expect "held true,true,false on hold false" "only a pull request whose breakage is still open is on hold"
+	expect "backoff Starts again in 10m" "a task that waits before its next start says for how long"
+	expect "no pull Broken since abcdef012, merged 10m ago false" "a commit without a pull request goes by its hash, its subject escaped"
+	expect "loose Fixing main 1 web, x&lt;b&gt; and 1 more Gets a task shortly" "a new breakage shows before it has a task"
+	expect "searching nothing" "but not among search results"
+	expect "removed Fixing main 1 web, x&lt;b&gt; and 1 more You removed its task" "one whose task was removed says so"
+	expect "by hand Fixing main 1 web, x&lt;b&gt; and 1 more Broken" "and a board that starts no tasks promises none"
+	expect "ready warn|main broken, needs you | a" "a fix that is ready needs the reader"
+	expect "need fix main Fixes for main to merge 1 Wait for the layout #9 The fix is open and nothing more is left for its session. Merge #9" "and leads Needs you with its own button"
+	expect "button true fixMerge true Merge #9" "which merges it"
+	expect "held button false Review #9" "or only opens it while something holds the merge"
+	expect "still at work true" "a session at work keeps its fix"
+	expect "already fixed true" "a fix for what works again asks for nothing"
+	expect "pressed merge 9,open 9" "a press acts on the fix, never on the card around it, and a double press once"
 else
-	skip "node is not installed, so the band line cannot be driven"
+	skip "node is not installed, so the page cannot be driven"
 fi
 
 finish

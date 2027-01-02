@@ -151,7 +151,7 @@ const MODEL_JOBS = {
   main: ["PR sessions", "Opening a PR session, rebasing and starting a new conversation."],
   converge: ["Converge", "The session that runs the review and fix cycle."],
   merge: ["Merge session", "Only when an agent handles the merge."],
-  trunkred: ["Broken trunk repair", "The lead session when the base branch fails."],
+  trunkred: ["Broken trunk repair", "Tasks the board starts when the base branch breaks."],
   titles: ["Task titles", "Name new and imported tasks."],
   filing: ["Category suggestions & filing", "Suggest categories and file new tasks. Review columns uses Sonnet unless you pick a model."],
   remaining: ["What’s left?", "Find unfinished work in a session digest."],
@@ -185,7 +185,7 @@ function jobDefault(job, scope = "repo") {
   return [base, "Default model"];
 }
 
-const claudeJob = job => !["work","main","converge","merge"].includes(job);
+const claudeJob = job => !["work","main","converge","merge","trunkred"].includes(job);
 
 function jobSummary(job, scope) {
   const [id, source] = jobDefault(job, scope);
@@ -199,7 +199,7 @@ function modelsPane() {
   const job = SETTINGS_JOB, key = "job_" + job;
   const selected = personalLayers()[PERSONAL_SCOPE][key];
   const [current] = jobDefault(job, PERSONAL_SCOPE);
-  const google = ["work", "converge"].includes(job);
+  const google = ["work", "converge", "trunkred"].includes(job);
   const choices = boardModels().filter(m => (!m.work_only || google) && (!claudeJob(job) || m.agent === "claude"));
   const providers = [...new Set(choices.map(m => m.agent))];
   const vendor = SETTINGS_PROVIDER || modelAgent(current, boardModels(), "");

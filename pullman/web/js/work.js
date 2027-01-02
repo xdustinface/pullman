@@ -33,6 +33,9 @@ function workStage(t) {
 function workState(t) {
   const ask = workAsk(t);
   if (ask) return { tone: "warn", word: ask.kind === "plan" ? "Plan waits for you" : "Asks you", why: "" };
+  if (readyFix(t)) return { tone: "warn", word: "Fix waits for you", why: "" };
+  const fixing = trunkTaskState(t);
+  if (fixing) return fixing;
   if (!t.session) return { tone: "ended", word: "Not started", why: "" };
   const state = foldedState(t);
   return state.tone === "ended" ? { ...state, word: "Not running" } : state;
@@ -249,7 +252,11 @@ const workAge = t => `<span class="age">${ageSpan(workAt(t), "", true)}</span>`;
 /* What the card's session asks or said last. A question sits in a box with the button that
    answers it. */
 function workSaysBox(t) {
-  const says = workSays(t), ask = workAsk(t);
+  const says = workSays(t), ask = workAsk(t), fix = readyFix(t);
+  if (fix) {
+    const lead = mergeHolds(fix) ? "The fix waits for you." : "Ready to merge.";
+    return `<div class="ws ask fix"><div class="tx"><b class="t-warn">${lead}</b> ${says || mdInline(workFacts(t).said || "")}</div>${fixButton(fix)}</div>`;
+  }
   if (!says) return "";
   if (!ask) return `<div class="ws">${says}</div>`;
   return `<div class="ws ask"><div class="tx">${says}</div><button class="rbtn tiny" data-todo="opensession" data-id="${esc(t.id)}">`
@@ -262,12 +269,13 @@ function workCard(t) {
   const id = esc(t.id), failed = workWaitNote(WORK_WAITS[t.id]), facts = workFactLine(t), open = workOpener(t);
   const lost = !t.running && WORK_LOST[t.id];
   const act = !t.session ? `<button class="rbtn tiny" data-todo="start" data-id="${id}">Start</button>` : "";
-  return `<div class="wc ${workAsk(t) ? "ask" : t.running ? "run" : ""}"${workBy() === "category" ? ' draggable="true"' : ""} data-todo="${open}" data-id="${id}">
+  const fixing = fixesTrunk(t), error = fixing && !t.running && trunkTask(t).error;
+  return `<div class="wc ${workAsk(t) || readyFix(t) ? "ask" : t.running ? "run" : ""}"${workBy() === "category" ? ' draggable="true"' : ""} data-todo="${open}" data-id="${id}">
     <div class="wt">${t.pinned ? `<span class="pp" title="Pinned">${PIN_GLYPH}</span>` : ""}
       <button class="wname" data-todo="${open}" data-id="${id}">${esc(cardName(t))}</button>${workAge(t)}${workMore(id)}</div>
-    ${workStateLine(t)}${workPrompt(t)}${workSaysBox(t)}
-    ${lost ? `<div class="ws lost">${esc(lost)}</div>` : ""}${failed ? `<div class="ws">${failed}</div>` : ""}
-    ${workShows("prs") ? workPRList(t) : ""}${facts || act ? `<div class="wf">${facts}<span class="sp"></span>${act}</div>` : ""}
+    ${workStateLine(t)}${fixing ? "" : workPrompt(t)}${workSaysBox(t)}
+    ${error ? `<div class="ws lost">It did not start: ${esc(error)}</div>` : ""}${lost ? `<div class="ws lost">${esc(lost)}</div>` : ""}${failed ? `<div class="ws">${failed}</div>` : ""}
+    ${workShows("prs") ? workPRList(t) : ""}${facts || act ? `<div class="wf">${facts}<span class="sp"></span>${act}</div>` : ""}${fixing ? trunkCause(claimsOf(t)) : ""}
   </div>`;
 }
 
@@ -292,7 +300,9 @@ function workGot(t) {
   if (group === "part") return `<b>${WORK_HALTED[workStage(t)]}</b>`;
   if (!prs.length) return "<b>Answered</b>";
   const state = prs.some(p => p.state === "merged") ? "merged" : "closed", those = prs.filter(p => p.state === state);
-  return `<b class="s-${state}">${refIcon(state)}${those.length === 1 ? `#${those[0].number}` : `${those.length} pull requests`} ${state}</b>`;
+  const which = those.length === 1 ? `#${those[0].number}` : `${those.length} pull requests`;
+  if (t.finished_at && state === "merged") return `<b class="s-merged">${refIcon(state)}Fixed ${esc(trunkRedName())}</b> with ${which}.`;
+  return `<b class="s-${state}">${refIcon(state)}${which} ${state}</b>`;
 }
 
 /* A quiet card as a row: its name and age, then how far it got and what its session said last, or
@@ -413,14 +423,15 @@ function renderWork() {
   const at = host.scrollLeft, tops = new Map([...host.querySelectorAll(".wcol")].map(c => [c.dataset.col, c.lastElementChild.scrollTop]));
   renderWorkCategories(all);
   const bare = workBy() === "category" && !workCategories().length && all.length;
-  issueWrite(host, !all.length ? workEmpty(all) : bare ? workNoCategories() : workColumns(shown, shown.length === all.length).map(([name, cards, category]) => {
+  const fixing = trunkColumn(shown, shown.length !== all.length), rest = shown.filter(t => !fixesTrunk(t));
+  issueWrite(host, fixing + (!all.length ? (fixing ? "" : workEmpty(all)) : bare ? workNoCategories() : workColumns(rest, shown.length === all.length).map(([name, cards, category]) => {
     const open = cards.reduce((n, t) => n + workOpenPRs(t).length, 0);
     const head = category ? `<button class="cname" data-cat="edit" data-id="${esc(category)}" title="Rename, describe, move or remove this category">${esc(name)}</button>`
       : `<span>${esc(name)}</span>`;
     return `<section class="wcol" data-col="${esc(name)}"${category === null ? "" : ` data-drop="${esc(category)}"`}><h3>${head}${
       open ? `<span class="o" title="${open} open pull request${open === 1 ? "" : "s"}">${refIcon("open")}${open}</span>` : ""
     }<span class="c">${cards.length}</span></h3><div class="list">${workColumnList(name, cards, category)}</div></section>`;
-  }).join("") || workEmpty(all));
+  }).join("") || (fixing ? "" : workEmpty(all))));
   markLongPrompts(host);
   host.scrollLeft = at;
   host.querySelectorAll(".wcol").forEach(c => { c.lastElementChild.scrollTop = tops.get(c.dataset.col) || 0; });
@@ -820,6 +831,8 @@ function showRows(parts, shows, attr) {
     + `<span class="tick">${shows(part) ? "✓" : ""}</span><span>${esc(name)}</span></button>`).join("");
 }
 
+/* What Park does to a card. */
+const parkHint = t => (fixesTrunk(t) ? "Close this session. The board leaves this breakage alone until you open the task again." : PARK_TASK_HINT);
 const PARK_TASK_HINT = "Close this session and free its memory. The card stays and opening it resumes the conversation.";
 
 function workMenuHTML() {
@@ -831,7 +844,7 @@ function workMenuHTML() {
   const t = ((STATE && STATE.todos) || []).find(c => c.id === WORK_MENU);
   if (!t) return "";
   const park = t.running && !t.session_unknown ? `<button role="menuitem" data-todo="park" data-id="${esc(t.id)}"`
-    + ` title="${PARK_TASK_HINT}">`
+    + ` title="${parkHint(t)}">`
     + `Park<span class="hint">frees its memory</span></button><hr>` : "";
   return park + [["pin", t.pinned ? "Unpin" : "Pin to the top"], ["rename", "Name…"], ["edit", "Edit the prompt…"],
     canAskWhatsLeft(t) && ["whatsleft", "What's left?"], canMoveCard(t) && ["move", "Move to repo…"], ["remove", "Remove"]].filter(Boolean)

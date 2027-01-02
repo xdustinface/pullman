@@ -32,7 +32,7 @@ const FILE_FIELDS = {
   "actions.preset": ["commands", "PR commands", "Choose a command set. Individual commands in the file take precedence."],
   "work.prefix": ["commands", "Task prefix", "Text added before a new task prompt, including any trailing space."],
   "converge.push": ["commands", "Push fixes", "Push after each fix or wait until the review is ready and the gate passes."],
-  "trunk_red.lead": ["commands", "Automatic trunk repair", "Allow Pullman to start repair sessions and restart waiting reviews."],
+  "trunk_red.lead": ["commands", "Automatic trunk repair", "Make a task for each breakage of the trunk, keep its session going and restart the reviews that waited."],
   "coordinator.every_minutes": ["coordinator", "Wake interval", "Minimum minutes between wakes when there is work to do."],
   "coordinator.heartbeat_minutes": ["coordinator", "Idle check-in", "Minutes to wait before waking with no new work."],
   "coordinator.health_every_minutes": ["coordinator", "Health check", "Minutes between checks for new machine alerts."],

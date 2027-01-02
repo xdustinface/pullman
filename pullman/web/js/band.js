@@ -6,18 +6,17 @@
 function renderBand() {
   const project = STATE.project || {};
   el("proj").textContent = project.name || "board";
-  const bits = [];
-  if (!HOSTED && project.repo) bits.push(project.repo);
-  if (project.trunk) bits.push(project.trunk);
+  const bits = [], badge = trunkBadge();
+  if (!HOSTED && project.repo) bits.push(esc(project.repo));
+  if (project.trunk && !badge) bits.push(esc(project.trunk));
   if (!HOSTED) bits.push(fmtClock(now()));
-  el("ident-meta").textContent = bits.join(" · ");
+  issueWrite(el("ident-meta"), bits.join(" · ") + badge);
 
   applyThemeTokens(project);
   // Copy buttons are drawn everywhere, so a machine that cannot copy hides them all at once.
   document.documentElement.classList.toggle("no-copy", !desktopCan("clipboard"));
 
   renderAccounts();
-  renderTrunkRed();
   renderCleanup();
   renderUpdate();
   renderCoordinator();
@@ -51,53 +50,12 @@ function renderBand() {
       : ` <span class="mono" style="color:var(--warn)">· ${d.scrollWidth}x${d.scrollHeight} in ${d.clientWidth}x${d.clientHeight}</span>`);
 }
 
-// ---------------------------------------------------------------------------
-// A red trunk
-// ---------------------------------------------------------------------------
-/* One band line while the trunk is red, silent while it is green. An unreadable
-   record says so rather than reading as green. */
-const TRUNK_RED_LEAD = {
-  working: "lead working", resting: "lead resting", asking: "lead is asking, open it",
-  moving: "lead moving accounts", ended: "lead died", absent: "no lead",
-};
-function trunkRedLine(p, pulls, now) {
-  if (!p.present) return null;
-  const trunk = trunkRedName(p);
-  if (!p.data) return { tone: "absent", text: `${trunk}-red record not readable`, title: p.error || "" };
-  const data = p.data || {};
-  const claims = data.claims || [];
-  const waiting = pulls.filter(pr => ((pr.pr_run || {}).stop === "base-broken"));
-  if (!claims.length && !waiting.length) return null;
-  const sup = data.supervisor || {};
-  const bits = [];
-  if (claims.length) {
-    const suspected = claims.filter(c => c.status === "suspected").length;
-    bits.push(`${trunk} red · ${claims.length} claim${claims.length === 1 ? "" : "s"}`
-      + (suspected ? ` (${suspected} suspected)` : ""));
-  } else {
-    bits.push(`${trunk} fixed`);
-  }
-  if (data.lead_enabled && claims.length) {
-    let lead = TRUNK_RED_LEAD[sup.lead] || "lead starting";
-    if ((sup.lead === "ended" || sup.lead === "absent") && sup.next_spawn_at > now)
-      lead = `lead restarts in ${fmtShort(sup.next_spawn_at - now)}`;
-    bits.push(lead);
-  }
-  const fixes = [...new Set(claims.map(c => c.fix_pr).filter(Boolean))];
-  if (fixes.length) bits.push("fix " + fixes.map(n => `#${n}`).join(" "));
-  if (waiting.length) bits.push(`${waiting.length} converge${waiting.length === 1 ? "" : "s"} waiting`);
-  const ids = claims.map(c => `${c.id} (${c.status}${c.owner_alive === false ? ", owner gone" : ""})`);
-  const title = (ids.length ? "Open claims: " + ids.join(", ") + ". " : "")
-    + (sup.error ? `Last lead start failed: ${sup.error}. ` : "")
-    + (data.lead_enabled ? "Click to open the lead session." : "");
-  return { tone: claims.length ? "" : "waiting", text: bits.join(" · "), title };
-}
 /* The coordinator's last report, its liveness and any machine problem. */
 const COORD_STATE = {
   asking: "has a menu open", ended: "stopped", absent: "not running", moving: "moving accounts",
 };
 const LEFT_ALONE = { draft: "in draft", "no worktree": "without a worktree", dormant: "dormant",
-  "taken back": "taken back", stacked: "stacked on another branch" };
+  "taken back": "taken back", "trunk repair": "fixing the trunk", stacked: "stacked on another branch" };
 /* How many pull requests the coordinator watches and which it leaves alone, as plain text. */
 function coordScopeLine(sup) {
   if (sup.in_scope == null) return "";
@@ -236,18 +194,6 @@ el("updatebtn").addEventListener("click", () => { if (!closeUpdate()) openUpdate
 el("update-later").addEventListener("click", leaveUpdate);
 el("update-restart").addEventListener("click", restartForUpdate);
 document.addEventListener("click", ev => { if (!ev.target.closest("#updatebtn, #update-panel")) closeUpdate(); });
-
-function renderTrunkRed() {
-  const node = el("trunkred");
-  if (!node) return;
-  const line = trunkRedLine(panel("trunk_red"), (STATE && STATE.pulls) || [], now());
-  node.hidden = !line;
-  if (!line) return;
-  node.className = `runnerbtn trunkred ${line.tone}`;
-  node.textContent = line.text;
-  node.title = line.title;
-}
-
 
 // ---------------------------------------------------------------------------
 // Agent accounts

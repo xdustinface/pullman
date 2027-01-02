@@ -123,7 +123,7 @@ The switch sets how sessions start. The permission picker under a session in the
 
 The choice applies to sessions started after the switch. A running session keeps the mode it is in, also when it restarts or moves between the agent view and a terminal. A session that ended in the agent view and resumes there keeps its mode too, such as Plan only. The exception is a mode that never asks: such a session follows the switch as it is when it resumes, so after On it asks again.
 
-Prompts off is what makes sessions run unattended, which the coordinator and the trunk lead are built for. It also means a session acts on whatever it reads, including text in a pull request someone else wrote. Turn prompts off only on a machine and a repo where you accept that a session can do anything your account can.
+Prompts off is what makes sessions run unattended, which the coordinator and the tasks that fix a broken trunk are built for. It also means a session acts on whatever it reads, including text in a pull request someone else wrote. Turn prompts off only on a machine and a repo where you accept that a session can do anything your account can.
 
 Each session gets `PULLMAN_BOARD` and `PULLMAN_STATE_DIR` in its environment. The state directory does not hold the token, but `board.lock` inside it does, and a session runs as you, so it can read it. Running sessions as you is the point, and nothing in Pullman tries to sandbox them from your own files.
 

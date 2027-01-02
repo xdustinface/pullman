@@ -77,9 +77,9 @@ const AGENT_PEER = /<(cross-session-message|teammate-message|agent-message)\b((?
 // The attribute that names the sender, by tag. A cross-session message's `from` is a socket path.
 const AGENT_PEER_NAME = { "cross-session-message": "from-name", "teammate-message": "teammate_id", "agent-message": "from" };
 // How the messages Pullman itself sends a session start, after a turn stopped short, a restart
-// interrupted a question or its answer, or a pause ended. The log does not mark them, so their
-// words tell them from the reader's.
-const AGENT_BOARD_LEAD = /^(?:Your last turn (?:stopped on an error|was cut off)\b|The question or approval you last waited on is no longer open\b|The user answered the question you last waited on\b|Pullman paused this session\b)/;
+// interrupted a question or its answer, or a pause ended, or while the trunk is broken. The log
+// does not mark them, so their words tell them from the reader's.
+const AGENT_BOARD_LEAD = /^(?:Your last turn (?:stopped on an error|was cut off)\b|The question or approval you last waited on is no longer open\b|The user answered the question you last waited on\b|Pullman paused this session\b|\S+ is still broken and your turn has ended\b)/;
 // How a report that nothing changed opens, and one on a notice from a watch that is over. Agents say
 // the second without looking at anything, so after a step the same words are about the work.
 const AGENT_SAME = /^(?:no changes?|nothing (?:new|(?:has |have )?changed|to (?:do|report))|no response requested)\b/i;
@@ -2477,14 +2477,13 @@ function agentUnfollow() {
 }
 
 /* Labels the switch that moves the shown session to its other view. The
-   coordinator and the trunk-red lead run only in a terminal, so they get no button. A session
-   that is moving already shows as in the view it moves to. */
+   coordinator runs only in a terminal, so it gets no button. A session that is moving already
+   shows as in the view it moves to. */
 function labelViewSwitch() {
   const b = el("pv-switch");
   if (!b) return;
   const session = shownSession();
-  const fixed = isCoordSession(session) || session === (panel("trunk_red").data || {}).lead_session;
-  b.hidden = FIXTURE || fixed || !session || !!(AGENT_VIEW && AGENT_VIEW.rest)
+  b.hidden = FIXTURE || isCoordSession(session) || !session || !!(AGENT_VIEW && AGENT_VIEW.rest)
     || AGENT_SESSIONS[session]?.agent === "antigravity" || !!AGENT_SESSIONS[session]?.hosted;
   if (b.hidden) return;
   const shows = VIEW_MOVES.get(session) || (AGENT_SESSIONS[session] ? "agent" : "terminal");

@@ -7714,13 +7714,13 @@ if snap["7"]["converge"].get("gate_kind") != "ci":
     raise SystemExit("the run's gate kind must reach the page, which names a CI gate CI")
 
 # Only a positive attribution is published, so every failure leaves the task card standing.
-from pullman import sessions, workflow_poll
+from pullman import opened_prs, sessions, workflow_poll
 
 by_pr = {"7": {"number": 7}}
 work = sessions.Session(name="rocket-work-a1b2c3d4e5f6", pr="a1b2c3d4e5f6",
                         kind=sessions.WORK_KIND, touched=0.0)
 def attribute(sess, by_pr, opened=None):
-    return next(iter(workflow_poll.linked_prs(sess.pr, by_pr, opened or {})), None)
+    return next(iter(opened_prs.linked_prs(sess.pr, by_pr, opened or {})), None)
 
 if attribute(work, by_pr) is not None:
     raise SystemExit("a run whose conversation is not recorded must fold nothing")
@@ -7764,7 +7764,7 @@ if attribute(work, two) != "8":
 many = {"7": {"number": 7, "state": "MERGED", "created_ts": 100.0}, "8": {"number": 8, "created_ts": 900.0},
         "9": {"number": 9, "created_ts": 1900.0}, "10": {"number": 10, "created_ts": 2900.0}}
 spans = {n: [[float(at), at + 5.0]] for n, at in (("7", 100), ("9", 1900), ("10", 2900))}
-links = workflow_poll.linked_prs
+links = opened_prs.linked_prs
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\npr=#7\ntopic=t\n")
 if links(work.pr, many, spans) != ["10", "9", "7"]:
     raise SystemExit(f"every opened pull request must be linked, open ones first: {links(work.pr, many, spans)}")
@@ -8178,7 +8178,7 @@ conversations._TRANSCRIPTS.clear()
 expect(scan(), found, "a deleted transcript took its links along")
 
 # What counts as the person answering a session, such as one that waits for approval.
-from pullman import account_mover
+from pullman import account_mover, trunkred
 
 talk = "80000000-0000-4000-8000-000000000000"
 talking = card(talk)
@@ -8196,9 +8196,10 @@ write(claude(talk), typed("<command-message>pr</command-message>\n<command-name>
 expect(answered(), BASE + 137, "a skill the person runs answers")
 turns = opened_prs.counts()[talking]["turns"]
 write(claude(talk), queued("go ahead", 138), queued("peer words", 139, origin={"kind": "peer"}),
-      queued("task words", 140, commandMode="task-notification"), queued(account_mover.REASK_PROMPT, 141))
-expect((answered(), opened_prs.counts()[talking]["turns"]), (BASE + 138, turns + 2),
-       "only a message the person sent while the agent worked answers")
+      queued("task words", 140, commandMode="task-notification"), queued(account_mover.REASK_PROMPT, 141),
+      typed(trunkred.nudge_message(["ci-ci"], "main"), 142))
+expect((answered(), opened_prs.counts()[talking]["turns"]), (BASE + 138, turns + 1),
+       "only a message the person sent while the agent worked answers or counts")
 thread = "d1111111-1111-7111-8111-111111111111"
 picking = card(agents.CODEX_PREFIX + thread)
 def output(text, at):
@@ -9392,13 +9393,15 @@ print('reaped', pool.killed)
 print('named', '--name rocket-ask' in fresh_cmd, '--name rocket-ask' in moved[0],
       '--name' not in actions.claude._claude_command('7', 'main', home, fresh=True)[0])
 lead = '0b7e2a51-6c1d-4f3e-9a80-2d5c7e1f4b39'
-workflow.set_claude_id(sessions.TRUNK_RED_ID, sessions.TRUNK_RED_KIND, lead)
-transcript(lead)
+repair, other = todos.add('fix it', claims=['web-unit'])['id'], todos.add('something else')['id']
+for card, cid in ((repair, lead), (other, lead.replace('0b7e', '1c8f'))):
+    workflow.set_claude_id(card, sessions.WORK_KIND, cid)
+    transcript(cid)
 actions.claude.adopt(actions.claude._CLAUDE, (('ROCKET_TRUNK_RED', '1'),))
-led = actions.accounts.move_command(sessions.Session(sessions.fixed_name(sessions.TRUNK_RED_KIND), sessions.TRUNK_RED_ID,
-                                            sessions.TRUNK_RED_KIND, 1.0), home, home, None)
-print('trunkred', ' ROCKET_TRUNK_RED=1 ' in led[0], f'--resume {lead}' in led[0],
-      'ROCKET_TRUNK_RED' not in moved[0])
+led, usual = (actions.accounts.move_command(sessions.Session(sessions.session_name(i, sessions.WORK_KIND), i,
+                                            sessions.WORK_KIND, 1.0), home, home, None) for i in (repair, other))
+print('trunkred', ' ROCKET_TRUNK_RED=1;' in led[0], f'--resume {lead}' in led[0],
+      'ROCKET_TRUNK_RED' not in moved[0] + usual[0])
 pr_line = actions.claude._claude_command('7', 'main', home, fresh=True)[0]
 pr_brief = actions.claude._brief('main', '7')
 transcript(workflow.claude_id('7', 'main'))
@@ -9421,7 +9424,7 @@ echo "$OUT" | contains -x "pr brief True True True True True" \
     && pass "PR sessions know their number, tasks save each result in their artifact folder as they go and the board asks agents to qualify GitHub references" \
     || fail "pr brief: $OUT"
 echo "$OUT" | contains -x "trunkred True True True" \
-    && pass "an account switch relaunches the trunk-red lead still carrying its session_env, and no other session" \
+    && pass "an account switch relaunches a card that fixes the trunk still carrying session_env, and no other session" \
     || fail "trunk-red relaunch: $OUT"
 [ "$(echo "$OUT" | sed -n 1p)" = "moved True True" ] \
     && pass "a move to another account resumes it and keeps the brief" || fail "ask move: $OUT"

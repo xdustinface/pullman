@@ -2617,7 +2617,7 @@ TODO_EDITING = null; renderTodoCategory();
 console.log("sheet", el("todo-category-chip").hidden);
 setBoardSetting("categories", [{ id: "a1b2c3", name: "Billing", note: "" }], renderWork); renderTodoCategory();
 console.log("sheet", el("todo-category-chip").hidden, el("todo-category").innerHTML.replace(/<[^>]*>/g, "|"));
-STATE.todos = []; renderWork();
+STATE.todos = []; STATE.panels.trunk_red.data.claims = []; renderWork();
 console.log("none", html().includes("No tasks yet"));
 askCategories = async action => {
   if (action !== "suggest") return null;

@@ -412,13 +412,13 @@ class AccountsConfig:
 
 @dataclass(frozen=True)
 class TrunkRedConfig:
-    """The repo's record of breakages on the trunk itself, and the session that fixes them.
+    """The repo's record of breakages on the trunk itself, and whether tasks fix them.
 
     `script` answers `list --json` and is read from the main checkout, so a board on an older
     branch still sees the current record. Unset, it is `ci_red.py`, which reads GitHub CI.
-    `lead` lets the board spawn the session owning every open claim and restart converges that
-    waited on one. It is off by default, so a board a test starts never spawns a real session.
-    `session_env` is set on the lead's launch line.
+    `lead` lets the board make a task for each breakage and restart converges that waited on
+    one. It is off by default, so a board a test starts never spawns a real session.
+    `session_env` is set for the sessions of these tasks.
     """
 
     script: str
@@ -578,7 +578,7 @@ class ClaudeConfig:
     `permission_mode` unset passes no flag, so Claude prompts as it normally
     does. The board's own settings can switch prompts off or on over it.
     `model` is the default when neither a card nor the board's dropdown picks
-    one. `brief_dir` is where the chat, coordinator and trunk-red lead briefs are
+    one. `brief_dir` is where the chat, coordinator and trunk repair briefs are
     looked for first, before the board's own `prompts/`.
     """
 

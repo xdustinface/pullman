@@ -71,8 +71,10 @@ function workWaitNote(wait) {
 // Needs you
 // ---------------------------------------------------------------------------
 /* The groups of the column, in their fixed order: heading, glyph and tone. Merging comes first,
-   since only the reader can do it and nothing else has to happen before it. */
+   since only the reader can do it and nothing else has to happen before it. A fix for a broken trunk
+   leads, since other pull requests wait for it. */
 const NEED_GROUPS = {
+  fix: ["Fixes to merge", "merged", "warn"],
   merge: ["Ready to merge", "merged", "ok"],
   question: ["Questions to answer", "question", "warn"],
   plan: ["Plans to approve", "plan", "warn"],
@@ -146,6 +148,10 @@ function prNeed(pr) {
     const { session } = wf.choosing, work = workAsking(session, t => WORK_CHOOSING[t.id]);
     return { ...choiceNeed(wf.choosing), session, todo: work ? work.id : "" };
   }
+  const fix = fixOnPR(pr);
+  if (fix)
+    return { kind: "merge", group: "fix", trunk: trunkRedName(), since: WORK_ATTENTION[fix.id] || null, session: "",
+      ask: workFacts(fix).said || "The fix is open and nothing more is left for its session." };
   const shown = wfDisplay(pr.number);
   if (shown && shown.rank === 0 && !isStacked(pr))
     return { kind: "merge", since: null, session: "", ask: "Reviewed and gated on the current head." };
@@ -286,11 +292,11 @@ function prStanding(pr) {
 function needLine(need, work, pr) {
   const { kind, since, more } = need;
   const said = since && (kind === "plan" || kind === "menu") && workFacts({ id: work }).said;
-  const words = kind === "merge" ? esc(mergeHolds(pr))
+  const words = kind === "merge" ? esc(mergeHolds(pr)) || (need.group === "fix" ? mdInline(need.ask) : "")
     : said && !/^\W*Branch:/.test(said) ? mdInline(said)
     : kind === "plan" ? ""
     : needWords(need);
-  return words && `<span class="ask"><span class="q${kind === "merge" ? " t-warn" : ""}">${words.replace(/<\/?a\b[^>]*>/g, "")}</span>${
+  return words && `<span class="ask"><span class="q${kind === "merge" && mergeHolds(pr) ? " t-warn" : ""}">${words.replace(/<\/?a\b[^>]*>/g, "")}</span>${
     more ? `<span class="more">+${more} more</span>` : ""}</span>`;
 }
 
@@ -316,6 +322,10 @@ function needRow({ pr, todo, need, repo }) {
   // Only a plain word is capitalised, so a name like `iOS` keeps its own spelling.
   const title = pr ? `${esc(bareTitle(pr.title).replace(/^[a-z]+(?=[\s-])/, w => w[0].toUpperCase() + w.slice(1)))} <span class="num">#${pr.number}</span>` : todo ? esc(cardName(todo)) : "Coordinator";
   const hint = [need.kind === "merge" ? mergeHolds(pr) || need.ask : need.ask, need.reason].filter(Boolean).join("\n");
+  if (need.group === "fix" && !repo) {
+    return `<div class="nyrow fix"><button class="tx" data-need-pr="${pr.number}" data-need-session="" title="${esc(hint)}"><span class="nm">${title}</span>${needLine(need, work, pr)}</button>`
+      + (need.since ? `<span class="age" title="How long it has waited for you">${ageSpan(need.since, "", true)}</span>` : "") + `${fixButton(pr)}</div>`;
+  }
   return `<button class="nyrow" ${opens} title="${esc(hint)}"><span class="tx"><span class="nm">${title}</span>${needLine(need, work, pr)}</span>`
     + (need.since ? `<span class="age" title="How long it has waited for you">${ageSpan(need.since, "", true)}</span>` : "")
     + `<span class="chev" aria-hidden="true">›</span></button>`;
@@ -350,6 +360,8 @@ async function askAgain(api, pr) {
   }
 }
 
+const needGroup = need => need.group || NEED_KINDS[need.kind].group;
+
 /* What of `pulls` and the task cards `todos` waits on the reader, then the coordinator's own
    questions `asks`: `{ pr }` or `{ todo }`, each with its `need`. A question about no pull request
    has neither. */
@@ -370,8 +382,10 @@ function needsColumn(items) {
       a plan to approve, an error the board cannot retry, or a pull request ready to land shows up here.</div>`;
   }
   const sorted = items.slice().sort((a, b) => (a.need.since || Infinity) - (b.need.since || Infinity) || 0);
-  return Object.entries(NEED_GROUPS).map(([group, [heading, glyph, tone]]) => {
-    const rows = sorted.filter(i => NEED_KINDS[i.need.kind].group === group);
+  return Object.entries(NEED_GROUPS).map(([group, [name, glyph, tone]]) => {
+    let heading = name;
+    const rows = sorted.filter(i => needGroup(i.need) === group), trunks = new Set(rows.map(i => i.need.trunk));
+    if (group === "fix" && trunks.size === 1) heading = `Fixes for ${esc([...trunks][0])} to merge`;
     return rows.length ? `<section class="nygrp"><h4><span class="t-${tone}">${pvIcon(PV_GLYPH[glyph])}</span>${heading}<span class="c">${rows.length}</span></h4>`
       + `<div class="nyrows">${rows.map(i => i.html || needRow(i)).join("")}</div></section>` : "";
   }).join("");

@@ -14,7 +14,7 @@ import json
 import re
 from pathlib import Path
 
-from . import agents, conversations, sessions, todos, workflow
+from . import agents, conversations, labels, sessions, todos, workflow
 from .account_mover import BOARD_PROMPTS
 from .claude_driver import INTERRUPTED
 from .providers import UnreadableState, read_state, write_json
@@ -44,6 +44,44 @@ def opened_by(card: dict, by_pr: dict[str, dict]) -> list[str]:
         ):
             found.append(number)
     return sorted(found, key=int, reverse=True)
+
+
+def labelled_prs(card_id: str) -> list[str]:
+    """Returns the pull requests the task card's session labelled."""
+    try:
+        return labels.pull_requests(workflow.claude_id(card_id, sessions.WORK_KIND) or "")
+    except UnreadableState:
+        return []
+
+
+def linked_prs(card_id: str, by_pr: dict[str, dict], opened: dict[str, list]) -> list[str]:
+    """Returns the pull requests on the board that a task card's sessions opened or work on.
+
+    Open ones come first, and the first is the one the card's session is shown working on.
+    `opened` is the card's entry from `Board.opened_prs`. The pull requests the session
+    labelled count too, and so does the one on the branch it works on, which another session
+    may have opened. A fork's branch does not count, since its name says nothing about a local
+    branch. An open pull request on the branch wins over finished ones, and several open
+    ones link none.
+    """
+    try:
+        cid = workflow.claude_id(card_id, sessions.WORK_KIND)
+    except UnreadableState:
+        return []
+    if not cid:
+        return []
+    named = [pr for pr in labels.pull_requests(cid) if pr in by_pr]
+    branch = labels.work_branch({"id": card_id, "session": cid})
+    on_branch = [
+        pr
+        for pr, pull in by_pr.items()
+        if branch and not pull.get("fork") and pull.get("branch") == branch
+    ]
+    on_branch = [pr for pr in on_branch if by_pr[pr].get("state", "OPEN") == "OPEN"] or on_branch
+    if len(on_branch) > 1:
+        on_branch = []
+    found = dict.fromkeys(named + on_branch + opened_by(opened, by_pr))
+    return sorted(found, key=lambda pr: by_pr[pr].get("state", "OPEN") != "OPEN")
 
 
 def scan(repo: str | None) -> dict[str, dict[str, list]]:
@@ -189,6 +227,11 @@ def sent_mid_turn(rec: dict) -> dict | None:
     return {"type": "user", "message": message, **{k: held.get(k) for k in ("origin", "isMeta")}}
 
 
+def _by_board(text: str) -> bool:
+    """Whether the board sent this message by itself."""
+    return any(own in text for own in BOARD_PROMPTS)
+
+
 def _answers(obj: dict, text: str) -> bool:
     """Whether the person answers the agent with this record, whose typed message is `text`.
 
@@ -204,8 +247,7 @@ def _answers(obj: dict, text: str) -> bool:
     if isinstance(result, dict) and result.get("answers"):
         return True
     raw = "".join(conversations.text_blocks(obj) or [])
-    by_board = any(own in text for own in BOARD_PROMPTS)
-    return bool(text) and not by_board and not raw.startswith(_LOCAL_COMMAND)
+    return bool(text) and not _by_board(text) and not raw.startswith(_LOCAL_COMMAND)
 
 
 def _count(obj: dict, card: dict, codex: bool) -> None:
@@ -230,7 +272,7 @@ def _count(obj: dict, card: dict, codex: bool) -> None:
             for block in (content if isinstance(content, list) else [])
             if isinstance(block, dict) and block.get("type") == "tool_use"
         ]
-    card["turns"] += bool(text)
+    card["turns"] += bool(text) and not _by_board(text)
     if _answers(message, text):
         # A replaced conversation is read after the one in use.
         card["answered_at"] = max(card["answered_at"], conversations.entry_time(obj) or 0)

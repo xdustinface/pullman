@@ -318,10 +318,9 @@ check_noise_seconds = 5.0
 # How the board launches Codex.
 # ---------------------------------------------------------------------------
 # With Codex installed, its models join the model dropdowns, and a session whose
-# model is a Codex one runs Codex. The chat, coordinator and trunk-red lead
-# sessions always run Claude. With permission prompts off in Settings, Codex
-# starts without approvals or sandbox. Otherwise its own ~/.codex/config.toml
-# decides.
+# model is a Codex one runs Codex. The chat and coordinator sessions always run
+# Claude. With permission prompts off in Settings, Codex starts without approvals
+# or sandbox. Otherwise its own ~/.codex/config.toml decides.
 # [codex]
 # command = "codex"
 
@@ -490,7 +489,7 @@ check_noise_seconds = 5.0
 # [accounts]
 
 # ---------------------------------------------------------------------------
-# A red trunk: the repo's claim record, and the session that fixes it.
+# A broken trunk: the repo's claim record, and the tasks that fix it.
 # ---------------------------------------------------------------------------
 # `script` answers `--repo <checkout> list --json` with the open claims, and is
 # run in the main checkout, never in the tree the board runs from. Unset, it is
@@ -498,13 +497,13 @@ check_noise_seconds = 5.0
 # branch failed is one claim, closed once it passes again. It needs `gh` signed
 # in, and its `ttl` defaults to 60 seconds to keep it to a few GitHub calls a
 # minute: two, plus one per workflow and one per red workflow. With your own
-# `script` the default is 15. The band then says when the trunk is red.
-# `lead = true` has the board keep one Claude session (`<name>-trunk-red-lead`,
-# briefed by prompts/trunk-red-lead.md) fixing every open claim, starting it
-# again with a growing delay if it dies, and restart each converge that stopped
-# `base-broken` once its claims are fixed. Leave `lead` off for a board that
-# should only show the record. `session_env` is set on the lead's launch line,
-# so everything it runs inherits it, for the repo's own tools to recognise.
+# `script` the default is 15. The top bar then says whether the trunk works.
+# `lead = true` has the board make a task for each breakage (briefed by
+# prompts/trunk-red-lead.md), start its session again with a growing delay if it
+# ends early, and restart each converge that stopped `base-broken` once its
+# claims are fixed. Leave `lead` off for a board that should only show the
+# record. `session_env` is set for the sessions of these tasks, so everything
+# they run inherits it, for the repo's own tools to recognise.
 # [trunk_red]
 # script      = "scripts/trunk-red.py"
 # lead        = false

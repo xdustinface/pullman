@@ -311,18 +311,6 @@ function isTrunk(branch) {
   return branch === project.trunk || (project.trunk_patterns || []).some(p => glob(p).test(branch));
 }
 
-// The trunk a red-trunk panel speaks of, as the server names it.
-function trunkRedName(p) {
-  return ((p || panel("trunk_red")).data || {}).trunk || ((STATE && STATE.project) || {}).trunk || "trunk";
-}
-
-// The session of the trunk-red lead while there is one to attach to, or "".
-function trunkRedLead() {
-  const data = panel("trunk_red").data || {};
-  const lead = (data.supervisor || {}).lead;
-  return lead && lead !== "absent" ? data.lead_session || "" : "";
-}
-
 const VERDICT_TONE = {
   mutated: "bad", failed: "bad", stale: "warn", skipped: "warn", blocked: "warn",
   superseded: "warn", unverified: "idle", no_worktree: "idle", verified: "ok",

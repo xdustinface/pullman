@@ -128,6 +128,12 @@ def load() -> list[dict]:
                     "started_at": entry.get("started_at"),
                     "session": entry.get("session"),
                     "issues": _clean_issues(entry.get("issues")),
+                    # The breakages of the trunk the card's session fixes, by claim id.
+                    "claims": _clean_claims(entry.get("claims")),
+                    # Whether the user ended its session, so the board must not start it again.
+                    "parked": bool(entry.get("parked")),
+                    # When every breakage was fixed. The board leaves the card alone from then on.
+                    "finished_at": entry.get("finished_at"),
                 }
             )
     return items[:MAX_ITEMS]
@@ -152,6 +158,12 @@ def _clean_issues(value: object) -> list[int]:
     return [n for n in value if type(n) is int and n > 0] if isinstance(value, list) else []
 
 
+def _clean_claims(value: object) -> list[str]:
+    """Returns the claim ids in `value`, each once, dropping anything else."""
+    ids = [c for c in value if isinstance(c, str) and c] if isinstance(value, list) else []
+    return list(dict.fromkeys(ids))
+
+
 @_locked
 def add(
     prompt: str,
@@ -162,6 +174,7 @@ def add(
     category: str | None = None,
     effort: object = None,
     title: object = None,
+    claims: object = None,
 ) -> dict:
     items = load()
     item = {
@@ -177,12 +190,16 @@ def add(
         "auto_title": _clean_title(auto_title),
         "pinned": False,
         "category": category,
-        "placed": category is not None,
+        # A card that fixes the trunk has its own column, so nobody files it either.
+        "placed": category is not None or bool(claims),
         "created_at": time.time(),
         "started_at": None,
         "session": None,
         # The issues the card was made from, which the Issues tab shows as having a task.
         "issues": _clean_issues(issues),
+        "claims": _clean_claims(claims),
+        "parked": False,
+        "finished_at": None,
     }
     items.insert(0, item)
     save(items)
@@ -408,6 +425,43 @@ def mark_started(item_id: str, session: str) -> dict | None:
         if item["id"] == item_id:
             item["started_at"] = time.time()
             item["session"] = session
+            item["parked"] = False
             save(items)
             return item
     return None
+
+
+def _change(item_id: str, **fields: object) -> dict | None:
+    """Sets `fields` on a card and returns it, or `None` for an unknown id."""
+    with changing:
+        items = load()
+        for item in items:
+            if item["id"] == item_id:
+                item.update(fields)
+                save(items)
+                return item
+    return None
+
+
+def mark_parked(item_id: str) -> dict | None:
+    """Records that the user ended the card's session."""
+    return _change(item_id, parked=True)
+
+
+def mark_unparked(item_id: str) -> dict | None:
+    """Records that the card's session runs again."""
+    return _change(item_id, parked=False)
+
+
+def mark_finished(item_id: str) -> dict | None:
+    """Records that every breakage the card was made for is fixed."""
+    return _change(item_id, finished_at=time.time())
+
+
+def set_claims(item_id: str, claims: list[str]) -> dict | None:
+    return _change(item_id, claims=_clean_claims(claims))
+
+
+def repairing(item: dict) -> bool:
+    """Whether the card fixes the trunk and is not finished."""
+    return bool(item.get("claims")) and not item.get("finished_at")

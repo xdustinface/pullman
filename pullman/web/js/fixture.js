@@ -233,9 +233,11 @@ function makeFixture(calm) {
       link: { url: "https://ci.example.com/mintkite/rocket/nightly", label: "Open the nightly run" },
     } }),
     trunk_red: panelOf("trunk_red", "main red", {
-      trunk: "main", lead_enabled: true, supervisor: { lead: "working" },
-      // The calm board has trunk green, so its chip draws nothing.
-      claims: calm ? [] : [{ id: "web-unit", status: "confirmed", owner_alive: true, fix_pr: 418 }],
+      trunk: "main", lead_enabled: true,
+      supervisor: { open: calm ? [] : ["web-unit"], tasks: calm ? {} : { "708192a3b4c5": { state: "working", step: "wait" } } },
+      // On the calm board the trunk works.
+      claims: calm ? [] : [{ id: "web-unit", status: "confirmed", half: "web", targets: [{ kind: "test", target: "sidebar width" }],
+        created_at: ago(m(12)), broke: { sha: "9f8e7d6c5b", at: ago(m(40)), pr: 402, subject: "feat(web): remember the layout per window (#402)" } }],
     }),
   });
   const panelOf = (name, title, data, extra) => Object.assign(
@@ -736,6 +738,7 @@ function makeFixture(calm) {
         prompt: "/srv/state/rocket/drops/1-a/pasted.png why is this page so slow??" }),
       work("6f708192a3b4", "Move the changelog into the docs site", { started_at: ago(d(4)), category: "c3d4e5" }),
       work("5e6f708192a3", "Let the invoice PDF follow dark mode", { model: "opus", effort: "max", issues: [386] }),
+      ...calm ? [] : [work("708192a3b4c5", "Fix main: the sidebar width test", { started_at: ago(m(11)), running: true, placed: true, claims: ["web-unit"] })],
     ],
     // What a host's `/host/api/boards` would answer, with `?hosted=1`.
     host_boards: [
@@ -990,6 +993,8 @@ function makeFixture(calm) {
           { number: 362, title: "docs: one changelog entry per line", state: "merged" },
           { number: 355, title: "docs: generate the changelog from commits", state: "closed" },
         ], facts: { gone: true } },
+        ...calm ? {} : { "708192a3b4c5": { stage: "build", branch: "fix/sidebar-width-test", prs: [],
+          facts: { said: "The test reads the width before the layout is restored. I am moving the read behind it.", at: ago(m(2)), agent: "claude", model: "claude-opus-5-5", effort: "high", context: 38000, subagents: 0, turns: 1, files: 1 } } },
       },
       busy: [], pins: [],
     },

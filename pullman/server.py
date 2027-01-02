@@ -3009,7 +3009,7 @@ def _keep_lane_cap(httpd: BoardServer) -> None:
 
 
 def _keep_trunk_red(httpd: BoardServer) -> None:
-    """Keeps one lead session on a red trunk, and wakes the sessions waiting on it.
+    """Keeps a session on every breakage of the trunk, and wakes the sessions waiting on it.
 
     Its own timer, since no page may be open while the trunk is red.
     """

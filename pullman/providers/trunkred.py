@@ -6,13 +6,18 @@ claim whose fix has merged. It runs in the main checkout to see the trunk's reco
 
 from __future__ import annotations
 
+import contextlib
 import json
+import re
 from pathlib import Path
 
 from ..config import TrunkRedConfig
 from . import run
 
 OPEN_STATUSES = ("suspected", "confirmed")
+SHA_RE = re.compile(r"[0-9a-f]{7,40}")
+# How a squash merge and a merge commit name their pull request.
+MERGED_RE = re.compile(r"\(#(\d+)\)$|^Merge pull request #(\d+)")
 
 
 class TrunkRedProvider:
@@ -45,4 +50,19 @@ class TrunkRedProvider:
             for c in listed
             if isinstance(c, dict) and c.get("id") and c.get("status") in OPEN_STATUSES
         ]
+        for claim in claims:
+            claim["broke"] = self._broke(claim.get("broke_sha"))
         return {"script": str(self.script), "claims": claims}
+
+    def _broke(self, sha: object) -> dict | None:
+        """Returns the commit a claim blames: its `subject`, when it landed and its `pr`."""
+        if not isinstance(sha, str) or not SHA_RE.fullmatch(sha):
+            return None
+        # The checkout may not have fetched it yet.
+        with contextlib.suppress(OSError, RuntimeError, ValueError):
+            raw = run(["git", "log", "-1", "--format=%ct%x09%s", sha, "--"], cwd=self.checkout)
+            at, _, subject = raw.strip().partition("\t")
+            named = MERGED_RE.search(subject)
+            number = int(named[1] or named[2]) if named else None
+            return {"sha": sha, "at": float(at), "subject": subject, "pr": number}
+        return None

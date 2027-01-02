@@ -288,6 +288,8 @@ function reviewStep(pr) {
 function gateStep(pr) {
   if ((WFLOW[String(pr.number)] || {}).gate === "running")
     return { key: "gate", label: "Gate", tone: "run", word: "running", detail: "The local gate is running" };
+  if (heldByTrunk(pr))
+    return { key: "gate", label: "Gate", tone: "warn", word: "on hold", detail: `${trunkRedName()} is broken, so its checks cannot pass yet` };
   return { key: "gate", label: "Gate", tone: VERDICT_TONE[pr.verdict] || "idle",
     word: GATE_WORD[pr.verdict] || pr.verdict, detail: pr.verdict_detail || verdictWord(pr) };
 }

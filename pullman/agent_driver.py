@@ -287,6 +287,27 @@ def agents_dir() -> Path:
     return todos.state_dir() / AGENTS_SUBDIR
 
 
+# `[trunk_red] session_env` as `(NAME, value)` pairs.
+_REPAIR_ENV: tuple[tuple[str, str], ...] = ()
+
+
+def adopt_repair_env(pairs: Iterable[tuple[str, str]]) -> None:
+    """Gives the sessions that fix a broken trunk these variables."""
+    global _REPAIR_ENV
+    _REPAIR_ENV = tuple(pairs)
+
+
+def repair_env(session: str | None) -> list[tuple[str, str]]:
+    """Returns the variables `session` gets for fixing the trunk. Any other session gets none."""
+    parsed = sessions.parse_name(session) if session and _REPAIR_ENV else None
+    if not parsed or parsed[1] != sessions.WORK_KIND:
+        return []
+    with contextlib.suppress(UnreadableState):
+        if any(card["id"] == parsed[0] and card["claims"] for card in todos.load()):
+            return list(_REPAIR_ENV)
+    return []
+
+
 def board_env_pairs(session: str | None = None) -> list[tuple[str, str]]:
     """Returns the variables that name this board, and `session` when given, to a session's tools.
 
@@ -297,7 +318,7 @@ def board_env_pairs(session: str | None = None) -> list[tuple[str, str]]:
         ("PULLMAN_BOARD", sessions.board()),
         ("PULLMAN_STATE_DIR", str(todos.state_dir().resolve())),
     ]
-    return [*pairs, (sessions.SESSION_ENV, session)] if session else pairs
+    return [*pairs, (sessions.SESSION_ENV, session), *repair_env(session)] if session else pairs
 
 
 def is_number(value: object) -> bool:

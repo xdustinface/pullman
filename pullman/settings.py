@@ -415,10 +415,10 @@ OPTIONS = {
     "mode": MODES,
     "keep_drops": tuple(DROP_DAYS),
 }
-JOBS = ("work", "main", "converge", "merge")
+JOBS = ("work", "main", "converge", "merge", "trunkred")
 # Jobs that run without a session. A configured button may still use one of these ids.
 BACKGROUND_JOBS = ("titles", "filing", "remaining")
-CLAUDE_JOBS = ("chat-question", "coordinator", "trunkred", *BACKGROUND_JOBS)
+CLAUDE_JOBS = ("chat-question", "coordinator", *BACKGROUND_JOBS)
 
 
 def _defaults_path() -> Path:
@@ -439,7 +439,7 @@ def _valid_pick(key: str, value: object) -> bool:
         return bool(re.fullmatch(r"#[0-9a-fA-F]{6}", value))
     if key.startswith("job_"):
         job = key[4:]
-        check = work_model if job in ("work", "converge") else clean_model
+        check = work_model if job in ("work", "converge", "trunkred") else clean_model
         return check(value) == value and (
             job in JOBS or job in CLAUDE_JOBS and agents.of_model(value) == agents.CLAUDE
         )
