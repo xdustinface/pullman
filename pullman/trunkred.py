@@ -182,11 +182,17 @@ def task_prompt(claims: list[dict], checkout: Path, trunk: str, script: Path) ->
     return "\n\n".join(lines)
 
 
-def restart_note(open_ids: list[str]) -> str:
-    return (
-        "An earlier session worked on this and ended. Look for its branches, worktrees and pull "
-        f"requests first and continue them. Claims still open: {', '.join(open_ids)}."
-    )
+def start_note(card: dict, open_ids: list[str]) -> str:
+    """Says what a card's prompt does not: an earlier session, and claims that changed since."""
+    notes = []
+    if card["started_at"]:
+        notes.append(
+            "An earlier session worked on this and ended. Look for its branches, worktrees and "
+            "pull requests first and continue them."
+        )
+    if (only := _only_these(open_ids)) not in card["prompt"]:
+        notes.append(f"This list replaces any earlier one. {only}")
+    return "\n\n".join(notes)
 
 
 def nudge_message(open_ids: list[str], trunk: str) -> str:
@@ -485,9 +491,8 @@ class Repairs:
         # pushes the next one back rather than retrying every tick.
         store(self.record)
         self.changed = True
-        note = restart_note(open_ids) if card["started_at"] else ""
         root, drivers = self.board.cfg.repo_root, self.board.drivers
-        if work.start_repair(root, card["id"], note, drivers) is None:
+        if work.start_repair(root, card["id"], start_note(card, open_ids), drivers) is None:
             return "wait"
         memory.pop("error", None)
         print(f"board: {self.trunk} is broken, started a fix for {', '.join(open_ids)}", flush=True)

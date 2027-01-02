@@ -503,6 +503,24 @@ record.unlink()
 (todos.state_dir() / "todos.json").write_text("{")
 s = tick(5180)
 print("broken cards", "todos.json" in s["error"], "waiting" in s["cards"])
+
+# A claim can join a card before its first start, and between two sessions.
+board = board_at("state-k")
+a, b, e = (claim(i, broke_sha="abc1234") for i in "abe")
+eng.fail = "no room"
+claims(a)
+tick(0)
+eng.fail = None
+def sent():
+    text = (todos.state_dir() / "launch-prompts" / f"{cards()[0]['id']}-work.txt").read_text()
+    return text.rpartition("only these: ")[2].partition(".")[0], text.count("replaces any earlier one"), "An earlier session" in text
+claims(a, b)
+tick(100)
+print("joined early", *sent())
+eng.held[name(cards()[0])][2] = True
+claims(a, b, e)
+tick(300)
+print("joined between", *sent())
 PY
 )
 expect "grouped [['a', 'b'], ['c'], ['d']] ['spawn', 'wait', 'wait']" "claims broken by one commit share a card, and claims that name none never do"
@@ -515,6 +533,8 @@ expect "comes back ['d'] True" "a claim that was fixed and comes back gets a new
 expect "forgotten 3" "a lost record does not double the cards"
 expect "broken record True 3 {}" "an unreadable one makes, starts and finishes nothing"
 expect "broken cards True True" "and unreadable cards do not hold up the waiting converges"
+expect "joined early a, b 1 False" "a claim that joins before the first start is named as the session's own"
+expect "joined between a, b, e 1 True" "and so is one that joins before a restart"
 
 echo "== the fix, and the end of a card =="
 OUT=$(cards_py <<'PY'
