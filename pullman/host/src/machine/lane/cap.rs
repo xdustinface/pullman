@@ -434,25 +434,26 @@ fn release_locked(pool: &PoolConfig, n: i64) {
     }
 }
 
-/// Stops the build in a lane, children first, and holds the lane the moment it frees.
+/// Stops the build in a lane, children first, and holds the lane the moment it frees. Its
+/// lane script is told, and ended too, since one that keeps its lane must still give it up.
 /// False when nothing could be signalled and the lane is still the build's.
 fn stop_and_take(pool: &PoolConfig, build: &Slot, lanes: i64) -> bool {
     let Some(pid) = build.pid else {
         return false;
     };
-    let mut taken = None;
-    let mut take = || {
-        if taken.is_none() {
-            taken = take_freed(pool, build, lanes);
-        }
-        taken.is_some()
-    };
     let Ok(table) = processes::read() else {
         return false;
     };
     let targets = Targets::tree(&table.rows, pid);
-    targets.end(&mut take);
-    !targets.is_empty() || taken == Some(true)
+    if targets.is_empty() {
+        return take_freed(pool, build, lanes) == Some(true);
+    }
+    let mut taken = false;
+    let take = || {
+        taken = taken || take_freed(pool, build, lanes).is_some();
+        taken
+    };
+    targets.end_told(&pool.dir, pid, take).is_ok()
 }
 
 /// Holds a stopped build's lane once it is free. None while the build still has it, and
@@ -656,9 +657,13 @@ mod tests {
     fn a_build_named_to_stop_is_stopped_and_its_lane_held() {
         let s = Scratch::new("stop");
         let pool = s.pool();
-        // Detached, so the stopped build is reaped by init rather than left a zombie here.
+        // Detached, so the stopped build is reaped by init rather than left a zombie here. Its
+        // lane script outlives TERM for long enough to copy the marker it was left.
+        let script = "sh -c 'trap : TERM; sleep 300 & touch up; wait; cp pool/.preempt-$$ told; :' \
+                      >/dev/null 2>&1 & echo $!; until [ -e up ]; do sleep 0.05; done";
         let out = Command::new("sh")
-            .args(["-c", "sleep 300 >/dev/null 2>&1 & echo $!"])
+            .args(["-c", script])
+            .current_dir(&s.dir)
             .output()
             .unwrap();
         let build: i64 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
@@ -678,6 +683,9 @@ mod tests {
         );
         assert_eq!(s.holder(4).unwrap().0, me());
         assert_ne!(pid_alive(Some(build)), Some(true));
+        let told = fs::read_to_string(s.dir.join("told")).unwrap();
+        assert_eq!(told, format!("{}\nPullman\nstopped\n", me()));
+        assert!(!pool.dir.join(format!(".preempt-{build}")).exists());
     }
 
     #[test]

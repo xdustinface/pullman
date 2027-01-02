@@ -140,6 +140,23 @@ impl Targets {
         }
         wait(KILL_WAIT, &mut done)
     }
+
+    /// Ends the targets as `end` does, with a marker that tells lane script `owner` its build
+    /// was stopped. Signals nothing when the marker cannot be written.
+    pub(super) fn end_told(
+        &self,
+        dir: &Path,
+        owner: i64,
+        done: impl FnMut() -> bool,
+    ) -> io::Result<bool> {
+        // Before any signal, so the script finds it however fast its build ends.
+        write_marker(dir, owner)?;
+        let ended = self.end(done);
+        if ended && wait(EXIT_WAIT, &mut || pid_alive(Some(owner)) != Some(true)) {
+            let _ = fs::remove_file(marker(dir, owner));
+        }
+        Ok(ended)
+    }
 }
 
 fn wait(limit: Duration, done: &mut impl FnMut() -> bool) -> bool {
@@ -200,19 +217,17 @@ pub(in crate::machine) fn lane(
             "{name} in lane {n} runs nothing under its lane script (pid {pid}) that could be stopped"
         )));
     }
-    // Before any signal, so the script finds it however fast its build ends.
-    write_marker(&pool.dir, pid).map_err(|e| {
-        Refusal::Failed(format!(
-            "{name} was not stopped, since its lane script could not be told: {e}"
-        ))
-    })?;
-    if !targets.end(|| holds().is_none()) {
+    let ended = targets
+        .end_told(&pool.dir, pid, || holds().is_none())
+        .map_err(|e| {
+            Refusal::Failed(format!(
+                "{name} was not stopped, since its lane script could not be told: {e}"
+            ))
+        })?;
+    if !ended {
         return Err(Refusal::Failed(format!(
             "{name} was stopped, but its lane script (pid {pid}) still holds lane {n}"
         )));
-    }
-    if wait(EXIT_WAIT, &mut || pid_alive(Some(pid)) != Some(true)) {
-        let _ = fs::remove_file(marker(&pool.dir, pid));
     }
     Ok(format!("stopped {name} in lane {n}"))
 }

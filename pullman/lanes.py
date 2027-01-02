@@ -369,8 +369,16 @@ def _take_freed_lane(pool_dir: Path, held: dict, total: int) -> bool | None:
     return True if hold(pool_dir, lane, total) else None
 
 
+def _tell_stopped(pool_dir: Path, pid: int) -> Path:
+    """Leaves lane script `pid` the marker that says its build was stopped and did not fail."""
+    marker = pool_dir / f".preempt-{pid}"
+    scratch = pool_dir / f".publish-{os.getpid()}"
+    scratch.write_text(f"{os.getpid()}\nthe board\nstopped\n", "utf-8")
+    return scratch.replace(marker)
+
+
 def _stop_and_take(pool_dir: Path, held: dict, total: int, sleep) -> bool:
-    """Stops the build in a lane and holds the lane the instant it frees.
+    """Stops the build in a lane, telling its lane script, and holds the lane the instant it frees.
 
     False when nothing was signalled and the lane is still the build's.
     """
@@ -384,10 +392,18 @@ def _stop_and_take(pool_dir: Path, held: dict, total: int, sleep) -> bool:
     rows = _process_table()
     if rows is None:
         return False
+    try:
+        # Before any signal, so the script finds it however fast its build ends.
+        marker = _tell_stopped(pool_dir, held["pid"])
+    except OSError:
+        return False
     signalled = evict(rows, held["pid"], sleep=sleep, poll=take)
     for _ in range(round(RELEASE_WAIT_SECONDS / LANE_POLL_SECONDS)):
         take()
         if taken is not None:
             break
         sleep(LANE_POLL_SECONDS)
+    if not alive(held["pid"]):
+        with contextlib.suppress(OSError):
+            marker.unlink()
     return signalled > 0 or taken is True

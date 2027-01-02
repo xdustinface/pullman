@@ -149,6 +149,33 @@ top.wait(timeout=5)
 expect "had True signalled True survivors 0" \
 	"a build and everything it backgrounded are gone, not just the process holding the lane"
 
+echo "== a build the count stops is reported as stopped, not failed =="
+# The lane script outlives TERM for long enough to copy the marker it was left.
+cat >"$WORK/lane-script.sh" <<'EOF'
+trap : TERM
+sleep 300 &
+touch "$1/up"
+wait
+cp "$1/.preempt-$$" "$1/told"
+EOF
+out=$(py "
+import os, pathlib, subprocess, time
+from pullman import lanes
+d = pathlib.Path('$WORK/pool-told'); d.mkdir(parents=True, exist_ok=True)
+# Detached, so it is no zombie of this process once it ends.
+run = 'bash $WORK/lane-script.sh ' + str(d) + ' >/dev/null 2>&1 & echo \$!'
+pid = int(subprocess.run(['sh', '-c', run], capture_output=True, text=True, check=True).stdout)
+while not (d / 'up').exists():
+    time.sleep(0.05)
+(d / 'slot-2').write_text(chr(10).join([str(pid), '10', 'a build', '/w', 'b', '4']) + chr(10))
+r = lanes.apply(d, 3, 6, 2, stop_lanes=[2])
+print('killed', len(r['killed']), 'held', r['held'])
+told = (d / 'told').read_text().split(chr(10))
+print('told', told[0] == str(os.getpid()), told[1:3], list(d.glob('.p*')))
+")
+expect "killed 1 held [2, 3, 4]" "the build is stopped and its lane held"
+expect "told True ['the board', 'stopped'] []" "its lane script is told, and no marker stays behind"
+
 echo "== only a build that is in the way can be named for stopping =="
 # Lane numbers from the page are checked against the plan, so a request can
 # never stop an arbitrary build.

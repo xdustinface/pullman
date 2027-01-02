@@ -548,6 +548,8 @@ A lane script that supports this looks for its marker once its build has ended. 
 
 A holder that runs nothing under itself has nothing to stop, and answers `409`. So does one that still holds its lane after all its processes have ended, with its pid in the answer. The host leaves both running.
 
+Lowering the lane count writes the same marker for each build it stops, but it also signals the holder, since a lane script that keeps its lane must still give it up. A board that keeps the count itself does the same, as `the board`.
+
 `POST /host/api/stop` with `{"pid", "started", "command"}` stops a build that runs without a lane, with everything under it. The three must match a build the `processes` panel of `/host/api/machine` lists under `unslotted`, which the host reads again for each request. Anything else answers `409`, including a daemon working for a build that holds a lane and a build with a lane holder under it. No marker is written, since no lane script waits for it.
 
 ### Leases
