@@ -137,7 +137,9 @@ impl Machine {
         pid: i64,
         since: f64,
     ) -> Result<String, Refusal> {
-        stop::lane(&self.lane_pool(name)?, lane, pid, since)
+        let done = stop::lane(&self.lane_pool(name)?, lane, pid, since);
+        self.reread_ps();
+        done
     }
 
     /// Stops the process tree at `pid`, which must be a build running without a lane, still
@@ -159,14 +161,18 @@ impl Machine {
         let table = processes::read().map_err(Refusal::Failed)?;
         let (listed, holders) = panels::without_a_lane(cfg, rules, &table.rows);
         let done = stop::outside(&listed, &holders, &table.rows, pid, started, command);
-        self.reread_ps(rules.ttl);
+        self.reread_ps();
         done
     }
 
     /// Sets how many of pool `name`'s lanes builds may use, stopping the builds in lanes `stop`
     /// that stand where a hold must go. Waits on the pool, so it runs off the async workers.
     pub(crate) fn set_lanes(&self, name: &str, lanes: i64, stop: &[i64]) -> Result<Value, Refusal> {
-        self.caps.set(&self.lane_pool(name)?, lanes, stop)
+        let done = self.caps.set(&self.lane_pool(name)?, lanes, stop);
+        if !stop.is_empty() {
+            self.reread_ps();
+        }
+        done
     }
 
     /// Moves a waiter of pool `name` to `priority`, as `pullman-lane reprioritize` does.
@@ -222,7 +228,7 @@ impl Machine {
             thread::spawn(move || {
                 let read = processes::read().map(|r| r.since(before.as_deref(), ttl));
                 let mut cached = slot.lock().unwrap_or_else(PoisonError::into_inner);
-                cached.store(read, epoch());
+                cached.store_newer(read);
                 cached.refreshing = false;
             });
         }
@@ -230,12 +236,18 @@ impl Machine {
     }
 
     /// Reads the process table in the calling thread and keeps it, whatever the age of the
-    /// kept one. `ttl` is the configured one, which the CPU share is compared within.
-    fn reread_ps(&self, ttl: f64) {
+    /// kept one. After a stop, the page's next read then no longer has the ended build.
+    fn reread_ps(&self) {
+        let Ok(Some(cfg)) = config::load(&self.config, &self.state_root) else {
+            return;
+        };
+        let Some(rules) = cfg.processes else {
+            return;
+        };
         let lock = || self.ps.lock().unwrap_or_else(PoisonError::into_inner);
         let before = lock().value.clone();
-        let read = processes::read().map(|r| r.since(before.as_deref(), ttl));
-        lock().store(read, epoch());
+        let read = processes::read().map(|r| r.since(before.as_deref(), rules.ttl));
+        lock().store_newer(read);
     }
 
     fn history_entry(&self, pool: &config::PoolConfig, now: f64) -> Entry<HistoryReading> {
@@ -292,6 +304,17 @@ impl<T> Cached<T> {
             ts: self.ts,
             error: self.error.clone(),
             stale: self.value.is_some() && (self.refreshing || self.error.is_some()),
+        }
+    }
+}
+
+impl Cached<PsReading> {
+    /// Stores `read`, unless the kept reading began later, as one taken after a stop does
+    /// while a refresh still runs.
+    fn store_newer(&mut self, read: Result<PsReading, String>) {
+        let older = |r: &PsReading| self.value.as_ref().is_some_and(|kept| r.taken < kept.taken);
+        if !read.as_ref().is_ok_and(older) {
+            self.store(read, epoch());
         }
     }
 }

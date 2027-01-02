@@ -477,9 +477,9 @@ section "the host keeps each machine pool's lane count, for every repo"
 C=$(mktemp -d)
 mkdir -p "$C/cap" "$C/q" "$C/s"
 printf '[[pools]]\nname = "cap"\ndir = "%s"\ntotal = 4\n\n[[pools]]\nname = "q"\ndir = "%s"\ntotal = 1\n
-[[pools]]\nname = "s"\ndir = "%s"\ntotal = 1\n\n[processes]\ncache_seconds = 3\npatterns = ["%s/loner.sh"]\n' \
-    "$C/cap" "$C/q" "$C/s" "$C" >"$MACHINE_TOML"
-printf 'sleep 600 &\nwait\n' >"$C/loner.sh"
+[[pools]]\nname = "s"\ndir = "%s"\ntotal = 1\n\n[processes]\ncache_seconds = 3\npatterns = ["%s/loner.sh", "%s/app.sh"]\n' \
+    "$C/cap" "$C/q" "$C/s" "$C" "$C" >"$MACHINE_TOML"
+printf 'sleep 600 &\nwait\n' | tee "$C/loner.sh" >"$C/app.sh"
 # A board's cap already in force, and a run waiting in the one-lane pool.
 sleep 600 &
 BOARD_PID=$!
@@ -556,7 +556,7 @@ print("cas", stale[0], "not the waiter this call named" in stale[1].get("error",
 
 # Builds this test starts: one in a lane, and one the lanes never saw.
 lane_bin = str(pathlib.Path(os.environ["HOST_BIN"]).with_name("pullman-lane"))
-build = subprocess.Popen([lane_bin, "run", "--pool", "s", "--label", "app build", "--", "sh", "-c", "sleep 600; true"],
+build = subprocess.Popen([lane_bin, "run", "--pool", "s", "--label", "app build", "--", "sh", str(C / "app.sh")],
                          stderr=subprocess.PIPE, text=True)
 loner = subprocess.Popen(["sh", str(C / "loner.sh")])
 
@@ -582,6 +582,8 @@ print("stop shape", call(base, token, "/host/api/stop", {"pid": slot["pid"]})[0]
       call(base, token, "/host/api/stop", {**ask, "pool": "nope"})[0],
       call(base, token, "/host/api/stop", ask, origin="http://evil.example")[0])
 status, answer = call(base, token, "/host/api/stop", ask)
+data = machine()["processes"]["data"]
+print("lane after", [h for h in data["unslotted"] if "app.sh" in h["command"]], data["cpu_busy"] is not None)
 print("stopped", status, answer.get("message"), build.wait(timeout=30), holder(1, "s"), sorted(p.name for p in (C / "s").glob(".preempt-*")))
 
 until(outside, "the build without a lane is listed")
@@ -630,6 +632,7 @@ expect "stop cas 409 None" "a build that took the lane since the page drew it is
 expect "stop shape 400 404 403" "a stop needs the whole build, a known pool and the host's own page"
 expect "stopped 200 stopped app build in lane 1 75 None []" \
     "a build in a lane is stopped, its run exits 75, and its lane is free"
+expect "lane after [] True" "the reading right after that lists no ended build without a lane, and has the CPU share"
 expect "outside refused 409 409 None" "a process outside the list, or one that reuses a pid, is not stopped"
 expect "outside stopped 200 True -15" "a build running without a lane is stopped with everything under it"
 expect "busy True" "and the reading right after the stop still has the CPU share"

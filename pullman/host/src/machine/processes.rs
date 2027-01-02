@@ -58,7 +58,8 @@ pub(super) struct PsReading {
     pub(super) pressure: Option<&'static str>,
     pub(super) memory: Memory,
     ticks: Option<CpuTicks>,
-    taken: Instant,
+    /// When the reading began, so a later one never holds older rows.
+    pub(super) taken: Instant,
 }
 
 impl PsReading {
@@ -77,6 +78,7 @@ impl PsReading {
 }
 
 pub(super) fn read() -> Result<PsReading, String> {
+    let taken = Instant::now();
     let rows = parse_ps(&run_ps()?);
     let cores = platform::cores();
     let load = platform::load();
@@ -89,7 +91,7 @@ pub(super) fn read() -> Result<PsReading, String> {
         pressure: platform::memory_pressure(),
         memory: platform::memory(),
         ticks: platform::cpu_ticks(),
-        taken: Instant::now(),
+        taken,
     })
 }
 
