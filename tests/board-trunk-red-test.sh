@@ -722,7 +722,8 @@ expect "claude True" "and Claude in the agent view"
 expect "any model [True, True, True, False]" "a repair runs on any model a task can"
 
 OUT=$(cards_py <<'PY'
-from pullman import agents
+from pullman import accounts, agents
+from pullman.accounts import store
 def repairing(at, model, drivers=None):
     """Breaks the trunk on a fresh board whose repairs run on `model`."""
     board = board_at(at)
@@ -756,6 +757,8 @@ class Drivers:
     def launch(self, name, agent, cwd, conversation, model, mode, prompt, **_):
         self.launches.append((name, agent, conversation, model, prompt))
 google = Drivers()
+accounts.in_use = lambda provider: store.InUse(store.Account(provider, "antigravity-0a1b2c"))
+accounts.prepare = lambda account: None
 board = repairing("state-m", agents.NEON, google)
 s = tick(0)
 card = cards()[0]
