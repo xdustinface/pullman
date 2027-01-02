@@ -3143,6 +3143,44 @@ console.log("grouped", count(waiting, /class="mrow"/g), count(waiting, /class="w
 console.log("fold", count(waiting, /data-mmore/g), (lanes.waiters.push(...Array.from({ length: 6 }, (_, n) => ({ ...lanes.waiters[1], pid: 50 + n, branch: `b${n}`, worktree: null }))),
   /Show 3 more/.test(draw())), (MACH_ALL = true, /Show fewer/.test(draw())));
 MACH_ALL = false;
+{
+  const box = el("machine"), { contains, querySelector } = box, saved = { setLanes, settingSaving }, asked = [];
+  globalThis.CSS = { escape: text => text };
+  box.contains = node => !!node;
+  // Finds a button in the drawer's markup, as the browser would after a redraw.
+  box.querySelector = selector => {
+    const wanted = [...selector.matchAll(/\[([^\]]*)\]/g)].map(m => " " + m[1]);
+    const tag = box.innerHTML.match(/<button[^>]*>/g).find(t => wanted.every(w => t.includes(w)));
+    const attributes = [...(tag || "").matchAll(/([\w-]+)="([^"]*)"/g)].map(([, name, value]) => ({ name, value }));
+    const get = name => attributes.find(a => a.name === name)?.value ?? null;
+    return tag ? { tagName: "BUTTON", attributes, getAttribute: get,
+      dataset: Object.fromEntries(attributes.filter(a => a.name.startsWith("data-")).map(a => [a.name.slice(5), a.value])),
+      closest(sel) { return attributes.some(a => sel === `[${a.name}]`) ? this : null; },
+      focus() { document.activeElement = this; } } : null;
+  };
+  const click = document.listeners.click.find(fn => String(fn).includes("[data-mlanes]"));
+  // The attribute `name` of what has the focus once the button was drawn again, or "lost".
+  const after = (selector, name, act) => {
+    const node = document.activeElement = box.querySelector(selector);
+    act(node);
+    return document.activeElement === node ? "lost" : document.activeElement.getAttribute(name);
+  };
+  const press = node => click({ target: node });
+  let saving = false;
+  settingSaving = () => saving;
+  setLanes = (pool, value) => { asked.push(value); saving = true; };
+  draw();
+  const fewer = '[data-mlanes="-1"]';
+  console.log("step focus", after(fewer, "data-mlanes", press), box.querySelector(fewer).getAttribute("aria-disabled"), asked.length);
+  press(box.querySelector(fewer));
+  console.log("step saving", asked.length);
+  console.log("more focus", after('[data-mmore="1"]', "data-mmore", press), MACH_ALL);
+  console.log("bump focus", after(`[data-prio="${lanes.waiters[1].pid}"]`, "data-to", () => { lanes.waiters[1].priority = "high"; draw(); }));
+  MACH_ALL = false;
+  ({ setLanes, settingSaving } = saved);
+  Object.assign(box, { contains, querySelector });
+  document.activeElement = null;
+}
 // Another repo's branch of the same name is not this repo's pull request.
 lanes.slots[1].worktree = "/src/shop/.claude/worktrees/search";
 console.log("other repo", part("Building now", "Waiting to build").includes("#412"), draw().includes("search (shop)"));
@@ -3193,6 +3231,10 @@ JS
 	expect "now 6 4 true true true true" "a stuck lane, one its build left, your own build and a slow one are each told apart, and only live builds have a Stop"
 	expect "grouped 6 7 1 true 6 branches waiting to build" "two builds of one branch share a row, in the queue's order"
 	expect "fold 0 true true" "a long queue folds"
+	expect "step focus -1 true 1" "a lane step keeps the keyboard focus while its pick is saved"
+	expect "step saving 1" "and a press meanwhile sends nothing"
+	expect "more focus 1 true" "unfolding the queue keeps the focus on its button"
+	expect "bump focus normal" "and so does a build that was moved, whose button now moves it back"
 	expect "other repo false true" "another repo's build is named with its repo, never as this repo's pull request"
 	expect "other process 412 null search-pagination" "nor is a process in another repo's worktree of the same name"
 	expect "unreadable true true" "a lane whose holder is unreadable is shown as taken"

@@ -2428,8 +2428,8 @@ div.agworkh:hover { background: none; }
 .mstep { display: inline-flex; align-items: center; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf); }
 .mstep b { min-width: 18px; text-align: center; }
 .mstep button { padding: 3px 9px; border: 0; background: none; color: var(--ink2); font: inherit; font-size: 13px; cursor: pointer; }
-.mstep button:hover:not(:disabled) { color: var(--accent); }
-.mstep button:disabled { opacity: .35; cursor: default; }
+.mstep button:hover:not([aria-disabled="true"]) { color: var(--accent); }
+.mstep button[aria-disabled="true"] { opacity: .35; cursor: default; }
 .mstep button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: var(--r-sm); }
 .wb { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin-top: 3px; color: var(--mut); font-size: 11.5px; }
 .wb.gone { opacity: .6; }

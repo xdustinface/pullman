@@ -374,6 +374,7 @@ document.addEventListener("click", ev => {
   if (ev.target.closest("[data-mmore]")) { MACH_ALL = !MACH_ALL; renderMachine(); return; }
   const lanes = ev.target.closest("[data-mlanes]");
   if (lanes) {
+    if (lanes.getAttribute("aria-disabled") === "true") return;
     const pool = lanePool(lanes.dataset.pool);
     if (pool) { setLanes(pool, laneValue(pool) + Number(lanes.dataset.mlanes)); renderMachine(); }
     return;

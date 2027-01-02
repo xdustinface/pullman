@@ -245,8 +245,9 @@ function lanesLine(pools) {
     return `<div class="mlanes"><span>Agents may run <b>${n}</b> ${many(n)}</span></div>`;
   }
   const v = laneValue(found), n = laneAgents(v, found), lock = settingSaving(found.key);
+  // Not `disabled`, which would drop the keyboard focus while a pick is saved.
   const step = (by, label, off) => `<button data-mlanes="${by}" data-pool="${esc(found.key)}" aria-label="${label}"${
-    lock || off ? " disabled" : ""}>${by < 0 ? "−" : "+"}</button>`;
+    lock || off ? ` aria-disabled="true"` : ""}>${by < 0 ? "−" : "+"}</button>`;
   const others = found.others.length ? ` Pid ${found.others.join(", ")} also holds lanes here, so restart that board.` : "";
   return `<div class="mlanes"><span>Agents may run</span><span class="mstep">${step(-1, "Fewer builds at once", v <= found.min)}<b>${n}</b>${
     step(1, "More builds at once", v >= found.max)}</span><span>${many(n)}${esc(others)}</span></div>`;
@@ -723,7 +724,10 @@ function renderMachine() {
   const pools = lanePanels();
   dim("panel-machine", lanes);
   const box = el("machine");
-  const held = box.contains && box.contains(document.activeElement) ? document.activeElement.dataset : null;
+  const active = document.activeElement, prio = active?.dataset?.prio;
+  // A moved build's button names its new priority, so it is found by its ticket alone.
+  const held = !box.contains || !box.contains(active) ? ""
+    : prio ? `[data-prio="${prio}"][data-arrival="${active.dataset.arrival}"]` : controlSelector(active);
   MACH_STOPS = new Map();
   const waiting = waitingBranches(pools).length;
   el("machine-chip").textContent = waiting ? `${waiting} branch${waiting === 1 ? "" : "es"} waiting to build`
@@ -737,9 +741,8 @@ function renderMachine() {
     + (pools.length || waiting ? waitingList(pools) : "")
     + withoutALane() + providerPanels() + devicesInUse() + freeLine(pools);
   // A drawn-again button keeps the keyboard where it was.
-  const again = held && held.mstop && [...box.querySelectorAll("[data-mstop]")]
-    .find(b => b.dataset.key === held.key && b.dataset.mstop === held.mstop);
-  if (again) again.focus();
+  const again = held && box.querySelector(held);
+  if (again) again.focus({ preventScroll: true });
 }
 
 // Every `[[providers]]` panel, in config order. Shape: providers/exec_provider.py.
