@@ -219,10 +219,12 @@ check_noise_seconds = 5.0
 # the gate, so it vouches for nothing until the gate itself runs. A record can
 # also say this itself with `"partial": true`, for any label.
 # push_subset_label = "hooks"
-# The exit codes a gate uses to say it was refused before it ran, and that a
-# newer run replaced it. Leave them out and every non-zero exit is a failure.
+# The exit codes a gate uses to say it was refused before it ran, that a newer
+# run replaced it, and that it was stopped on request. Leave them out and every
+# non-zero exit is a failure. These are the codes of `pullman lane run`.
 # blocked_exit    = 70
 # superseded_exit = 71
+# stopped_exit    = 75
 
 # ---------------------------------------------------------------------------
 # What the PR view's buttons type into the PR's agent session.

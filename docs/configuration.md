@@ -244,8 +244,9 @@ What the Run gate button runs, and how gate records are read. A gate run records
 | `push_subset_label` | none | The label a push hook also records. Such a pass ran only part of the gate, so it vouches for nothing until the gate itself runs. A [gate record](contract.md#gate-artifacts) of any label can say the same with `partial` |
 | `blocked_exit` | none | The exit code (1 to 255) a gate uses to say it was refused before it ran |
 | `superseded_exit` | none | The exit code (1 to 255) a gate uses to say a newer run replaced it |
+| `stopped_exit` | none | The exit code (1 to 255) a gate uses to say it was stopped on request. Set `75` for a gate that runs through [`pullman lane run`](#running-a-command-in-a-lane-pullman-lane), or a stop from the Machine drawer reads as a failure |
 
-Without `blocked_exit` and `superseded_exit`, every non-zero exit is a failure.
+Without `blocked_exit`, `superseded_exit` and `stopped_exit`, every non-zero exit is a failure.
 
 ## `[actions]`
 

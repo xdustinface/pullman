@@ -351,6 +351,7 @@ def record_gate(
     exit_file: str,
     blocked_exit: int | None = None,
     superseded_exit: int | None = None,
+    stopped_exit: int | None = None,
 ) -> None:
     """Records a started gate run, with the exit codes of the config it started under."""
     record = _load(pr)
@@ -362,6 +363,7 @@ def record_gate(
         "at": time.time(),
         "blocked_exit": blocked_exit,
         "superseded_exit": superseded_exit,
+        "stopped_exit": stopped_exit,
     }
     _store(pr, record)
 
@@ -382,7 +384,7 @@ def _pid_alive(pid: int) -> bool:
 
 
 def _gate_state(gate: dict) -> str:
-    """Returns the gate result, distinguishing a board pause from a failed command.
+    """Returns the gate result, distinguishing a stop on request from a failed command.
 
     The exit file is written last, so a dead pid without one means the run was killed.
     """
@@ -400,6 +402,8 @@ def _gate_state(gate: dict) -> str:
             return "blocked"
         if gate.get("superseded_exit") is not None and code == str(gate["superseded_exit"]):
             return "superseded"
+        if gate.get("stopped_exit") is not None and code == str(gate["stopped_exit"]):
+            return "stopped"
         return "failed"
     except (OSError, ValueError):
         pass

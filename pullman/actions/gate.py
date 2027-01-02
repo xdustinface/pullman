@@ -61,7 +61,14 @@ def start_gate(
 
     _detach(proc, gate_exit=exit_file)
     workflow.record_gate(
-        pr, proc.pid, sha, str(log), str(exit_file), gate.blocked_exit, gate.superseded_exit
+        pr,
+        proc.pid,
+        sha,
+        str(log),
+        str(exit_file),
+        gate.blocked_exit,
+        gate.superseded_exit,
+        gate.stopped_exit,
     )
     return ActionResult(
         ok=True,

@@ -577,7 +577,7 @@ function wfDisplay(number) {
   if (wf.review === "address")
     return { tone: "bad", label: "review: address findings first", ticks, rank: 2, claim: "Findings to address" };
   if (wf.gate === "stopped" && !wf.gate_stale)
-    return { tone: "warn", label: [...ticks, "gate stopped by pause — re-run it"].join(" · "), ticks, rank: 4 };
+    return { tone: "warn", label: [...ticks, "gate stopped — re-run it"].join(" · "), ticks, rank: 4 };
   if (wf.gate === "failed" && !wf.gate_stale)
     return { tone: "bad", label: [...ticks, "gate failed — see its log"].join(" · "), ticks, rank: 2, fromGate: true };
   // Neither judged the branch. The run's exit code carries no reason, but its artifact can.

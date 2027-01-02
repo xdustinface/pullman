@@ -775,13 +775,14 @@ tiered_labels = ["unit"]
 push_subset_label = "lint"
 blocked_exit = 75
 superseded_exit = 76
+stopped_exit = 77
 """)
 g = full.gate
-print("full", g.run, g.dir, g.labels, g.tier_script == (work / "repo").resolve() / "tools/tier.sh", g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit)
+print("full", g.run, g.dir, g.labels, g.tier_script == (work / "repo").resolve() / "tools/tier.sh", g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit, g.stopped_exit)
 print("full on", features.of(full)["gate"])
 plain = load("name = \"rocket\"\n[gate]\nlabels = [\"test\"]\n")
 g = plain.gate
-print("plain", g.run, g.dir, g.labels, g.tier_script, g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit)
+print("plain", g.run, g.dir, g.labels, g.tier_script, g.tiered_labels, g.push_subset_label, g.blocked_exit, g.superseded_exit, g.stopped_exit)
 print("plain on", features.of(plain)["gate"], features.of(plain)["gate_verdicts"])
 print("no labels", features.of(load("name = \"rocket\"\n[gate]\nrun = \"x\"\n"))["gate_verdicts"])
 print("off", load("name = \"rocket\"\n[gate]\nenabled = false\nrun = \"x\"\n").gate)
@@ -799,9 +800,9 @@ for bad in ("blocked_exit = 0", "blocked_exit = \"70\"", "labels = \"unit\"", "r
     except config.ConfigError:
         print("refused")
 ')
-expect "full make check .checks ('unit', 'lint') True ('unit',) lint 75 76" "every [gate] key is read"
+expect "full make check .checks ('unit', 'lint') True ('unit',) lint 75 76 77" "every [gate] key is read"
 expect "full on True" "and a run command turns on the Run gate button"
-expect "plain None .gate-runs ('test',) None () None None None" "unset tier and exit keys mean plain pass and fail"
+expect "plain None .gate-runs ('test',) None () None None None None" "unset tier and exit keys mean plain pass and fail"
 expect "plain on False True" "a gate with no run command draws no Run gate button, but its labels still give verdicts"
 expect "no labels False" "a gate with no labels gives no verdict to show"
 expect "off None" "[gate] enabled = false turns the gate off"

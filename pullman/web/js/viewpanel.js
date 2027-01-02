@@ -291,7 +291,7 @@ function stageRow(pr) {
   return STAGE_WORDS[state] ? factRow("Stage", STAGE_WORDS[state], act, listed ? leaves : "") : "";
 }
 
-const GATE_WORDS = { running: "Running", passed: "Passed", failed: "Failed", stopped: "Stopped by a pause", blocked: "Could not run", superseded: "Replaced by a newer run" };
+const GATE_WORDS = { running: "Running", passed: "Passed", failed: "Failed", stopped: "Stopped", blocked: "Could not run", superseded: "Replaced by a newer run" };
 
 function gateRow(pr) {
   if (!canAct(pr) || !feature("gate")) return "";
