@@ -711,14 +711,15 @@ function renderMachine() {
   const held = box.contains && box.contains(document.activeElement) ? document.activeElement.dataset : null;
   MACH_STOPS = new Map();
   const waiting = waitingBranches(pools).length;
-  el("machine-chip").textContent = !lanes.present || !lanes.data ? ""
-    : waiting ? `${waiting} branch${waiting === 1 ? "" : "es"} waiting to build` : "nobody is waiting to build";
+  el("machine-chip").textContent = waiting ? `${waiting} branch${waiting === 1 ? "" : "es"} waiting to build`
+    : lanes.present && lanes.data ? "nobody is waiting to build" : "";
   // A first reading, or one that failed, is said before anything drawn from it.
   const unused = pools.filter(p => !p.data.exists).map(p =>
     `<div class="note">No build has used ${p.name ? esc(p.name) : "the lanes"} on this machine yet (${
       esc(p.data.dir || "the directory")} does not exist).</div>`).join("");
   box.innerHTML = machineTiles() + cpuShares() + panelNotes(lanes) + pools.filter(p => p.name).map(p => panelNotes(p.p)).join("")
-    + (pools.length ? buildingNow(pools) + lanesLine(pools) + unused + waitingList(pools) : "")
+    + (pools.length ? buildingNow(pools) + lanesLine(pools) + unused : "")
+    + (pools.length || waiting ? waitingList(pools) : "")
     + withoutALane() + providerPanels() + devicesInUse() + freeLine(pools);
   // A drawn-again button keeps the keyboard where it was.
   const again = held && held.mstop && [...box.querySelectorAll("[data-mstop]")]
