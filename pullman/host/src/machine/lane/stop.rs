@@ -25,6 +25,8 @@ const TERM_GRACE: Duration = Duration::from_secs(2);
 const KILL_WAIT: Duration = Duration::from_secs(5);
 // How long a lane script gets to exit once its lane is free, before its marker is left to it.
 const EXIT_WAIT: Duration = Duration::from_secs(1);
+// How many readings may look for children that were started before their parent was paused.
+const PAUSE_ROUNDS: usize = 5;
 const POLL: Duration = Duration::from_millis(50);
 // Two readings of one process's start agree to within a clock tick.
 const START_SLACK_SECONDS: f64 = 0.5;
@@ -82,29 +84,54 @@ pub(super) fn sweep_markers(dir: &Path) {
 }
 
 /// The processes a stop is meant for, each child before its parent.
-pub(super) struct Targets(Vec<(i64, String)>);
+pub(super) struct Targets {
+    root: i64,
+    // Whether `root` is left alone, as a lane script is.
+    spare_root: bool,
+    found: Vec<(i64, String)>,
+}
 
 impl Targets {
     /// `root` and everything under it.
     pub(super) fn tree(rows: &[PsRow], root: i64) -> Self {
-        let tree = deepest_first(rows, root);
-        Self(tree.iter().map(|r| (r.pid, r.command.clone())).collect())
+        Self::find(rows, root, false)
     }
 
     /// Everything under `owner`, without `owner` itself.
     fn under(rows: &[PsRow], owner: i64) -> Self {
-        let mut all = Self::tree(rows, owner);
-        all.0.retain(|&(pid, _)| pid != owner);
-        all
+        Self::find(rows, owner, true)
+    }
+
+    fn find(rows: &[PsRow], root: i64, spare_root: bool) -> Self {
+        let tree = deepest_first(rows, root).into_iter();
+        let found = tree
+            .filter(|r| !spare_root || r.pid != root)
+            .map(|r| (r.pid, r.command.clone()))
+            .collect();
+        Self {
+            root,
+            spare_root,
+            found,
+        }
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.found.is_empty()
+    }
+
+    fn has(&self, pid: i64) -> bool {
+        self.found.iter().any(|&(p, _)| p == pid)
+    }
+
+    fn signal(&self, sig: libc::c_int) {
+        for &(pid, _) in &self.found {
+            signal(pid, sig);
+        }
     }
 
     /// The targets still running. One whose command changed is another process with a reused pid.
     fn left(&self, rows: &[PsRow]) -> Vec<i64> {
-        self.0
+        self.found
             .iter()
             .filter(|(pid, command)| rows.iter().any(|r| r.pid == *pid && &r.command == command))
             .map(|&(pid, _)| pid)
@@ -112,19 +139,41 @@ impl Targets {
     }
 
     fn gone(&self) -> bool {
-        self.0
+        self.found
             .iter()
             .all(|&(pid, _)| pid_alive(Some(pid)) != Some(true))
     }
 
-    /// Sends TERM, then KILL to what outlives the grace. Returns whether `done` came true.
-    pub(super) fn end(&self, mut done: impl FnMut() -> bool) -> bool {
-        for &(pid, _) in &self.0 {
-            signal(pid, libc::SIGTERM);
+    /// Pauses the targets and adds what they started since they were read, so none can start
+    /// a process that the stop would miss. When `ps` fails, the targets stay as known.
+    fn pause(&mut self) {
+        for _ in 0..PAUSE_ROUNDS {
+            self.signal(libc::SIGSTOP);
+            let Ok(now) = processes::read() else {
+                return;
+            };
+            // Read anew for the known ones too, since one that was just forked changes its command.
+            let mut seen = Self::find(&now.rows, self.root, self.spare_root);
+            let grew = seen.found.iter().any(|&(pid, _)| !self.has(pid));
+            // One whose parent ended is no longer under the root, but still paused.
+            self.found.retain(|&(pid, _)| !seen.has(pid));
+            seen.found.append(&mut self.found);
+            *self = seen;
+            if !grew {
+                return;
+            }
         }
+    }
+
+    /// Sends TERM, then KILL to what outlives the grace. Returns whether `done` came true.
+    pub(super) fn end(&mut self, mut done: impl FnMut(&Self) -> bool) -> bool {
+        self.pause();
+        self.signal(libc::SIGTERM);
+        // A paused process gets its TERM only once it runs again.
+        self.signal(libc::SIGCONT);
         // A lane can come back while a part of its build still ignores TERM. `done` runs on
         // every poll, since it takes the freed lane.
-        if wait(TERM_GRACE, &mut || done() & self.gone()) {
+        if wait(TERM_GRACE, &mut || done(self) & self.gone()) {
             return true;
         }
         if let Ok(now) = processes::read() {
@@ -138,20 +187,20 @@ impl Targets {
                 }
             }
         }
-        wait(KILL_WAIT, &mut done)
+        wait(KILL_WAIT, &mut || done(self))
     }
 
     /// Ends the targets as `end` does, with a marker that tells lane script `owner` its build
     /// was stopped. Signals nothing when the marker cannot be written.
     pub(super) fn end_told(
-        &self,
+        &mut self,
         dir: &Path,
         owner: i64,
-        done: impl FnMut() -> bool,
+        mut done: impl FnMut() -> bool,
     ) -> io::Result<bool> {
         // Before any signal, so the script finds it however fast its build ends.
         write_marker(dir, owner)?;
-        let ended = self.end(done);
+        let ended = self.end(|_| done());
         if ended && wait(EXIT_WAIT, &mut || pid_alive(Some(owner)) != Some(true)) {
             let _ = fs::remove_file(marker(dir, owner));
         }
@@ -211,7 +260,7 @@ pub(in crate::machine) fn lane(
     }
     let name = build.label.as_deref().unwrap_or("the build");
     let table = processes::read().map_err(Refusal::Failed)?;
-    let targets = Targets::under(&table.rows, pid);
+    let mut targets = Targets::under(&table.rows, pid);
     if targets.is_empty() {
         return Err(Refusal::Failed(format!(
             "{name} in lane {n} runs nothing under its lane script (pid {pid}) that could be stopped"
@@ -271,8 +320,8 @@ pub(in crate::machine) fn outside(
             build.name
         )));
     }
-    let targets = Targets::tree(rows, pid);
-    let gone = targets.end(|| targets.gone());
+    let mut targets = Targets::tree(rows, pid);
+    let gone = targets.end(Targets::gone);
     // An ended process its parent has not collected still has its pid, but no command.
     let left = || processes::read().is_ok_and(|now| targets.left(&now.rows).is_empty());
     if gone || left() {
@@ -347,9 +396,7 @@ mod tests {
         fn drop(&mut self) {
             if let Ok(now) = processes::read() {
                 for &pid in &self.started {
-                    for (pid, _) in Targets::tree(&now.rows, pid).0 {
-                        signal(pid, libc::SIGKILL);
-                    }
+                    Targets::tree(&now.rows, pid).signal(libc::SIGKILL);
                 }
             }
             let _ = fs::remove_dir_all(&self.dir);
@@ -436,7 +483,10 @@ mod tests {
     #[test]
     fn a_build_without_a_lane_is_stopped_only_as_the_process_it_was_seen_as() {
         let mut s = Scratch::new("outside");
-        let pid = s.start("sleep 300 &\ntouch up\nwait\n");
+        // Its second child starts only once the table has been read.
+        let pid = s.start(
+            "mkfifo go\nsleep 300 &\ntouch up\nread _ <go\nsleep 300 &\necho $! >late\nwait\n",
+        );
         let table: PsReading = processes::read().unwrap();
         let listed = |activity| HeavyProcess::sample(&table.rows, pid, activity);
         let list = [listed(processes::ACTIVE)];
@@ -456,7 +506,14 @@ mod tests {
         let holding = outside(&list, &child, &table.rows, pid, started, &command);
         assert!(why(holding).contains("runs a build that holds a lane"));
         assert_eq!(pid_alive(Some(pid)), Some(true));
+        fs::write(s.dir.join("go"), "\n").unwrap();
+        let late = || {
+            let pid = fs::read_to_string(s.dir.join("late")).ok()?;
+            pid.trim().parse::<i64>().ok()
+        };
+        assert!(wait(Duration::from_secs(60), &mut || late().is_some()));
         assert!(stop(&list, started, &command).is_ok());
-        assert!(children.iter().all(|&p| pid_alive(Some(p)) != Some(true)));
+        let mut ended = children.iter().copied().chain(late());
+        assert!(ended.all(|p| pid_alive(Some(p)) != Some(true)));
     }
 }

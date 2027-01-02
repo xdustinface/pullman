@@ -444,7 +444,7 @@ fn stop_and_take(pool: &PoolConfig, build: &Slot, lanes: i64) -> bool {
     let Ok(table) = processes::read() else {
         return false;
     };
-    let targets = Targets::tree(&table.rows, pid);
+    let mut targets = Targets::tree(&table.rows, pid);
     if targets.is_empty() {
         return take_freed(pool, build, lanes) == Some(true);
     }
